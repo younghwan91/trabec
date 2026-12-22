@@ -7,6 +7,7 @@
 A voxel topology-optimization engine with load uncertainty built in, and an agent that sets up the physics from plain words.
 Named after *trabecula*, the lattice inside bone that grows along the loads it carries.
 
+[![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
