@@ -7,6 +7,7 @@
 하중의 불확실성을 처음부터 계산에 넣는 복셀 위상 최적화 엔진입니다. 말로 설명하면 에이전트가 물리 조건을 잡아 줍니다.
 이름은 하중을 따라 자라는 뼈 속 그물 조직, *trabecula*(뼈잔기둥)에서 따왔습니다.
 
+[![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
