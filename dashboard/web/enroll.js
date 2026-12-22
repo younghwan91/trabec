@@ -1,0 +1,248 @@
+// The passkey enrolment page, /editor/enroll (spec "확인" 6). The owner runs `uv run --extra
+// dashboard python -m dashboard enroll` at a terminal, types the 10-minute single-use code it
+// prints and a device name here, and [Windows Hello 로 등록] registers a platform passkey with
+// user verification: POST passkey/enroll/begin {code, name} -> navigator.credentials.create ->
+// POST passkey/enroll/finish {code, credential}. Once any passkey is enrolled, a new device
+// first confirms with an existing one (POST passkey/enroll/challenge -> navigator.credentials.get)
+// and begin carries that assertion; [Windows Hello 로 등록] stays off until then. The WebAuthn
+// JSON and the request helper are editor-form.js's, shared with the editor. Every text reaches
+// the page as textContent; nothing is parsed as HTML.
+// <main id="enroll" data-state>: loading | off (the editor is off) | broken (GET passkey refused,
+// e.g. a hand-corrupted store) | error (unreachable; retried) | unsupported (no WebAuthn here) |
+// first (no passkey yet) | confirm (a passkey exists: confirm first) | confirming | confirmed |
+// registering | done. Read by tests/dashboard/test_editor_browser.py.
+import * as F from "./editor-form.js";
+
+const API = "/api/editor/passkey";
+const NAME_MAX = 64;  // passkey.NAME_MAX
+// passkey.CHALLENGE_TTL, less a margin: the server's clock starts when it answers the challenge
+const CONFIRM_MS = 120000 - 10000;
+const RETRY_MS = 3000;
+
+const $ = id => document.getElementById(id);
+const S = { devices: [], assertion: null, busy: false };
+
+function setState(state) {
+  $("enroll").dataset.state = state;
+  const confirming = state === "confirm" || state === "confirming" || state === "confirmed";
+  $("en-step-confirm").hidden = !confirming;
+  $("en-confirm").disabled = state !== "confirm";
+  $("en-go").disabled = !(state === "first" || state === "confirmed");
+  for (const id of ["en-code", "en-name"]) $(id).disabled = !["first", "confirm", "confirming", "confirmed"].includes(state);
+  $("en-form-title").textContent = confirming ? "2. 이 기기 등록" : "새 패스키 등록";
+}
+// The state to come back to: what the enrolled devices and a held confirmation allow.
+const resting = () => S.devices.length ? (S.assertion ? "confirmed" : "confirm") : "first";
+
+function say(id, text, kind) {
+  const m = $(id);
+  m.textContent = text || "";
+  m.className = "cf-msg" + (kind ? " " + kind : "");
+}
+const msg = (text, kind) => say("en-msg", text, kind);
+const confirmMsg = (text, kind) => say("en-confirm-msg", text, kind);
+
+function clearErrors() {
+  for (const f of ["code", "name"]) {
+    $(`en-${f}-err`).textContent = "";
+    $(`en-${f}-err`).hidden = true;
+    $(`en-${f}`).removeAttribute("aria-invalid");
+  }
+}
+// A refusal beside its field (code, name), else in the form's message line.
+function errorAt(field, text) {
+  const box = field && $(`en-${field}-err`);
+  if (!box) { msg(text, "err"); return; }
+  box.textContent = text;
+  box.hidden = false;
+  $(`en-${field}`).setAttribute("aria-invalid", "true");
+  msg("");
+}
+
+function dropAssertion() {
+  if (S.assertion) clearTimeout(S.assertion.timer);
+  S.assertion = null;
+}
+
+// ---- the enrolled devices -----------------------------------------------------------------------
+function showDevices(devices, banner) {
+  S.devices = devices;
+  $("en-devices").replaceChildren(...devices.map(d => {
+    const li = document.createElement("li");
+    li.textContent = `${d.name} — ${F.localTime(d.created_at)} 등록`;
+    return li;
+  }));
+  $("en-devices-note").textContent = devices.length ? "" : "아직 등록된 패스키가 없습니다. 첫 기기는 등록 코드만으로 등록합니다.";
+  const band = F.newDeviceBand(devices, banner);
+  $("en-banner").hidden = !band;
+  $("en-banner").textContent = band || "";
+}
+
+// GET passkey: true when the list was read (the caller sets the state), false when the page
+// cannot go on (off, broken, unreachable: that state and its message are set here).
+async function loadDevices() {
+  const res = await F.getJson(API);
+  if (res.ok && res.body && Array.isArray(res.body.devices)) {
+    showDevices(res.body.devices, res.body.banner);
+    return true;
+  }
+  $("en-devices-note").textContent = "목록을 읽지 못했습니다.";
+  if (res.status === 404) {
+    setState("off");
+    msg(F.refusal(res) + " 설정 파일의 [editor]에 enabled = true와 origin을 적고 대시보드를 다시 시작하세요.", "err");
+  } else if (res.offline) {
+    setState("error");
+    msg(F.OFFLINE, "err");
+    setTimeout(() => start().catch(fatal), RETRY_MS);
+  } else {
+    setState("broken");  // e.g. 500: a passkey store that cannot be read is never "no passkey yet"
+    msg(F.refusal(res), "err");
+  }
+  return false;
+}
+
+function supported() {
+  return window.isSecureContext && !!window.PublicKeyCredential && !!(navigator.credentials && navigator.credentials.create);
+}
+
+async function start() {
+  if (!(await loadDevices())) return;
+  if (!supported()) {
+    setState("unsupported");
+    msg("이 주소에서는 패스키를 쓸 수 없습니다. tailscale serve의 HTTPS 주소(설정의 editor.origin)로 여세요.", "err");
+    return;
+  }
+  setState(resting());
+  if (S.devices.length) msg("이미 등록된 패스키가 있습니다. 위에서 기존 패스키로 먼저 확인하세요.");
+}
+
+// ---- 1. confirm with an existing passkey ---------------------------------------------------------
+function getError(e) {
+  if (e && e.name === "NotAllowedError") return "패스키 확인이 취소되었거나 시간이 지났습니다. 다시 누르면 다시 묻습니다.";
+  return `기존 패스키로 확인하지 못했습니다: ${(e && e.message) || e}`;
+}
+
+async function confirmExisting() {
+  if (S.busy) return;
+  S.busy = true;
+  try {
+    setState("confirming");
+    confirmMsg("기존 패스키로 확인해 주세요(지문·얼굴·PIN)…");
+    const t0 = Date.now();
+    const c = await F.postJson(`${API}/enroll/challenge`, {});
+    if (!(c.status === 200 && c.body && c.body.publicKey)) {
+      if (c.status === 409) await loadDevices();  // nothing enrolled after all
+      setState(resting());
+      confirmMsg(F.refusal(c), "err");
+      return;
+    }
+    let cred;
+    try {
+      const pk = typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function"
+        ? PublicKeyCredential.parseRequestOptionsFromJSON(c.body.publicKey) : F.requestOptions(c.body.publicKey);
+      cred = await navigator.credentials.get({ publicKey: pk });
+      if (!cred) throw new Error("패스키가 답하지 않았습니다.");
+    } catch (e) {
+      setState(resting());
+      confirmMsg(getError(e), "err");
+      return;
+    }
+    dropAssertion();
+    const left = Math.max(0, CONFIRM_MS - (Date.now() - t0));
+    S.assertion = {
+      json: F.credentialToJSON(cred),
+      timer: setTimeout(() => {
+        S.assertion = null;
+        if ($("enroll").dataset.state === "confirmed") {
+          setState("confirm");
+          confirmMsg("확인이 2분을 넘겨 만료되었습니다. 다시 확인하세요.", "warn");
+        }
+      }, left),
+    };
+    setState("confirmed");
+    confirmMsg("확인했습니다. 2분 안에 아래에서 이 기기를 등록하세요.");
+  } finally {
+    S.busy = false;
+  }
+}
+
+// ---- 2. register this device ---------------------------------------------------------------------
+function createError(e) {
+  if (e && e.name === "NotAllowedError") return "패스키 만들기가 취소되었거나 시간이 지났습니다. 다시 누르면 다시 묻습니다.";
+  if (e && e.name === "InvalidStateError") return "이 기기(인증기)에는 이미 등록된 패스키가 있습니다. 위 목록의 기기 가운데 하나입니다.";
+  if (e && e.name === "SecurityError") return "이 주소에서는 패스키를 만들 수 없습니다. 설정의 editor.origin 주소로 여세요.";
+  return `패스키를 만들지 못했습니다: ${(e && e.message) || e}`;
+}
+
+async function register() {
+  if (S.busy) return;
+  clearErrors();
+  const code = F.enrollCode($("en-code").value);
+  const name = $("en-name").value.trim();
+  if (!code) { errorAt("code", "등록 코드는 터미널에 나온 8자(XXXX-XXXX)입니다. 다시 확인하세요."); return; }
+  if (!name || [...name].length > NAME_MAX) { errorAt("name", `기기 이름은 1~${NAME_MAX}자로 적어 주세요.`); return; }
+  const second = S.devices.length > 0;
+  if (second && !S.assertion) { setState("confirm"); confirmMsg("기존 패스키로 먼저 확인하세요.", "err"); return; }
+  S.busy = true;
+  try {
+    setState("registering");
+    msg("등록을 준비하는 중입니다…");
+    const body = second ? { code, name, assertion: S.assertion.json } : { code, name };
+    const begin = await F.postJson(`${API}/enroll/begin`, body);
+    if (!(begin.status === 200 && begin.body && begin.body.publicKey)) {
+      const field = begin.body && begin.body.field;
+      // the server spent the confirmation unless it refused before looking at it: the body
+      // (422), the code (403 field code), or the request never reached it
+      if (second && !(begin.offline || begin.status === 422 || (begin.status === 403 && field === "code"))) dropAssertion();
+      if (field === "assertion") await loadDevices();  // someone enrolled meanwhile
+      setState(resting());
+      errorAt(field, F.refusal(begin));
+      if (second && !S.assertion) confirmMsg("기존 패스키로 다시 확인하세요.", "warn");
+      return;
+    }
+    dropAssertion();  // spent by the server from here on
+    msg("Windows Hello로 새 패스키를 만들어 주세요(지문·얼굴·PIN)…");
+    let cred;
+    try {
+      const pk = typeof PublicKeyCredential.parseCreationOptionsFromJSON === "function"
+        ? PublicKeyCredential.parseCreationOptionsFromJSON(begin.body.publicKey) : F.creationOptions(begin.body.publicKey);
+      cred = await navigator.credentials.create({ publicKey: pk });
+      if (!cred) throw new Error("패스키가 만들어지지 않았습니다.");
+    } catch (e) {
+      setState(resting());
+      msg(createError(e), "err");
+      if (second) confirmMsg("다시 하려면 기존 패스키로 다시 확인하세요.", "warn");
+      return;
+    }
+    msg("등록을 확인하는 중입니다…");
+    const fin = await F.postJson(`${API}/enroll/finish`, { code, credential: F.credentialToJSON(cred) });
+    if (fin.status === 201 && fin.body && fin.body.device) {
+      $("en-code").value = "";
+      await loadDevices();
+      setState("done");
+      confirmMsg("");
+      msg(`등록했습니다: ${fin.body.device.name}. 이제 편집기에서 이 패스키로 실행을 확인합니다. 등록 코드는 쓰였습니다.`, "ok");
+      return;
+    }
+    if (fin.offline) {
+      await loadDevices();
+      setState(resting());
+      msg("대시보드에 닿지 못해 등록되었는지 알 수 없습니다. 위 목록을 확인하고, 없으면 처음부터 다시 하세요.", "err");
+      return;
+    }
+    setState(resting());
+    errorAt(fin.body && fin.body.field, F.refusal(fin));
+  } finally {
+    S.busy = false;
+  }
+}
+
+function fatal(e) {
+  setState("error");
+  msg(`화면 오류: ${(e && e.message) || e}`, "err");
+}
+
+$("en-form").addEventListener("submit", e => { e.preventDefault(); register().catch(fatal); });
+$("en-confirm").addEventListener("click", () => { confirmExisting().catch(fatal); });
+setState("loading");
+start().catch(fatal);

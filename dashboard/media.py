@@ -1,0 +1,1081 @@
+"""The media library: figures and videos (png, webm, mp4) under every root's `build/`, sorted by
+project and run, deduplicated by content. Read-only: nothing on disk is moved, renamed or deleted.
+
+- **Project** = the problem/example a file belongs to. The known examples are the
+  `problems/*.yaml` names under the roots (never a hard-coded list), plus the `problem:` names
+  that problem yamls in the scanned run folders declare. Each file is attributed, in this order,
+  by (1) a run record next to it (final.json, check.json, q4.json, profile.json, runtime.json,
+  result.json, run.json, case-*.json), (1b) for a video, the `problem` of its provenance file
+  (below), else the records of the run that file links, (2) a scene.json or problem yaml in its
+  run folder, (3) a `problems/*.yaml` example name in its file or folder names, else (4) "other".
+- **Editor runs** (a path segment starting `editor-`, `walk.is_editor_path`: the runs the
+  problem editor starts) form their own group "editor" (편집기) whatever their records name, and
+  every item and run card says `editor: true`; their verification is `run_label`'s like any other.
+- **Run** = one run folder (the file's folder; `stills/` and `frames/` count as their parent) in
+  one worktree, newest first.
+- **Dedupe**: files with the same bytes (blake2b) appear once, at their oldest copy, with the
+  other places listed. Hashes are cached by (path, size, mtime) in a `HashCache`, so a rescan
+  only hashes new or changed files.
+- **Versions**: in one run folder, `design_v2.png`, `design (1).png`, `design-20261220T1500.png`
+  and `design.png` are versions of one figure; the newest is shown, the rest are `older`.
+- **Verification** of a file is one of `RANK`: "fem", "fem_final", "synthetic", a state of
+  `NOT_A_RESULT` (aborted, running, unconverged, refused, check_failed, reference_refused,
+  mass_refused, not_a_result), "supplementary" (a repaired 0/1 cut, `verdicts.is_supplementary`),
+  "unverified" or "unknown". One function, `run_label`, reads a run folder's records and says
+  which, for every producer; "fem" (FEM 확인) needs a positive record that the run converged, that
+  its 0/1 design was FEM evaluated, connected and passed its check and, from a reference, that it
+  kept equal mass with a reference that was not refused. A missing or unreadable record fails
+  closed. "fem" also needs evidence about that very file: the final design picture
+  (`_is_evaluated`: a design figure a FEM record names, or one named exactly as in
+  `DESIGN_NAMES`). "fem_final" (최종 FEM 확인) is a video whose own recording (`.npz` sidecar)
+  has a "verified" event with FEM numbers, in a run `run_label` says is a result: only its final
+  step was checked, not the history it shows. A video without its own recording may have a
+  provenance file (`<stem>.provenance.json`, `RUN_VIDEO_SCHEMA`, tools/run_video.py): it links the
+  video to the run folder it names only when that folder holds the recording with the sha256 the
+  file records (and, when it records `video.sha256`, the video has those bytes); the video is then
+  labelled from that run and recording as if they lay beside it, and "fem_final" needs that run's
+  own records to say it is a result. An unlinked one (folder gone, recording or video changed) is
+  미상. For any video, sidecar recording or not, a claim of the file that lowers the label
+  (synthetic, not converged, not a result, not verified) is taken as it is; nothing in it raises
+  one. A recording alone never verifies anything. Every
+  other picture of the run (frames, inputs, references, comparisons, graphs) inherits only the
+  less verified states, else it is "unknown" (미상); so a reference.png of a run whose reference
+  was refused reads 참조 거부. A path or recording that says synthetic wins over everything. A run
+  card shows the least verified of its files.
+- **Hidden** files are counted by reason, never dropped silently: pytest temp dirs, partial
+  encodes, zero-byte files, thumbnail caches, symlinks that lead outside the root, secrets and
+  unreadable files. Directories matched by `exclude_dirs` (virtualenvs, scratch) are not entered;
+  their number is reported as `excluded_dirs`. Two reasons count roots, not files: a `build/`
+  that links outside its root (`outside_root`, not walked) and `truncated` (visit cap hit). Dir
+  links inside pytest temp dirs (pytest's `<name>current`) are not counted: nothing there is shown.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import math
+import os
+import re
+import time
+import zipfile
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
+from urllib.parse import quote
+
+from .config import DEFAULT_EXCLUDE_DIRS
+from .files import Guard, Refused, Root
+from .verdicts import is_supplementary
+from .walk import EDITOR_DIR, MAX_FILES_VISITED, is_editor_path
+
+# The library's own media types, not files.SERVED_SUFFIXES: /files may serve more than media
+# (the 3D viewer adds .stl), and those must not show up as pictures or videos here.
+MEDIA_SUFFIXES = {".png": "image/png", ".webm": "video/webm", ".mp4": "video/mp4"}
+SHAPE = 2  # bumped with dashboard/web/api-shape.md when the body changes
+OTHER = "other"
+OTHER_NAME = "기타"
+EDITOR = "editor"  # the problem editor's runs, apart from the research projects
+EDITOR_NAME = "편집기"
+
+PYTEST_DIRS = ("pt", "pt-*", "pytest*", "test_*", "basetemp*")
+THUMB_DIRS = (".thumbnails", "thumbnails", ".thumbs", "thumbs", "__thumbs__", ".cache")
+THUMB_FILES = ("._*", "*.thumb.*", "*_thumb.*", "*-thumb.*", "thumb_*", "thumbnail_*")
+RUN_SUBDIRS = ("stills", "still", "frames", "frame")  # a file here belongs to the parent run
+RECORDS = ("final.json", "check.json", "q4.json", "profile.json", "runtime.json", "result.json",
+           "run.json", "history.json", "history_slim.json", "reference.json",
+           "comparison.json")  # fmt: skip
+HISTORIES = ("history.json", "history_slim.json")  # the CLI's, and the slim copy docs/results keeps
+RUN_OPTIONS = (*HISTORIES, "runtime.json")  # the CLI records that carry the run's `options`
+RECORD_MAX_BYTES = 4 * 1024 * 1024
+YAML_MAX_BYTES = 64 * 1024
+NPZ_META_MAX_BYTES = 32 * 1024 * 1024
+REASONS = ("pytest_temp", "partial", "empty", "thumbnail_cache", "outside_root", "link_in_root",
+           "secret", "unreadable", "truncated")  # fmt: skip
+# The states of a run whose design is not a result (`run_label`), in the order the rule checks them.
+NOT_A_RESULT = ("aborted", "running", "unconverged", "refused", "check_failed",
+                "reference_refused", "mass_refused", "not_a_result")  # fmt: skip
+# least verified first; "fem_final" = a video whose own recording verified only its final step
+# "supplementary" = a repaired-cut output (보조 결과): FEM numbers, but not the optimiser's design
+RANK = {"synthetic": 0, "aborted": 1, "running": 2, "unconverged": 3, "refused": 4,
+        "check_failed": 5, "reference_refused": 6, "mass_refused": 7, "not_a_result": 8,
+        "supplementary": 9, "unverified": 10, "unknown": 11, "fem_final": 12,
+        "fem": 13}  # fmt: skip
+
+_STILL = re.compile(r"(^|[_\-.])(still|frame)s?([_\-.]|\d|$)|^f\d+$")
+_GRAPH = {"curve", "curves", "plot", "graph", "chart", "history", "convergence", "loss", "hist",
+          "pareto", "sweep", "timing", "profile", "speed"}  # fmt: skip
+_VERSION = re.compile(
+    r"([_\-. ](v|rev|r)\d+|\s*\(\d+\)|[_\-.]\d{8}(t\d{4,6}z?)?|[_\-.](old|copy|prev))$"
+)
+# Only the `problem:` key of a problem spec names a project (not `name:` or other keys).
+_YAML_PROBLEM = re.compile(r"^problem\s*:\s*['\"]?([A-Za-z0-9_\-]+)", re.MULTILINE)
+# The file a run record's FEM numbers are about: the final design picture. Any other picture in
+# the run (frames, inputs, references, comparisons, graphs) never inherits "fem" from the record.
+# The only names a run record's FEM evidence applies to without the record naming the file: an
+# allow-list, so an unforeseen name (references_final, target_final, x_final) stays 미상.
+# Pictures only: the library lists png/webm/mp4, so an STL (the 3D viewer's) never reaches here.
+DESIGN_NAMES = frozenset({"design.png", "design_final.png", "final.png", "final_design.png"})
+# tools/run_video.py's `SCHEMA`, repeated here because the dashboard never imports trabec;
+# tests/test_run_video.py pins the two equal and reads a file that tool wrote.
+RUN_VIDEO_SCHEMA = "trabec.run-video/1"
+PROVENANCE_SUFFIX = ".provenance.json"  # `<video stem>.provenance.json` beside the video
+
+
+class HashCache:
+    """Content hashes keyed by (path, inode, size, mtime_ns, ctime_ns); entries not seen in a scan
+    are dropped. ctime cannot be set from userland, so a rewrite with a restored mtime is caught."""
+
+    def __init__(self):
+        self._known: dict[tuple, str] = {}
+        self._seen: dict[tuple, str] = {}
+        self.hits = 0
+        self.misses = 0
+
+    def begin(self) -> None:
+        self._seen = {}
+
+    def end(self) -> None:
+        self._known = self._seen
+
+    def digest(self, path: Path, st: os.stat_result, algo: str = "blake2b") -> str:
+        """The file's blake2b (the dedupe key) or, with `algo="sha256"`, its sha256 (what a run
+        video's provenance file records of its recording)."""
+        key = (algo, str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        h = self._known.get(key) or self._seen.get(key)
+        if h is None:
+            self.misses += 1
+            h = _hash_file(path, algo)
+        else:
+            self.hits += 1
+        self._seen[key] = h
+        return h
+
+
+def _hash_file(path: Path, algo: str = "blake2b") -> str:
+    h = hashlib.sha256() if algo == "sha256" else hashlib.blake2b(digest_size=16)
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+@dataclass
+class _File:
+    root: Root
+    rel: str  # relative to the root, posix
+    real: Path
+    size: int
+    mtime: float
+    stat: os.stat_result | None = None
+    digest: str = ""
+    copies: list[_File] = field(default_factory=list)
+
+
+def _any(name: str, patterns) -> bool:
+    return any(fnmatch(name, p) for p in patterns)
+
+
+def _hidden_reason(parts: list[str], name: str) -> str | None:
+    low = name.lower()
+    if any(_any(p, PYTEST_DIRS) for p in parts):
+        return "pytest_temp"
+    if any(p.lower() in THUMB_DIRS for p in parts) or _any(low, THUMB_FILES):
+        return "thumbnail_cache"
+    if ".partial." in low:
+        return "partial"
+    return None
+
+
+def _scan_root(root: Root, guard: Guard, exclude_dirs: list[str], hidden: dict, excluded: list):
+    """The media files of one root to show; hidden ones are counted in `hidden` by reason."""
+    base = root.path / "build"
+    if not base.is_dir():
+        return []
+    if not base.resolve().is_relative_to(root.path):  # build/ itself links outside: not walked
+        hidden["outside_root"] += 1
+        return []
+    out: list[_File] = []
+    visited = 0
+    for dirpath, dirnames, filenames in os.walk(base):
+        parts = Path(os.path.relpath(dirpath, base)).parts
+        parts = [] if parts == (".",) else list(parts)
+        in_pytest = any(_any(p, PYTEST_DIRS) for p in parts)
+        keep = []
+        for d in sorted(dirnames):
+            if not parts and d == EDITOR_DIR:  # build/editor: drafts and previews, not media
+                continue
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full):  # never followed, always counted (one dir = one entry)
+                try:
+                    target = Path(full).resolve(strict=True)
+                except (OSError, RuntimeError):
+                    hidden["unreadable"] += 1
+                    continue
+                # pytest's `<name>current` links to a sibling test dir are noise, wherever the
+                # basetemp sits (e.g. build/bt-r6); so is anything inside a pytest temp dir
+                pytest_link = (
+                    d.endswith("current")
+                    and target.parent == Path(dirpath)
+                    and re.fullmatch(re.escape(d[: -len("current")]) + r"\d+", target.name)
+                    is not None
+                )
+                if not (in_pytest or pytest_link):
+                    inside = target.is_relative_to(root.path)
+                    hidden["link_in_root" if inside else "outside_root"] += 1
+                continue
+            if _any(d, PYTEST_DIRS):
+                keep.append(d)  # entered, so its files are counted as pytest temp
+            elif _any(d, exclude_dirs):
+                if not in_pytest:  # inside a pytest temp dir the pytest dir is the reason
+                    excluded.append(d)
+            else:
+                keep.append(d)
+        dirnames[:] = keep
+        for name in filenames:
+            visited += 1
+            if visited > MAX_FILES_VISITED:  # the rest of this root is not scanned; say so
+                hidden["truncated"] += 1
+                return out
+            if os.path.splitext(name.lower())[1] not in MEDIA_SUFFIXES:
+                continue
+            path = Path(dirpath) / name
+            reason = _hidden_reason(parts, name)
+            if reason:
+                hidden[reason] += 1
+                continue
+            try:
+                real = path.resolve(strict=True)
+                st = real.stat()
+            except (OSError, RuntimeError):
+                hidden["unreadable"] += 1
+                continue
+            if not real.is_relative_to(root.path):
+                hidden["outside_root"] += 1
+                continue
+            if guard.is_secret(real):
+                hidden["secret"] += 1
+                continue
+            if st.st_size == 0:
+                hidden["empty"] += 1
+                continue
+            rel = path.relative_to(root.path).as_posix()
+            out.append(_File(root, rel, real, st.st_size, st.st_mtime, st))
+    return out
+
+
+def known_examples(roots: list[Root]) -> list[str]:
+    """Example names: the `problems/*.yaml` stems under the roots."""
+    names = set()
+    for root in roots:
+        d = root.path / "problems"
+        if not d.is_dir() or not d.resolve().is_relative_to(root.path):  # a linked problems/
+            continue
+        for p in [*d.glob("*.yaml"), *d.glob("*.yml")]:
+            try:
+                real = p.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if real.is_file() and real.is_relative_to(root.path):
+                names.add(p.stem)
+    return sorted(names)
+
+
+# ---- attribution and verification --------------------------------------------------------------
+def _run_dir(rel: str) -> str:
+    """The run folder of a file (relative to the root): its folder, or the parent of stills/."""
+    parent = PurePosixPath(rel).parent
+    if parent.name.lower() in RUN_SUBDIRS:
+        parent = parent.parent
+    return parent.as_posix()
+
+
+def _as_example(value, known: set[str]) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    stem = PurePosixPath(value.replace("\\", "/")).name
+    for ext in (".yaml", ".yml"):
+        if stem.endswith(ext):
+            stem = stem[: -len(ext)]
+    return stem if stem in known else None
+
+
+def _names_in(doc) -> list:
+    """Candidate problem names in a run record, most specific first."""
+    if not isinstance(doc, dict):
+        return []
+    out = [doc.get(k) for k in ("example", "problem", "name")]
+    for sub in ("options", "meta", "problem"):
+        s = doc.get(sub)
+        if isinstance(s, dict):
+            out += [s.get(k) for k in ("example", "problem", "name")]
+    args = doc.get("args")
+    if isinstance(args, list):
+        out += [a for a in args if isinstance(a, str) and a.endswith((".yaml", ".yml"))]
+    return out
+
+
+def _num(v) -> bool:
+    return isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _fem_numbers(d) -> bool:
+    """True when `d` is FEM evidence: evaluate_binary's {"overall": {mean, std}} or
+    {"J", "std", "evaluator": "fem"}, finite, std >= 0, and not a disconnected design."""
+    if not isinstance(d, dict):
+        return False
+    conn = d.get("connectivity") if isinstance(d.get("connectivity"), dict) else {}
+    if d.get("connected") is False or conn.get("connected") is False:
+        return False
+    if isinstance(d.get("overall"), dict):
+        j, s = d["overall"].get("mean"), d["overall"].get("std")
+    elif d.get("evaluator") == "fem":
+        j, s = d.get("J"), d.get("std")
+    else:
+        return False
+    return _num(j) and _num(s) and s >= 0
+
+
+def _dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+_NOT_CONVERGED = re.compile(r"\bnot converged\b")
+_CONVERGED = re.compile(r"(?<!not )\bconverged\b")
+_NOT_A_RESULT = re.compile(r"\bnot a result\b")
+UNREADABLE = "_unreadable"  # `docs` value key of a record that exists but could not be read
+# An unfinished run that has written nothing for this long has stopped (중단됨: crashed, killed or
+# timed out): the CLI rewrites history.json every --checkpoint-every steps and writes final.json
+# minutes after its last history.json.
+ABORTED_AFTER_S = 3600.0
+
+
+def _converged_record(d: dict) -> bool:
+    """Whether one record of another producer positively says its run converged: `converged`,
+    `result.converged` or the last history row's `converged` is true."""
+    rows = d.get("history")
+    last = rows[-1] if isinstance(rows, list) and rows else None
+    return (
+        d.get("converged") is True
+        or _dict(d.get("result")).get("converged") is True
+        or _dict(last).get("converged") is True
+    )
+
+
+def _connected(d: dict) -> bool | None:
+    conn = _dict(d.get("connectivity"))
+    for v in (conn.get("connected"), conn.get("loads_and_supports_connected"), d.get("connected")):
+        if isinstance(v, bool):
+            return v
+    return None
+
+
+def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
+    """The one labelling rule: (verification, the record that decides it) of a run folder's
+    design, from its records (`docs`: file name -> parsed JSON, or {UNREADABLE: True} for one that
+    exists but could not be read; `ages`: file name -> seconds since it was written), or None
+    when they say nothing (미상). Every producer and every recording goes through it: a
+    recording's verified event is shown as "fem_final" only where this says "fem".
+
+    The CLI's `trabec p0 run` (src/trabec/cli.py, `cmd_run`) writes history.json (`result`:
+    `converged`, `stopped_by` "rule" | "max_iter" | "max_seconds", "running" while it
+    checkpoints), final.json (`evaluate_binary` of the 0/1 design, or a refusal), check.json
+    (`ok`, `connectivity`, `refused`), runtime.json (`status`, with "not a result" for a design
+    that is not one) and, from a reference (`options.init: "reference"`), reference.json (its
+    evaluation or a refusal) and comparison.json (`equal_mass`, or an equal-mass refusal).
+    docs/results keeps history_slim.json in place of history.json. A `--cut connect` run marks
+    its outputs supplementary (`is_supplementary`). The first state that applies wins:
+
+    synthetic (a record says so) > aborted (중단됨: unfinished, and nothing written for
+    `ABORTED_AFTER_S`) > running (진행 중: checkpointing, or optimised but not yet evaluated) >
+    unconverged (미수렴) > refused (the 0/1 cut) > check_failed (check not ok, or not connected) >
+    reference_refused > mass_refused (no equal mass) > not_a_result (the run's status says so for
+    a reason not listed here) > supplementary (보조 결과(연결 보정): a repaired cut, never the
+    optimiser's result) > unverified (another record refuses, fails or says surrogate-only or
+    `verified: false`) > fem.
+
+    "fem" (FEM 확인) needs a positive record of each condition; a missing or unreadable record
+    fails closed (None). From the CLI's records: final.json with FEM numbers and its own
+    connectivity connected, a record that the run converged (history `converged: true`, or a
+    status that says converged), check.json ok, and, from a reference, reference.json not refused
+    and comparison.json at equal mass. A record of another producer (result.json, run.json) needs
+    `verified: true` with FEM evidence and a record that its run converged (`_converged_record`),
+    and is not disconnected. A FEM number alone never makes a design verified."""
+    unreadable = {n for n, d in docs.items() if isinstance(d, dict) and d.get(UNREADABLE)}
+    docs = {n: d for n, d in docs.items() if isinstance(d, dict) and n not in unreadable}
+    ages = ages or {}
+    for n, d in docs.items():
+        if d.get("synthetic") is True:
+            return "synthetic", n
+    hists = [n for n in HISTORIES if isinstance(_dict(docs.get(n)).get("result"), dict)]
+    hist_name = hists[0] if hists else None
+    result = docs[hist_name]["result"] if hist_name else {}
+    status = _dict(docs.get("runtime.json")).get("status")
+    status = status if isinstance(status, str) else ""
+    final, check = _dict(docs.get("final.json")), _dict(docs.get("check.json"))
+    reference, comparison = docs.get("reference.json"), docs.get("comparison.json")
+    inits = [_dict(_dict(docs.get(n)).get("options")).get("init") for n in RUN_OPTIONS]
+    from_reference = reference is not None or comparison is not None or "reference" in inits
+    finished = "final.json" in docs or "final.json" in unreadable
+
+    if hist_name and (result.get("stopped_by") == "running" or not finished):
+        newest = min((ages.get(n, 0.0) for n in (*docs, *unreadable)), default=0.0)
+        if newest > ABORTED_AFTER_S:
+            return "aborted", hist_name
+        return "running", hist_name
+    if hist_name and (
+        result.get("converged") is False or result.get("stopped_by") not in (None, "rule")
+    ):
+        return "unconverged", hist_name
+    if _NOT_CONVERGED.search(status):
+        return "unconverged", "runtime.json"
+    for n, d in docs.items():  # another producer's run record (a profile measures time only)
+        if n in ("profile.json", "q4.json"):
+            continue
+        if d.get("converged") is False or _dict(d.get("result")).get("converged") is False:
+            return "unconverged", n
+    for n in ("final.json", "check.json"):
+        if _dict(docs.get(n)).get("refused"):
+            return "refused", n
+    final_conn = _dict(final.get("connectivity")).get("connected")
+    if check.get("ok") is False or _dict(check.get("connectivity")).get("connected") is False:
+        return "check_failed", "check.json"
+    if final_conn is False:
+        return "check_failed", "final.json"
+    for n, d in docs.items():
+        if n not in ("final.json", "check.json", "reference.json") and _connected(d) is False:
+            return "check_failed", n
+    if _dict(reference).get("refused"):
+        return "reference_refused", "reference.json"
+    if _dict(comparison).get("refused") or _dict(comparison).get("equal_mass") is False:
+        return "mass_refused", "comparison.json"
+    if _NOT_A_RESULT.search(status):
+        return "not_a_result", "runtime.json"
+    for n, d in docs.items():
+        if is_supplementary(d):
+            return "supplementary", n
+    for n, d in docs.items():
+        if d.get("refused") or d.get("ok") is False or d.get("verified") is False:
+            return "unverified", n
+        if d.get("evaluator") == "surrogate":
+            return "unverified", n
+
+    if unreadable:
+        return None  # a record that exists but could not be read: fail closed
+    if isinstance(final.get("cases"), dict) and _fem_numbers(final):
+        converged = result.get("converged") is True or bool(_CONVERGED.search(status))
+        if from_reference:
+            ref_ok = isinstance(reference, dict) and not reference.get("refused")
+            equal_mass = ref_ok and _dict(comparison).get("equal_mass") is True
+        else:
+            equal_mass = True
+        if converged and final_conn is True and check.get("ok") is True and equal_mass:
+            return "fem", "final.json"
+        return None  # the CLI's evaluation, without a record that it is a result: 미상
+    for n, d in docs.items():
+        if d.get("verified") is True and _converged_record(d):
+            ev = (d.get(k) for k in ("evidence", "fem_evidence", "fem"))
+            if any(_fem_numbers(e) for e in ev):
+                return "fem", n
+    return None
+
+
+def folder_label(root: Root, guard: Guard, rel_dir: str) -> tuple[str, str | None]:
+    """(verification, the record that decides it) of one run folder (relative to `root`), read as
+    the gallery reads it and decided by `run_label` alone; "unknown" (미상) when it says nothing.
+    The problem editor labels a finished job with this (`editor/jobs.py`)."""
+    verdict = _Folders(root, guard, set()).records(rel_dir)[2]
+    return verdict if verdict else ("unknown", None)
+
+
+def _npz_meta(path: Path) -> dict | None:
+    """The JSON metadata of a trabec recording (.npz), read without numpy; None if not one."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            info = z.getinfo("meta.npy")
+            if info.file_size > NPZ_META_MAX_BYTES:
+                return None
+            raw = z.read(info)
+    except (OSError, KeyError, zipfile.BadZipFile, RuntimeError, ValueError):
+        return None
+    if raw[:6] != b"\x93NUMPY":
+        return None
+    major = raw[6]
+    if major == 1:
+        hlen, start = int.from_bytes(raw[8:10], "little"), 10
+    else:
+        hlen, start = int.from_bytes(raw[8:12], "little"), 12
+    try:
+        header = ast.literal_eval(raw[start : start + hlen].decode("latin1"))
+        descr = header["descr"]
+        if header.get("shape") != () or not isinstance(descr, str) or descr[1:2] != "U":
+            return None
+        codec = "utf-32-le" if descr[0] in "<|=" else "utf-32-be"
+        meta = json.loads(raw[start + hlen :].decode(codec).rstrip("\x00"))
+    except (ValueError, SyntaxError, KeyError, TypeError, UnicodeDecodeError):
+        return None
+    fmt = meta.get("format") if isinstance(meta, dict) else None
+    if not isinstance(fmt, str) or not fmt.startswith("trabec.viz.recording"):
+        return None
+    return meta
+
+
+@dataclass
+class _Provenance:
+    """What a run video's provenance file says, and the run it leads to. `run_dir` and `meta` are
+    set only when the run folder it names holds a recording with the sha256 it records."""
+
+    name: str  # the provenance file's name
+    problem: object
+    claim: str | None  # a state the file itself gives that lowers the label (synthetic, ...)
+    run_dir: str | None = None  # the linked run folder, relative to the root
+    meta: dict | None = None  # the linked recording's metadata
+
+
+def _recording_verdict(meta: dict) -> str:
+    if meta.get("synthetic") is True:
+        return "synthetic"
+    if meta.get("synthetic") is not False:
+        return "unknown"  # an old recording that does not say
+    for e in meta.get("events") or []:
+        if isinstance(e, dict) and e.get("kind") == "verified":
+            data = e.get("data") if isinstance(e.get("data"), dict) else {}
+            if _fem_numbers(data.get("evidence")):
+                return "fem"
+    return "unverified"
+
+
+class _Folders:
+    """Per-scan cache of what a folder's records say (attribution, verification, recordings)."""
+
+    def __init__(self, root: Root, guard: Guard, known: set[str], cache: HashCache | None = None):
+        self.root, self.guard, self.known = root, guard, known
+        self.cache = cache or HashCache()
+        self._rec: dict[str, tuple] = {}
+        self._npz: dict[str, dict] = {}
+        self._prov: dict[str, _Provenance | None] = {}
+
+    def _own_dir(self, d: Path) -> Path | None:
+        """Folder `d` resolved, when no link lies on its way inside the root (its real path is the
+        one it is named by) and it is a folder; else None. A linked folder speaks for another."""
+        try:
+            real = d.resolve(strict=True)
+            rel = Path(os.path.normpath(d)).relative_to(os.path.normpath(self.root.path))
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return real if real == self.root.path.resolve() / rel and real.is_dir() else None
+
+    def _own_file(self, folder: Path, p: Path) -> Path | None:
+        """`p` resolved when it is a file of the real folder `folder` itself (not a link out)."""
+        r = self._confined(p)
+        return r if r is not None and r.parent == folder else None
+
+    def _confined(self, p: Path) -> Path | None:
+        try:
+            r = p.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        return r if r.is_relative_to(self.root.path) and r.is_file() else None
+
+    def records(self, rel_dir: str) -> tuple:
+        """(example, source, (verdict, source) or None, design stems) from the run records in one
+        folder; the verdict is `run_label`'s."""
+        if rel_dir in self._rec:
+            return self._rec[rel_dir]
+        d = self.root.path / rel_dir
+        # a folder reached through a link speaks for another folder: none of its records count,
+        # nor does a record that is a link out of this folder (fail closed, never "fem")
+        real_dir = self._own_dir(d)
+        if real_dir is None:
+            self._rec[rel_dir] = (None, None, None, set())
+            return self._rec[rel_dir]
+        example = source = None
+        docs: dict[str, object] = {}
+        ages: dict[str, float] = {}
+        names = [n for n in RECORDS if (d / n).exists()]
+        try:
+            names += sorted(p.name for p in d.glob("case-*.json"))
+        except OSError:
+            pass
+        now = time.time()
+        for n in names:
+            p = self._confined(d / n)
+            if p is None:
+                continue
+            if self._own_file(real_dir, d / n) is None:  # a link to another folder's record
+                docs[n] = {UNREADABLE: True}
+                continue
+            try:
+                ages[n] = now - p.stat().st_mtime
+                doc = self.guard.read_json(p, RECORD_MAX_BYTES)
+            except (OSError, ValueError, Refused):
+                docs[n] = {UNREADABLE: True}  # there but unreadable (too large, cut off): no "fem"
+                continue
+            if example is None:
+                for v in _names_in(doc):
+                    if ex := _as_example(v, self.known):
+                        example, source = ex, n
+                        break
+            docs[n] = doc
+        verdict = run_label(docs, ages)
+        designs: set[str] = set()  # the stem of the design the FEM record names explicitly
+        # only the record whose own numbers are the FEM evidence can name the evaluated design
+        if verdict and verdict[0] == "fem" and isinstance(docs[verdict[1]].get("design"), str):
+            designs.add(PurePosixPath(docs[verdict[1]]["design"]).stem.lower())
+        out = (example, source, verdict, designs)
+        self._rec[rel_dir] = out
+        return out
+
+    def scene(self, rel_dir: str) -> tuple[str | None, str | None]:
+        """(example, source) from a scene.json or problem yaml in a run folder."""
+        d = self.root.path / rel_dir
+        cands = [d / "scene.json"]
+        try:
+            cands += sorted(d.glob("*.yaml")) + sorted(d.glob("*.yml"))
+        except OSError:
+            pass
+        for c in cands:
+            p = self._confined(c)
+            if p is None:
+                continue
+            try:
+                text = self.guard.read_text(p, YAML_MAX_BYTES)
+            except (OSError, Refused):
+                continue
+            if c.suffix == ".json":
+                try:
+                    vals = _names_in(json.loads(text))
+                except ValueError:
+                    continue
+            else:
+                vals = _YAML_PROBLEM.findall(text)
+            for v in vals:
+                if ex := _as_example(v, self.known):
+                    return ex, c.name
+        return None, None
+
+    def declared(self, rel_dir: str) -> set[str]:
+        """The `problem:` names of the problem yamls in a run folder (projects of their own)."""
+        out: set[str] = set()
+        d = self.root.path / rel_dir
+        try:
+            cands = sorted(d.glob("*.yaml")) + sorted(d.glob("*.yml"))
+        except OSError:
+            return out
+        for c in cands[:20]:
+            p = self._confined(c)
+            if p is None:
+                continue
+            try:
+                out.update(_YAML_PROBLEM.findall(self.guard.read_text(p, YAML_MAX_BYTES)))
+            except (OSError, Refused):
+                continue
+        return out
+
+    def _run_folder(self, value) -> Path | None:
+        """A provenance file's `run_dir` (relative to the root, or absolute inside it) as a real
+        folder inside the root, else None."""
+        if not isinstance(value, str) or not value:
+            return None
+        p = Path(value)
+        return self._own_dir(p if p.is_absolute() else self.root.path / p)
+
+    def provenance(self, rel: str) -> _Provenance | None:
+        """The provenance file (`RUN_VIDEO_SCHEMA`) of the video at `rel`, None without one. Its
+        run is linked only when the run folder it names holds a trabec recording, named as the
+        file's `recording.path` ends, whose sha256 is the `recording.sha256` it records: the
+        recording's bytes tie the video to that folder's records; when the file records the
+        video's own sha256 (`video.sha256`, written since 2026-12-22) the video must have it too,
+        and an older file without it links on the recording alone. The writer's claims are read
+        only to lower a label (`claim`: synthetic, unconverged, not a result, not verified),
+        never as evidence."""
+        if rel in self._prov:
+            return self._prov[rel]
+        path = PurePosixPath(rel)
+        side = self.root.path / path.parent / (path.stem + PROVENANCE_SUFFIX)
+        out = None
+        p = self._confined(side)
+        try:
+            doc = self.guard.read_json(p, RECORD_MAX_BYTES) if p is not None else None
+        except (OSError, ValueError, Refused):
+            doc = None
+        if isinstance(doc, dict) and doc.get("schema") == RUN_VIDEO_SCHEMA:
+            run, status = _dict(doc.get("run")), doc.get("status")
+            status = status if isinstance(status, str) else ""
+            claim = None  # the least verified state the file gives, checked in RANK order
+            if doc.get("synthetic") is True:
+                claim = "synthetic"
+            elif run.get("converged") is False or _NOT_CONVERGED.search(status):
+                claim = "unconverged"
+            elif run.get("result") is False or _NOT_A_RESULT.search(status):
+                claim = "not_a_result"
+            elif run.get("verified") is False:
+                claim = "unverified"
+            out = _Provenance(side.name, doc.get("problem"), claim)
+            if self._video_matches(rel, _dict(doc.get("video")).get("sha256")):
+                out.run_dir, out.meta = self._linked(doc)
+        self._prov[rel] = out
+        return out
+
+    def _video_matches(self, rel: str, want) -> bool:
+        if want is None:  # a provenance file older than the field
+            return True
+        video = self._confined(self.root.path / rel)
+        if video is None or not isinstance(want, str):
+            return False
+        try:
+            return self.cache.digest(video, video.stat(), "sha256") == want.lower()
+        except OSError:
+            return False
+
+    def _linked(self, doc: dict) -> tuple[str | None, dict | None]:
+        folder = self._run_folder(doc.get("run_dir"))
+        rec = _dict(doc.get("recording"))
+        want, name = rec.get("sha256"), rec.get("path")
+        if folder is None or not isinstance(want, str) or not isinstance(name, str):
+            return None, None
+        name = PurePosixPath(name.replace("\\", "/")).name
+        cand = self._own_file(folder, folder / name) if name.endswith(".npz") else None
+        if cand is None:
+            return None, None
+        try:
+            got = self.cache.digest(cand, cand.stat(), "sha256")
+        except OSError:
+            return None, None
+        meta = _npz_meta(cand) if got == want.lower() else None
+        if meta is None:
+            return None, None
+        return folder.relative_to(self.root.path).as_posix(), meta
+
+    def recordings(self, rel_dir: str) -> dict[str, dict]:
+        """{stem: metadata} of the trabec recordings (.npz) in one folder."""
+        if rel_dir in self._npz:
+            return self._npz[rel_dir]
+        out = {}
+        folder = self._own_dir(self.root.path / rel_dir)  # a linked folder's recordings: none
+        try:
+            cands = sorted((self.root.path / rel_dir).glob("*.npz"))[:50] if folder else []
+        except OSError:
+            cands = []
+        for c in cands:
+            p = self._own_file(folder, c)  # a recording linked in from elsewhere is not this run's
+            if p is not None and (meta := _npz_meta(p)) is not None:
+                out[c.stem] = meta
+        self._npz[rel_dir] = out
+        return out
+
+
+def _token_example(rel: str, known: list[str]) -> str | None:
+    """A known example named in the file name, else in the nearest folder name."""
+    path = PurePosixPath(rel)
+    segs = [path.stem] + [p for p in reversed(path.parent.parts) if p != "build"]
+    by_len = sorted(known, key=len, reverse=True)
+    for seg in segs:
+        low = seg.lower()
+        for name in by_len:
+            if re.search(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", low):
+                return name
+    return None
+
+
+def _kind(rel: str, names: tuple[str, ...] = ()) -> str:
+    """video, still, graph or design. Project names are taken out of the stem first, so the
+    `_frame` of `drone_frame.png` never makes a design picture a still."""
+    path = PurePosixPath(rel)
+    if path.suffix.lower() != ".png":
+        return "video"
+    stem = path.stem.lower()
+    for name in sorted(names, key=len, reverse=True):
+        stem = re.sub(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", "", stem)
+    if path.parent.name.lower() in RUN_SUBDIRS or _STILL.search(stem):
+        return "still"
+    if set(re.split(r"[^a-z0-9]+", stem)) & _GRAPH:
+        return "graph"
+    return "design"
+
+
+def _version_key(rel: str) -> tuple[str, str]:
+    path = PurePosixPath(rel)
+    stem = path.stem.lower()
+    while True:
+        new = _VERSION.sub("", stem)
+        if new == stem or not new:
+            break
+        stem = new
+    media = "video" if path.suffix.lower() != ".png" else "image"
+    return path.parent.as_posix(), media + ":" + stem
+
+
+def _least(verdicts) -> str:
+    vs = list(verdicts)
+    return min(vs, key=RANK.__getitem__) if vs else "unknown"
+
+
+def _attribute(f: _File, folders: _Folders, known: list[str]) -> tuple[str, str]:
+    """Rules 1 and 2 accept the problems/ names and the problems run folders declare (the
+    folders' `known`); rule 3, name tokens, only the problems/ list (`known`)."""
+    rd = _run_dir(f.rel)
+    file_dir = PurePosixPath(f.rel).parent.as_posix()
+    for d in dict.fromkeys([file_dir, rd]):
+        ex, src = folders.records(d)[:2]
+        if ex:
+            return ex, f"record:{src}"
+    prov = folders.provenance(f.rel) if PurePosixPath(f.rel).suffix.lower() != ".png" else None
+    if prov is not None:
+        if ex := _as_example(prov.problem, folders.known):
+            return ex, f"provenance:{prov.name}"
+        if prov.run_dir is not None and (ex := folders.records(prov.run_dir)[0]):
+            return ex, f"provenance:{prov.name}"
+    ex, src = folders.scene(rd)
+    if ex:
+        return ex, f"scene:{src}"
+    if ex := _token_example(f.rel, known):
+        return ex, "name"
+    return OTHER, "none"
+
+
+def _is_evaluated(rel: str, kind: str, designs: set[str]) -> bool:
+    """True for the picture a run record's FEM numbers are about: the file a FEM record names
+    explicitly (`"design": "part"` → part.png), or a design figure named exactly as in
+    `DESIGN_NAMES`. Every other name, whatever its stem, is not the design (it shows 미상)."""
+    path = PurePosixPath(rel)
+    if path.suffix.lower() != ".png" or kind != "design":  # stills/ and frames/ are never it
+        return False
+    return path.stem.lower() in designs or path.name.lower() in DESIGN_NAMES
+
+
+def _verify(f: _File, project: str, kind: str, folders: _Folders) -> tuple[str, str | None]:
+    """A file's own verification: the least verified of its recording's verdict and its run
+    folder's (`run_label`). "fem" comes only from the run's records (`run_label` says "fem") and
+    only for the evaluated final design picture; a video whose own recording has a verified event
+    is "fem_final" only when `run_label` says the run is a result. Every other file of the run
+    inherits only the less verified verdicts (synthetic, any not-a-result state, supplementary,
+    unverified); when unsure it is "unknown" (미상), never "fem". A run whose records say it is
+    not a result marks every file, videos included."""
+    if "synthetic" in f.rel.lower():
+        return "synthetic", "path"
+    rd = _run_dir(f.rel)
+    file_dir = PurePosixPath(f.rel).parent.as_posix()
+    stem = PurePosixPath(f.rel).stem
+    recs = {**folders.recordings(rd), **folders.recordings(file_dir)}
+    meta = recs.get(stem)
+    if meta is None and kind == "video":
+        meta = recs.get("recording")  # the spike layout: one recording.npz beside its video
+    own = meta is not None
+    rec_src, linked = "recording", None
+    # a video's provenance file: its claims may lower the label of any video; a video without its
+    # own recording is labelled from the run and recording the file leads to (`provenance`)
+    prov = folders.provenance(f.rel) if kind == "video" else None
+    if meta is None and prov is not None and prov.run_dir is not None:
+        meta, own, rec_src, linked = prov.meta, True, "provenance", prov.run_dir
+    if meta is None and kind == "still" and project != OTHER:
+        mine = [m for s, m in recs.items() if project in s]
+        meta = mine[0] if len(mine) == 1 else None
+    verdicts: list[tuple[str, str]] = []
+    designs: set[str] = set()
+    for d in dict.fromkeys([file_dir, rd, *([linked] if linked else [])]):
+        _, _, verdict, ds = folders.records(d)
+        verdicts += [verdict] if verdict else []
+        designs |= ds
+    if prov is not None and prov.claim:  # a claim that lowers the label is taken as it is
+        verdicts.append((prov.claim, "provenance"))  # after the records: they name the source
+    evaluated = _is_evaluated(f.rel, kind, designs)
+    # whether `run_label` says the run is a result; a recording alone never says so. Linked by
+    # provenance, the linked run's own records must say so: records beside the video are not its.
+    run_is_result = bool(verdicts) and all(v == "fem" for v, _ in verdicts)
+    if linked:
+        own_label = folders.records(linked)[2]
+        run_is_result = run_is_result and own_label is not None and own_label[0] == "fem"
+    if meta is not None:
+        v = _recording_verdict(meta)
+        if v == "fem":
+            # the whole history is shown; FEM checked only its final step. Any other file (a
+            # still need not show the verified step; a design picture takes the run's records)
+            # gets nothing from the recording's verified event.
+            v = "fem_final" if own and kind == "video" and run_is_result else "unknown"
+        if v != "unknown":
+            verdicts.insert(0, (v, rec_src))
+    if not evaluated:
+        verdicts = [(v, src) for v, src in verdicts if v != "fem"]
+    if verdicts:
+        v = _least(v for v, _ in verdicts)
+        return v, next(src for vv, src in verdicts if vv == v)
+    return "unknown", None
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, UTC).isoformat()
+
+
+def _url(root_id: str, rel: str) -> str:
+    return f"/files/{quote(root_id)}/{quote(rel)}"
+
+
+def _item(
+    f: _File, kind: str, project_from: str, verification: str, verified_from: str | None
+) -> dict:
+    suffix = os.path.splitext(f.rel)[1].lower()
+    return {
+        "id": f.digest,
+        "root": f.root.id,
+        "path": f.rel,
+        "url": _url(f.root.id, f.rel),
+        "media": "image" if suffix == ".png" else "video",
+        "kind": kind,
+        "media_type": MEDIA_SUFFIXES[suffix],
+        "bytes": f.size,
+        "file_mtime": _iso(f.mtime),
+        "verification": verification,
+        "verification_from": verified_from,
+        "project_from": project_from,
+        "editor": is_editor_path(f.rel),
+        "places": 1 + len(f.copies),
+        "copies": [
+            {"root": c.root.id, "path": c.rel, "url": _url(c.root.id, c.rel)} for c in f.copies
+        ],  # fmt: skip
+    }
+
+
+def collect_media(
+    roots: list[Root],
+    guard: Guard,
+    max_items: int = 60,
+    exclude_dirs: list[str] | None = None,
+    cache: HashCache | None = None,
+) -> dict:
+    """{shape, projects: [{id, name, count, older, total, capped, runs: [...]}], hidden, errors}.
+
+    `max_items` caps the files shown per project (newest runs first); `total` is the uncapped
+    count. See the module docstring for the rules."""
+    exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
+    cache = cache or HashCache()
+    hidden = {r: 0 for r in REASONS}
+    excluded: list[str] = []
+    errors: list[str] = []
+    files: list[_File] = []
+    for root in roots:
+        files += _scan_root(root, guard, exclude_dirs, hidden, excluded)
+
+    cache.begin()
+    by_digest: dict[str, list[_File]] = defaultdict(list)
+    for f in files:
+        try:
+            f.digest = cache.digest(f.real, f.stat)
+        except OSError as err:
+            hidden["unreadable"] += 1
+            errors.append(f"{f.root.id}/{f.rel}: {err}")
+            continue
+        by_digest[f.digest].append(f)
+
+    canon: list[_File] = []
+    for group in by_digest.values():
+        group.sort(key=lambda g: (g.mtime, g.root.id, g.rel))  # the oldest copy is the original
+        group[0].copies = group[1:]
+        canon.append(group[0])
+
+    known = known_examples(roots)
+    names = set(known)  # problems/ names plus those the run folders' problem yamls declare
+    folders = {r.id: _Folders(r, guard, names, cache) for r in roots}
+    for f in canon:
+        fo = folders[f.root.id]
+        for d in dict.fromkeys([PurePosixPath(f.rel).parent.as_posix(), _run_dir(f.rel)]):
+            names |= fo.declared(d)
+    declared = sorted(names - set(known) - {OTHER})  # `problem: other` is still "other"
+    all_names = tuple(names)
+    cards: dict[tuple, list[dict]] = defaultdict(list)
+    for f in canon:
+        fo = folders[f.root.id]
+        kind = _kind(f.rel, all_names)
+        project, pfrom = (EDITOR, "path") if is_editor_path(f.rel) else _attribute(f, fo, known)
+        verification, vfrom = _verify(f, project, kind, fo)
+        cards[(project, f.root.id, _run_dir(f.rel))].append(
+            _item(f, kind, pfrom, verification, vfrom) | {"_mtime": f.mtime}
+        )
+    cache.end()  # after the provenance files' recordings are hashed too
+
+    projects: dict[str, list[dict]] = defaultdict(list)
+    for (project, root_id, run_dir), items in cards.items():
+        versions: dict[tuple, list[dict]] = defaultdict(list)
+        for it in items:
+            versions[_version_key(it["path"])].append(it)
+        shown, older = [], []
+        for vs in versions.values():
+            vs.sort(key=lambda i: (i["_mtime"], i["path"]), reverse=True)
+            shown.append(vs[0] | {"versions": len(vs) - 1})
+            older += vs[1:]
+        shown.sort(key=lambda i: (i["_mtime"], i["path"]), reverse=True)
+        older.sort(key=lambda i: (i["_mtime"], i["path"]), reverse=True)
+        newest = max(i["_mtime"] for i in items)
+        projects[project].append(
+            {
+                "run_id": f"{root_id}/{run_dir}",
+                "worktree": root_id,
+                "folder": run_dir,
+                "editor": is_editor_path(run_dir),
+                "time": _iso(newest),
+                "_mtime": newest,
+                "verification": _least(i["verification"] for i in shown),
+                "kinds": sorted({i["kind"] for i in shown}),
+                "items": [_strip(i) for i in shown],
+                "older": len(older),
+                "older_items": [_strip(i) for i in older],
+            }
+        )
+
+    out = []
+    for pid in dict.fromkeys([*known, *declared, EDITOR, OTHER]):
+        runs = sorted(projects.get(pid, []), key=lambda r: (r["_mtime"], r["run_id"]), reverse=True)
+        if pid not in known and not runs:  # editor, other, declared names: only holding files
+            continue
+        total = sum(len(r["items"]) for r in runs)
+        kept, n = [], 0
+        for r in runs:
+            if n >= max_items:
+                break
+            r = {k: v for k, v in r.items() if k != "_mtime"}
+            room = max_items - n
+            if len(r["items"]) > room:
+                r["items"] = r["items"][:room]
+            n += len(r["items"])
+            kept.append(r)
+        out.append(
+            {
+                "id": pid,
+                "name": {OTHER: OTHER_NAME, EDITOR: EDITOR_NAME}.get(pid, pid),
+                "count": total,
+                "older": sum(r["older"] for r in runs),
+                "shown": n,
+                "capped": total > n,
+                "newest": runs[0]["time"] if runs else None,
+                "_mtime": runs[0]["_mtime"] if runs else -1.0,
+                "runs": kept,
+            }
+        )
+    # projects with media first (newest first), then empty examples; then the editor's runs,
+    # apart from the research; "other" always last
+    out.sort(key=lambda p: (p["id"] == OTHER, p["id"] == EDITOR, -p["_mtime"], p["id"]))
+    for p in out:
+        del p["_mtime"]
+    excluded_names: dict[str, int] = defaultdict(int)
+    for d in excluded:
+        excluded_names[d] += 1
+    return {
+        "shape": SHAPE,
+        "projects": out,
+        "hidden": {
+            "count": sum(hidden.values()),
+            "reasons": {k: v for k, v in hidden.items() if v},
+            "excluded_dirs": len(excluded),
+            "excluded_names": dict(sorted(excluded_names.items(), key=lambda kv: -kv[1])[:10]),
+        },
+        "total_found": len(files),
+        "unique": len(canon),
+        "errors": errors,
+    }
+
+
+def _strip(item: dict) -> dict:
+    return {k: v for k, v in item.items() if not k.startswith("_")}

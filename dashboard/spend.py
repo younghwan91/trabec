@@ -1,0 +1,280 @@
+"""Modal spend: every root's `build/modal/spend.jsonl`, de-duplicated by `out_dir`, against the
+configured budget caps, next to the ledger's "Modal spend so far" header (the record).
+
+Each phase row carries the ledger header's own figure for it (`ledger_usd`, `ledger_cap_usd`;
+null when the header does not name the phase): the spend files of worktrees removed after merge
+are gone, so a phase's records can fall short of the ledger, or be empty. A part of the header's
+phase list that does not read as `name: x of y` is named in the ledger's `warnings`, never
+dropped in silence.
+
+`floor` is the spend so far by the rule the editor's budget (editor/budget.py) uses before its
+job estimates: the larger of the ledger header plus the editor's spend lines the ledger body
+does not name yet (`unrecorded`), and the de-duplicated spend files. The research page's
+headline shows it, so the page and the editor's 10 USD check cannot disagree.
+
+The runner appends one line per invocation; worktrees made from each other carry copies of the
+same lines, so a line counts once per `out_dir` (a billed, non-estimate line wins over an
+estimate of the same run; otherwise the first seen in root order). A line's phase is its own
+`phase` field, else the first `[[spend.phase_rule]]` whose `match` fits `<root id>/<out_dir>`,
+else null (counted as unassigned, never guessed). Totals are estimates when any line in them is.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from fnmatch import fnmatch
+from pathlib import Path
+
+from .config import PhaseRule
+from .files import Guard, Refused, Root
+from .state import mtime_iso
+
+NUM = r"\d+(?:\.\d+)?"
+# "Modal spend so far: 4.40 USD of 10.00 (P0: 3.24 of ~3.30; P1: 1.13 of 5.00; ...)": a cap may
+# be approximate ("~3.30": the number counts); the parenthesis names any phases, in any order.
+# A phase part may carry a remark after its cap, in parentheses ("P0: 3.2 of ~3.3 (raised)").
+LEDGER_HEADER = re.compile(
+    rf"Modal spend so far:\s*(?P<usd>{NUM})\s*USD\s+of\s+~?(?P<cap>{NUM})(?P<open>\s*\()?"
+)
+LEDGER_PHASE = re.compile(
+    rf"\s*(?P<name>[A-Za-z][\w-]*):\s*(?P<usd>{NUM})\s+of\s+~?(?P<cap>{NUM})(?![\d.])"
+)
+EDITOR_PREFIX = "editor-"
+
+
+def recorded(out_dir: str, ledger_body: str) -> bool:
+    """Whether the ledger names this run: `out_dir` as a whole token (bare, in backticks or a
+    table cell, or a path component), never as a prefix or part of a longer name."""
+    token = rf"(?<![\w.-]){re.escape(out_dir)}(?![\w-]|\.\w)"  # a sentence's final "." is fine
+    return re.search(token, ledger_body) is not None
+
+
+def _phase_parts(text: str) -> tuple[list[str], bool]:
+    """The `;`-separated parts of the parenthesis that starts `text`, nested parentheses kept
+    inside their part; and whether the parenthesis closes."""
+    parts, depth, cur = [], 1, []
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                parts.append("".join(cur))
+                return parts, True
+        elif ch == ";" and depth == 1:
+            parts.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    return [], False
+
+
+def _phases(text: str, out: dict) -> None:
+    parts, closed = _phase_parts(text)
+    if not closed:
+        out["warnings"].append("phase list: unclosed '(' after the total; no phase read")
+        return
+    for part in parts:
+        m = LEDGER_PHASE.match(part)
+        if not m:
+            out["warnings"].append(f"phase list: part not read: {part.strip()!r}")
+        elif m["name"] in out["phases"]:
+            out["warnings"].append(f"phase list: {m['name']} named twice; the first counts")
+        else:
+            out["phases"][m["name"]] = {"usd": float(m["usd"]), "cap_usd": float(m["cap"])}
+
+
+def _line(raw: str) -> dict:
+    doc = json.loads(raw)
+    if not isinstance(doc, dict):
+        raise ValueError("not an object")
+    usd = doc.get("usd")
+    if isinstance(usd, bool) or not isinstance(usd, int | float) or not math.isfinite(usd):
+        raise ValueError(f"bad usd {usd!r}")
+    if usd < 0:
+        raise ValueError(f"negative usd {usd!r}")
+    return doc
+
+
+def _phase(doc: dict, root_id: str, rules: list[PhaseRule]) -> tuple[str | None, str | None]:
+    if isinstance(doc.get("phase"), str):
+        return doc["phase"], "line"
+    key = f"{root_id}/{doc.get('out_dir', '')}"
+    for r in rules:
+        if fnmatch(key, r.match):
+            return r.phase, f"rule {r.match}"
+    return None, None
+
+
+def ledger_header(candidates: list[Path], guard: Guard) -> dict:
+    """The header of the newest (by mtime) candidate ledger.
+
+    {usd, cap_usd, phases: {name: {usd, cap_usd}}, p0_usd, p0_cap_usd (phases["P0"], kept for
+    older readers), source, file_mtime, error, warnings}; numbers null (phases empty) when not
+    found. `error` means no total; `warnings` name phase parts that could not be read.
+    """
+    out = {"usd": None, "cap_usd": None, "phases": {}, "p0_usd": None, "p0_cap_usd": None,
+           "source": None, "file_mtime": None, "error": None, "warnings": []}  # fmt: skip
+    stamped = []
+    for p in candidates:  # a ledger may vanish between the glob and the stat
+        try:
+            stamped.append((p.stat().st_mtime, str(p), p))
+        except OSError:
+            continue
+    if not stamped:
+        out["error"] = "no ledger file found"
+        return out
+    path = max(stamped)[2]
+    try:
+        out.update(source=str(path), file_mtime=mtime_iso(path))
+        head = guard.read_text(path)[:4000]
+    except (OSError, Refused) as err:
+        out["error"] = f"ledger unreadable: {err}"
+        return out
+    flat = " ".join(head.split())
+    m = LEDGER_HEADER.search(flat)
+    if not m:
+        out["error"] = "no 'Modal spend so far' line in the ledger header"
+        return out
+    out.update(usd=float(m.group("usd")), cap_usd=float(m.group("cap")))
+    if m.group("open"):
+        _phases(flat[m.end() :], out)
+    p0 = out["phases"].get("P0", {})
+    out.update(p0_usd=p0.get("usd"), p0_cap_usd=p0.get("cap_usd"))
+    return out
+
+
+def floor(ledger_usd: float | None, unrecorded: list[dict], files_usd: float | None) -> dict:
+    """{usd, from: "ledger" | "records" | None, ledger_usd}: the larger of the ledger header plus
+    the unrecorded editor lines, and the spend files (module docstring). editor/budget.py adds
+    its job estimates to `usd`."""
+    side = ledger_usd + sum(u["usd"] for u in unrecorded) if ledger_usd is not None else None
+    if side is None and files_usd is None:
+        return {"usd": None, "from": None, "ledger_usd": None}
+    if files_usd is None or (side is not None and side >= files_usd):
+        return {"usd": side, "from": "ledger", "ledger_usd": side}
+    return {"usd": files_usd, "from": "records", "ledger_usd": side}
+
+
+def unrecorded_editor(
+    entries: list[dict], ledger: dict, guard: Guard
+) -> tuple[list[dict], str | None]:
+    """The editor's spend lines (`out_dir` starting `editor-`) the ledger body does not name yet,
+    and an error when the body could not be read (then the list is empty)."""
+    editor = [e for e in entries if e["out_dir"].startswith(EDITOR_PREFIX)]
+    if not editor or not ledger["source"]:
+        return [], None
+    try:
+        body = guard.read_text(Path(ledger["source"]))
+    except (OSError, Refused) as err:
+        return [], f"ledger unreadable: {err}"
+    return [{"out_dir": e["out_dir"], "usd": e["usd"]}
+            for e in editor if not recorded(e["out_dir"], body)], None  # fmt: skip
+
+
+def collect_spend(
+    roots: list[Root],
+    guard: Guard,
+    total_cap: float | None,
+    phase_caps: dict[str, float],
+    rules: list[PhaseRule],
+    ledgers: list[Path] | None = None,
+) -> dict:
+    entries: dict[str, dict] = {}
+    order: list[str] = []
+    errors: list[str] = []
+    duplicates = 0
+    for root in roots:
+        path = root.path / "build" / "modal" / "spend.jsonl"
+        if not path.is_file():
+            continue
+        try:
+            lines = guard.read_text(path, within=root.path).splitlines()
+        except (OSError, Refused) as err:
+            errors.append(f"{root.id}/build/modal/spend.jsonl: {err}")
+            continue
+        for k, raw in enumerate(lines):
+            if not raw.strip():
+                continue
+            where = f"{root.id}/build/modal/spend.jsonl line {k + 1}"
+            try:
+                doc = _line(raw)
+            except ValueError as err:
+                errors.append(f"{where}: {err}")
+                continue
+            out_dir = str(doc.get("out_dir") or f"(no out_dir) {where}")
+            estimate = doc.get("estimate", True) is not False
+            phase, phase_from = _phase(doc, root.id, rules)
+            row = {
+                "out_dir": out_dir,
+                "root": root.id,
+                "date": doc.get("date"),
+                "gpu": doc.get("gpu"),
+                "cpu": doc.get("cpu"),
+                "cases": doc.get("cases"),
+                "usd": float(doc["usd"]),
+                "estimate": estimate,
+                "complete": doc.get("complete"),
+                "phase": phase,
+                "phase_from": phase_from,
+            }
+            if out_dir in entries:
+                duplicates += 1
+                first = entries[out_dir]
+                if first["estimate"] and not estimate:  # a billed figure replaces an estimate
+                    if row["phase"] is None:  # the run's phase does not depend on the copy
+                        row.update(phase=first["phase"], phase_from=first["phase_from"])
+                    entries[out_dir] = row
+                continue
+            entries[out_dir] = row
+            order.append(out_dir)
+
+    rows = [entries[o] for o in order]
+    rows.sort(key=lambda r: str(r["date"] or ""), reverse=True)
+    spent = sum(r["usd"] for r in rows)
+    ledger = ledger_header(ledgers or [], guard)
+    phases = []
+    names = list(phase_caps) + sorted({r["phase"] for r in rows if r["phase"]} - set(phase_caps))
+    names += [n for n in ledger["phases"] if n not in names]
+    for name in names:
+        mine = [r for r in rows if r["phase"] == name]
+        used = sum(r["usd"] for r in mine)
+        cap = phase_caps.get(name)
+        phases.append({
+            "phase": name,
+            "spent_usd": used,
+            "cap_usd": cap,
+            "remaining_usd": cap - used if cap is not None else None,
+            "estimate": any(r["estimate"] for r in mine),
+            "runs": len(mine),
+            "ledger_usd": ledger["phases"].get(name, {}).get("usd"),
+            "ledger_cap_usd": ledger["phases"].get(name, {}).get("cap_usd"),
+        })  # fmt: skip
+    unassigned = [r for r in rows if r["phase"] is None]
+    unrecorded, unrecorded_error = unrecorded_editor(rows, ledger, guard)
+    return {
+        "floor": {
+            **floor(ledger["usd"], unrecorded, spent if rows else None),
+            "unrecorded": unrecorded,
+            "error": unrecorded_error,
+        },  # fmt: skip
+        "total": {
+            "spent_usd": spent if rows else None,
+            "cap_usd": total_cap,
+            "remaining_usd": total_cap - spent if total_cap is not None and rows else None,
+            "estimate": any(r["estimate"] for r in rows),
+            "runs": len(rows),
+            "duplicates_dropped": duplicates,
+        },
+        "phases": phases,
+        "unassigned": {
+            "spent_usd": sum(r["usd"] for r in unassigned),
+            "estimate": any(r["estimate"] for r in unassigned),
+            "runs": len(unassigned),
+        },
+        "ledger": ledger,
+        "entries": rows,
+        "errors": errors,
+    }

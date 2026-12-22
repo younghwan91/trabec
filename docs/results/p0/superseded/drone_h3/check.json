@@ -1,0 +1,18 @@
+{
+ "ok": false,
+ "components": 10,
+ "watertight": false,
+ "enclosed_voids": 0,
+ "detached_anchors": [
+  "pad_3",
+  "foot_3",
+  "post_3",
+  "bumper_3"
+ ],
+ "refused": {
+  "refused": true,
+  "by": "evaluate_binary",
+  "reason": "evaluate_binary: design is not connected: loads and supports lie in 2 different components",
+  "design": "design"
+ }
+}

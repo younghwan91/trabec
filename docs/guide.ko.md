@@ -1,0 +1,97 @@
+# trabec 사용 안내
+
+처음이라면 [README](../README.ko.md) 부터.
+
+<!-- toc -->
+- [설치와 테스트](#설치와-테스트)
+- [명령줄](#명령줄)
+- [내 문제 넣기](#내-문제-넣기)
+- [Modal 에서 돌리기](#modal-에서-돌리기)
+- [영상 만들기](#영상-만들기)
+- [에이전트 쓰기](#에이전트-쓰기)
+<!-- /toc -->
+
+## 설치와 테스트
+
+[uv](https://docs.astral.sh/uv/) 로 Python 3.12 환경을 만들고 빠른 테스트를 돌립니다. 테스트는
+스레드 1개로 고정되며, `TRABEC_THREADS=<n>` 으로 바꿀 수 있습니다.
+
+```bash
+uv sync --extra dashboard --extra cloud --extra agent --group viz
+uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not fem and not gpu and not slow"
+```
+
+## 명령줄
+
+문제 파일(`problems/*.yaml`)을 하나 주면 설계 한 번, Q4 판정, 이득의 상한을 계산합니다. 결과는
+`--out` 폴더에 JSON 과 그림으로 남습니다.
+
+```bash
+uv run trabec p0 run problems/cantilever.yaml --out build/run      # 설계 한 번: design.stl, design.png, check.json, final.json
+uv run trabec export build/run                                     # 3D 프린트용 매끄러운 STL(--format 3mf 도 가능): design_smooth.stl, design_smooth.stl.print.json
+uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # 불확실성을 넣은 설계가 다르고 더 나은가: q4.json
+uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 시간과 이득의 상한: profile.json
+```
+
+`--h`(격자 크기, mm), `--device`, `--precond`, `--threads`, `--max-iter` 로 실행 조건을 바꿉니다.
+모든 시간 기록에는 실행 환경(스레드 수, torch 버전, 장치)이 함께 저장됩니다.
+
+한 번에 끝나지 않는 긴 `run` 은 `--max-seconds` 로 끊고 `--resume` 으로 이어 갑니다. `session.pt` 에
+최적화 상태가 남아 있어, 같은 인자로 다시 부르면 끊긴 반복부터 이어서 돌립니다. 코드나 조건이 다르면
+이어 가지 않고 거부합니다. 단 `--max-iter` 는 반복 상한일 뿐이라, 저장된 반복 수 이상으로 바꿔 이어 갈 수
+있고 바뀐 기록은 options 의 `max_iter_changes` 에 남습니다. Modal 에서는 앞 호출의 결과 폴더를 `TRABEC_MODAL_UPLOAD` 로 올리고
+`--resume <그 폴더>` 로 이어 갑니다.
+
+## 내 문제 넣기
+
+문제는 3D 복셀 격자이고, 드론 프레임은 예제 가운데 하나일 뿐입니다. 새 문제는 세 가지로 이루어집니다.
+
+1. `src/trabec/examples/` 의 모듈: 설계 영역, 고정면, 하중 조건, 그 문제에만 필요한 벌점과 기준 설계
+2. `src/trabec/examples/__init__.py` 의 `EXAMPLES` 항목
+3. `problems/` 의 yaml: 격자 크기, 부피 분율, 방향 불확실성 σ, `k`, 재료값, 문제별 `params`
+
+가장 작은 예제인 외팔보(`src/trabec/examples/cantilever.py`, `problems/cantilever.yaml`)를 복사해 시작합니다.
+예제 밖의 모듈은 일반 코드로 남습니다. 예제를 import 하거나 예제의 부품 이름을 쓰지 않으며(`cli` 와
+`cloud/` 는 레지스트리 API 만 씀), `tests/test_boundaries.py` 가 이를 확인합니다.
+
+## Modal 에서 돌리기
+
+오래 걸리는 CPU 작업(몇 분 넘는 최적화, 느린 테스트, 벤치마크)은 `cloud/modal_p0.py` 로 Modal 에서 돌립니다.
+`modal` 은 `cloud` 선택 의존성에 있습니다.
+
+```bash
+modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
+    --gpu none --spent-usd <ledger total>
+modal run cloud/modal_p0.py --entry "-m pytest" --common "-m slow -rfE" --gpu none --cpu 8 \
+    --timeout 540 --spent-usd <ledger total>
+```
+
+`--spent-usd` 에는 [진행 기록](ledger.md)의 누적 지출을 넣습니다. 실행기는 모든 경우가 시간 제한까지 돌았을 때의
+최악 비용을 먼저 계산해서 `--max-usd` 나 누적 예산(`--budget-usd`)을 넘으면 시작하지 않습니다. 결과는
+`build/modal/<tag>-<UTC 시각>/` 에 경우별 JSON 과 출력 파일로 돌아옵니다. 자세한 규칙은 `cloud/modal_p0.py` 머리말에 있습니다.
+
+## 영상 만들기
+
+`trabec.viz.record.RunRecorder` 를 최적화 콜백으로 붙이면 단계별 밀도와 이벤트(조건 변경, 평가기 교체, FEM 확인)가
+`.npz` 로 남고 `trabec.viz.video.render_video` 가 이를 MP4 나 WebM 으로 만듭니다. 인코더는 라이선스 문제가 없는
+libopenh264, libvpx-vp9 만 스스로 고르며 둘 다 없으면 PNG 프레임을 씁니다.
+
+```bash
+uv run --group viz python tools/demo_video.py   # 합성 기록으로 만든 5초 영상: build/video/demo.mp4
+```
+
+합성 기록에는 모든 프레임에 SYNTHETIC 표시가 붙고, 대리모델만 거친 형상에는 UNVERIFIED 표시가 붙습니다.
+FEM 확인 증거가 있는 이벤트만 검증된 것으로 보여 줍니다.
+
+## 에이전트 쓰기
+
+```bash
+uv run trabec draft "벽에 다는 선반, 5 kg" --out build/shelf.yaml           # 말로 장면 초안 만들기
+uv run trabec edit problems/scenes/wall_bracket.yaml "하중을 두 배로" --out build/heavier.yaml
+uv run trabec scene confirm build/heavier.yaml --by <이름> --yes            # 사람이 조건을 읽고 확인
+uv run trabec p0 run build/heavier.yaml --out build/heavier
+```
+
+- `ANTHROPIC_API_KEY` 가 있으면 Claude API(`uv sync --extra agent`)를, 없으면 Claude Code 명령줄을 씁니다. `TRABEC_AGENT_RUNNER=api|claude-code` 와 `TRABEC_AGENT_MODEL` 로 고릅니다.
+- `scene confirm` 은 조건을 모두 보여 준 뒤, 직접 터미널에서 다이제스트 앞 8자리를 입력해야 확인을 기록합니다. 조건이 바뀌면 다시 확인해야 합니다.
+- 기존 부품을 고치는 데는 쓸 만하지만, 말만으로 만든 새 부품은 고정 방식이나 나사 공간을 빠뜨릴 때가 있습니다. 그림과 조건을 꼭 읽으세요.

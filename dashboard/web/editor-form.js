@@ -1,0 +1,371 @@
+// The problem editor's pure functions: directions, grid sizes, the worst-case cost and the stop
+// line, and where an error goes in the form. Twins of the server's numbers, so the screen shows
+// what the server will write and refuse: dashboard/editor/form.py (force_from_angles,
+// angles_from_force, grid_cells, H_CHOICES), cost.py (worst_case_usd, timeout_for_cap) and
+// budget.py (Budget.refusal, TOTAL_STOP_USD), passkey.py (the enrolment code). Also what the
+// editor and the enrolment page (enroll.js) share: the request helper and the WebAuthn JSON.
+// tests/dashboard/test_editor_js.py runs this file under node and compares every function with
+// the Python. No DOM, no three.js.
+// Directions, z up: the azimuth is the angle in the x-y plane from +x towards +y, the elevation
+// the angle from the x-y plane towards +z.
+
+export const H_CHOICES = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];  // form.H_CHOICES
+// form.FACE_REGIONS: the grid's six faces as regions a load or support may pick
+export const FACE_REGIONS = ["face_-x", "face_+x", "face_-y", "face_+y", "face_-z", "face_+z"];
+export const PLANES = ["xy", "yz", "xz"];  // form.PLANES
+export const MAX_ITER = 300;  // form.MAX_ITER
+export const VF_RANGE = [0.05, 0.6];  // form.VF_RANGE: the volume fraction the server accepts
+export const MAX_SIGMA_DEG = 60.0;  // form.MAX_SIGMA_DEG
+export const TOTAL_STOP = 10.0;  // budget.TOTAL_STOP_USD: the project's Modal stop line
+export const DEBOUNCE_MS = 600;  // a form change waits this long before it is written
+
+// Python's round(x, d): the decimal nearest to x's exact value (no tie can occur for a double at
+// 9 or 3 decimals), read back as the nearest double; -0 becomes 0 (Python's `+ 0.0`).
+function round(x, d) {
+  const r = Number(x.toFixed(d));
+  return r === 0 ? 0 : r;
+}
+const DEG = Math.PI / 180, RAD = 180 / Math.PI;  // math.radians / math.degrees factors
+
+// form.force_from_angles: [x, y, z] rounded to 9 decimals, a component below 1e-9 |F| set to 0,
+// so an axis direction is exactly that axis.
+export function forceFromAngles(magnitude, azimuthDeg, elevationDeg) {
+  const a = azimuthDeg * DEG, e = elevationDeg * DEG;
+  const raw = [magnitude * Math.cos(e) * Math.cos(a), magnitude * Math.cos(e) * Math.sin(a), magnitude * Math.sin(e)];
+  const tiny = 1e-9 * Math.abs(magnitude);
+  return raw.map(c => Math.abs(c) < tiny ? 0 : round(c, 9));
+}
+
+// form.angles_from_force: [magnitude, azimuth, elevation], angles to 0.001 deg, the azimuth in
+// (-180, 180] and 0 when the force is vertical.
+export function anglesFromForce(v) {
+  const [x, y, z] = v.map(Number);
+  const m = Math.sqrt(x * x + y * y + z * z);
+  if (m === 0) throw new Error("a zero force has no direction");
+  const el = round(Math.atan2(z, Math.hypot(x, y)) * RAD, 3);
+  let az = round(Math.atan2(y, x) * RAD, 3);
+  if (Math.abs(el) === 90) az = 0;
+  if (az === -180) az = 180;
+  return [round(m, 9), az, el];
+}
+
+// Python's round(x) for a float: half to even.
+function roundHalfEven(x) {
+  const f = Math.floor(x), d = x - f;
+  if (d > 0.5) return f + 1;
+  if (d < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+
+// form.grid_cells: cells of the grid over [[x0, y0, z0], [x1, y1, z1]] at h, as the engine
+// counts them (max(1, round(extent / h)) per axis).
+export function cellCount(boundsMm, h) {
+  const [lo, hi] = boundsMm;
+  let n = 1;
+  for (let i = 0; i < 3; i++) n *= Math.max(1, roundHalfEven((Number(hi[i]) - Number(lo[i])) / h));
+  return n;
+}
+
+// The h choices whose grid stays within maxCells (the server refuses any other).
+export function hOptions(boundsMm, maxCells) {
+  return H_CHOICES.filter(h => cellCount(boundsMm, h) <= maxCells);
+}
+
+// ---- cost: cost.py, itself a twin of cloud/modal_p0.py --------------------------------------
+const CPU_USD_PER_CORE_H = 0.0473, MEMORY_USD_PER_GIB_H = 0.008, EGRESS_USD_PER_GIB = 0.04;
+const MAX_OUT_BYTES = 200 * 10 ** 6, SCALEDOWN_S = 2, BOOT_ALLOWANCE_S = 15.0, IMAGE_BUILD_ALLOWANCE_USD = 0.01;
+const CORES = 8.0, MEMORY_GIB = 16.0, MAX_TIMEOUT_S = 540, MIN_TIMEOUT_S = 120;
+const RATE_USD_PER_S = (CORES * CPU_USD_PER_CORE_H + MEMORY_GIB * MEMORY_USD_PER_GIB_H) / 3600;
+
+export function worstCaseUsd(timeoutS) {
+  const perCase = (timeoutS + SCALEDOWN_S + BOOT_ALLOWANCE_S) * RATE_USD_PER_S;
+  const egress = MAX_OUT_BYTES / 2 ** 30 * EGRESS_USD_PER_GIB;
+  return perCase + egress + IMAGE_BUILD_ALLOWANCE_USD;
+}
+export const MIN_CAP_USD = Math.ceil(worstCaseUsd(MIN_TIMEOUT_S) * 1000) / 1000;
+export const TOO_SMALL = `비용 상한이 너무 작습니다(최소 ${MIN_CAP_USD.toFixed(3)} USD)`;
+
+// cost.timeout_for_cap: the largest whole T <= 540 s whose worst case stays within the cap;
+// throws TOO_SMALL when that T is below 120 s.
+export function timeoutForCap(maxUsd) {
+  if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0)
+    throw new Error(`비용 상한은 0보다 큰 유한한 수여야 합니다: ${maxUsd}`);
+  if (worstCaseUsd(MAX_TIMEOUT_S) <= maxUsd) return MAX_TIMEOUT_S;
+  let t = Math.floor((maxUsd - worstCaseUsd(0)) / RATE_USD_PER_S);
+  t = Math.max(Math.min(t, MAX_TIMEOUT_S), MIN_TIMEOUT_S - 1);
+  while (t >= MIN_TIMEOUT_S && worstCaseUsd(t) > maxUsd) t -= 1;
+  while (t + 1 <= MAX_TIMEOUT_S && worstCaseUsd(t + 1) <= maxUsd) t += 1;
+  if (t < MIN_TIMEOUT_S) throw new Error(TOO_SMALL);
+  return t;
+}
+
+const finite = v => typeof v === "number" && Number.isFinite(v);
+
+// Budget.refusal over a `GET budget` snapshot: why a job of worst case `worst` and cap `maxUsd`
+// may not run now (the server's words), or null.
+export function stopReason(s, worst, maxUsd) {
+  if (!(finite(worst) && worst >= 0 && finite(maxUsd) && maxUsd > 0))
+    return `비용 값이 올바르지 않습니다 (최대 ${worst}, 상한 ${maxUsd} USD)`;
+  if (!s || !s.ok) return `예산을 확인할 수 없어 실행하지 않습니다: ${(s && s.errors && s.errors[0]) || "예산을 받지 못했습니다"}`;
+  if (worst > maxUsd) return `최대 비용 ${worst.toFixed(4)} USD가 비용 상한 ${maxUsd.toFixed(4)} USD를 넘습니다`;
+  if (s.floor_usd + s.reserved_usd + worst > TOTAL_STOP)
+    return `총 정지선 ${TOTAL_STOP.toFixed(2)} USD를 넘습니다: 지출 ${s.floor_usd.toFixed(4)} + ` +
+      `예약 ${s.reserved_usd.toFixed(4)} + 최대 ${worst.toFixed(4)} USD`;
+  if (s.editor_used_usd + s.editor_reserved_usd + worst > s.editor_cap_usd)
+    return `편집기 상한 ${s.editor_cap_usd.toFixed(2)} USD를 넘습니다: 사용 ` +
+      `${s.editor_used_usd.toFixed(4)} + 예약 ${s.editor_reserved_usd.toFixed(4)} + 최대 ${worst.toFixed(4)} USD`;
+  return null;
+}
+
+// "최대 비용 0.050 USD · 남은 예산 0.450 USD": the job's worst case at its cap and the smaller of
+// what the editor cap and the 10 USD stop leave.
+export function costLine(maxUsd, s) {
+  let worst;
+  try { worst = worstCaseUsd(timeoutForCap(maxUsd)).toFixed(3) + " USD"; } catch (e) { worst = "— (" + e.message + ")"; }
+  const left = s && s.ok && finite(s.remaining_editor_usd) && finite(s.remaining_total_usd)
+    ? Math.min(s.remaining_editor_usd, s.remaining_total_usd).toFixed(3) + " USD" : "—";
+  const cap = s && finite(s.editor_cap_usd) ? ` (편집기 상한 ${s.editor_cap_usd.toFixed(2)} USD)` : "";
+  return `최대 비용 ${worst} · 남은 예산 ${left}${cap}`;
+}
+
+// ---- where an error goes ----------------------------------------------------------------------
+// A refusal's `field` (the form's or the engine's field name) to the id of the form field it is
+// shown beside; "f-general" (the form's top line) when the form has no such field.
+const FIXED = {
+  physics: "f-physics", loads: "f-loads", delta_T_K: "f-delta", supports: "f-supports",
+  temperature_K: "f-temp", roles: "f-roles", sigma_deg: "f-sigma", cases: "f-loads",
+  constraint: "f-constraint", "constraint.volume_fraction": "f-vf", "overrides.volume_fraction": "f-vf",
+  "constraint.mass_g": "f-mass", h_mm: "f-h", max_iter: "f-iter", max_usd: "f-usd", base_rev: "f-rev",
+  template: "f-template",
+};
+const LOAD_PART = { region: "region", force: "mag", force_N: "mag", "force.magnitude_N": "mag",
+  "force.azimuth_deg": "az", "force.elevation_deg": "el", power_W: "power", plane: "plane" };
+const SUPPORT_PART = { region: "region", fix: "fix", cooled: "cooled", temperature_K: "cooled" };
+const ROLE_LISTS = new Set(["design", "keep_solid", "keep_out"]);
+
+export function fieldErrorTarget(field) {
+  if (typeof field !== "string" || !field) return "f-general";
+  if (Object.hasOwn(FIXED, field)) return FIXED[field];
+  if (/^physics\[\d+\]$/.test(field)) return "f-physics";
+  let m = /^loads\.([^.]+)(?:\.(.+))?$/.exec(field);
+  if (m) return m[2] && LOAD_PART[m[2]] ? `f-load-${m[1]}-${LOAD_PART[m[2]]}` : `f-load-${m[1]}`;
+  m = /^supports\[(\d+)\](?:\.(.+))?$/.exec(field);
+  if (m) return m[2] && SUPPORT_PART[m[2]] ? `f-sup-${m[1]}-${SUPPORT_PART[m[2]]}` : `f-sup-${m[1]}`;
+  m = /^(?:roles|regions)\.([^.[\]]+)$/.exec(field);
+  if (m) return ROLE_LISTS.has(m[1]) ? "f-roles" : `f-role-${m[1]}`;
+  if (/^roles[.[]/.test(field)) return "f-roles";
+  if (/^cases\..*\.sigma_deg$/.test(field)) return "f-sigma";
+  if (/^cases[.[]/.test(field)) return "f-loads";
+  if (/^constraint\./.test(field)) return "f-constraint";
+  return "f-general";
+}
+
+// fn called once, `ms` after the last call, with that call's arguments; .cancel() drops a
+// pending call.
+export function debounce(fn, ms = 600) {
+  let timer = null;
+  const d = (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; fn(...args); }, ms);
+  };
+  d.cancel = () => { clearTimeout(timer); timer = null; };
+  d.pending = () => timer !== null;
+  return d;
+}
+
+// ---- read-only conditions ----------------------------------------------------------------------
+// The preview's load kinds (cli.LOAD_KIND_NAMES) in Korean.
+export const LOAD_KIND_KO = { force: "힘", power: "열원", uniform: "균일 온도 차", moment: "짝힘" };
+export const loadKindName = kind => Object.hasOwn(LOAD_KIND_KO, kind) ? LOAD_KIND_KO[kind] : String(kind);
+
+// One load of the preview's summary line, "tip 25": its name and nodes; a couple, which has no
+// row in the form, also says what it is ("twist 짝힘 81").
+export function previewLoadText(name, load) {
+  return load && load.kind === "moment" ? `${name} ${LOAD_KIND_KO.moment} ${load.nodes}` : `${name} ${load.nodes}`;
+}
+
+// The draft's `locked` list (form.locked_conditions: a couple, a support that fixes some of its
+// region's nodes, a free body) as a form section of text only, built with editor.js's `h`; null
+// when the start has none. Nothing here is an input: the server carries these into every
+// revision unchanged.
+export function lockedSection(h, locked) {
+  if (!Array.isArray(locked) || !locked.length) return null;
+  return h("fieldset", { class: "sec", id: "f-locked" }, h("legend", null, "읽기 전용 조건"),
+    h("p", { class: "muted note" }, "폼으로 바꿀 수 없는 출발점의 조건입니다. 판마다 그대로 옮겨 씁니다."),
+    h("ul", { class: "locked" }, locked.map(x => h("li", { "data-field": String(x.field) }, String(x.text)))));
+}
+
+// The name of a load the form adds: the first free `load<i>`, never one the draft's or the start's
+// loads use, nor a couple's (a read-only `loads.<name>`, which has no form row).
+export function newLoadName(formLoads, startLoads, locked) {
+  const couples = (Array.isArray(locked) ? locked : [])
+    .map(x => /^loads\.(.+)$/.exec(String(x && x.field))).filter(Boolean).map(m => m[1]);
+  const taken = new Set([...Object.keys(formLoads || {}), ...Object.keys(startLoads || {}), ...couples]);
+  let i = 1;
+  while (taken.has(`load${i}`)) i++;
+  return `load${i}`;
+}
+
+// ---- the confirm window ------------------------------------------------------------------------
+// The typing box opens once the window was read to its end (a 2 px slack for fractional zoom).
+export function confirmUnlocked(scrollTop, clientHeight, scrollHeight) {
+  return scrollTop + clientHeight >= scrollHeight - 2;
+}
+
+// The digits typed by hand: exactly the 8 hex digits after "sha256:" of the digest, case ignored
+// (the server's check, confirm.py: typed.lower() == digest[7:15]).
+export function typedOk(typed, digest) {
+  return typeof typed === "string" && /^[0-9a-f]{8}$/i.test(typed)
+    && typeof digest === "string" && /^sha256:[0-9a-f]{8}/.test(digest)
+    && typed.toLowerCase() === digest.slice(7, 15);
+}
+
+// base64url without padding, the WebAuthn JSON encoding of every buffer.
+export function b64url(buf) {
+  const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+export function fromB64url(text) {
+  const s = atob(String(text).replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+}
+
+// The server's `publicKey` request options (JSON) as navigator.credentials.get wants them: the
+// challenge and every allowed credential id as buffers, everything else as sent.
+export function requestOptions(pk) {
+  return {
+    ...pk,
+    challenge: fromB64url(pk.challenge),
+    allowCredentials: (pk.allowCredentials || []).map(c => ({ ...c, id: fromB64url(c.id) })),
+  };
+}
+
+// The server's `publicKey` creation options (JSON) as navigator.credentials.create wants them:
+// the challenge, the user id and every excluded credential id as buffers.
+export function creationOptions(pk) {
+  return {
+    ...pk,
+    challenge: fromB64url(pk.challenge),
+    user: { ...pk.user, id: fromB64url(pk.user.id) },
+    excludeCredentials: (pk.excludeCredentials || []).map(c => ({ ...c, id: fromB64url(c.id) })),
+  };
+}
+
+// A PublicKeyCredential as JSON: the browser's own toJSON() when it has one, else the same shape
+// by hand (every buffer base64url), which the server's `webauthn` parses. An assertion (get())
+// carries authenticatorData, signature and userHandle; a registration (create()) its
+// attestationObject and transports.
+export function credentialToJSON(cred) {
+  if (cred && typeof cred.toJSON === "function") return cred.toJSON();
+  const r = cred.response, buf = v => v == null ? null : b64url(v);
+  const response = r.attestationObject
+    ? { clientDataJSON: buf(r.clientDataJSON), attestationObject: buf(r.attestationObject),
+        transports: typeof r.getTransports === "function" ? r.getTransports() : [] }
+    : { clientDataJSON: buf(r.clientDataJSON), authenticatorData: buf(r.authenticatorData),
+        signature: buf(r.signature), userHandle: buf(r.userHandle) };
+  const out = {
+    id: cred.id, rawId: b64url(cred.rawId), type: cred.type, response,
+    clientExtensionResults: typeof cred.getClientExtensionResults === "function" ? cred.getClientExtensionResults() : {},
+  };
+  if (cred.authenticatorAttachment) out.authenticatorAttachment = cred.authenticatorAttachment;
+  return out;
+}
+
+// ---- enrolment ---------------------------------------------------------------------------------
+// When a device was enrolled, in the reader's local time ("—" when the server's time is not one).
+export const localTime = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString("ko-KR") : "—"; };
+// The band the editor and the enrolment page show for BANNER_DAYS after a new enrolment.
+export function newDeviceBand(devices, banner) {
+  if (!banner || !Array.isArray(devices) || !devices.length) return null;
+  const last = devices.reduce((a, d) => Date.parse(d.created_at) > Date.parse(a.created_at) ? d : a);
+  return `새 패스키(${last.name})가 ${localTime(last.created_at)}에 등록되었습니다(7일 동안 알립니다). 직접 등록한 기기가 아니면 실행하지 말고 등록 파일을 확인하세요.`;
+}
+export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // passkey.CODE_ALPHABET
+// The code `python -m dashboard enroll` printed, read as the server reads it (passkey._normal:
+// case, dashes and spaces ignored) and shown as XXXX-XXXX; null when it cannot be one.
+export function enrollCode(text) {
+  const s = String(text == null ? "" : text).trim().toUpperCase().replace(/[-\s]/g, "");
+  if (s.length !== 8 || [...s].some(c => !CODE_ALPHABET.includes(c))) return null;
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+// ---- requests ----------------------------------------------------------------------------------
+// Never rejects: a request that does not reach the dashboard (a restart, the tailnet dropping)
+// answers {status: 0, offline: true}, which every caller shows as an error.
+export const OFFLINE = "대시보드에 닿지 못했습니다. 잠시 뒤 다시 시도합니다.";
+export async function request(url, init) {
+  let r;
+  try { r = await fetch(url, { cache: "no-store", ...init }); }
+  catch (e) { return { status: 0, ok: false, body: null, offline: true }; }
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* not JSON */ }
+  return { status: r.status, ok: r.ok, body };
+}
+export const getJson = url => request(url);
+export const postJson = (url, data) => request(url, { method: "POST", credentials: "same-origin",
+  headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+// What the reader sees of a failed request: the server's Korean `error`, else the status.
+export const refusal = res => res.offline ? OFFLINE
+  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `요청이 실패했습니다 (HTTP ${res.status}).`;
+
+// ---- the job list ------------------------------------------------------------------------------
+export const ACTIVE_JOB = new Set(["submitting", "running"]);
+
+// "1분 12초": whole seconds, minutes and hours.
+export function elapsedText(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (s < 60) return `${s}초`;
+  if (s < 3600) return `${Math.floor(s / 60)}분 ${s % 60}초`;
+  return `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
+}
+
+const usdText = v => `${Number(v).toFixed(3)} USD`;
+
+// The status of a job row (GET jobs): {active, parts}. `word(label)` is media.js's word for a
+// label, so this module holds no verdict word; `curve` is the run's /api/live/steps answer (or
+// null), `nowMs` the clock. An active job: its state text (the server's, "진행 중 — 결과 아님"
+// while running), step, J/J0, elapsed time and reserved money. A done job: its label ("unknown" when
+// it has none), then its spend. Any other end (refused, failed, stopped, ...; `refused` ran to its
+// end but its 0/1 design was refused, "완료 — 0/1 형상 거부 (결과 아님)"): its state text first, so
+// no ended job but a done one opens with a label word, then the label (except a
+// checkpoint-only folder's "running", which an ended job's state text already contradicts, and
+// "unknown", which adds nothing to a state text that says 결과 아님), the spend (an estimate, or
+// the runner's incomplete line after a stop, says so); its reason, the server's (a failed job's
+// names the exception its log ends with), comes as `why`, shown as text under the row.
+export function jobStatus(job, word, curve, nowMs) {
+  const parts = [], active = ACTIVE_JOB.has(job.state);
+  const spend = () => {
+    if (!finite(job.usd)) return;
+    parts.push(usdText(job.usd) + (job.estimate ? " (추정: 최대 비용)" : job.complete === false && job.usd > 0 ? " (불완전 기록)" : ""));
+  };
+  if (active) {
+    parts.push(job.state_text || job.state);
+    if (curve && Number.isInteger(curve.last_step)) parts.push(`단계 ${curve.last_step}`);
+    const last = curve && curve.steps && curve.steps.length ? curve.steps[curve.steps.length - 1][1] : null;
+    if (finite(last) && finite(curve.j0) && curve.j0 !== 0) parts.push(`J/J0 ${(last / curve.j0).toFixed(3)}`);
+    const t0 = Date.parse(job.created_at);
+    if (Number.isFinite(t0)) parts.push(`경과 ${elapsedText((nowMs - t0) / 1000)}`);
+    if (finite(job.reserved_usd)) parts.push(`예약 ${usdText(job.reserved_usd)}`);
+  } else if (job.state === "done") {
+    parts.push(word(job.label && job.label !== "running" ? job.label : "unknown"));
+    spend();
+  } else {
+    parts.push(job.state_text || job.state);
+    if (job.label && job.label !== "running" && job.label !== "unknown") parts.push(word(job.label));
+    spend();
+    if (typeof job.reason === "string" && job.reason) return { active, parts, why: job.reason };
+  }
+  return { active, parts };
+}
+
+// A row's note after [중지] / [취소]: what the server answered (the job as it is now), never
+// what was asked, so a queued job that started meanwhile reads stopped, not cancelled.
+export function cancelNote(job) {
+  if (job.state === "cancelled") return "취소했습니다.";
+  if (job.stopping) return "중지를 요청했습니다(SIGINT, 30초 뒤 SIGTERM).";
+  return `지금 상태: ${job.state_text || job.state}`;
+}

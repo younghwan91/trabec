@@ -1,0 +1,149 @@
+{
+ "cases": {
+  "crash_0": {
+   "gain": 7.129831341762991,
+   "optimised": {
+    "mean": 473.54682254908266,
+    "std": 370.41250109518774
+   },
+   "reference": {
+    "mean": 3849.8557997518096,
+    "std": 2849.4944413115973
+   }
+  },
+  "crash_1": {
+   "gain": 7.137578103887343,
+   "optimised": {
+    "mean": 473.0954459395104,
+    "std": 367.831377556916
+   },
+   "reference": {
+    "mean": 3849.8511419261777,
+    "std": 2849.484132653395
+   }
+  },
+  "crash_2": {
+   "gain": 7.439546943817879,
+   "optimised": {
+    "mean": 460.3135298881303,
+    "std": 367.79234626567956
+   },
+   "reference": {
+    "mean": 3884.8376443653897,
+    "std": 2871.959757316895
+   }
+  },
+  "crash_3": {
+   "gain": 7.164546079635356,
+   "optimised": {
+    "mean": 475.81946092335625,
+    "std": 375.17614993333393
+   },
+   "reference": {
+    "mean": 3884.8499142959963,
+    "std": 2871.9636166763767
+   }
+  },
+  "hover": {
+   "gain": 6.84464432457462,
+   "optimised": {
+    "mean": 0.34243975565438883,
+    "std": 0.0
+   },
+   "reference": {
+    "mean": 2.686318085702921,
+    "std": 0.0
+   }
+  },
+  "landing": {
+   "gain": 6.091325046061671,
+   "optimised": {
+    "mean": 20.155588096236734,
+    "std": 0.11520438987852459
+   },
+   "reference": {
+    "mean": 142.92982668494602,
+    "std": 0.481937683949523
+   }
+  },
+  "pitch": {
+   "gain": 6.675088376935782,
+   "optimised": {
+    "mean": 7.8052770831218705,
+    "std": 0.0
+   },
+   "reference": {
+    "mean": 59.90619141943189,
+    "std": 0.0
+   }
+  },
+  "roll": {
+   "gain": 6.851682016339864,
+   "optimised": {
+    "mean": 7.673573010287859,
+    "std": 0.0
+   },
+   "reference": {
+    "mean": 60.250455205948136,
+    "std": 0.0
+   }
+  },
+  "yaw": {
+   "gain": 5.063840630310872,
+   "optimised": {
+    "mean": 0.45754773969699863,
+    "std": 0.0
+   },
+   "reference": {
+    "mean": 2.774496574281563,
+    "std": 0.0
+   }
+  }
+ },
+ "overall": {
+  "gain": 6.447059907139584,
+  "optimised": {
+   "mean": 0.25049915026225256,
+   "std": 0.06200079301569994
+  },
+  "reference": {
+   "mean": 1.8654821786905553,
+   "std": 0.47830752736132276
+  }
+ },
+ "volume_fraction": {
+  "optimised": 0.08176714669270198,
+  "reference": 0.08176714669270198
+ },
+ "mass_mismatch": 0.0,
+ "equal_mass": true,
+ "volume_fraction_before_removal": {
+  "optimised": 0.08176714669270198,
+  "reference": 0.08176714669270198
+ },
+ "floating_components_removed": {
+  "optimised": 0,
+  "reference": 0
+ },
+ "floating_cells_removed": {
+  "optimised": 0,
+  "reference": 0
+ },
+ "floating_removal": {
+  "optimised": "recorded",
+  "reference": "recorded"
+ },
+ "material_volume_mm3": {
+  "optimised": 111024.0,
+  "reference": 111024.0
+ },
+ "optimised_J_opt_vs_void_removed": {
+  "J_opt_last": 0.3823536673167568,
+  "f_opt_last": 0.07604663106344847,
+  "emin_ratio": 0.0001,
+  "J_void_removed": 0.3124999432779525
+ },
+ "credits": [
+  "Reference outline derived from JeNo 5.1 by nochamo and J\u00e9j\u00e9 FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)"
+ ]
+}

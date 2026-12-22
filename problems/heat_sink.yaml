@@ -1,0 +1,27 @@
+# Heat sink (steady heat conduction): a 40 x 40 x 20 mm box with a chip under a 2 mm spreader plate
+# in the middle of its floor, cooled by two cold bars along the top edges (T = 0). The hot spot's
+# position on the chip is uncertain (three scenarios). Fast enough for CI; every value is assumed.
+# Units mm, W, K, W / (mm K).
+problem: heat_sink
+physics: conduction
+h_mm: 2.0                   # 20 x 20 x 10 cells
+volume_fraction: 0.2        # assumed
+direction_sigma_deg: 0.0    # no direction-uncertain cases here
+k: 1.0                      # assumed
+material:
+  k0: 0.167    # assumed: typical handbook conductivity of aluminium 6061-T6, 167 W / (m K); the optimised shape does not depend on it
+  source: "k0: assumed, typical handbook value for aluminium 6061-T6 (167 W/(m K)); isotropic, contact resistances ignored (assumed)"
+penalties: {}  # none
+params:        # heat_sink only, checked by trabec.examples.heat_sink
+  box_mm: [40.0, 40.0, 20.0]        # x, y, z (z up; the base is at z = 0)
+  base_mm: 2.0                      # thickness of the solid spreader plate over the chip
+  footprint_half_mm: 8.0            # the chip (and plate): a 16 x 16 mm square in the floor's middle
+  hot_spots_mm: [[15.0, 15.0], [25.0, 15.0], [20.0, 25.0]]  # possible hot-spot centres (x, y)
+  hot_spot_half_mm: 3.0             # each hot spot is a 6 x 6 mm square
+  cold_bar_mm: 6.0                  # width of the two cold bars on the top layer, at x = 0 and x = 40
+  power_W:
+    footprint: 10.0   # assumed: steady chip power, spread over the footprint
+    hot_spot: 5.0     # assumed: extra power concentrated at the hot spot
+  case_weights:
+    base: 1.0       # the footprint power alone
+    hot_spot: 1.0   # footprint plus one of the hot spots, each equally likely

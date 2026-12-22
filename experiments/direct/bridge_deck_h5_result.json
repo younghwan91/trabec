@@ -1,0 +1,309 @@
+{
+ "what": "direct measurement on 4 variants, not a P0.5 verdict",
+ "missing": [],
+ "variants": [
+  {
+   "key": "bridge_deck/h5/sigma30/vf0.2",
+   "methods_run": [
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 20.15427083600042,
+   "hybrid_wall_s": 21.236469161000002,
+   "ratio": 0.9490405718203383,
+   "ratio_per_repeat": [
+    0.9058187924673757,
+    1.0260225403528036,
+    0.9490405718203383
+   ],
+   "baseline_fem_solves": 156,
+   "hybrid_fem_solves": 85,
+   "baseline_J": 0.1838123609083661,
+   "hybrid_J": 0.17546659765343242,
+   "quality_ok": true,
+   "J_rel": -0.04540371068458349,
+   "faster": false,
+   "all_methods": {
+    "tuned-mg": {
+     "wall_s": 36.23361274000007,
+     "J": 0.1838123609083661,
+     "fem_solves": 159,
+     "steps": 159,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 25.44871371800008,
+     "J": 0.1838123609083661,
+     "fem_solves": 157,
+     "steps": 157,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 20.15427083600042,
+     "J": 0.1838123609083661,
+     "fem_solves": 156,
+     "steps": 156,
+     "converged": true
+    },
+    "hybrid": {
+     "wall_s": 21.236469161000002,
+     "J": 0.17546659765343242,
+     "fem_solves": 85,
+     "steps": 246,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h5/sigma20/vf0.25",
+   "methods_run": [
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 23.93279290799967,
+   "hybrid_wall_s": 27.530294661000013,
+   "ratio": 0.8693257083769379,
+   "ratio_per_repeat": [
+    0.948027138117519,
+    0.8901213930813003,
+    0.8409317355413043
+   ],
+   "baseline_fem_solves": 230,
+   "hybrid_fem_solves": 164,
+   "baseline_J": 0.25234695541111507,
+   "hybrid_J": 0.24780742672606831,
+   "quality_ok": true,
+   "J_rel": -0.017989235010389182,
+   "faster": false,
+   "all_methods": {
+    "tuned-mg": {
+     "wall_s": 40.822173100999976,
+     "J": 0.25234695541111507,
+     "fem_solves": 229,
+     "steps": 229,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 21.803010697999753,
+     "J": 0.26115558447977316,
+     "fem_solves": 190,
+     "steps": 190,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 23.93279290799967,
+     "J": 0.25234695541111507,
+     "fem_solves": 230,
+     "steps": 230,
+     "converged": true
+    },
+    "hybrid": {
+     "wall_s": 27.530294661000013,
+     "J": 0.24780742672606831,
+     "fem_solves": 164,
+     "steps": 325,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h5/sigma40/vf0.17",
+   "methods_run": [
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid"
+   ],
+   "valid": true,
+   "baseline": "tuned-mg",
+   "baseline_wall_s": 28.428755376000012,
+   "hybrid_wall_s": 11.17337622800001,
+   "ratio": 2.54432991388572,
+   "ratio_per_repeat": [
+    2.510745654182762,
+    2.644432864932631,
+    2.629885952461449
+   ],
+   "baseline_fem_solves": 156,
+   "hybrid_fem_solves": 59,
+   "baseline_J": 0.16982096988900458,
+   "hybrid_J": 0.17349340676680047,
+   "quality_ok": false,
+   "J_rel": 0.021625343914807527,
+   "faster": false,
+   "all_methods": {
+    "tuned-mg": {
+     "wall_s": 28.428755376000012,
+     "J": 0.16982096988900458,
+     "fem_solves": 156,
+     "steps": 156,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 18.747219414000085,
+     "J": 0.17725128667293433,
+     "fem_solves": 158,
+     "steps": 158,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 14.407946495999937,
+     "J": 0.1772686810894072,
+     "fem_solves": 144,
+     "steps": 144,
+     "converged": true
+    },
+    "hybrid": {
+     "wall_s": 11.17337622800001,
+     "J": 0.17349340676680047,
+     "fem_solves": 59,
+     "steps": 182,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h5/sigma10/vf0.22",
+   "methods_run": [
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid",
+    "tuned-mg",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "hybrid"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 14.598636270999918,
+   "hybrid_wall_s": 13.461777300999984,
+   "ratio": 1.0844508822706111,
+   "ratio_per_repeat": [
+    1.1560132250837423,
+    1.012755022250085,
+    1.168714428167548
+   ],
+   "baseline_fem_solves": 164,
+   "hybrid_fem_solves": 78,
+   "baseline_J": 0.2008521339236457,
+   "hybrid_J": 0.20465353282331597,
+   "quality_ok": false,
+   "J_rel": 0.018926355550274554,
+   "faster": false,
+   "all_methods": {
+    "tuned-mg": {
+     "wall_s": 28.495784048999866,
+     "J": 0.2008521339236457,
+     "fem_solves": 166,
+     "steps": 166,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 17.035585175000023,
+     "J": 0.2008521339236457,
+     "fem_solves": 166,
+     "steps": 166,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 14.598636270999918,
+     "J": 0.2008521339236457,
+     "fem_solves": 164,
+     "steps": 164,
+     "converged": true
+    },
+    "hybrid": {
+     "wall_s": 13.461777300999984,
+     "J": 0.20465353282331597,
+     "fem_solves": 78,
+     "steps": 206,
+     "converged": true
+    }
+   }
+  }
+ ],
+ "training": {
+  "record": {
+   "stage": "record",
+   "wall_s": 168.106732566,
+   "jobs": 8,
+   "runtime": {
+    "threads": 1,
+    "deterministic": false,
+    "torch": "2.16.0+cpu",
+    "python": "3.12.10",
+    "device": "cpu"
+   }
+  },
+  "train": {
+   "stage": "train",
+   "wall_s": 57.181647216,
+   "threads": 8,
+   "stopped_by": "steps",
+   "val": {
+    "step": 2000,
+    "train_loss": 0.08285157339880243,
+    "seconds": 54.32880437399999,
+    "n_states": 162,
+    "cos_median": 0.9960414641083954,
+    "one_minus_cos_median": 0.003958535891604609,
+    "cos_constant_median": 0.5454156727684989,
+    "cos_centred_median": 0.9944559269680879,
+    "disagreement_median": 0.004889928741589,
+    "spearman": 0.6643365920506491,
+    "spearman_status": "ok",
+    "spearman_per_trajectory_median": 0.8828976230888406
+   }
+  }
+ },
+ "payback_runs": null
+}

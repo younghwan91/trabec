@@ -1,0 +1,78 @@
+{
+ "args": [
+  "tools/opt_run.py",
+  "problems/drone_frame.yaml",
+  "--h",
+  "6",
+  "--device",
+  "cuda",
+  "--max-seconds",
+  "820",
+  "--out",
+  "out/run"
+ ],
+ "gpu_requested": "T4",
+ "gpu_name": "Tesla T4",
+ "cpu_model": "unknown",
+ "threads": 2,
+ "runtime": {
+  "threads": 2,
+  "deterministic": false,
+  "torch": "2.16.0+cu132",
+  "python": "3.12.10",
+  "device": "cuda (Tesla T4)"
+ },
+ "returncode": 0,
+ "stdout": "(trimmed)",
+ "stderr_tail": "(trimmed)",
+ "json": {
+  "problem": "drone_frame",
+  "h_mm": 6.0,
+  "volume_fraction_target": 0.095,
+  "steps": 190,
+  "stopped_by": "rule",
+  "converged": true,
+  "converged_by": "objective",
+  "converged_at": 189,
+  "J_run_last": 2.3135083220412924,
+  "J0": 5.456730794566594,
+  "scales": {
+   "hover": 0.163091682442166
+  },
+  "print_check": {
+   "ok": false,
+   "components": 15,
+   "watertight": false,
+   "enclosed_voids": 0,
+   "detached_anchors": [
+    "foot_1",
+    "foot_2",
+    "foot_3",
+    "post_0",
+    "post_1",
+    "post_2",
+    "post_3"
+   ]
+  },
+  "run_seconds": 226.58300965799998,
+  "runtime": {
+   "threads": 2,
+   "deterministic": false,
+   "torch": "2.16.0+cu132",
+   "python": "3.12.10",
+   "device": "cuda (Tesla T4)"
+  },
+  "gpu": "Tesla T4",
+  "refused": "evaluate_binary: design is not connected: loads and supports lie in 8 different components"
+ },
+ "outputs_skipped": {},
+ "wall_seconds": 234.983651092,
+ "container_seconds": 242.61159324645996,
+ "task_id": "ta-01MA9ZHNQATHB9V0YFAEM6T3VR",
+ "outputs": {
+  "run/design.npy": 7751,
+  "run/history.json": 199314,
+  "run/summary.json": 978,
+  "run/x.pt": 62335
+ }
+}

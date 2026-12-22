@@ -1,0 +1,273 @@
+{
+ "what": "direct measurement on 4 variants, not a P0.5 verdict",
+ "missing": [],
+ "variants": [
+  {
+   "key": "bridge_deck/h2.5/sigma30/vf0.2",
+   "methods_run": [
+    "hybrid",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "tuned-mg"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 156.34513948699976,
+   "hybrid_wall_s": 98.24879819899999,
+   "ratio": 1.591318594761102,
+   "ratio_per_repeat": [
+    1.591318594761102
+   ],
+   "baseline_fem_solves": 215,
+   "hybrid_fem_solves": 66,
+   "baseline_J": 0.15268203138968378,
+   "hybrid_J": 0.1520781116234301,
+   "quality_ok": true,
+   "J_rel": -0.003955408247826586,
+   "faster": true,
+   "all_methods": {
+    "hybrid": {
+     "wall_s": 98.24879819899999,
+     "J": 0.1520781116234301,
+     "fem_solves": 66,
+     "steps": 218,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 174.14135042499998,
+     "J": 0.1534866081539161,
+     "fem_solves": 185,
+     "steps": 185,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 156.34513948699976,
+     "J": 0.15268203138968378,
+     "fem_solves": 215,
+     "steps": 215,
+     "converged": true
+    },
+    "coarse-to-fine": {
+     "wall_s": 198.70161465399946,
+     "J": 0.1535321441684984,
+     "fem_solves": 193,
+     "steps": 192,
+     "converged": true
+    },
+    "tuned-mg": {
+     "wall_s": 280.97438259299975,
+     "J": 0.15348675449511132,
+     "fem_solves": 185,
+     "steps": 185,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h2.5/sigma20/vf0.25",
+   "methods_run": [
+    "hybrid",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "tuned-mg"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 155.15843840500003,
+   "hybrid_wall_s": 152.460472798,
+   "ratio": 1.017696164504059,
+   "ratio_per_repeat": [
+    1.017696164504059
+   ],
+   "baseline_fem_solves": 208,
+   "hybrid_fem_solves": 97,
+   "baseline_J": 0.22455657605865573,
+   "hybrid_J": 0.22332688582234433,
+   "quality_ok": true,
+   "J_rel": -0.00547608205421779,
+   "faster": true,
+   "all_methods": {
+    "hybrid": {
+     "wall_s": 152.460472798,
+     "J": 0.22332688582234433,
+     "fem_solves": 97,
+     "steps": 234,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 208.2258457529998,
+     "J": 0.22367419436222505,
+     "fem_solves": 214,
+     "steps": 214,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 155.15843840500003,
+     "J": 0.22455657605865573,
+     "fem_solves": 208,
+     "steps": 208,
+     "converged": true
+    },
+    "coarse-to-fine": {
+     "wall_s": 255.7584776450002,
+     "J": 0.22412490462840345,
+     "fem_solves": 218,
+     "steps": 217,
+     "converged": true
+    },
+    "tuned-mg": {
+     "wall_s": 333.22233939199975,
+     "J": 0.22391019125652584,
+     "fem_solves": 216,
+     "steps": 216,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h2.5/sigma40/vf0.17",
+   "methods_run": [
+    "hybrid",
+    "loose",
+    "looser",
+    "coarse-to-fine",
+    "tuned-mg"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 135.0245940339999,
+   "hybrid_wall_s": 121.81278739900002,
+   "ratio": 1.1084599319751578,
+   "ratio_per_repeat": [
+    1.1084599319751578
+   ],
+   "baseline_fem_solves": 188,
+   "hybrid_fem_solves": 88,
+   "baseline_J": 0.11831428790595482,
+   "hybrid_J": 0.11921296304365048,
+   "quality_ok": true,
+   "J_rel": 0.0075956602841578125,
+   "faster": true,
+   "all_methods": {
+    "hybrid": {
+     "wall_s": 121.81278739900002,
+     "J": 0.11921296304365048,
+     "fem_solves": 88,
+     "steps": 217,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 175.7989802659998,
+     "J": 0.11835809867784236,
+     "fem_solves": 184,
+     "steps": 184,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 135.0245940339999,
+     "J": 0.11831428790595482,
+     "fem_solves": 188,
+     "steps": 188,
+     "converged": true
+    },
+    "coarse-to-fine": {
+     "wall_s": 366.72245015800036,
+     "J": 0.11582902085467546,
+     "fem_solves": 263,
+     "steps": 262,
+     "converged": true
+    },
+    "tuned-mg": {
+     "wall_s": 288.5395270750001,
+     "J": 0.11831394743389811,
+     "fem_solves": 185,
+     "steps": 185,
+     "converged": true
+    }
+   }
+  },
+  {
+   "key": "bridge_deck/h2.5/sigma10/vf0.22",
+   "methods_run": [
+    "hybrid",
+    "loose",
+    "looser"
+   ],
+   "valid": true,
+   "baseline": "looser",
+   "baseline_wall_s": 171.77932733100005,
+   "hybrid_wall_s": 186.795186458,
+   "ratio": 0.9196132437257628,
+   "ratio_per_repeat": [
+    0.9196132437257628
+   ],
+   "baseline_fem_solves": 200,
+   "hybrid_fem_solves": 103,
+   "baseline_J": 0.1722104029867763,
+   "hybrid_J": 0.17143668298222858,
+   "quality_ok": true,
+   "J_rel": -0.0044928761046284516,
+   "faster": false,
+   "all_methods": {
+    "hybrid": {
+     "wall_s": 186.795186458,
+     "J": 0.17143668298222858,
+     "fem_solves": 103,
+     "steps": 249,
+     "converged": true
+    },
+    "loose": {
+     "wall_s": 215.64796874900006,
+     "J": 0.1722104029867763,
+     "fem_solves": 200,
+     "steps": 200,
+     "converged": true
+    },
+    "looser": {
+     "wall_s": 171.77932733100005,
+     "J": 0.1722104029867763,
+     "fem_solves": 200,
+     "steps": 200,
+     "converged": true
+    }
+   }
+  }
+ ],
+ "training": {
+  "record": {
+   "stage": "record",
+   "wall_s": 498.525008999,
+   "jobs": 16,
+   "runtime": {
+    "threads": 1,
+    "deterministic": false,
+    "torch": "2.16.0+cpu",
+    "python": "3.12.10",
+    "device": "cpu"
+   }
+  },
+  "train": {
+   "stage": "train",
+   "wall_s": 269.31907378,
+   "threads": 8,
+   "stopped_by": "steps",
+   "val": {
+    "step": 2000,
+    "train_loss": 0.07175761939166114,
+    "seconds": 264.452661492,
+    "n_states": 203,
+    "cos_median": 0.9950160583351682,
+    "one_minus_cos_median": 0.004983941664831848,
+    "cos_constant_median": 0.43230135204229236,
+    "cos_centred_median": 0.9937933073191881,
+    "disagreement_median": 0.005217518273180843,
+    "spearman": 0.30819162762407804,
+    "spearman_status": "ok",
+    "spearman_per_trajectory_median": 0.24313146960515966
+   }
+  }
+ },
+ "payback_runs": null
+}

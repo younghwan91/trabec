@@ -1,0 +1,24 @@
+{
+ "ok": false,
+ "components": 6,
+ "watertight": true,
+ "enclosed_voids": 0,
+ "detached_anchors": [
+  "foot_0",
+  "foot_1",
+  "pad_2",
+  "foot_2",
+  "pad_3",
+  "foot_3",
+  "post_2",
+  "post_3",
+  "bumper_2",
+  "bumper_3"
+ ],
+ "refused": {
+  "refused": true,
+  "by": "evaluate_binary",
+  "reason": "evaluate_binary: design is not connected: loads and supports lie in 6 different components",
+  "design": "design"
+ }
+}

@@ -1,0 +1,99 @@
+# trabec research dashboard. Copy and edit; every key is optional (these are the defaults unless
+# noted). Run:
+#   uv run --extra dashboard python -m dashboard --config dashboard/config.example.toml --port 8770
+
+[server]
+# The server binds 127.0.0.1 only; any other host is refused. Open it on the tailnet with
+# `tailscale serve`.
+host = "127.0.0.1"
+port = 8770
+
+[paths]
+# Directories the dashboard reads under (worktrees and checkouts; `~` and globs expand). Files are
+# only ever read or served from inside these roots.
+roots = ["~/git/trabec"]
+# The controller's state file (progress, lanes, pending decisions). Schema: dashboard/state.py.
+state = "~/git/trabec/build/dashboard/state.json"
+# Only the header line "Modal spend so far: ..." is read, from the newest (by mtime) match;
+# the screen shows which file it came from.
+ledger = ["~/git/trabec/docs/ledger.md"]
+# web = "dashboard/web"  # static front end; default: the web/ folder next to the package
+
+[budget]
+total_usd = 10.0
+
+[budget.phases]
+# Caps per phase; total_usd is the hard stop.
+P0 = 3.3
+P1 = 5.0
+P2 = 3.0
+reserve = 0.75
+editor = 0.50   # the problem editor's runs; keep equal to [editor] budget_usd
+
+# Which phase a spend line counts to, matched (fnmatch) against "<root id>/<out_dir>" in order.
+# A line's own "phase" field wins; a line no rule matches is shown as unassigned. The rule
+# "*/editor-*" -> editor always comes before these (problem-editor runs). The last rule
+# counts everything else (P0 and P0.5 worktrees, ~/git/trabec) to P0, which holds every run so far;
+# P0.5 has no cap of its own.
+[[spend.phase_rule]]
+match = "p1-*/*"
+phase = "P1"
+
+[[spend.phase_rule]]
+match = "p2-*/*"
+phase = "P2"
+
+[[spend.phase_rule]]
+match = "*"
+phase = "P0"
+
+[runs]
+curve_max_points = 200
+scan_ttl_seconds = 10   # how long a scan of the roots is reused
+
+[live]
+# A run started with `trabec p0 run --live` (or relayed from Modal) is listed under 실시간 while
+# its live/frame.json is younger than this.
+max_age_seconds = 60
+
+[verdicts]
+files = ["q1.json", "q2.json", "q3.json", "q4.json"]
+
+[media]
+# Files shown per project (newest runs first). Directories matching exclude_dirs are not entered
+# (counted as excluded_dirs); pytest temp dirs are entered only to count their files as hidden.
+max_items = 60
+exclude_dirs = [".git", ".venv", "venv*", "site-packages", "node_modules", "__pycache__", "pt",
+                "pytest*", "test_*", "uv_cache", "scratch"]
+
+[prs]
+repo = "younghwan91/trabec"
+limit = 30
+ttl_seconds = 60
+
+[editor]
+# The problem editor (/api/editor/*): off by default, and every /api/editor/ path is 404 while
+# it is off. Turning it on:
+#   1. here: enabled = true, origin, allowed_logins and repo; restart the dashboard;
+#   2. at a terminal on this machine: `uv run --extra dashboard python -m dashboard enroll`
+#      prints a single-use code, valid 10 minutes;
+#   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello 로 등록].
+#      A second device needs a new code and a confirmation by a passkey already enrolled.
+enabled = false
+# The tailnet HTTPS address `tailscale serve` gives this host: https://<host>.ts.net, or with the
+# port serve listens on when 443 is taken (`tailscale serve --https=8443 ...` gives
+# https://<host>.ts.net:8443). No path or query, never :443 (browsers leave it out), and no other
+# host or scheme (not localhost, not an IP: the editor is reached only through serve). Every
+# POST's Origin must equal it, port included; the passkey's relying party is the host alone.
+# origin = "https://<host>.<tailnet>.ts.net"
+# Tailscale-User-Login values that may POST. The header is an identity record only (a local
+# process can send it to 127.0.0.1); money and confirmations need the passkey.
+# allowed_logins = ["younghwan91@github"]
+# The checkout drafts and jobs work in; must be one of the expanded paths.roots.
+# repo = "~/git/trabec"
+max_running = 2          # jobs at once, 1-4
+budget_usd = 0.50        # the editor's own Modal cap, (0, 10]
+job_default_usd = 0.05   # a job's default cap, (0, 0.25]
+max_cells = 200000       # largest problem (voxel cells) a job may run
+# A folder of its own: the dashboard makes it 0700 (public keys and the code's hash only).
+passkey_dir = "~/.config/trabec-dashboard"

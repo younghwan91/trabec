@@ -1,0 +1,28 @@
+.venv/
+__pycache__/
+*.pyc
+graphify-out/
+# held by cloud/modal_p0.py append_ledger while it rewrites docs/ledger.md
+docs/.ledger.md.lock
+data/
+*.mp4
+# run and build outputs (figures, meshes and checkpoints included)
+runs/
+build/
+dist/
+*.egg-info
+# meshes and checkpoints written anywhere else; committed fixtures live under problems/ and tests/
+*.stl
+*.pt
+*.pth
+*.ckpt
+*.npz
+*.npy
+*.gif
+*.webm
+*.frd
+!problems/**/*.stl
+!problems/**/*.pt
+!tests/**/*.stl
+!tests/**/*.pt
+!docs/media/*.gif

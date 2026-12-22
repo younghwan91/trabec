@@ -1,0 +1,17 @@
+{
+ "ok": true,
+ "components": 1,
+ "watertight": true,
+ "enclosed_voids": 0,
+ "detached_anchors": [],
+ "connectivity": {
+  "components": 1,
+  "connected": true,
+  "reason": ""
+ },
+ "removed": {
+  "volume_fraction_before_removal": 0.08176714669270198,
+  "floating_components_removed": 0,
+  "floating_cells_removed": 0
+ }
+}

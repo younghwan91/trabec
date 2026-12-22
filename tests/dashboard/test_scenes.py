@@ -1,0 +1,204 @@
+"""The scenes collector (`dashboard/scenes.py`): which scene files need a person's confirmation,
+with the digest kept equal to the engine's (`trabec.problem.scene_confirm`)."""
+
+import copy
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from dashboard import scenes as ds
+from dashboard.config import DEFAULT_EXCLUDE_DIRS
+from dashboard.files import Guard, Root
+from trabec.problem import scene_confirm as sc
+from trabec.problem.scene_schema import CONFIRMED_BLOCKS, CONFIRMED_IF_GIVEN
+
+ROOT = Path(__file__).resolve().parents[2]
+SCENES = ROOT / "problems" / "scenes"
+SHELF = SCENES / "shelf_bracket.yaml"
+WEB = ROOT / "dashboard" / "web"
+
+
+def _raw(path: Path) -> dict:
+    return yaml.safe_load(path.read_text())
+
+
+def test_the_blocks_and_the_digest_match_the_engine(tmp_path):
+    assert ds.CONFIRMED_BLOCKS == CONFIRMED_BLOCKS and ds.SCHEMA == "trabec.scene/1"
+    assert ds.CONFIRMED_IF_GIVEN == CONFIRMED_IF_GIVEN
+    guard = Guard(home=tmp_path)
+    raws = [_raw(p) for p in sorted(SCENES.glob("*.yaml"))]
+    shelf = _raw(SHELF)
+    for edit in (
+        lambda r: r["loads"]["shelf"].update(force_N=[0, 0, -49]),
+        lambda r: r["cases"]["tilt"]["direction"].update(sigma_deg=10),
+        lambda r: r.update(confirmation={"by": "Kim", "at": "t", "digest": "sha256:" + "0" * 64}),
+        lambda r: r["regions"].update({1: {"face": "+x"}, None: {"face": "-x"}}),
+        lambda r: r["geometry"].pop("envelope"),
+        lambda r: r["roles"].update(keep_out=["holes"]),  # roles are covered
+        lambda r: r.pop("roles"),
+        lambda r: r.update(physics=["conduction"]),  # physics is covered
+        lambda r: r.update(inertia_relief={"masses": [{"region": "wall_solid", "mass_g": 9.0}]}),
+        lambda r: r["provenance"].update(author="editor"),
+    ):
+        r = copy.deepcopy(shelf)
+        edit(r)
+        raws.append(r)
+    for r in raws:
+        assert ds.conditions_digest(r, SCENES, ROOT, guard) == sc.conditions_digest(r, SCENES)
+    for i in (-5, -4, -3, -2):  # a keep_out role, no roles, another physics, a relief block
+        assert ds.conditions_digest(raws[i], SCENES, ROOT, guard) != ds.conditions_digest(
+            shelf, SCENES, ROOT, guard
+        )
+    editor = raws[-1]
+    assert ds.scene_state(editor, SCENES, ROOT, guard) == "unconfirmed"
+    assert sc.confirmation_state(editor, SCENES) == "unconfirmed"
+    for author in ("human", "agent", "editor", None):
+        r = copy.deepcopy(shelf)
+        r["provenance"]["author"] = author
+        state = sc.confirmation_state(r, SCENES)
+        assert ds.scene_state(r, SCENES, ROOT, guard) == state
+        assert (state == "not needed") == (author == "human"), author
+    trimesh = pytest.importorskip("trimesh")
+    trimesh.creation.box(extents=(60.0, 20.0, 20.0)).export(tmp_path / "part.stl")
+    mesh = copy.deepcopy(shelf)
+    mesh["geometry"]["source"] = {"kind": "mesh", "path": "part.stl", "unit": "mm"}
+    want = sc.conditions_digest(mesh, tmp_path)
+    assert ds.conditions_digest(mesh, tmp_path, tmp_path, guard) == want
+    trimesh.creation.box(extents=(60.0, 20.0, 21.0)).export(tmp_path / "part.stl")
+    assert ds.conditions_digest(mesh, tmp_path, tmp_path, guard) != want  # the mesh counts
+
+
+def test_editor_revisions_digest_matches_the_engine(tmp_path):
+    """Every revision the editor's draft store writes from a few form edits has the same
+    conditions digest here as in the engine (the confirm window shows the dashboard's)."""
+    from dashboard.editor.drafts import DraftStore
+
+    repo = tmp_path / "wt"
+    shutil.copytree(SCENES, repo / "problems" / "scenes")
+    store = DraftStore(repo)
+    guard = Guard(home=tmp_path)
+
+    def tip(f):
+        f["loads"]["tip"]["force"].update(azimuth_deg=90.0, elevation_deg=-45.0)
+
+    edits = {
+        "cantilever": [
+            tip,
+            lambda f: f.update(sigma_deg=12.5),
+            lambda f: f["roles"].update(tip_pad="keep_solid"),
+            lambda f: f["supports"].append({"region": "face_+z", "fix": ["z"], "cooled": False}),
+            lambda f: f.update(constraint={"volume_fraction": 0.45}),
+        ],
+        "heated_bracket": [
+            lambda f: f.update(delta_T_K=-35.0),
+            lambda f: f.update(temperature_K=310.0),
+            lambda f: f.update(physics="elasticity"),
+        ],
+        "chip_cooler": [
+            lambda f: f.update(constraint={k: v * 1.1 for k, v in f["constraint"].items()})
+        ],  # fmt: skip
+    }
+    seen = set()
+    for template, fns in edits.items():
+        d = store.create(template, "owner@github")
+        rev = 1
+        for fn in fns:
+            f = copy.deepcopy(store.get(d["id"])["form"])
+            fn(f)
+            rev = store.add_revision(d["id"], rev, f)["rev"]
+        for r in store.get(d["id"])["revisions"]:
+            path = store.revision_path(d["id"], r["rev"])
+            raw = _raw(path)
+            want = sc.conditions_digest(raw, path.parent)
+            assert ds.conditions_digest(raw, path.parent, repo, guard) == want, (template, r)
+            assert ds.scene_state(raw, path.parent, repo, guard) == "unconfirmed"
+            seen.add(want)
+    # every revision differs; only the two constraint edits keep their digest (the constraint is
+    # a design target, not one of the CONFIRMED_BLOCKS)
+    assert len(seen) == sum(len(fns) for fns in edits.values()) + len(edits) - 2
+
+
+def _put(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _digest(path: Path) -> str:
+    return sc.conditions_digest(yaml.safe_load(path.read_text()), path.parent)
+
+
+@pytest.fixture
+def roots(tmp_path: Path) -> list[Root]:
+    a, b = tmp_path / "wt-a", tmp_path / "wt-b"
+    text = SHELF.read_text()
+    _put(a / "problems/scenes/shelf.yaml", text)  # agent, unconfirmed
+    _put(b / "problems/scenes/shelf.yaml", text)  # the same bytes in another worktree
+    shutil.copyfile(SCENES / "chip_cooler.yaml", _put(a / "problems/scenes/cooler.yaml", ""))
+    ok = _put(a / "build/agent/ok.yaml", text.replace("name: shelf_bracket", "name: ok"))
+    sc.write_confirmation(ok, "Kim", digest=_digest(ok), at="2026-12-21T10:00:00+00:00")
+    stale = _put(a / "build/agent/stale.yaml", text.replace("name: shelf_bracket", "name: stale"))
+    sc.write_confirmation(stale, "Kim", digest=_digest(stale))
+    stale.write_text(stale.read_text().replace("sigma_deg: 20.0", "sigma_deg: 30.0"))
+    _put(a / "build/pytest-of-x/test_a0/shelf.yaml", text)  # test scratch: not shown
+    _put(a / "problems/cantilever.yaml", "problem: cantilever\nh_mm: 2.5\n")  # not a scene
+    _put(a / "build/agent/broken.yaml", "schema: trabec.scene/1\nloads: [\n")
+    return [Root("wt-a", a.resolve()), Root("wt-b", b.resolve())]
+
+
+def test_collect_scenes_marks_what_needs_a_person(roots, tmp_path):
+    out = ds.collect_scenes(roots, Guard(home=tmp_path), list(DEFAULT_EXCLUDE_DIRS))
+    by = {s["name"]: s for s in out["scenes"]}
+    assert set(by) == {"shelf_bracket", "chip_cooler", "ok", "stale"}
+    assert out["pending"] == 2 and out["errors"] == []
+    assert [s["needs_confirmation"] for s in out["scenes"]] == [True, True, False, False]
+    shelf = by["shelf_bracket"]
+    assert (shelf["state"], shelf["author"], shelf["root"]) == ("unconfirmed", "agent", "wt-a")
+    assert shelf["path"] == "problems/scenes/shelf.yaml"
+    assert shelf["also_in"] == [{"root": "wt-b", "path": "problems/scenes/shelf.yaml"}]
+    assert shelf["command"] == "uv run trabec scene confirm problems/scenes/shelf.yaml --by <이름>"
+    assert shelf["assumed"] == 7 and shelf["said"].startswith("A bracket")
+    assert by["stale"]["state"] == "stale" and by["stale"]["confirmed_by"] is None
+    assert (by["ok"]["state"], by["ok"]["confirmed_by"]) == ("confirmed", "Kim")
+    assert by["ok"]["confirmed_at"] == "2026-12-21T10:00:00+00:00" and by["ok"]["command"] is None
+    assert by["chip_cooler"]["state"] == "not needed"
+    assert len(out["warnings"]) == 1 and "broken.yaml" in out["warnings"][0]
+
+
+def test_a_mesh_it_cannot_read_is_unknown_never_confirmed(tmp_path, monkeypatch):
+    scene_dir = tmp_path / "wt/problems/scenes"
+    _put(scene_dir / "part.stl", "solid x\nendsolid x\n")
+    raw = _raw(SHELF)
+    raw["geometry"]["source"] = {"kind": "mesh", "path": "part.stl", "unit": "mm"}
+    raw["confirmation"] = {"by": "Kim", "at": "t", "digest": sc.conditions_digest(raw, scene_dir)}
+    _put(scene_dir / "m.yaml", yaml.safe_dump(raw))
+    root = [Root("wt", (tmp_path / "wt").resolve())]
+    (s,) = ds.collect_scenes(root, Guard(home=tmp_path), [])["scenes"]
+    assert s["state"] == "confirmed"  # readable: the same digest as the engine
+    monkeypatch.setattr(ds, "MAX_MESH_BYTES", 4)
+    (s,) = ds.collect_scenes(root, Guard(home=tmp_path), [])["scenes"]
+    assert s["state"] == "unknown" and s["needs_confirmation"] and s["command"]
+
+
+def test_the_page_shows_the_badge():
+    js = (WEB / "app.js").read_text()
+    assert '"확인 필요"' in js and "pendingScenes()" in js and "sceneBlock(scenes)" in js
+    assert ".vbadge.need" in (WEB / "app.css").read_text()
+
+
+def test_api_scenes(roots, tmp_path):
+    pytest.importorskip("starlette")
+    from starlette.testclient import TestClient
+
+    from dashboard.app import build
+    from dashboard.config import parse
+    from dashboard.prs import PrCache
+    from dashboard.service import Service
+
+    config = parse({"paths": {"roots": [str(tmp_path / "wt-*")], "state": str(tmp_path / "s")}})
+    client = TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
+    body = client.get("/api/scenes").json()
+    assert body["pending"] == 2 and "generated_at" in body
+    assert client.get("/api/all").json()["scenes"]["pending"] == 2

@@ -1,0 +1,59 @@
+# Wall bracket: a 60 x 40 x 60 mm block bolted to a wall (x = 0) by four bolts, holding a load that
+# hangs from a pin lug at its far top end (the pin points out of the wall) and swings sideways along
+# the wall, about the pin. Every value is assumed. Units mm, N, MPa.
+# The scene twin of problems/wall_bracket.yaml: it builds the same problem (checked at h 5 and 2.5;
+# not at h 4, where cell centres fall on |y - 20| = 10, nor at h 2, where they fall on x = 5: there
+# the example's strict < and a scene shape's inclusive boundary pick different cells).
+# The example's features become shapes: each washer pad a cylinder along x (x < pad_t 5), each bolt
+# clearance a cylinder along x (x < clearance 15), the pin bore a cylinder along x through the lug,
+# the cable run a cylinder along y, the lug's square outline a box. Keep-outs win over every solid
+# feature (difference with void). The load sits on the nodes the lug shares with the bore (the pin
+# bore's surface, shared_nodes), the supports on the wall-face nodes of each pad.
+# Written by an agent: a person confirms the conditions once before load_problem runs it.
+schema: trabec.scene/1
+name: wall_bracket
+physics: [elasticity]
+units: {length: mm, force: N, stress: MPa}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0, 40.0, 60.0]}  # x out of the wall, y along it, z up
+  h_mm: 5.0                     # 12 x 8 x 12 cells, the coarse local run; 2.5 (24 x 16 x 24) for Modal
+regions:
+  pad_0: {cylinder: {axis: x, centre_mm: [2.5, 10.0, 10.0], r_mm: 9.0, length_mm: 5.0}}    # x < pad_t 5
+  pad_1: {cylinder: {axis: x, centre_mm: [2.5, 30.0, 10.0], r_mm: 9.0, length_mm: 5.0}}
+  pad_2: {cylinder: {axis: x, centre_mm: [2.5, 10.0, 50.0], r_mm: 9.0, length_mm: 5.0}}
+  pad_3: {cylinder: {axis: x, centre_mm: [2.5, 30.0, 50.0], r_mm: 9.0, length_mm: 5.0}}
+  hole_0: {cylinder: {axis: x, centre_mm: [7.5, 10.0, 10.0], r_mm: 5.0, length_mm: 15.0}}  # x < clearance 15
+  hole_1: {cylinder: {axis: x, centre_mm: [7.5, 30.0, 10.0], r_mm: 5.0, length_mm: 15.0}}
+  hole_2: {cylinder: {axis: x, centre_mm: [7.5, 10.0, 50.0], r_mm: 5.0, length_mm: 15.0}}
+  hole_3: {cylinder: {axis: x, centre_mm: [7.5, 30.0, 50.0], r_mm: 5.0, length_mm: 15.0}}
+  bore: {cylinder: {axis: x, centre_mm: [50.0, 20.0, 50.0], r_mm: 4.0, length_mm: 20.0}}
+  cable: {cylinder: {axis: y, centre_mm: [30.0, 20.0, 30.0], r_mm: 6.0}}                   # keepouts_mm [30, 30, 6]
+  ring: {box: {min_mm: [40.0, 10.0, 40.0], max_mm: [60.0, 30.0, 60.0]}}
+  void: {union: [hole_0, hole_1, hole_2, hole_3, bore, cable]}
+  lug: {difference: [ring, void]}
+  bolt_0: {difference: [pad_0, void]}
+  bolt_1: {difference: [pad_1, void]}
+  bolt_2: {difference: [pad_2, void]}
+  bolt_3: {difference: [pad_3, void]}
+  bolt_0_wall: {face: -x, within: bolt_0}
+  bolt_1_wall: {face: -x, within: bolt_1}
+  bolt_2_wall: {face: -x, within: bolt_2}
+  bolt_3_wall: {face: -x, within: bolt_3}
+  lug_bore: {shared_nodes: [lug, bore]}       # nodes_of(lug) & nodes_of(bore): the pin bore's surface
+roles: {keep_solid: [bolt_0, bolt_1, bolt_2, bolt_3, lug], keep_out: [void]}
+supports:
+  - {region: bolt_0_wall, fix: [x, y, z]}
+  - {region: bolt_1_wall, fix: [x, y, z]}
+  - {region: bolt_2_wall, fix: [x, y, z]}
+  - {region: bolt_3_wall, fix: [x, y, z]}
+loads:
+  lug: {region: lug_bore, force_N: [0.0, 0.0, -100.0]}
+cases:
+  hang: {mean: {lug: 1.0}, weight: 1.0}                                # the load straight down (-z)
+  swing: {direction: {load: lug, plane: yz, sigma_deg: 30.0}, weight: 1.0}  # angle ~ N(-90 deg, 30 deg) from +y
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+constraint: {volume_fraction: 0.2}
+material: {E0: 1900.0, nu: 0.35, source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"}
+provenance:
+  author: agent
+  assumed: ["every value copied from problems/wall_bracket.yaml, whose own comments mark it assumed"]

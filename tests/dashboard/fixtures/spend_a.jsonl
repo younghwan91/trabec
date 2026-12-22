@@ -1,0 +1,4 @@
+{"date": "20261220T140836Z", "gpu": "none", "out_dir": "t8-slow-20261220T140836Z", "cpu": 8.0, "cases": 1, "usd": 0.0276, "complete": true, "estimate": true}
+{"date": "20261220T150126Z", "gpu": "T4", "out_dir": "t8r5-drone-h6-gpu-20261220T150126Z", "cpu": 2.0, "cases": 1, "usd": 0.0504, "complete": true, "estimate": true}
+
+{"date": "20261221T010000Z", "gpu": "T4", "out_dir": "p1-train-20261221T010000Z", "cases": 1, "usd": 0.10, "complete": true, "estimate": true, "phase": "P1"}

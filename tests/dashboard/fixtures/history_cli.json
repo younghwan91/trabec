@@ -1,0 +1,48 @@
+{
+ "command": "run",
+ "options": {
+  "problem": "problems/drone_frame.yaml",
+  "name": "drone_frame",
+  "h_mm": 6.0,
+  "device": "cpu",
+  "dtype": "float64",
+  "precond": "mg",
+  "threads": 8,
+  "threads_requested": null,
+  "max_iter": 30,
+  "init": "uniform"
+ },
+ "result": {
+  "iterations": 30,
+  "converged": false,
+  "converged_at": null,
+  "converged_by": null,
+  "J0": 287.374243740941
+ },
+ "rows": [
+  {
+   "iteration": 0,
+   "J": 287.374243740941,
+   "J0": 287.374243740941,
+   "volume": 0.29699221424418487,
+   "change": 0.2,
+   "beta": 1.0
+  },
+  {
+   "iteration": 1,
+   "J": 260.5894735254971,
+   "J0": 287.374243740941,
+   "volume": 0.2923151529939966,
+   "change": 0.16413689320138006,
+   "beta": 1.0
+  },
+  {
+   "iteration": 2,
+   "J": 237.7334192159964,
+   "J0": 287.374243740941,
+   "volume": 0.29751372527897185,
+   "change": 0.11657301818021414,
+   "beta": 1.0
+  }
+ ]
+}

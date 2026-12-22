@@ -1,0 +1,54 @@
+# Heated bracket (one-way thermo-elasticity): a 60 x 18 x 18 mm aluminium bracket spans between two
+# clamped, cooled walls; a device on a pad in the middle of its top face weighs on it and heats it.
+# The device's power is uncertain (discrete scenarios). Fast enough for CI; every value is assumed.
+# The scene twin of problems/heated_bracket.yaml: it builds the same problem.
+# Units mm, N, MPa, W, K.
+schema: trabec.scene/1
+name: heated_bracket
+physics: [thermoelastic]
+units: {length: mm, force: N, stress: MPa, power: W, temperature: K, conductivity: W/(mm K)}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0, 18.0, 18.0]}  # x wall to wall, z up
+  h_mm: 3.0                     # 20 x 6 x 6 cells
+regions:
+  walls_lo: {box: {min_mm: [0.0, 0.0, 0.0], max_mm: [3.0, 18.0, 18.0]}}     # the 3 mm wall at x = 0
+  walls_hi: {box: {min_mm: [57.0, 0.0, 0.0], max_mm: [60.0, 18.0, 18.0]}}   # the 3 mm wall at x = 60
+  walls: {union: [walls_lo, walls_hi]}
+  # the pad: the top layer within 4.5 mm (strictly) of the top face's centre, a 9 x 9 mm square
+  pad_column: {box: {min_mm: [25.55, 4.55, 0.0], max_mm: [34.45, 13.45, 18.0]}}
+  pad: {face: +z, within: pad_column}
+  wall_lo_face: {face: -x}      # the walls' outer faces, clamped and cooled
+  wall_hi_face: {face: +x}
+roles:
+  keep_solid: [walls, pad]
+supports:
+  - {region: wall_lo_face, fix: [x, y, z], temperature_K: 293.15}
+  - {region: wall_hi_face, fix: [x, y, z], temperature_K: 293.15}
+loads:
+  weight: {region: pad, force_N: [0.0, 0.0, -500.0]}   # assumed: the device's weight with a shock margin
+  heat: {region: pad, power_W: 2.0, spread: face_area}  # assumed: the device's usual power
+  offset: {delta_T_K: 0.5}      # assumed: the walls run 0.5 K above the mounting temperature
+cases:
+  service: {mean: {weight: 1.0, heat: 1.0, offset: 1.0}, weight: 1.0}  # the weight at the nominal power
+  power:                        # assumed: idle, usual, peak, equally likely
+    scenarios:
+      - {p: 0.33333333333333331, mean: {weight: 1.0, heat: 0.5, offset: 1.0}}
+      - {p: 0.33333333333333331, mean: {weight: 1.0, heat: 1.0, offset: 1.0}}
+      - {p: 0.33333333333333331, mean: {weight: 1.0, heat: 2.0, offset: 1.0}}
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}   # k assumed
+constraint: {volume_fraction: 0.3}   # assumed
+material:
+  E0: 68900.0    # assumed: typical handbook modulus of aluminium 6061-T6, 68.9 GPa
+  nu: 0.33       # assumed: typical handbook value for aluminium
+  alpha: 2.36e-5 # assumed: typical handbook expansion of 6061-T6, 23.6 um / (m K)
+  k0: 0.167      # assumed: typical handbook conductivity of 6061-T6, 167 W / (m K)
+  source: "E0, nu, alpha, k0: assumed, typical handbook values for aluminium 6061-T6; isotropic, temperature-independent, contact resistances ignored (assumed)"
+provenance:
+  author: human
+  assumed:
+    - weight 500 N with a shock margin
+    - power 1, 2 or 4 W (idle, usual, peak), equally likely
+    - walls 0.5 K above the mounting temperature
+    - wall temperature 293.15 K (temperatures are solved relative to it)
+    - volume fraction 0.3, k 1

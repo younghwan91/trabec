@@ -1,0 +1,41 @@
+# Direct measurement (not the P0.5 falsifier): settings and criterion, fixed before any timed run.
+# Problem: the smallest grid measured on which FEM is most of a step (solve share 0.92 at h 5).
+# FASTER, per timed variant, means both: the hybrid finished by its FEM stop rule with an
+# FEM-checked 0/1 objective <= (1 + quality_tol) x the baseline's, and a lower median wall time.
+# The baseline is the fastest FEM-only member that converged within quality_tol of the best
+# cold-start member. Same process, same threads, same optimiser and stop rule for all.
+# hybrid.fem is the FEM setting of the strongest baseline on a training variant (loose).
+# Nothing here may change after a timed variant has been run.
+problem: problems/bridge_deck.yaml
+h_mm: 5.0
+threads: 1            # faster than 6 threads for both sides on this grid
+repeats: 3
+quality_tol: 0.01
+baselines: [tuned-mg, loose, looser, coarse-to-fine]
+hybrid: {fem: loose, warmup_fem: 20, cadence: 8, cos_min: 0.9, miss_limit: 2, reentry: 2, max_steps: 400}
+train: {arch: patch_cnn, members: 3, steps: 2000, n_traj: 14, val_traj: 2}
+# [direction_sigma_deg, volume_fraction]
+timed: [[30, 0.2], [20, 0.25], [40, 0.17], [10, 0.22]]
+training:
+  - [0, 0.16]
+  - [0, 0.21]
+  - [0, 0.27]
+  - [15, 0.18]
+  - [15, 0.24]
+  - [15, 0.28]
+  - [25, 0.16]
+  - [25, 0.21]
+  - [25, 0.27]
+  - [35, 0.18]
+  - [35, 0.23]
+  - [35, 0.28]
+  - [45, 0.16]
+  - [45, 0.19]
+  - [45, 0.21]
+  - [45, 0.26]
+# The hybrid's warm-up and cadence are chosen on these training variants only, by the rule in
+# tools/direct_measure.py `choose` (most variants within quality_tol, then fewest FEM solves).
+calibration:
+  variants: [[15.0, 0.24], [35.0, 0.18], [25.0, 0.21], [0.0, 0.27]]
+  warmup_fem: [5, 20, 40, 80]
+  cadence: [2, 4, 8]

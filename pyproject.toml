@@ -1,0 +1,84 @@
+[project]
+name = "trabec"
+version = "0.1.0"
+description = "Voxel topology optimization with load uncertainty built in, and an agent that sets up the physics"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pyyaml",
+    "trimesh",
+    "scikit-image",
+    "torch",
+    "matplotlib>=3.11.2",
+    "pillow>=13.0.0",
+    "shapely>=2.2.0",
+    "mapbox-earcut>=2.1.0",
+    "lxml>=6.2.1",
+    "rtree>=1.4.1",
+]
+
+[project.scripts]
+trabec = "trabec.cli:main"
+
+[project.optional-dependencies]
+cloud = [
+    "modal>=1.6",
+]
+# The research dashboard (dashboard/, outside the engine); httpx2 is for Starlette's
+# TestClient in tests/dashboard.
+dashboard = [
+    "starlette>=1.0",
+    "uvicorn>=0.30",
+    "httpx2>=2.0",
+    "webauthn>=2.0",
+]
+
+# The Claude API runner of `trabec draft` and `trabec edit` (src/trabec/agent/api.py); without it
+# they use the headless Claude Code.
+agent = [
+    "anthropic>=2.24",
+]
+
+[dependency-groups]
+dev = ["jsonschema", "pytest", "pytest-xdist>=3.9.0", "ruff"]  # jsonschema: tests check the scene
+# schema; pytest-xdist: parallel runs (`-n`)
+viz = [
+    "vtk>=9.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trabec"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+tmp_path_retention_policy = "failed"  # keep tmp dirs only of failed tests (passing ones filled /tmp)
+markers = [
+    "fem: needs CalculiX",
+    "gpu: needs a GPU",
+    "slow: long-running",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "."]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

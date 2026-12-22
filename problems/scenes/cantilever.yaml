@@ -1,0 +1,37 @@
+# The cantilever of problems/cantilever.yaml as a scene (trabec.scene/1): the same Problem, built
+# from data only (tests/problem/test_scene.py checks basis, supports and cases are identical).
+# A 60 x 20 x 20 mm box beam fixed at x = 0, with a tip load whose direction is uncertain in the
+# y-z plane. Every value is assumed. Units mm, N, MPa.
+schema: trabec.scene/1
+name: cantilever
+physics: [elasticity]
+units: {length: mm, force: N, stress: MPa}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0, 20.0, 20.0]}
+  h_mm: 2.5                       # 24 x 8 x 8 cells
+regions:
+  root: {face: -x}                # the x = 0 layer; its nodes on the x = 0 face
+  tip_pad: {box: {min_mm: [0.0, 5.0, 5.0], max_mm: [60.0, 15.0, 15.0]}}  # 10 x 10 mm in y-z
+  tip: {face: +x, within: tip_pad}  # the pad on the x = 60 layer; loads on its x = 60 face
+roles:
+  keep_solid: [root, tip]
+supports:
+  - {region: root, fix: [x, y, z]}
+loads:
+  tip: {region: tip, force_N: [0.0, 0.0, -100.0]}   # assumed
+cases:
+  down: {mean: {tip: 1.0}, weight: 1.0}              # the load along -z
+  swing:                                              # the same load, angle ~ N(-90 deg, 30 deg)
+    direction: {load: tip, plane: yz, sigma_deg: 30.0}  # from +y in the y-z plane
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+constraint: {volume_fraction: 0.3}
+material:
+  E0: 1900.0
+  nu: 0.35
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+provenance:
+  author: human
+  said: null
+  photo: null
+  assumed: [tip load 100 N, swing sigma 30 deg, volume fraction 0.3, k 1, nu 0.35, isotropic PETG]

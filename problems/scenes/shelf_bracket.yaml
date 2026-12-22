@@ -1,0 +1,62 @@
+# Shelf bracket (the review's example): an L of a wall plate and a shelf plate, screwed to the wall
+# by two screws, carrying a 49 N (5 kg) shelf load whose direction tilts by sigma 20 deg towards
+# and away from the wall. The design space is the L's bounding box; the part must weigh 60 g in
+# PETG. Built from primitives only. Axes: x out of the wall, y along the wall, z up.
+# Units mm, N, MPa; g and g/cm^3 for mass and density.
+schema: trabec.scene/1
+name: shelf_bracket
+physics: [elasticity]
+units: {length: mm, force: N, stress: MPa}
+geometry:
+  source:
+    kind: primitives
+    items:
+      - {name: wall_plate, box: {min_mm: [0.0, 0.0, 0.0], max_mm: [4.0, 30.0, 60.0]}}
+      - {name: shelf_plate, box: {min_mm: [0.0, 0.0, 56.0], max_mm: [60.0, 30.0, 60.0]}}
+  envelope: {box: {min_mm: [0.0, 0.0, 0.0], max_mm: [60.0, 30.0, 60.0]}}  # the L's bounding box
+  h_mm: 2.0                       # 30 x 15 x 30 cells
+regions:
+  hole_top: {cylinder: {axis: x, centre_mm: [2.0, 15.0, 45.0], r_mm: 2.25, length_mm: 4.0}}  # M4
+  hole_bottom: {cylinder: {axis: x, centre_mm: [2.0, 15.0, 15.0], r_mm: 2.25, length_mm: 4.0}}
+  holes: {union: [hole_top, hole_bottom]}
+  # the screw heads and the screwdriver need a clear line out of the wall plate
+  reach_top: {cylinder: {axis: x, centre_mm: [32.0, 15.0, 45.0], r_mm: 4.5, length_mm: 56.0}}
+  reach_bottom: {cylinder: {axis: x, centre_mm: [32.0, 15.0, 15.0], r_mm: 4.5, length_mm: 56.0}}
+  wall_solid: {difference: [wall_plate, holes]}
+  washer_top: {cylinder: {axis: x, centre_mm: [2.0, 15.0, 45.0], r_mm: 6.0, length_mm: 4.0}}
+  washer_bottom: {cylinder: {axis: x, centre_mm: [2.0, 15.0, 15.0], r_mm: 6.0, length_mm: 4.0}}
+  washers: {union: [washer_top, washer_bottom]}
+  clamped: {difference: [washers, holes]}
+  screw_contact: {face: -x, within: clamped}  # the wall side around each screw
+  shelf_top: {face: +z, within: shelf_plate}  # the shelf rests on the top face
+roles:
+  keep_solid: [wall_solid, shelf_plate]
+  keep_out: [holes, reach_top, reach_bottom]
+supports:
+  - {region: screw_contact, fix: [x, y, z]}
+loads:
+  shelf: {region: shelf_top, force_N: [0.0, 0.0, -49.0]}  # 5 kg on the shelf
+cases:
+  shelf: {mean: {shelf: 1.0}, weight: 1.0}
+  tilt:                           # the shelf load tilted towards or away from the wall
+    direction: {load: shelf, plane: xz, sigma_deg: 20.0}
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+constraint: {mass_g: 60.0}
+material:
+  E0: 1900.0
+  nu: 0.35
+  density_g_cm3: 1.27
+  source: "PETG. E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); density 1.27 g/cm^3 (typical PETG datasheet); nu and isotropy: assumed"
+provenance:
+  author: agent
+  said: "A bracket to hold a shelf on the wall with two screws; about 5 kg on it; PETG; around 60 g."
+  photo: null
+  assumed:
+    - wall plate 4 x 30 x 60 mm and shelf plate 60 x 30 x 4 mm
+    - M4 screws (2.25 mm hole radius) at z = 15 and 45 mm, 6 mm washer radius
+    - screwdriver reach kept clear 4.5 mm around each screw axis
+    - the wall holds the washer areas fixed in x, y and z (no contact or pull-out modelled)
+    - the shelf load spread evenly over the shelf plate's top face
+    - "+-20 deg tilt read as sigma 20 deg in the x-z plane"
+    - k 1, nu 0.35, isotropic PETG

@@ -1,0 +1,29 @@
+# Heated bracket (one-way thermo-elasticity): a 60 x 18 x 18 mm aluminium bracket spans between two
+# clamped, cooled walls; a device on a pad in the middle of its top face weighs on it and heats it.
+# The device's power is uncertain (discrete scenarios). Fast enough for CI; every value is assumed.
+# Units mm, N, MPa, W, K.
+problem: heated_bracket
+physics: thermoelastic
+h_mm: 3.0                   # 20 x 6 x 6 cells
+volume_fraction: 0.3        # assumed
+direction_sigma_deg: 0.0    # no direction-uncertain cases here
+k: 1.0                      # assumed
+material:
+  E0: 68900.0    # assumed: typical handbook modulus of aluminium 6061-T6, 68.9 GPa
+  nu: 0.33       # assumed: typical handbook value for aluminium
+  alpha: 2.36e-5 # assumed: typical handbook expansion of 6061-T6, 23.6 um / (m K)
+  k0: 0.167      # assumed: typical handbook conductivity of 6061-T6, 167 W / (m K)
+  source: "E0, nu, alpha, k0: assumed, typical handbook values for aluminium 6061-T6; isotropic, temperature-independent, contact resistances ignored (assumed)"
+penalties: {}  # none
+params:        # heated_bracket only, checked by trabec.examples.heated_bracket
+  box_mm: [60.0, 18.0, 18.0]   # x (wall to wall), y, z (z up; the pad is on the top face)
+  wall_mm: 3.0                 # thickness of each solid wall layer at x = 0 and x = 60
+  pad_half_mm: 4.5             # the pad: a 9 x 9 mm square in the middle of the top face
+  weight_N: 500.0              # assumed: the device's weight with a shock margin, downwards
+  power_W:
+    nominal: 2.0               # assumed: the device's usual power
+    scenarios: [1.0, 2.0, 4.0]   # assumed: idle, usual, peak, equally likely
+  ambient_offset_K: 0.5        # assumed: the walls run 0.5 K above the mounting temperature
+  case_weights:
+    service: 1.0   # the weight at the nominal power
+    power: 1.0     # the weight at one of the scenario powers

@@ -1,0 +1,101 @@
+<div align="center">
+
+# trabec
+
+**Grow 3D parts that hold up when the load does not come from where you expected.**
+
+A voxel topology-optimization engine with load uncertainty built in, and an agent that sets up the physics from plain words.
+Named after *trabecula*, the lattice inside bone that grows along the loads it carries.
+
+[![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+[Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
+
+</div>
+
+<p align="center">
+  <img alt="A drone frame being optimized: the arms reshape step by step, coloured by von Mises stress, while four crash loads swing within a fan of directions" src="docs/media/drone-stress.gif" width="720">
+</p>
+
+<p align="center"><sub>A real run: 315 steps, FEM at every step. Colour is the largest von Mises stress over nine load cases; the fans show how far each crash load may swing.<br>
+Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub></p>
+
+## Quick start
+
+```bash
+git clone https://github.com/younghwan91/trabec && cd trabec
+uv sync
+uv run trabec p0 run problems/cantilever.yaml --out build/run
+```
+
+This optimizes a cantilever, cuts it to solid and void, and solves the cut shape again. It takes about 40 seconds on a desktop CPU.
+You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers. You need [uv](https://docs.astral.sh/uv/).
+
+## What it does
+
+- **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
+- **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
+- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA.
+- **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
+- **Natural frequencies.** A modal solver built on the same element matrix.
+- **Printable output.** `trabec export` writes a smooth STL or 3MF.
+
+<p align="center">
+  <img alt="Cantilever design from the Quick start, seen from two sides" src="docs/media/cantilever-fem-design.png" width="720">
+</p>
+
+## Change a part by asking
+
+```bash
+uv run trabec edit problems/scenes/wall_bracket.yaml "Move the bolt holes down 5 mm" --out build/bracket.yaml
+```
+
+<p align="center">
+  <img alt="Before and after pictures of a wall bracket scene whose four bolt holes moved down together with their pads, supports and tool clearance" src="docs/media/agent-edit.png" width="720">
+</p>
+
+The agent edits the scene: geometry, bolt holes, supports, loads, or the physics itself. The engine then does the checking:
+
+- it lists exactly what changed and draws before and after;
+- it refuses scenes that do not build, and warns when a load or support comes loose from the part;
+- it estimates the temperature and sends unphysical heat back to the agent.
+
+**A person confirms the conditions before an agent's scene can run.** The agent uses the Claude API when `ANTHROPIC_API_KEY` is set, and the Claude Code command line otherwise ([setup](docs/guide.md#use-the-agent)).
+
+## Examples
+
+| Example | Physics | What is uncertain |
+|---|---|---|
+| [Cantilever](problems/cantilever.yaml) | elasticity | direction of the tip load |
+| [Wall bracket](problems/wall_bracket.yaml) | elasticity | swing of the hanging load |
+| [Bridge deck](problems/bridge_deck.yaml) | elasticity | side wind; vehicle at three stations |
+| [Drone frame](problems/drone_frame.yaml) | elasticity, free body | crash direction; which foot lands first |
+| [Heat sink](problems/heat_sink.yaml) | conduction | where the hot spot is |
+| [Heated bracket](problems/heated_bracket.yaml) | thermo-elasticity | heating power |
+
+A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write a [scene file](problems/scenes/).
+
+## Before you trust a result
+
+- **This is a proof of concept.** Nothing here has been checked against a physical test.
+- **Most loads and material values are assumptions**, marked `assumed` in each file.
+- **Stiffer is not stronger.** At equal mass the drone frame's mean compliance fell to about 1/7.4 of the reference, but its peak stress went up. The objective is stiffness, not strength.
+- **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
+- **No fluid flow, plasticity, contact, or fatigue.**
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Guide](docs/guide.md) | commands, scene files, the agent, Modal, videos |
+| [Results](docs/results/README.md) | what was measured, how, and what failed |
+| [Reference outline](problems/reference/README.md) | source and license of the drone comparison shape (Korean) |
+
+## Contributing
+
+Open an issue or a pull request into `develop`. Run `uv run ruff check .` and `uv run pytest -m "not fem and not gpu and not slow"` first.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The drone reference outline is CC BY 4.0 ([credit](problems/reference/README.md)).

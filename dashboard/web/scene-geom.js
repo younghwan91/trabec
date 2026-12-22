@@ -1,0 +1,416 @@
+// What the 3D viewer draws besides the shape, from a run's scene.json (schema trabec-scene-view/1).
+// A JavaScript port of the overlay geometry of src/trabec/viz/overlays.py (Task 17), so the
+// viewer and the videos speak one visual language: colour by case, arrow length proportional to
+// force against the scene's largest, an arrow below ARROW_MIN of the longest drawn at that length
+// with a dashed shaft and a smaller detached head, a flat translucent fan for a planar direction
+// band (a cone otherwise), thin arrows per scenario, a ring for a couple, hatched support pads.
+// Heat inputs (boxes) and cooled faces (pads) of a conduction or thermo-elastic problem, and the
+// keep-in / keep-out cell masks, are the viewer's own layers (the videos do not draw them).
+// Pure functions only (no three.js, no DOM), so tests run it under node and compare it with the
+// Python. Keep the constants in step with overlays.py; tests/dashboard/test_viewer_js.py checks.
+
+export const SCHEMA = "trabec-scene-view/1";
+export const CASE_COLOURS = [
+  [0.93, 0.36, 0.05], [0.80, 0.11, 0.38], [0.52, 0.26, 0.78], [0.05, 0.60, 0.42], [0.83, 0.62, 0.02],
+  [0.55, 0.34, 0.18], [0.94, 0.42, 0.68], [0.08, 0.66, 0.78], [0.55, 0.66, 0.08], [0.36, 0.20, 0.55],
+];
+export const SUPPORT = [0.26, 0.28, 0.33];
+export const HEAT = [0.90, 0.22, 0.10];
+export const COOLED = [0.10, 0.45, 0.85];
+export const KEEP_IN = [0.60, 0.61, 0.64];   // overlays.KEEP_IN
+export const KEEP_OUT = [0.86, 0.24, 0.24];  // overlays.KEEP_OUT
+export const MATERIAL = [0.13, 0.42, 0.80];  // render.Style.material
+export const ARROW_SPAN = 0.30;  // longest arrow, as a share of the grid's largest side
+export const ARROW_MIN = 0.32;   // shortest arrow, as a share of the longest (drawn dashed)
+export const DASHES = 2, HEAD_LEN = 0.275, HEAD_R = 0.129, SHAFT_R = 0.7, HEAD_GAP = 1.5;
+export const FAN_OPACITY = 0.25, CONE_OPACITY = 0.22, EDGE_OPACITY = 0.9;
+
+// ---- vectors ------------------------------------------------------------------------------------
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const norm = a => Math.hypot(a[0], a[1], a[2]);
+const unit = a => mul(a, 1 / norm(a));
+const roundEven = x => {  // numpy's round: half to even
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+};
+const clip = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+// ---- validation (the backend checks the same; this keeps a bad file from crashing the page) -----
+const finite = v => typeof v === "number" && Number.isFinite(v);
+function vec(v, where) {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every(finite)) throw new Error(`${where}: 유한한 숫자 3개여야 합니다`);
+}
+function list(v, where) {
+  if (!Array.isArray(v)) throw new Error(`${where}: 목록이어야 합니다`);
+  return v;
+}
+// Strict twins of dashboard/scene.py's _num, _vec, _list and _obj, with its field names, for the
+// support, heat and cooled entries (tests/dashboard/test_viewer_js.py runs one table of bad
+// records through both validators). A key that is present must be valid: null is not "absent".
+export const MAX_ITEMS = 10000;  // dashboard/scene.py MAX_ITEMS
+function num(v, where) {
+  if (!finite(v)) throw new Error(`${where}: 유한한 숫자여야 합니다`);
+  return v;
+}
+function vec3(v, where) {
+  if (!Array.isArray(v) || v.length !== 3) throw new Error(`${where}: 숫자 3개 목록이어야 합니다`);
+  v.forEach((x, i) => num(x, `${where}[${i}]`));
+}
+function capped(v, where) {
+  if (!Array.isArray(v)) throw new Error(`${where}: 목록이어야 합니다`);
+  if (v.length > MAX_ITEMS) throw new Error(`${where}: 항목이 ${v.length}개로 상한 ${MAX_ITEMS}개를 넘습니다`);
+  return v;
+}
+function obj(v, where) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`${where}: 객체여야 합니다`);
+  return v;
+}
+const opt = (o, key) => (key in o ? o[key] : []);  // Python's d.get(key, [])
+export function validateScene(doc) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("scene.json: 객체가 아닙니다");
+  if (doc.schema !== SCHEMA) throw new Error(`schema: ${SCHEMA} 여야 합니다 (${doc.schema})`);
+  const u = doc.units || {};
+  if (u.length !== "mm" || u.force !== "N") throw new Error("units: mm 와 N 이어야 합니다");
+  const g = doc.grid || {};
+  if (!Array.isArray(g.shape) || g.shape.length !== 3 || !g.shape.every(n => Number.isInteger(n) && n > 0)) throw new Error("grid.shape: 양의 정수 3개가 아닙니다");
+  if (!finite(g.h) || g.h <= 0) throw new Error("grid.h: 양수가 아닙니다");
+  vec(g.origin, "grid.origin");
+  list(doc.loads, "loads").forEach((l, i) => {
+    const w = `loads[${i}]`;
+    if (!l || typeof l.case !== "string") throw new Error(`${w}.case: 문자열이 아닙니다`);
+    vec(l.centroid, w + ".centroid"); vec(l.force, w + ".force");
+    if (l.band_deg != null) {
+      if (!finite(l.band_deg) || l.band_deg < 0 || l.band_deg > 180) throw new Error(`${w}.band_deg: 0–180 밖입니다`);
+      if (!Array.isArray(l.band_edges) || l.band_edges.length !== 2) throw new Error(`${w}.band_edges: 벡터 2개가 아닙니다`);
+      l.band_edges.forEach((e, j) => vec(e, `${w}.band_edges[${j}]`));
+      if (!finite(l.band_k)) throw new Error(`${w}.band_k: 숫자가 아닙니다`);
+      if (l.band_normal != null) vec(l.band_normal, w + ".band_normal");
+    }
+    const sc = list(l.scenarios || [], w + ".scenarios");
+    sc.forEach((s, j) => vec(s, `${w}.scenarios[${j}]`));
+    if (list(l.probs || [], w + ".probs").length !== sc.length) throw new Error(`${w}.probs: 시나리오 수와 다릅니다`);
+    if (l.moment != null) vec(l.moment, w + ".moment");
+  });
+  const patch = name => (s, i) => {
+    const w = `${name}[${i}]`;
+    obj(s, w);
+    for (const key of ["centroid", "lo", "hi"]) vec3(s[key], `${w}.${key}`);
+    if (![0, 1, 2].includes(s.normal_axis)) throw new Error(`${w}.normal_axis: 0, 1, 2 중 하나여야 합니다`);
+    if (![-1, 1].includes(s.side)) throw new Error(`${w}.side: -1 또는 1 이어야 합니다`);
+  };
+  capped(doc.supports, "supports").forEach(patch("supports"));
+  capped(opt(doc, "heat"), "heat").forEach((q, i) => {
+    const w = `heat[${i}]`;
+    obj(q, w);
+    if (typeof q.case !== "string") throw new Error(`${w}.case: 문자열이어야 합니다`);
+    for (const key of ["centroid", "lo", "hi"]) vec3(q[key], `${w}.${key}`);
+    num(q.power_W, `${w}.power_W`);
+    if (q.area_mm2 != null) num(q.area_mm2, `${w}.area_mm2`);
+    const sc = capped(opt(q, "scenarios_W"), `${w}.scenarios_W`);
+    sc.forEach((x, j) => num(x, `${w}.scenarios_W[${j}]`));
+    const probs = capped(opt(q, "probs"), `${w}.probs`);
+    if (probs.length !== sc.length) throw new Error(`${w}.probs: 시나리오마다 하나씩 있어야 합니다`);
+    probs.forEach((x, j) => num(x, `${w}.probs[${j}]`));
+  });
+  capped(opt(doc, "cooled"), "cooled").forEach(patch("cooled"));
+  if (doc.cases != null && !list(doc.cases, "cases").every(c => typeof c === "string")) throw new Error("cases: 문자열이 아닌 값이 있습니다");
+  if (doc.credits != null && !list(doc.credits, "credits").every(c => typeof c === "string")) throw new Error("credits: 문자열이 아닌 값이 있습니다");
+  return doc;
+}
+
+// ---- sizes (overlays._sizes, _length, is_enlarged) ----------------------------------------------
+export function cases(scene) {
+  if (scene.cases && scene.cases.length) return scene.cases;
+  return [...new Set(scene.loads.map(l => l.case))];
+}
+export function caseColour(scene, name) {
+  const names = cases(scene), i = names.indexOf(name);
+  return CASE_COLOURS[(i < 0 ? names.length : i) % CASE_COLOURS.length];
+}
+export function extent(scene) {
+  const g = scene.grid, lo = g.origin.slice();
+  return [lo, add(lo, mul(g.shape, g.h))];
+}
+export function maxForce(scene) {
+  let m = 0;
+  for (const l of scene.loads) {
+    m = Math.max(m, norm(l.force));
+    for (const s of l.scenarios || []) m = Math.max(m, norm(s));
+  }
+  return m;
+}
+export function sizes(scene) {
+  const [lo, hi] = extent(scene), d = sub(hi, lo);
+  const span = ARROW_SPAN * Math.max(...d), tipLen = 0.22 * span;
+  return { span, tipLen, tipR: 0.075 * span, shaftR: 0.028 * span, fmax: maxForce(scene),
+           gap: Math.max(0.5 * scene.grid.h, 0.25 * tipLen) };
+}
+export const isEnlarged = (f, fmax) => fmax > 0 && norm(f) / fmax < ARROW_MIN;
+
+function arrow(p, f, push, sz, colour, thin, layer, force) {
+  const m = norm(f), frac = sz.fmax > 0 ? m / sz.fmax : 1;
+  const length = sz.span * clip(frac, ARROW_MIN, 1), d = unit(f);
+  const q = push ? sub(p, mul(d, sz.gap)) : add(p, mul(d, sz.gap));
+  const [start, end] = push ? [sub(q, mul(d, length)), q] : [q, add(q, mul(d, length))];
+  return { start, end, tipLen: sz.tipLen * Math.min(thin * 1.25, 1), tipR: sz.tipR * thin, shaftR: sz.shaftR * thin,
+           colour, enlarged: isEnlarged(f, sz.fmax), push, layer, force: force ?? m };
+}
+
+// An enlarged arrow's parts (overlays.dashed): DASHES dashes from the tail with gaps as long as a
+// dash, then a gap of HEAD_GAP head radii, then a head of HEAD_LEN, HEAD_R of the arrow's length.
+export function dashed(a, n = DASHES) {
+  const vecA = sub(a.end, a.start), length = norm(vecA), d = mul(vecA, 1 / length);
+  const headLen = HEAD_LEN * length, headR = HEAD_R * length;
+  const shaft = length - headLen - HEAD_GAP * headR, u = shaft / (2 * n - 1);
+  const dashes = [];
+  for (let k = 0; k < n; k++) dashes.push([add(a.start, mul(d, 2 * k * u)), add(a.start, mul(d, (2 * k + 1) * u))]);
+  return { dashes, base: sub(a.end, mul(d, headLen)), headLen, headR, shaftR: SHAFT_R * a.shaftR };
+}
+
+export function perpendicular(d) {
+  const a = d.map(Math.abs), i = a.indexOf(Math.min(...a));
+  const axis = [0, 0, 0]; axis[i] = 1;
+  return unit(cross(d, axis));
+}
+
+// overlays._fan_dirs: n unit directions from edge lo through the mean to edge hi in their plane.
+export function fanDirs(mean, lo, hi, halfDeg, n = 33, normal = null) {
+  const d = unit(mean), eLo = unit(lo), eHi = unit(hi);
+  let nn = normal ? sub(normal, mul(d, dot(normal, d))) : cross(d, eHi);
+  if (norm(nn) < 1e-9) nn = cross(d, eHi);
+  if (norm(nn) < 1e-9) nn = cross(eLo, d);
+  if (norm(nn) < 1e-9) nn = perpendicular(d);
+  nn = unit(nn);
+  const side = cross(nn, d);
+  const angle = v => Math.atan2(dot(cross(d, v), nn), dot(d, v));
+  let a0 = angle(eLo), a1 = angle(eHi);
+  if (halfDeg >= 180) { a0 = -Math.PI; a1 = Math.PI; }
+  a0 = Math.min(a0, 0); a1 = Math.max(a1, 0);
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const t = a0 + (a1 - a0) * k / (n - 1);
+    out.push(add(mul(d, Math.cos(t)), mul(side, Math.sin(t))));
+  }
+  return out;
+}
+
+// overlays._offsets: arrows of several cases on one region in about one direction sit side by side.
+function offsets(loads, h, sz) {
+  const groups = new Map();
+  loads.forEach((g, i) => {
+    if (g.moment != null || (g.scenarios || []).length || !norm(g.force)) return;
+    const d = unit(g.force);
+    const key = [...g.centroid.map(c => roundEven(c / (0.25 * h))), ...d.map(x => roundEven(x * 4))].join(",");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  const out = new Map();
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const n = perpendicular(unit(loads[members[0]].force)), step = 2.6 * sz.tipR;
+    members.forEach((i, k) => out.set(i, mul(n, step * (k - (members.length - 1) / 2))));
+  }
+  return out;
+}
+
+// overlays._support_box: the patch's node box grown by half a cell, flattened to a pad of
+// thickness max(0.6 h, 0.02 size) on its side with less material.
+export function supportBox(s, h, size) {
+  const lo = s.lo.map(x => x - 0.5 * h), hi = s.hi.map(x => x + 0.5 * h);
+  const a = s.normal_axis, t = Math.max(0.6 * h, 0.02 * size), face = s.lo[a];
+  const ends = [face, face + s.side * t].sort((x, y) => x - y);
+  lo[a] = ends[0]; hi[a] = ends[1];
+  return { lo, hi, colour: SUPPORT, layer: "supports" };
+}
+
+// Everything to draw, each item tagged with its layer: "loads" (arrows, scenario arrows, rings),
+// "uncertainty" (fans, cones and their edge rays), "supports" (pads) or "heat" (heat input boxes:
+// the node box grown by half a cell; cooled faces: pads like the supports').
+export function sceneItems(scene) {
+  const sz = sizes(scene), h = scene.grid.h, [lo, hi] = extent(scene), size = Math.max(...sub(hi, lo));
+  const items = { arrows: [], fans: [], cones: [], lines: [], rings: [], boxes: [], sizes: sz };
+  const offs = offsets(scene.loads, h, sz);
+  scene.loads.forEach((g, i) => {
+    const colour = caseColour(scene, g.case), p = add(g.centroid, offs.get(i) || [0, 0, 0]);
+    const push = g.push !== false;
+    if (g.moment != null) {
+      items.rings.push({ centre: add(p, mul(unit(g.moment), 2 * sz.shaftR)), axis: unit(g.moment), radius: 0.22 * sz.span,
+                         tubeR: 0.8 * sz.shaftR, colour, layer: "loads", moment: norm(g.moment) });
+      return;
+    }
+    if ((g.scenarios || []).length) {
+      for (const s of g.scenarios) if (norm(s) > 0) items.arrows.push(arrow(p, s, push, sz, colour, 0.55, "loads"));
+      return;
+    }
+    const a = arrow(p, g.force, push, sz, colour, 1, "loads");
+    items.arrows.push(a);
+    const length = norm(sub(a.end, a.start));
+    if (g.band_deg != null) {
+      const sign = push ? -1 : 1;
+      if (g.band_planar !== false) {
+        const dirs = fanDirs(g.force, g.band_edges[0], g.band_edges[1], g.band_deg, 33, g.band_normal || null);
+        items.fans.push({ apex: p, dirs: dirs.map(v => mul(v, sign)), length, colour, opacity: FAN_OPACITY, layer: "uncertainty" });
+      } else {
+        items.cones.push({ apex: p, opening: mul(unit(g.force), sign), height: length, halfDeg: g.band_deg, colour,
+                           opacity: CONE_OPACITY, layer: "uncertainty" });
+      }
+      for (const e of g.band_edges) {
+        const de = unit(e), oe = push ? mul(de, -1) : de;
+        items.lines.push({ a: p, b: add(p, mul(oe, length)), radius: 0.35 * sz.shaftR, colour, opacity: EDGE_OPACITY, layer: "uncertainty" });
+      }
+    }
+  });
+  for (const s of scene.supports) items.boxes.push(supportBox(s, h, size));
+  items.heat = (scene.heat || []).map(q => ({
+    lo: q.lo.map(x => x - 0.5 * h), hi: q.hi.map(x => x + 0.5 * h), colour: HEAT, layer: "heat",
+    power_W: q.power_W, area_mm2: q.area_mm2 ?? null, case: q.case }));
+  items.cooled = (scene.cooled || []).map(s => ({ ...supportBox(s, h, size), colour: COOLED, layer: "heat" }));
+  return items;
+}
+
+// ---- masks (SceneSpec.to_json: np.packbits of the C-order flat mask, base64) -----------------
+const cellCount = scene => scene.grid.shape[0] * scene.grid.shape[1] * scene.grid.shape[2];
+function maskBytes(scene, name) {
+  const m = scene.masks;
+  if (!m || m.encoding !== "packbits-base64" || typeof m[name] !== "string") throw new Error(`masks.${name}: packbits-base64 가 아닙니다`);
+  const raw = atob(m[name]), need = (cellCount(scene) + 7) >> 3;
+  // a short mask would silently lose cells (SceneSpec.from_json refuses it too)
+  if (raw.length !== need) throw new Error(`masks.${name}: ${raw.length}바이트로 격자에 필요한 ${need}바이트와 다릅니다`);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+// The bits of byte b that are cells (the last byte's low bits past the grid are padding).
+const cellBits = (b, n) => (8 * b + 8 <= n ? 0xff : (0xff00 >> (n - 8 * b)) & 0xff);
+const popcount = v => { let c = 0; for (; v; v &= v - 1) c++; return c; };
+
+// The flat C-order indices (x slowest, z fastest) of the cells in mask "solid" or "void".
+export function maskCells(scene, name) {
+  const bytes = maskBytes(scene, name), n = cellCount(scene);
+  let count = 0;
+  for (let b = 0; b < bytes.length; b++) if (bytes[b]) count += popcount(bytes[b] & cellBits(b, n));
+  const out = new Int32Array(count);
+  let j = 0;
+  for (let b = 0; b < bytes.length && j < count; b++) {
+    const v = bytes[b] & cellBits(b, n);
+    if (!v) continue;
+    for (let k = 0; k < 8; k++) if (v & (0x80 >> k)) out[j++] = 8 * b + k;  // packbits: MSB first
+  }
+  return out;
+}
+// How many cells the mask has, without building the index array (the viewer refuses to draw a
+// mask past its cap before allocating one).
+export function maskCount(scene, name) {
+  const bytes = maskBytes(scene, name), n = cellCount(scene);
+  let count = 0;
+  for (let b = 0; b < bytes.length; b++) if (bytes[b]) count += popcount(bytes[b] & cellBits(b, n));
+  return count;
+}
+// Whether the mask has any cell: stops at the first set cell bit, builds no index array.
+function maskAny(scene, name) {
+  let bytes;
+  try { bytes = maskBytes(scene, name); } catch { return false; }
+  const n = cellCount(scene);
+  for (let b = 0; b < bytes.length; b++) if (bytes[b] & cellBits(b, n)) return true;
+  return false;
+}
+
+// ---- legend (overlays.legend_rows / legend_notes, in Korean, rows only for visible layers) ------
+// Python's "{:.3g}"
+export function g3(v) {
+  if (!finite(v)) return "—";
+  if (v === 0) return "0";
+  const r = Number(v.toPrecision(3)), e = Math.floor(Math.log10(Math.abs(r)));
+  const strip = s => s.includes(".") ? s.replace(/\.?0+$/, "") : s;
+  if (e < -4 || e >= 3) {
+    const [m, x] = r.toExponential(2).split("e"), xn = parseInt(x, 10);
+    return strip(m) + "e" + (xn < 0 ? "-" : "+") + String(Math.abs(xn)).padStart(2, "0");
+  }
+  return strip(r.toFixed(Math.max(0, 2 - e)));
+}
+const gShort = v => String(Number(v.toPrecision(6)));  // Python's "{:g}"
+export function amount(values, unitName) {
+  const vals = [...new Set(values.map(v => Number(g3(v))))].sort((a, b) => a - b);
+  if (!vals.length) return "—";
+  return vals.length === 1 ? `${g3(vals[0])} ${unitName}` : `${g3(vals[0])}–${g3(vals[vals.length - 1])} ${unitName}`;
+}
+
+// rows: {kind: "arrow" | "dashed" | "ring" | "support", text, colour}; notes: strings. `has`
+// (hasLayers of the same scene, when the caller kept it) spares decoding the masks again.
+export function legend(scene, layers, has = null) {
+  const rows = [], fmax = maxForce(scene);
+  if (layers.loads || layers.uncertainty) {
+    for (const name of cases(scene)) {
+      const groups = scene.loads.filter(l => l.case === name);
+      if (!groups.length) continue;
+      const g = groups[0], colour = caseColour(scene, name);
+      if (g.moment != null) {
+        if (layers.loads) rows.push({ kind: "ring", text: `${name}  짝힘 ${amount(groups.filter(x => x.moment != null).map(x => norm(x.moment)), "N·mm")}`, colour });
+        continue;
+      }
+      const forces = (g.scenarios || []).length
+        ? groups.flatMap(x => (x.scenarios || []).filter(s => norm(s) > 0))
+        : groups.filter(x => x.moment == null).map(x => x.force);
+      const enlarged = forces.map(f => isEnlarged(f, fmax));
+      const band = g.band_deg != null && layers.uncertainty
+        ? `  ±${g.band_deg.toFixed(0)}° ${g.band_planar !== false ? "부채꼴" : "원뿔"} (${gShort(g.band_k)}σ${g.sigma_deg != null ? `, σ=${g.sigma_deg.toFixed(0)}°` : ""})`
+        : "";
+      if (!layers.loads) {  // only the band is drawn
+        if (band) rows.push({ kind: "band", text: `${name}${band}`, colour });
+        continue;
+      }
+      let text = `${name}  ${amount(forces.map(norm), "N")}${band}`;
+      if (g.band_deg == null && (g.scenarios || []).length) text +=`  시나리오 ${(g.probs || []).filter(q => q > 0).length}개`;
+      if (enlarged.some(Boolean) && !enlarged.every(Boolean)) text += "  (일부 점선)";
+      rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour });
+    }
+  }
+  if (layers.supports && scene.supports.length) rows.push({ kind: "support", text: "고정 지지", colour: SUPPORT });
+  const heat = scene.heat || [];
+  if (layers.heat) {
+    for (const name of [...new Set(heat.map(q => q.case))]) {
+      const groups = heat.filter(q => q.case === name);
+      const scen = groups.some(q => (q.scenarios_W || []).length);
+      const powers = scen ? groups.flatMap(q => (q.scenarios_W || []).filter(w => w !== 0)) : groups.map(q => q.power_W);
+      let text = `${name}  열원 ${amount(powers, "W")}`;
+      if (scen) text += `  시나리오 ${(groups[0].probs || []).filter(q => q > 0).length}개`;
+      rows.push({ kind: "heat", text, colour: HEAT });
+    }
+    if ((scene.cooled || []).length) rows.push({ kind: "cooled", text: "냉각면", colour: COOLED });
+  }
+  const present = k => has ? !!has[k] : maskAny(scene, k);
+  if (layers.solid && present("solid")) rows.push({ kind: "solid", text: "고체(유지)", colour: KEEP_IN });
+  if (layers.void && present("void")) rows.push({ kind: "void", text: "비움", colour: KEEP_OUT });
+  const notes = [];
+  if (layers.loads && fmax > 0) {
+    notes.push(rows.some(r => r.kind === "dashed") ? "길이 ∝ 힘, 점선 = 보이도록 늘림" : "길이 ∝ 힘");
+    notes.push(`가장 긴 화살표 = ${g3(fmax)} N`);
+  }
+  return { rows, notes };
+}
+
+// The force labels that fit on screen: `boxes` are {x, y, w, h} (centre and size in px, null for
+// a label not shown at all), taken in order; a label is kept only when its box clears every box
+// kept before it by `pad` px, so dozens of arrows never stack their numbers into one blot.
+// Returns one flag per box.
+export function declutter(boxes, pad = 2) {
+  const kept = [];
+  return boxes.map(b => {
+    if (!b) return false;
+    const hit = kept.some(k => Math.abs(k.x - b.x) * 2 < k.w + b.w + 2 * pad && Math.abs(k.y - b.y) * 2 < k.h + b.h + 2 * pad);
+    if (!hit) kept.push(b);
+    return !hit;
+  });
+}
+
+// Which layers the scene has at all (a toggle without anything to show is disabled).
+export function hasLayers(scene) {
+  return { loads: scene.loads.length > 0, supports: scene.supports.length > 0,
+           uncertainty: scene.loads.some(l => l.band_deg != null),
+           heat: (scene.heat || []).length > 0 || (scene.cooled || []).length > 0,
+           solid: maskAny(scene, "solid"), void: maskAny(scene, "void") };
+}

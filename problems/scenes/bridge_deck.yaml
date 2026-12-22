@@ -1,0 +1,69 @@
+# Bridge deck: a 120 mm span, 30 mm wide deck on two end bearings, carrying a spread deck load, a
+# vehicle at one of several stations along the span, and a side wind of uncertain direction. Every
+# value is assumed. Units mm, N, MPa.
+# The scene twin of problems/bridge_deck.yaml: it builds the same problem (checked at h 5, 2.5, 2
+# and 1.2; it can differ at an h that does not divide 30 and 40 mm, such as 3 or 1.5, where the
+# example measures the deck from the grid's top and the lane from its width).
+# The example's deck and bearings are strict (z > 35, x < 10); a scene box holds the cells whose
+# centres lie in it, boundaries included, so those boxes stop 0.05 mm short. The example's vehicle
+# patches pick the top-face nodes within the patch (boundaries included); a scene region offers the
+# corners of its cells, so each patch box is the patch 0.5 mm in: the cells whose four top corners
+# lie in the patch (checked at h 5, 2.5, 2 and 1.2; not at h 4).
+schema: trabec.scene/1
+name: bridge_deck
+physics: [elasticity]
+units: {length: mm, force: N, stress: MPa}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [120.0, 30.0, 40.0]}  # x span, y across, z up
+  h_mm: 5.0                     # 24 x 6 x 8 cells, the coarse local run; 2.5 (48 x 12 x 16) or 2 for Modal
+regions:
+  deck: {box: {min_mm: [0.0, 0.0, 35.05], max_mm: [120.0, 30.0, 40.0]}}  # the top 5 mm slab
+  # one solid bearing block, 10 mm long and 5 mm high, at the bottom of each end, full width
+  bearing_0: {box: {min_mm: [0.0, 0.0, 0.0], max_mm: [9.95, 30.0, 4.95]}}
+  bearing_1: {box: {min_mm: [110.05, 0.0, 0.0], max_mm: [120.0, 30.0, 4.95]}}
+  bearing_0_seat: {face: -z, within: bearing_0}   # the bearings' bottom faces rest on the abutments
+  bearing_1_seat: {face: -z, within: bearing_1}
+  deck_top: {face: +z, within: deck}
+  # the vehicle: 7.5 mm either side of the centre line, 10 mm either side of station
+  # x = (i + 1/2) 120 / 3 = 20, 60, 100
+  vehicle_0_patch: {box: {min_mm: [10.5, 8.0, 0.0], max_mm: [29.5, 22.0, 40.0]}}
+  vehicle_1_patch: {box: {min_mm: [50.5, 8.0, 0.0], max_mm: [69.5, 22.0, 40.0]}}
+  vehicle_2_patch: {box: {min_mm: [90.5, 8.0, 0.0], max_mm: [109.5, 22.0, 40.0]}}
+  vehicle_0: {face: +z, within: vehicle_0_patch}
+  vehicle_1: {face: +z, within: vehicle_1_patch}
+  vehicle_2: {face: +z, within: vehicle_2_patch}
+roles:
+  keep_solid: [deck, bearing_0, bearing_1]
+supports:
+  - {region: bearing_0_seat, fix: [x, y, z]}
+  - {region: bearing_1_seat, fix: [x, y, z]}
+# each case is divided by its own uniform-design compliance, so these loads change the reported
+# compliance, not the design (the case weights set the balance)
+loads:
+  deck: {region: deck_top, force_N: [0.0, 0.0, -50.0]}     # assumed: spread over the whole top face
+  vehicle_0: {region: vehicle_0, force_N: [0.0, 0.0, -100.0]}  # assumed
+  vehicle_1: {region: vehicle_1, force_N: [0.0, 0.0, -100.0]}
+  vehicle_2: {region: vehicle_2, force_N: [0.0, 0.0, -100.0]}
+  wind: {region: deck, force_N: [0.0, 20.0, 0.0]}          # assumed: spread over every deck node
+cases:
+  deck: {mean: {deck: 1.0}, weight: 1.0}
+  # the vehicle at station i, one case per station: the vehicle weight 1 split equally over them
+  vehicle_0: {mean: {vehicle_0: 1.0}, weight: 0.3333333333333333}
+  vehicle_1: {mean: {vehicle_1: 1.0}, weight: 0.3333333333333333}
+  vehicle_2: {mean: {vehicle_2: 1.0}, weight: 0.3333333333333333}
+  wind:                         # horizontal, at an angle ~ N(90 deg, sigma) from +x: across the span
+    direction: {load: wind, plane: xy, sigma_deg: 30.0}   # sigma assumed
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}   # k assumed
+constraint: {volume_fraction: 0.2}   # assumed
+material:      # same as problems/drone_frame.yaml
+  E0: 1900.0   # within the cited PETG datasheet values 1655-1939 MPa (Ultimaker TDS 1939 MPa XY, Polymaker PolyMax 1684, Jabil 1655); the optimised shape does not depend on it. Isotropic: FDM anisotropy ignored (assumed)
+  nu: 0.35     # assumed: no measured Poisson ratio for printed PETG found
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+provenance:
+  author: human
+  assumed:
+    - deck load 50 N, vehicle 100 N, wind 20 N
+    - three vehicle stations, the vehicle weight split equally over them
+    - wind direction sigma 30 deg in the horizontal plane
+    - volume fraction 0.2, k 1, nu 0.35, isotropic PETG

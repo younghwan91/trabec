@@ -1,0 +1,56 @@
+# Default problem: 5-inch quad frame, problem v3 (free body under inertia relief, motor bosses, bumper struts).
+# Units mm, N, MPa, g. Every load and mass is assumed unless a source is given.
+problem: drone_frame
+h_mm: 3.0
+volume_fraction: 0.082      # part about 141 g in PETG (1.27 g/cm3) at h = 3: the reference outline at JeNo's 6 mm arm
+                            # thickness reaches 0.0818 there (0.0837 at h = 6) now that bosses and struts are solid; the
+                            # equal-mass comparison runs at the reference's achieved value
+direction_sigma_deg: 30.0   # assumed: sigma of the Gaussian crash direction (not a +- bound)
+k: 1.0                      # assumed: low end of the spec's 1-3 range
+material:
+  E0: 1900.0   # within the cited PETG datasheet values 1655-1939 MPa (Ultimaker TDS 1939 MPa XY, Polymaker PolyMax 1684, Jabil 1655); the optimised shape does not depend on it. Isotropic: FDM anisotropy ignored (assumed)
+  nu: 0.35     # assumed: no measured Poisson ratio for printed PETG found
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+penalties:
+  aero: 0.1    # assumed
+params:        # drone-frame only, checked by trabec.examples.drone_frame
+  frame:
+    slab_xy_mm: 198.0
+    slab_t_mm: 24.0
+    corner_r_mm: 24.0
+    motor_offset_mm: 78.0
+    leg_r_mm: 10.5
+    leg_depth_mm: 18.0
+    foot_t_mm: 6.0
+    pad_r_mm: 13.5
+    pad_t_mm: 6.0
+    bay_half_mm: 24.0
+    bay_floor_mm: 12.0     # bay is void above; with the posts, the support height is the same on every h dividing 6 mm
+    post_r_mm: 5.0
+    post_pitch_mm: 30.5
+    post_z_mm: [6.0, 12.0]  # post tops at z = 12 (the bay floor's top): the payload sits there, post 0 holds the 3-node clamp
+    prop_r_mm: 63.5
+    bumper_r_mm: 6.0       # solid crash bumper at each rounded corner: crash loads sit on its outer surface
+    bumper_t_mm: 12.0      # bumper band height, centred on the slab mid-plane (6 < z < 18)
+    boss_r_mm: 5.0         # problem v3: solid motor boss, foot to pad, so the feet cannot detach through grey cells
+    strut_r_mm: 4.5        # problem v3: solid strut from each bumper to its pad (capsule radius) ...
+    strut_t_mm: 6.0        # ... in the band directly under the pad (12 < z < 18), so bumper and pad share faces
+  masses_g:              # problem v3: inertia relief; lumped masses balancing every load (both assumed, no source)
+    motor: 32.0            # each motor, on its pad's top face
+    payload: 382.0         # battery, stack, camera, props, hardware (510 g - 4 x 32 g), spread over the post tops;
+                           # the frame's own ~140 g is left out so the loads do not depend on the design
+  loads_N:
+    thrust_hover: 1.6      # = 650 g all-up weight x 9.81 / 4: frame ~140 g (volume_fraction above) + ~510 g assumed for
+                           # motors, battery, stack, camera, props and hardware; no all-up weight source found
+    thrust_max: 15         # 1.4-1.9 kgf per 2306 motor on 5 inch props (miniquadtestbench.com Emax RS2306: >1400 g; seller listings 1550-1870 g, unverified) = 14-18 N; 15 N is inside
+    landing_total: 26      # assumed
+    yaw_torque_Nmm: 150    # assumed
+    crash: 300             # assumed
+  case_weights:   # crash weight is split equally over the four corner cases
+    hover: 1.0
+    roll: 1.0
+    pitch: 1.0
+    yaw: 1.0
+    landing: 1.0
+    crash: 1.0
+  reference_outline: reference/x_frame_outline.json   # relative to this file

@@ -1,0 +1,6 @@
+photo.jpg: "Steuersatzschlüssel.jpg" (a flat bicycle headset wrench) by Singlespeedfahrer, 2011-03-12
+https://commons.wikimedia.org/wiki/File:Steuersatzschl%C3%BCssel.jpg
+Licence: CC0 1.0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en), fetched 2026-12-22
+Known length: 40 mm, the nominal jaw size stamped on the part ("36.40"), taken between the outer
+flats of the lower jaw, photo pixels (169, 980) and (273.4, 1143.5). Not stated by the source page.
+Check: at that scale the 36 mm and 30 mm jaws measure 35.9 and 29.3 mm across.

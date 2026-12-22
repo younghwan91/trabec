@@ -1,0 +1,11 @@
+three.js 0.187.0 (MIT), from the npm tarball https://registry.npmjs.org/three/-/three-0.187.0.tgz
+npm integrity sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==
+Copied unmodified: package/LICENSE, package/build/three.core.js, package/build/three.module.js,
+package/examples/jsm/loaders/STLLoader.js, package/examples/jsm/controls/OrbitControls.js.
+
+sha256:
+8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc  LICENSE
+613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578  three.core.js
+104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341  three.module.js
+a07441b8cd812faf8049741fe5e95373b19547e4038694753dfec26fe230a7eb  addons/STLLoader.js
+e7fca2fe9e7670a828af9b28084669a5909445b7f36f1f26cee9bf8f2961c32c  addons/OrbitControls.js

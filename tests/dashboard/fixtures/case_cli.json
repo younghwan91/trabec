@@ -1,0 +1,82 @@
+{
+ "args": [
+  "-m",
+  "trabec.cli",
+  "p0",
+  "run",
+  "problems/drone_frame.yaml",
+  "--out",
+  "out/drone_h6",
+  "--h",
+  "6",
+  "--max-iter",
+  "30"
+ ],
+ "gpu_requested": "none",
+ "gpu_name": "none",
+ "cpu_model": "unknown",
+ "threads": 8,
+ "runtime": {
+  "threads": 8,
+  "deterministic": false,
+  "torch": "2.16.0+cpu",
+  "python": "3.12.10",
+  "device": "cpu"
+ },
+ "returncode": 0,
+ "stdout": "(trimmed)",
+ "stderr_tail": "(trimmed)",
+ "json": {
+  "command": "run",
+  "problem": "drone_frame",
+  "out": "out/drone_h6",
+  "iterations": 30,
+  "converged": false,
+  "converged_at": null,
+  "converged_by": null,
+  "J0": 287.374243740941,
+  "J_final": 94.63876100395377,
+  "check_ok": true,
+  "refused": null,
+  "seconds": {
+   "optimize": 126.448991334,
+   "export": 0.6199211619999971,
+   "evaluate_binary": 23.780805971000007,
+   "total": 150.849718467
+  },
+  "exit": 0,
+  "options": {
+   "problem": "problems/drone_frame.yaml",
+   "name": "drone_frame",
+   "h_mm": 6.0,
+   "device": "cpu",
+   "dtype": "float64",
+   "precond": "mg",
+   "threads": 8,
+   "threads_requested": null,
+   "max_iter": 30,
+   "init": "uniform"
+  },
+  "runtime": {
+   "threads": 8,
+   "deterministic": false,
+   "torch": "2.16.0+cpu",
+   "python": "3.12.10",
+   "device": "cpu"
+  }
+ },
+ "outputs_skipped": {},
+ "wall_seconds": 158.575930588,
+ "container_seconds": 164.94942712783813,
+ "task_id": "ta-01MA9WD8K9E0RYA9Z6CXBZ76CR",
+ "outputs": {
+  "drone_h6/check.json": 231,
+  "drone_h6/design.png": 451635,
+  "drone_h6/design.stl": 336084,
+  "drone_h6/final.json": 9423,
+  "drone_h6/history.json": 37901,
+  "drone_h6/rho.pt": 62477,
+  "drone_h6/runtime.json": 571,
+  "drone_h6/x.pt": 62335
+ }
+}

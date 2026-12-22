@@ -1,0 +1,102 @@
+{
+ "command": "profile",
+ "steps": 196,
+ "seconds_per_step": {
+  "solve": 0.2019342133775512,
+  "sensitivity": 0.004060012663265064,
+  "density": 0.005175116249999833,
+  "update": 0.003648762020408103
+ },
+ "seconds_per_step_total": 0.21481810431122422,
+ "stage_share": {
+  "solve": 0.9400241847632773,
+  "sensitivity": 0.018899769534242786,
+  "density": 0.024090689500277065,
+  "update": 0.016985356202202814
+ },
+ "solve_share": 0.9400241847632773,
+ "ceiling": {
+  "0": 16.67338736544107,
+  "0.2": 4.032572667146302,
+  "0.25": 3.390038950736079
+ },
+ "counters_per_step": {
+  "iters_max": 10.107142857142858,
+  "iters_sum": 19.520408163265305,
+  "true_res_evals_sum": 10.673469387755102
+ },
+ "convention": "stages as the optimiser books them: solve includes the evaluator's unattributed time and any J0 evaluation of the uniform design (only with a start design), sensitivity is separate; solve_share = solve / (sum of the stages)",
+ "stop": {
+  "r": 0.2,
+  "ceiling": 4.032572667146302,
+  "below_2": false,
+  "measured_on": "cpu (cpu), 8 threads"
+ },
+ "result": {
+  "iterations": 196,
+  "converged": true,
+  "converged_at": 195,
+  "converged_by": "objective",
+  "J0": 2.038772775807549
+ },
+ "seconds_wall": 43.174337052,
+ "settings": {
+  "h_mm": 2.5,
+  "volume_fraction": 0.3,
+  "k": 1.0,
+  "direction_sigma_deg": 30.0,
+  "material": {
+   "E0": 1900.0,
+   "nu": 0.35,
+   "source": "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed",
+   "emin_ratio": 0.0001,
+   "penal": 3.0
+  },
+  "penalties": {}
+ },
+ "options": {
+  "problem": "problems/cantilever.yaml",
+  "name": "cantilever",
+  "h_mm": 2.5,
+  "device": "cpu",
+  "dtype": "float64",
+  "precond": "mg",
+  "threads": 8,
+  "threads_requested": null,
+  "max_iter": 300
+ },
+ "config": {
+  "max_iter": 300,
+  "radius_mm": 6.0,
+  "beta_schedule": [
+   [
+    0,
+    1.0
+   ],
+   [
+    40,
+    2.0
+   ],
+   [
+    80,
+    4.0
+   ],
+   [
+    120,
+    8.0
+   ]
+  ],
+  "change_tol": 0.01,
+  "move": 0.2,
+  "obj_window": 10,
+  "obj_tol": 0.001,
+  "obj_change_cap": 0.05
+ },
+ "runtime": {
+  "threads": 8,
+  "deterministic": false,
+  "torch": "2.16.0+cpu",
+  "python": "3.12.10",
+  "device": "cpu"
+ }
+}

@@ -1,0 +1,212 @@
+"""The research page's status words (dashboard/web/app.js, its pure helpers run under node): an
+unconverged run is never 완료 and is no result, a live view's badge follows its frame (a run that
+ended or stopped is never 진행 중) and stops reading frames after the last one, and 이상 여부's
+headline is amber while it lists 주의 lines. Skipped without node."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
+
+
+def _decl(src: str, name: str) -> str:
+    """The top-level `function name(...) {...}` or `const name = ...;` of app.js."""
+    m = re.search(rf"^(?:async )?function {name}\(.*?^\}}$", src, re.M | re.S) or re.search(
+        rf"^const {name} = .*?;$", src, re.M | re.S
+    )
+    assert m, name
+    return m.group(0)
+
+
+def _js(names: tuple[str, ...], expr: str):
+    src = (WEB / "app.js").read_text()
+    code = "\n".join(_decl(src, n) for n in names) + f"\nconsole.log(JSON.stringify({expr}));"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+RUN = ("runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged", "runVerdict",
+       "RUN_ST", "ownLabel", "runChip", "notResult")  # fmt: skip
+
+
+def _verdicts(runs: list[dict]) -> list[list]:
+    """[verdict, RUN_ST row, row chip, 3D chip] of each run."""
+    expr = (f"{json.dumps(runs)}.map(r => [runVerdict(r), RUN_ST[runVerdict(r)], runChip(r), "
+            "notResult(r)])")  # fmt: skip
+    return _js(RUN, expr)
+
+
+def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
+    """Only a run whose own folder's records media.py's rule calls "fem" (`verification`, set by
+    runs.py per folder; that rule needs a converged run) reads green "완료". A run that stopped on
+    its time or step limit reads amber "미수렴" with the gallery's chip; a supplementary,
+    synthetic or unverified run, or one without FEM evidence, reads the neutral process state
+    "실행 끝" (its flag badge, or the folder's own label, 미상 without one, says the rest)."""
+    ok = {"status": "ok", "returncode": 0, "converged": True, "stopped_by": "rule",
+          "design": {"path": "build/runs/a/design.stl"}, "verification": "fem"}  # fmt: skip
+    runs = [
+        ok,
+        {**ok, "supplementary": True},
+        {**ok, "synthetic": True},
+        {**ok, "unverified": True},
+        {**ok, "verification": "unknown"},
+        {**ok, "verification": None},
+        {**ok, "verification": "check_failed"},
+        {**ok, "converged": None},  # the folder's "fem" already needs a converged record
+        {**ok, "converged": False, "stopped_by": "max_seconds"},
+        {**ok, "converged": None, "stopped_by": "max_iter"},
+        {**ok, "converged": None, "verification": "unconverged"},
+        {**ok, "status": "failed", "returncode": 3, "converged": False, "stopped_by": "max_iter"},
+        {**ok, "refused": "evaluate_binary: not connected"},
+        {"status": "ok", "returncode": 0, "converged": None, "args": ["-m", "pytest"]},  # no design
+        {"status": "unknown", "source": "local", "design": {"path": "x/design.stl"}},
+    ]
+    got = _verdicts(runs)
+    assert [g[0] for g in got] == ["result", "ended", "ended", "ended", "ended", "ended", "ended",
+                                   "result", "unconverged", "unconverged", "unconverged", "failed",
+                                   "refused", "ended", "unknown"]  # fmt: skip
+    for (v, st, _, _), r in zip(got, runs, strict=True):
+        if v != "result":
+            assert "완료" not in st and st[0] != "good-ink", r
+    assert got[0][1] == ["good-ink", "ok", "✓", "완료"]
+    assert got[1][1] == [None, "unk", "✓", "실행 끝"]
+    assert got[8][1] == ["warn-ink", "warn", "!", "미수렴"]
+    # the chips: the gallery's words; a flagged run carries its own badge instead
+    u = "unconverged"
+    assert [g[2] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
+                                   None, u, u, u, None, None, None, None]  # fmt: skip
+    assert [g[3] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
+                                   None, u, u, u, "not_a_result", "not_a_result", "unknown",
+                                   "unknown"]  # fmt: skip
+
+
+def test_a_linked_design_is_never_green():
+    """runs.py flags a design reached through a link (`linked`, verification unknown): even with
+    a stale "fem" it reads the neutral "실행 끝", and the row and 3D view badge it."""
+    run = {"status": "ok", "returncode": 0, "converged": True, "verification": "fem",
+           "linked": True, "design": {"path": "x/design.stl"}}  # fmt: skip
+    assert _verdicts([run])[0][0] == "ended"
+    src = (WEB / "app.js").read_text()
+    assert "r.linked ?" in _decl(src, "flagBadges") and "링크된 형상" in src
+
+
+def test_stop_reasons_are_korean():
+    got = _js(("STOP",), '["max_seconds", "max_iter", "objective"].map(k => STOP[k])')
+    assert got == ["시간 상한", "반복 상한", "수렴: 목적함수"]
+
+
+def test_an_editor_job_run_is_titled_by_its_job():
+    """A problem-editor run (`p0 run build/editor/jobs/0001/scene.yaml`) is "편집기 작업 #1",
+    not the module name "trabec.cli"."""
+    runs = [
+        {
+            "args": [
+                "-m",
+                "trabec.cli",
+                "p0",
+                "run",
+                "build/editor/jobs/0001/scene.yaml",
+                "--h",
+                "5",
+            ]
+        },
+        {"example": "cantilever", "h_mm": 2.5, "args": []},
+        {"args": ["-m", "spikes.scan2to.run", "--stage", "optimise"]},
+    ]
+    got = _js(("runTitle",), f"{json.dumps(runs)}.map(runTitle)")
+    assert got == ["편집기 작업 #1", "cantilever · h 2.5 mm", "spikes.scan2to.run"]
+
+
+LIVE = ("LIVE_LIST_MS", "LIVE_IDLE_MS", "LIVE_LABEL", "liveBadge", "liveDelay", "liveRetry",
+        "liveEvery")  # fmt: skip
+
+
+def test_a_live_badge_follows_its_frame():
+    """진행 중 only while the run writes frames; a final frame says the optimisation ended and a
+    silent one that it stopped, each "결과 아님". Frames are read every 0.5 s while it runs,
+    slowly while it is silent (it may go on), never again after its final frame."""
+    frames = [{"live": True, "final": False}, {"live": True, "final": True},
+              {"live": False, "final": True}, {"live": False, "final": False}]  # fmt: skip
+    got = _js(LIVE, f"{json.dumps(frames)}.map(f => [liveBadge(f), liveDelay(f)])")
+    (live, d_live), (final, d_final), (old, d_old), (stopped, d_stopped) = got
+    assert live["text"] == "진행 중 — 결과 아님" and live["key"] == "live" and d_live == 500
+    for b in (final, old, stopped):
+        assert "진행 중" not in b["text"] and "결과 아님" in b["text"], b
+    assert final["text"] == old["text"] == "최적화 끝 — 결과 아님"
+    assert stopped["text"] == "멈춤 — 결과 아님"
+    assert d_final is None and d_old is None and d_stopped >= 5000
+    wait = _js(LIVE, "liveBadge(null)")  # no frame yet (a stopped run, too): neutral
+    assert wait["key"] == "wait" and wait["text"] == "결과 아님" and "최적화 중" not in wait["tip"]
+
+
+def test_live_reads_back_off_and_the_footer_says_how_often():
+    """Failed frame reads wait longer each time (up to the idle wait), never 0.5 s forever; the
+    footer names the wait actually used, or that no more frames are read."""
+    got = _js(LIVE, "[1, 2, 3, 4, 5, 9].map(liveRetry)")
+    assert got[0] > 500 and got == sorted(got) and got[-1] == 10000
+    assert _js(LIVE, "[500, 10000, null].map(liveEvery)") == [
+        "0.5초마다 확인", "10초마다 확인", "마지막 프레임 · 더 읽지 않음"]  # fmt: skip
+
+
+def test_health_headline_is_amber_with_warnings():
+    got = _js(("healthHead",), "[healthHead(2, 5), healthHead(0, 16), healthHead(0, 0)]")
+    assert got == [["bad", "✕", "고장 2건"], ["warn", "!", "고장 없음 · 주의 16건"],
+                   ["ok", "✓", "고장 없음"]]  # fmt: skip
+
+
+def test_page_wiring():
+    """The helpers are what the page draws with: the run row, the 3D badges, the live view, the
+    headline and the freshness box (which names the age of state.json itself)."""
+    src = (WEB / "app.js").read_text()
+    row = _decl(src, "runRow")
+    assert "runVerdict(r)" in row and '"완료"' not in row
+    assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
+    tick = _decl(src, "liveTick")
+    # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
+    miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)
+    assert miss and "wait = liveRetry(misses)" in miss.group(1), tick
+    assert "liveBadgeEl(f)" in tick and "liveDelay(f)" in tick and "liveRetry(" in tick
+    assert "liveEvery(" in tick and "liveEvery(" in _decl(src, "openLive")
+    assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "open3d")
+    assert "화면은 30초마다 자동" in _decl(src, "renderFresh")
+    assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f)" in _decl(
+        src, "liveBadgeEl"
+    )
+    assert "healthHead(" in _decl(src, "renderHealth")
+    assert "updated_at" in _decl(src, "renderFresh") and "진행 기록" in _decl(src, "renderFresh")
+    html = (WEB / "index.html").read_text()
+    assert 'id="v3d-live-badge"' in html
+    assert ">진행 중 — 결과 아님<" not in html  # the live bar's badge comes from the frame
+
+
+def test_a_supplementary_line_never_reads_as_a_verdict():
+    """Q4's supplementary result (a connect_cut repair) says how it compares with the criterion as
+    a reference only: never the verdict words "통과" / "실패" next to "판정 아님"."""
+    rows = [{"example": "wall_bracket", "h_mm": 2.5, "status": "pass"}, {"status": "fail"},
+            {"status": "incomplete"}]  # fmt: skip
+    got = _js(("VLAB", "SUP_VLAB", "supLine"), f"{json.dumps(rows)}.map(supLine)")
+    assert got == ["wall_bracket h 2.5 mm · 기준 충족(참고) · 판정에 쓰지 않음",
+                   "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip
+    for line in got:
+        assert "통과" not in line and "실패" not in line
+    assert "supLine(x)" in _decl((WEB / "app.js").read_text(), "renderVerdicts")
+
+
+def test_the_editor_row_and_the_chip_colours():
+    """A job's reason is shown once, as the text line (no duplicate tooltip); the gallery's
+    미수렴 chip is amber like the run list's 미수렴, not the red of a broken design."""
+    editor = (WEB / "editor.js").read_text()
+    status = re.search(r'h\("span", \{ class: "job-status num", title: ([^}]*)\}', editor)
+    assert status and "reason" not in status.group(1), status
+    assert 'h("span", { class: "job-why" }, st.why)' in editor
+    css = (WEB / "app.css").read_text()
+    assert ".ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }" in css
+    assert not re.search(r"\.ver\.unconverged,", css)

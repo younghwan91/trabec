@@ -1,0 +1,13 @@
+{
+ "command": "q4",
+ "rule": "per sigma: iou < 0.9 and gain > 2 x scatter; Q4 passes if any sigma passes; a sigma whose designs evaluate_binary refuses is invalid and does not pass",
+ "options": {"name": "cantilever", "h_mm": 5.0},
+ "sigmas": {
+  "15": {"iou": 0.95, "gain": 0.01, "scatter": 0.02, "pass": false, "J_mean": {"robust": 1.0}},
+  "30": {"iou": 0.81, "gain": 0.12, "scatter": 0.03, "pass": true}
+ },
+ "passed_sigmas": ["30"],
+ "invalid_sigmas": [],
+ "q4_pass": true,
+ "complete": true
+}

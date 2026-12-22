@@ -1,0 +1,4 @@
+{"date": "20261220T140836Z", "gpu": "none", "out_dir": "t8-slow-20261220T140836Z", "cpu": 8.0, "cases": 1, "usd": 0.0250, "complete": true, "estimate": false}
+{"date": "2026-12-20", "gpu": "T4", "cases": 7, "usd": 0.0261, "complete": true, "out_dir": "smoke + h3 (seeded from the Modal billing report)", "estimate": false}
+not json
+{"date": "20261220T160000Z", "out_dir": "bad", "usd": -1}

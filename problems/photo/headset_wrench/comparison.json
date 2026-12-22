@@ -1,0 +1,70 @@
+{
+ "cases": {
+  "hand_angle": {
+   "gain": 4.872466346825753,
+   "optimised": {
+    "mean": 18.35042306804226,
+    "std": 1.6206262496133639
+   },
+   "reference": {
+    "mean": 107.76224191709316,
+    "std": 10.070874282014389
+   }
+  },
+  "turn_both_ways": {
+   "gain": 4.8928676767492165,
+   "optimised": {
+    "mean": 19.527591212730126,
+    "std": 0.0
+   },
+   "reference": {
+    "mean": 115.07351106226939,
+    "std": 0.0
+   }
+  }
+ },
+ "overall": {
+  "gain": 4.882667165508151,
+  "optimised": {
+   "mean": 0.026017998043498497,
+   "std": 0.0011488785576186482
+  },
+  "reference": {
+   "mean": 0.15305522280274392,
+   "std": 0.007139345991612661
+  }
+ },
+ "volume_fraction": {
+  "optimised": 0.0873073217726397,
+  "reference": 0.0873073217726397
+ },
+ "mass_mismatch": 0.0,
+ "equal_mass": true,
+ "volume_fraction_before_removal": {
+  "optimised": 0.0873073217726397,
+  "reference": 0.0873073217726397
+ },
+ "floating_components_removed": {
+  "optimised": 0,
+  "reference": 0
+ },
+ "floating_cells_removed": {
+  "optimised": 0,
+  "reference": 0
+ },
+ "floating_removal": {
+  "optimised": "recorded",
+  "reference": "recorded"
+ },
+ "material_volume_mm3": {
+  "optimised": 29488.0,
+  "reference": 29488.0
+ },
+ "optimised_J_opt_vs_void_removed": {
+  "J_opt_last": 0.029963685153430876,
+  "f_opt_last": 0.011477884279323268,
+  "emin_ratio": 0.0001,
+  "J_void_removed": 0.027166876601117145
+ },
+ "credits": []
+}

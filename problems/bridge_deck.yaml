@@ -1,0 +1,29 @@
+# Bridge deck: a 120 mm span, 30 mm wide deck on two end bearings, carrying a spread deck load, a
+# vehicle at one of several stations along the span, and a side wind of uncertain direction. Every
+# value is assumed. Units mm, N, MPa.
+problem: bridge_deck
+h_mm: 5.0                   # 24 x 6 x 8 cells, the coarse local run; 2.5 (48 x 12 x 16) or 2 for Modal
+volume_fraction: 0.2        # assumed
+direction_sigma_deg: 30.0   # assumed (angle of the wind in the horizontal plane)
+k: 1.0                      # assumed
+material:      # same as problems/drone_frame.yaml
+  E0: 1900.0   # within the cited PETG datasheet values 1655-1939 MPa (Ultimaker TDS 1939 MPa XY, Polymaker PolyMax 1684, Jabil 1655); the optimised shape does not depend on it. Isotropic: FDM anisotropy ignored (assumed)
+  nu: 0.35     # assumed: no measured Poisson ratio for printed PETG found
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+penalties: {}  # none
+params:        # bridge deck only, checked by trabec.examples.bridge_deck
+  box_mm: [120.0, 30.0, 40.0]  # x (span), y (across), z (up)
+  deck_t_mm: 5.0               # the deck slab: the top layers whose cell centres lie this close to the top
+  bearing_mm: {length: 10.0, height: 5.0}   # one solid bearing block at the bottom of each end, full width
+  stations: 3                  # vehicle stations at x = (i + 1/2) L / stations
+  lane_half_mm: 7.5            # the vehicle patch: this far either side of the centre line ...
+  patch_half_mm: 10.0          # ... and this far either side of its station along x
+  loads_N:          # each case is divided by its own uniform-design compliance, so these change the
+                    # reported compliance, not the design (the case weights below set the balance)
+    deck: 50.0       # assumed: spread over the whole top face
+    vehicle: 100.0   # assumed
+    wind: 20.0       # assumed: spread over every deck node
+  case_weights:   # vehicle weight is split equally over the stations
+    deck: 1.0
+    vehicle: 1.0
+    wind: 1.0

@@ -1,0 +1,19 @@
+{
+ "gpu": "T4",
+ "cpu_cores": 2.0,
+ "memory_gib": 8.0,
+ "threads": 2,
+ "max_containers": 4,
+ "usd_per_hour": 0.6986000000000001,
+ "cases": 1,
+ "containers": 1,
+ "returncodes": [
+  0
+ ],
+ "sum_case_wall_seconds": 234.983651092,
+ "end_to_end_seconds": 251.08843779494055,
+ "billed_seconds_estimate": 259.61159324645996,
+ "output_bytes": 270378,
+ "usd_estimate": 0.05038914432150788,
+ "worst_case_usd": 0.1953995250413683
+}

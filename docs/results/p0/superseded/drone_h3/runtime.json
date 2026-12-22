@@ -1,0 +1,33 @@
+{
+ "runtime": {
+  "threads": 2,
+  "deterministic": false,
+  "torch": "2.16.0+cu132",
+  "python": "3.12.10",
+  "device": "cuda (Tesla T4)"
+ },
+ "options": {
+  "problem": "problems/drone_frame.yaml",
+  "name": "drone_frame",
+  "h_mm": 3.0,
+  "device": "cuda",
+  "dtype": "float32",
+  "precond": "mg",
+  "threads": 2,
+  "threads_requested": null,
+  "max_iter": 300,
+  "init": "reference",
+  "volume_fraction": 0.09490629505045652,
+  "volume_fraction_file": 0.095,
+  "checkpoint_every": 25,
+  "max_seconds": 650.0
+ },
+ "seconds": {
+  "optimize": 653.645800577,
+  "export": 2.6316637720000244,
+  "evaluate_binary": 10.125353876999952,
+  "total": 666.4028182259999
+ },
+ "iterations": 164,
+ "seconds_per_step": 3.9856451254695124
+}

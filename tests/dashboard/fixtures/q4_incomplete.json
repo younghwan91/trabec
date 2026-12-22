@@ -1,0 +1,9 @@
+{
+ "command": "q4",
+ "options": {"name": "wall_bracket", "h_mm": 5.0},
+ "sigmas": {"30": {"iou": 0.97, "gain": -0.01, "scatter": 0.02, "pass": false}},
+ "passed_sigmas": [],
+ "invalid_sigmas": [],
+ "q4_pass": false,
+ "complete": false
+}

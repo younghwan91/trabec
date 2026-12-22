@@ -1,0 +1,115 @@
+"""Runs tests/dashboard/editor_cdp.mjs so that nothing it starts outlives the call.
+
+The driver runs in its own session (`start_new_session`): node leads a new process group, and
+Chromium, which it spawns without `detached`, is in that group with every one of its children.
+The driver ends itself: a browser not ready within `CDP_STARTUP_MS` (STARTUP_S) exits 4 ("Chromium
+did not start", with the phase and Chromium's stderr), and a run still going `CDP_DEADLINE_MS`
+after the page was ready (timeout - DEADLINE_MARGIN_S - STARTUP_S by default) exits 3; both kill
+Chromium and remove its profile. Should that not happen (node itself stuck, or killed), the
+timeout here still ends it; and whichever way the call ends, a `finally` kills the whole group
+(`killpg`, only the group this call started) and removes the profile folder, which this side made
+and handed over as `CDP_PROFILE`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+DRIVER = Path(__file__).with_name("editor_cdp.mjs")
+TIMEOUT_S = 300.0
+DEADLINE_MARGIN_S = 30.0  # the driver ends itself at least this long before the timeout
+STARTUP_S = 60.0  # how long Chromium may take to be ready (a cold runner builds its font cache)
+NOT_STARTED = 4  # the driver's exit code when Chromium did not start
+
+
+def _stat(pid: int) -> tuple[str, int, int] | None:
+    """(state, process group, start time) of `pid` from /proc, or None when it is gone."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    fields = text.rsplit(")", 1)[1].split()  # after "pid (comm)": state is field 3
+    return fields[0], int(fields[2]), int(fields[19])
+
+
+def group(pgid: int) -> dict[int, int]:
+    """{pid: start time} of the live (not zombie) processes in process group `pgid`."""
+    out = {}
+    for entry in os.scandir("/proc"):
+        if entry.name.isdigit():
+            st = _stat(int(entry.name))
+            if st and st[1] == pgid and st[0] != "Z":
+                out[int(entry.name)] = st[2]
+    return out
+
+
+def alive(pids: dict[int, int]) -> list[int]:
+    """Those of `pids` ({pid: start time}) still running: same pid, same start, not a zombie."""
+    return [p for p, t in pids.items() if (st := _stat(p)) and st[0] != "Z" and st[2] == t]
+
+
+class Driver:
+    """One driver run. `startup_s` and `deadline_s` (default: what is left of the timeout after
+    DEADLINE_MARGIN_S and `startup_s`) are the driver's own two clocks."""
+
+    def __init__(self, args: list[str], env: dict | None = None, *, timeout: float = TIMEOUT_S,
+                 deadline_s: float | None = None, startup_s: float = STARTUP_S):  # fmt: skip
+        self.timeout = timeout
+        if deadline_s is None:
+            deadline_s = timeout - DEADLINE_MARGIN_S - startup_s
+        if deadline_s <= 0:
+            raise ValueError(f"timeout {timeout} s leaves no deadline after start-up {startup_s} s")
+        self.profile = Path(tempfile.mkdtemp(prefix="trabec-cdp-"))
+        env = {**(os.environ if env is None else env), "CDP_PROFILE": str(self.profile),
+               "CDP_STARTUP_MS": str(int(startup_s * 1000)),
+               "CDP_DEADLINE_MS": str(int(deadline_s * 1000))}  # fmt: skip
+        self.proc = subprocess.Popen(
+            ["node", str(DRIVER), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env=env, start_new_session=True,
+        )  # fmt: skip
+        self.pgid = self.proc.pid  # the session's leader leads its group too
+
+    def __enter__(self) -> Driver:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop()
+
+    def finish(self) -> subprocess.CompletedProcess:
+        """Waits for the driver (at most `timeout`); the group is stopped either way."""
+        try:
+            out, err = self.proc.communicate(timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            self.stop()
+            out, err = self.proc.communicate()
+            err += f"\n(cdp_run: past its {self.timeout:g} s timeout; the group was killed)"
+        finally:
+            self.stop()
+        return subprocess.CompletedProcess(self.proc.args, self.proc.returncode, out, err)
+
+    def stop(self) -> None:
+        """Kill everything left in the driver's group, wait for it to go, remove the profile."""
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self.pgid, signal.SIGKILL)
+        t0 = time.monotonic()
+        while group(self.pgid) and time.monotonic() - t0 < 10:
+            time.sleep(0.05)
+        if self.proc.poll() is None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(5)
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+
+def run_driver(args: list[str], env: dict | None = None, *, timeout: float = TIMEOUT_S,
+               deadline_s: float | None = None,
+               startup_s: float = STARTUP_S) -> subprocess.CompletedProcess:  # fmt: skip
+    """`node editor_cdp.mjs <args>` with nothing left behind (see the module docstring)."""
+    with Driver(args, env, timeout=timeout, deadline_s=deadline_s, startup_s=startup_s) as d:
+        return d.finish()

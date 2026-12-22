@@ -1,0 +1,42 @@
+# Direct measurement (not the P0.5 falsifier): settings and criterion, fixed before any timed run.
+# Problem: the same problem as bridge_deck_h5.yaml on a grid 8 times larger (solve share ~0.96).
+# FASTER, per timed variant, means both: the hybrid finished by its FEM stop rule with an
+# FEM-checked 0/1 objective <= (1 + quality_tol) x the baseline's, and a lower median wall time.
+# The baseline is the fastest FEM-only member that converged within quality_tol of the best
+# cold-start member. Same process, same threads, same optimiser and stop rule for all.
+# hybrid.fem is the FEM setting of the strongest baseline on a training variant (loose).
+# Nothing here may change after a timed variant has been run.
+problem: problems/bridge_deck.yaml
+h_mm: 2.5
+threads: 1            # as h 5; the first attempt with 8 was cut at 880 s before it returned any result
+repeats: 1            # one round fits a 900 s call; the h 5 file measures the repeat scatter
+quality_tol: 0.01
+baselines: [loose, looser, coarse-to-fine]   # tuned-mg is loose with tighter solves: slower on training variants
+hybrid: {fem: loose, warmup_fem: 20, cadence: 8, cos_min: 0.9, miss_limit: 2, reentry: 2, max_steps: 400}
+train: {arch: patch_cnn, members: 3, steps: 2000, n_traj: 14, val_traj: 2}
+# [direction_sigma_deg, volume_fraction]
+timed: [[30, 0.2], [20, 0.25], [40, 0.17], [10, 0.22]]
+training:
+  - [0, 0.16]
+  - [0, 0.21]
+  - [0, 0.27]
+  - [15, 0.18]
+  - [15, 0.24]
+  - [15, 0.28]
+  - [25, 0.16]
+  - [25, 0.21]
+  - [25, 0.27]
+  - [35, 0.18]
+  - [35, 0.23]
+  - [35, 0.28]
+  - [45, 0.16]
+  - [45, 0.19]
+  - [45, 0.21]
+  - [45, 0.26]
+# (h 2.5 takes the h 5 choice, 20 and 8, without a calibration of its own.)
+# The hybrid's warm-up and cadence are chosen on these training variants only, by the rule in
+# tools/direct_measure.py `choose` (most variants within quality_tol, then fewest FEM solves).
+calibration:
+  variants: [[15.0, 0.24], [35.0, 0.18], [25.0, 0.21], [0.0, 0.27]]
+  warmup_fem: [5, 20, 40, 80]
+  cadence: [2, 4, 8]

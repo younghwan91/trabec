@@ -1,0 +1,78 @@
+{
+  "schema": "trabec-dashboard-state/1",
+  "updated_at": "2026-12-21T01:00:00+00:00",
+  "overall": {
+    "percent": 35,
+    "estimate": true,
+    "note": "컨트롤러 판단(단계별 진행률의 가중 평균이 아님)"
+  },
+  "phases": [
+    {"id": "P0", "name": "FEM 강건 위상 최적화 기준선", "percent": 80, "estimate": true},
+    {"id": "P0.5", "name": "오라클·작업 모델 사전 등록", "percent": 25, "estimate": true},
+    {"id": "P1", "name": "데이터 생성·학습·혼합 루프", "percent": 5, "estimate": true},
+    {"id": "P2", "name": "장면 오버레이·영상", "percent": 35, "estimate": true}
+  ],
+  "lanes": [
+    {
+      "id": "T8",
+      "name": "최적화기",
+      "summary": "per-case scales 연결, void 제거 평가, 체크포인트; 재검토에서 warm_start_from 의 basis 무시 지적",
+      "status": "fixing",
+      "updated_at": "2026-12-21T00:30:00+00:00",
+      "next": "basis 확인 한 줄과 테스트를 넣고 짧은 재검토",
+      "phase": "P0",
+      "worktree": "p0-opt"
+    },
+    {
+      "id": "T10",
+      "name": "CLI (run, q4, profile)",
+      "summary": "재검토 2회차 승인; p0-cli 가 p0-opt 를 포함",
+      "status": "waiting_merge",
+      "updated_at": "2026-12-20T23:41:00+00:00",
+      "next": "T8 머지 뒤 PR",
+      "phase": "P0",
+      "worktree": "p0-cli"
+    },
+    {
+      "id": "T17",
+      "name": "장면 오버레이",
+      "summary": "하중 화살표, 불확실성 부채꼴, 지지 패드, 변화 강조; 굵게 키운 가는 화살표가 속이 찬 채로 그려짐",
+      "status": "fixing",
+      "updated_at": "2026-12-21T00:45:00+00:00",
+      "next": "수정 2/5 회차 뒤 재검토",
+      "phase": "P2",
+      "worktree": "p2-scene"
+    },
+    {
+      "id": "T19",
+      "name": "열전도 물리 모듈",
+      "summary": "두 번째 물리(열전도)를 일반 모듈로 추가",
+      "status": "in_progress",
+      "updated_at": "2026-12-21T00:20:00+00:00",
+      "next": "구현 보고 뒤 검토",
+      "phase": "P1",
+      "worktree": "p1-thermal"
+    },
+    {
+      "id": "P0.5",
+      "name": "P0.5 작업 1-3 (사전 등록, 작업 모델, 잡음 오라클)",
+      "summary": "동결은 되돌림(변형 값이 v2 와 맞지 않음); TBD 가드 추가",
+      "status": "review",
+      "updated_at": "2026-12-21T00:31:00+00:00",
+      "next": "검토 결과 반영, 동결은 P0 머지 뒤 별도 PR",
+      "phase": "P0.5",
+      "worktree": "p05-oracle"
+    },
+    {
+      "id": "spec",
+      "name": "설계서 수정 C+G",
+      "summary": "상태장 대리모델과 잔차 검증(C), 영상 범위(G); 수정 2회차 18679c1",
+      "status": "review",
+      "updated_at": "2026-12-21T00:50:00+00:00",
+      "next": "범위를 좁힌 재검토",
+      "phase": "P1",
+      "worktree": "p1-spec"
+    }
+  ],
+  "decisions_pending": []
+}

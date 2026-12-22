@@ -1,0 +1,19 @@
+{
+ "gpu": "none",
+ "cpu_cores": 8.0,
+ "memory_gib": 16.0,
+ "threads": 8,
+ "max_containers": 4,
+ "usd_per_hour": 0.5064,
+ "cases": 1,
+ "containers": 1,
+ "returncodes": [
+  0
+ ],
+ "sum_case_wall_seconds": 158.575930588,
+ "end_to_end_seconds": 170.7481863689609,
+ "billed_seconds_estimate": 181.94942712783813,
+ "output_bytes": 960657,
+ "usd_estimate": 0.02563000667800506,
+ "worst_case_usd": 0.07892191393025715
+}

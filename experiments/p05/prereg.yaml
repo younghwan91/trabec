@@ -1,0 +1,127 @@
+# P0.5 noisy-oracle falsifier: pre-registration (plan: P0.5 Task 1).
+#
+# status: proposed. The thresholds and the decision table are the author's proposal, confirmed
+# unchanged by the owner on 2026-12-21; the cantilever cell size and volume fractions are still
+# TBD_after_P0. `trabec.hybrid.verdict.load_prereg` refuses to load this file for a run unless
+# status is frozen and no TBD value remains. Freezing is its own PR after P0 merges, with the
+# TBD values filled in; after that no value here changes, except budget cuts applied in
+# `budget.reduction_order` order (`budget.active_reduction`).
+#
+# Every key is read strictly (unknown or missing keys raise ValueError).
+status: proposed
+frozen_by: null   # who froze the file and when (required once status is frozen)
+
+# Variants. Problem paths are relative to the repo root; `overrides` are RunSettings fields for
+# load_problem(path, **overrides). The split was drawn once with numpy.random.default_rng(20261220),
+# by index: drone: for each sigma in (0, 15, 30, 45) in turn, one of the three vf slots by
+# integers(3); cantilever: 3 of the 8 (sigma, vf slot) pairs, in sigma-major order, by
+# choice(8, 3, replace=False). The lists below are that result; code never reshuffles.
+# Drone vf slots (0.08, 0.095, 0.11) bracket problem v2's 0.095 (controller ruling 2026-12-21;
+# the plan's 0.2/0.3/0.4 predate problem v2). Cantilever h_mm and its two vf slots are set after
+# P0 (TBD_after_P0); the variant keys name the slots and are renamed when the values are filled.
+variants:
+  - {key: drone_frame/h6/sigma0/vf0.08, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 0.0, volume_fraction: 0.08}, split: evaluation}
+  - {key: drone_frame/h6/sigma0/vf0.095, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 0.0, volume_fraction: 0.095}, split: calibration}
+  - {key: drone_frame/h6/sigma0/vf0.11, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 0.0, volume_fraction: 0.11}, split: evaluation}
+  - {key: drone_frame/h6/sigma15/vf0.08, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 15.0, volume_fraction: 0.08}, split: calibration}
+  - {key: drone_frame/h6/sigma15/vf0.095, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 15.0, volume_fraction: 0.095}, split: evaluation}
+  - {key: drone_frame/h6/sigma15/vf0.11, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 15.0, volume_fraction: 0.11}, split: evaluation}
+  - {key: drone_frame/h6/sigma30/vf0.08, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 30.0, volume_fraction: 0.08}, split: evaluation}
+  - {key: drone_frame/h6/sigma30/vf0.095, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 30.0, volume_fraction: 0.095}, split: evaluation}
+  - {key: drone_frame/h6/sigma30/vf0.11, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 30.0, volume_fraction: 0.11}, split: calibration}
+  - {key: drone_frame/h6/sigma45/vf0.08, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 45.0, volume_fraction: 0.08}, split: calibration}
+  - {key: drone_frame/h6/sigma45/vf0.095, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 45.0, volume_fraction: 0.095}, split: evaluation}
+  - {key: drone_frame/h6/sigma45/vf0.11, problem: problems/drone_frame.yaml, overrides: {h_mm: 6.0, direction_sigma_deg: 45.0, volume_fraction: 0.11}, split: evaluation}
+  - {key: cantilever/hTBD/sigma0/vf_slot1, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 0.0, volume_fraction: TBD_after_P0}, split: evaluation}
+  - {key: cantilever/hTBD/sigma0/vf_slot2, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 0.0, volume_fraction: TBD_after_P0}, split: evaluation}
+  - {key: cantilever/hTBD/sigma15/vf_slot1, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 15.0, volume_fraction: TBD_after_P0}, split: calibration}
+  - {key: cantilever/hTBD/sigma15/vf_slot2, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 15.0, volume_fraction: TBD_after_P0}, split: evaluation}
+  - {key: cantilever/hTBD/sigma30/vf_slot1, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 30.0, volume_fraction: TBD_after_P0}, split: evaluation}
+  - {key: cantilever/hTBD/sigma30/vf_slot2, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 30.0, volume_fraction: TBD_after_P0}, split: calibration}
+  - {key: cantilever/hTBD/sigma45/vf_slot1, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 45.0, volume_fraction: TBD_after_P0}, split: calibration}
+  - {key: cantilever/hTBD/sigma45/vf_slot2, problem: problems/cantilever.yaml, overrides: {h_mm: TBD_after_P0, direction_sigma_deg: 45.0, volume_fraction: TBD_after_P0}, split: evaluation}
+
+# Error presets, as multiples of the level e (trabec.surrogate.oracle.ErrorModel.preset): the
+# amplitudes white, smooth, bias and drift are multiplied by e; corr_len_radii (correlation length
+# in filter radii; the run's filter radius turns it into corr_len_mm) and d_ref are taken as given.
+presets:
+  white: {white: 1.0}
+  smooth: {smooth: 1.0, corr_len_radii: 2.0}
+  realistic: {white: 0.3, smooth: 0.7, bias: 0.5, drift: 1.0, corr_len_radii: 2.0}
+
+# Error levels e (white only: cosine about 0.995 .. 0.71); the perfect oracle (e = 0) runs too.
+levels: [0.1, 0.2, 0.35, 0.5, 0.75, 1.0]
+
+# Calibration grid of the hybrid loop.
+cadences: [4, 8, 16]
+cos_min_grid: [0.8, 0.9]
+signals:
+  - {kind: none}
+  - {kind: oracle, target_spearman: 0.5}
+  - {kind: oracle, target_spearman: 0.8}
+
+seeds: [0, 1, 2]
+rerun_seeds: [3, 4]   # RERUN_ONCE adds these, once
+q_grid: [0.01, 0.02, 0.05, 0.1, 0.2]   # surrogate cost per call / one FEM evaluation of the strongest baseline
+
+# The operating point the decision table reads: the realistic preset at q = 0.05; the preview and
+# the RERUN_ONCE interval are read at the level whose cosine median is closest to preview_cos.
+operating_point: {preset: realistic, q: 0.05, preview_cos: 0.9, perfect_oracle: true}
+
+# Hybrid loop constants. finetune_gain 1.0: fine-tuning is charged but its gain is not given for
+# free; 0.9 runs once as a reference condition only.
+hybrid:
+  warmup_fem: 5
+  miss_limit: 2
+  reentry: 2
+  finish_streak: 3
+  finetune_cost: 0.1
+  finetune_gain: 1.0
+  finetune_gain_reference: 0.9
+
+# trabec.hybrid.verdict.Thresholds (author's proposal, confirmed by the owner 2026-12-21).
+thresholds:
+  speedup: 2.0                 # Q1: verified speedup a passing level needs (median over variants)
+  preview_ratio: 0.1           # Q1: preview time / strongest baseline time (median)
+  quality_tol: 0.02            # Q2: J_bin <= (1 + quality_tol) * J_ref
+  quality_share: 0.8           # Q2: share of variants that must meet the quality bar
+  cos_go: 0.95                 # GO needs cos* <= cos_go
+  cos_stop: 0.97               # above it (or no cos*) the verified speedup has failed
+  preview_quality_tol: 0.10    # preview design: J_bin <= (1 + preview_quality_tol) * J_ref
+  preview_iou: 0.8             # preview design: median IoU with the strongest baseline's design
+  rerun_band: 0.25             # RERUN_ONCE: relative half-width of the operating-level interval
+  work_model_err_max: 0.15     # held-out error of the FEM work model above which nothing runs
+
+# CPU budget and the order in which it is cut (applied front to back, recorded by a PR).
+budget:
+  cpu_hours: 300
+  reduction_order:
+    - h3 transfer check on one variant only
+    - seeds 3 -> 2
+    - evaluation variants 8 -> 5 (drone), 5 -> 3 (cantilever)
+    - levels 6 -> 4 (0.2, 0.35, 0.5, 0.75)
+  active_reduction: 0          # how many entries of reduction_order are applied
+
+# Freeze rules (trabec p05 freeze, Task 7), fixed here in the plan's words.
+freeze_rules:
+  fem_settings: >-
+    The hybrid loop's FEM settings are those of the baseline that is strongest on the most
+    calibration variants (ties: tuned-mg).
+  cadence_and_cos_min: >-
+    Cadence and cos_min: at the level whose cosine median is closest to 0.9, among the
+    combinations with at least 80 % of variants passing quality at q = 0.05, the one with the
+    largest median speedup (ties: the smaller cadence).
+  signal_threshold: The signal threshold is the 80th percentile of the calibration signal values.
+
+# Rulings on cases the plan's decision table leaves open (trabec.hybrid.verdict.decide), accepted
+# by the controller 2026-12-21.
+controller_ruling:
+  preview_fail_verified_pass: >-
+    GO_RISK: the verified speedup holds, so P1 may proceed, but the preview claim failed and is
+    flagged in the reasons.
+  transfer_not_measured: >-
+    GO_RISK, not GO: GO needs the speedup carried to the large grid, and an unmeasured transfer
+    cannot show it.
+  rerun_half_width: >-
+    Relative half-width is (hi - lo) / (hi + lo), against the interval midpoint, because decide()
+    receives only the operating level's interval, not its median.

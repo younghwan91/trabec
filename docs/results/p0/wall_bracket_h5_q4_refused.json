@@ -1,0 +1,371 @@
+{
+ "command": "q4",
+ "rule": "per sigma: iou < 0.9 and gain > 2 x scatter; Q4 passes if any sigma passes; a sigma whose designs evaluate_binary refuses is invalid and does not pass",
+ "direction_cases": [
+  "swing"
+ ],
+ "samples": 2000,
+ "noise": 0.01,
+ "repeats": 3,
+ "jobs": 8,
+ "code": {
+  "source_sha256": "6d5e7e9f4c60bf56480edc263c4b4ca983387b4a4acfff06e0d31c77949e3ad7",
+  "git": null,
+  "git_dirty": null
+ },
+ "held_out_seed": 20261220,
+ "evaluated_at_sigma": 45.0,
+ "scales": "each sigma judges every design with the per-case scales of the uniform design at that sigma (sigmas[*].scales), as the robust objective does",
+ "iou_on": "the 0/1 designs as binarized, before evaluate_binary removes floating material (counts per run under runs[*].removed)",
+ "settings": {
+  "h_mm": 5.0,
+  "volume_fraction": 0.2,
+  "k": 1.0,
+  "direction_sigma_deg": 30.0,
+  "material": {
+   "E0": 1900.0,
+   "nu": 0.35,
+   "source": "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed",
+   "emin_ratio": 0.0001,
+   "penal": 3.0
+  },
+  "penalties": {}
+ },
+ "options": {
+  "problem": "problems/wall_bracket.yaml",
+  "name": "wall_bracket",
+  "h_mm": 5.0,
+  "device": "cpu",
+  "dtype": "float64",
+  "precond": "mg",
+  "threads": 8,
+  "threads_requested": null,
+  "max_iter": 300
+ },
+ "config": {
+  "max_iter": 300,
+  "radius_mm": 6.0,
+  "beta_schedule": [
+   [
+    0,
+    1.0
+   ],
+   [
+    40,
+    2.0
+   ],
+   [
+    80,
+    4.0
+   ],
+   [
+    120,
+    8.0
+   ]
+  ],
+  "change_tol": 0.01,
+  "move": 0.2,
+  "obj_window": 10,
+  "obj_tol": 0.001,
+  "obj_change_cap": 0.05
+ },
+ "runtime": {
+  "threads": 8,
+  "deterministic": false,
+  "torch": "2.16.0+cpu",
+  "python": "3.12.10",
+  "device": "cpu"
+ },
+ "sigmas": {
+  "15": {
+   "invalid": {
+    "refused": true,
+    "by": "evaluate_binary",
+    "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+    "design": "deterministic_s0_noise0"
+   },
+   "pass": false
+  },
+  "30": {
+   "invalid": {
+    "refused": true,
+    "by": "evaluate_binary",
+    "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+    "design": "deterministic_s0_noise0"
+   },
+   "pass": false
+  },
+  "45": {
+   "invalid": {
+    "refused": true,
+    "by": "evaluate_binary",
+    "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+    "design": "deterministic_s0_noise0"
+   },
+   "pass": false
+  }
+ },
+ "passed_sigmas": [],
+ "invalid_sigmas": [
+  "15",
+  "30",
+  "45"
+ ],
+ "q4_pass": false,
+ "runs": [
+  {
+   "key": "deterministic_s0_noise0",
+   "variant": "deterministic",
+   "sigma": 0.0,
+   "start": "noise",
+   "seed": 0,
+   "iterations": 142,
+   "converged": true,
+   "converged_at": 141,
+   "converged_by": "objective",
+   "J0": 1.9576924735562065,
+   "J_opt_last": 0.09075881918562012,
+   "f_opt_last": 0.0463601001748523,
+   "emin_ratio": 0.0001,
+   "J_void_removed_own": null,
+   "own_refused": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+   "seconds_optimize": 64.12468322199999,
+   "threads": 1,
+   "refused": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+   "seconds": 0.028820630999973673
+  },
+  {
+   "key": "deterministic_s0_independent1000",
+   "variant": "deterministic",
+   "sigma": 0.0,
+   "start": "independent",
+   "seed": 1000,
+   "iterations": 143,
+   "converged": true,
+   "converged_at": 142,
+   "converged_by": "objective",
+   "J0": 1.9576924735562065,
+   "J_opt_last": 0.09075218110288885,
+   "f_opt_last": 0.04635670940596447,
+   "emin_ratio": 0.0001,
+   "J_void_removed_own": null,
+   "own_refused": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+   "seconds_optimize": 65.61698340700002,
+   "threads": 1,
+   "refused": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+   "seconds": 0.02613668700001881
+  }
+ ],
+ "seconds": 382.91357887,
+ "complete": true,
+ "controls": {
+  "distributions": {
+   "normal": {
+    "kind": "normal",
+    "scale": 1.0
+   },
+   "uniform_2sigma": {
+    "kind": "uniform",
+    "scale": 2.0
+   },
+   "worst_2sigma": {
+    "kind": "worst",
+    "scale": 2.0
+   },
+   "shifted_sigma": {
+    "kind": "shifted",
+    "scale": 1.0
+   }
+  },
+  "15": {
+   "designs": {
+    "deterministic": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "robust": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "k0": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "three_directions": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    }
+   },
+   "independent_starts": {
+    "invalid": {
+     "refused": true,
+     "by": "evaluate_binary",
+     "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+     "design": "deterministic_s0_independent1000"
+    },
+    "seeds": [
+     1000,
+     1001,
+     1002
+    ]
+   },
+   "scatter_comparison": {
+    "label": "supplementary: the verdict always uses the noise-start scatter",
+    "noise_starts": null,
+    "independent_starts": null,
+    "verdict_with_independent_scatter": null
+   }
+  },
+  "30": {
+   "designs": {
+    "deterministic": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "robust": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "k0": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "three_directions": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    }
+   },
+   "independent_starts": {
+    "invalid": {
+     "refused": true,
+     "by": "evaluate_binary",
+     "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+     "design": "deterministic_s0_independent1000"
+    },
+    "seeds": [
+     1000,
+     1001,
+     1002
+    ]
+   },
+   "scatter_comparison": {
+    "label": "supplementary: the verdict always uses the noise-start scatter",
+    "noise_starts": null,
+    "independent_starts": null,
+    "verdict_with_independent_scatter": null
+   }
+  },
+  "45": {
+   "designs": {
+    "deterministic": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "robust": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "k0": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    },
+    "three_directions": {
+     "no_baseline": {
+      "invalid": {
+       "refused": true,
+       "by": "evaluate_binary",
+       "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+       "design": "deterministic_s0_noise0"
+      }
+     }
+    }
+   },
+   "independent_starts": {
+    "invalid": {
+     "refused": true,
+     "by": "evaluate_binary",
+     "reason": "evaluate_binary: design is not connected: loads and supports lie in 9 different components",
+     "design": "deterministic_s0_independent1000"
+    },
+    "seeds": [
+     1000,
+     1001,
+     1002
+    ]
+   },
+   "scatter_comparison": {
+    "label": "supplementary: the verdict always uses the noise-start scatter",
+    "noise_starts": null,
+    "independent_starts": null,
+    "verdict_with_independent_scatter": null
+   }
+  }
+ },
+ "control_errors": 0
+}

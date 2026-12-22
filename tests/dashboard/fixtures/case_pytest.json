@@ -1,0 +1,33 @@
+{
+ "args": [
+  "-m",
+  "pytest",
+  "-m",
+  "slow",
+  "-rfE",
+  "-k",
+  "not warm_start",
+  "tests/topopt",
+  "tests/test_generic_run.py"
+ ],
+ "gpu_requested": "none",
+ "gpu_name": "none",
+ "cpu_model": "unknown",
+ "threads": 8,
+ "runtime": {
+  "threads": 8,
+  "deterministic": false,
+  "torch": "2.16.0+cpu",
+  "python": "3.12.10",
+  "device": "cpu"
+ },
+ "returncode": 0,
+ "stdout": "(trimmed)",
+ "stderr_tail": "(trimmed)",
+ "json": null,
+ "outputs_skipped": {},
+ "wall_seconds": 175.112446912,
+ "container_seconds": 179.4138298034668,
+ "task_id": "ta-01MA9WGYFAHE6HVTVG7XPY35WR",
+ "outputs": {}
+}

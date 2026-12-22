@@ -1,0 +1,640 @@
+"""The editor screen's pure functions (dashboard/web/editor-form.js, run under node) give the same
+numbers as the server's form model and cost twin (dashboard/editor/form.py, cost.py, budget.py),
+and the screen script (editor.js) keeps the page's rules: text only, no CDN, the preview labelled
+as conditions before any computation. Skipped without node."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dashboard.editor import cost, form
+from dashboard.editor.budget import TOTAL_STOP_USD, Budget
+
+WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
+FORM_JS = WEB / "editor-form.js"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="needs node")
+CANT_BOUNDS = [[0.0, 0.0, 0.0], [60.0, 20.0, 20.0]]
+
+RUNNER = """
+(async () => {
+  const [url, json] = process.argv.slice(-2);
+  const F = await import(url);
+  const calls = JSON.parse(json);
+  const out = calls.map(([fn, args]) => {
+    try { return { ok: typeof F[fn] === "function" ? F[fn](...args) : F[fn] }; }
+    catch (e) { return { error: String(e && e.message || e) }; }
+  });
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+def _many(calls: list[tuple[str, list]]) -> list[dict]:
+    """[{ok: value} | {error: message}] of each `fn(*args)` in editor-form.js, one node run."""
+    out = subprocess.run(
+        [NODE, "-e", RUNNER, "--", FORM_JS.as_uri(), json.dumps(calls)],
+        capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _js(fn: str, *args):
+    (got,) = _many([(fn, list(args))])
+    assert "ok" in got, got
+    return got["ok"]
+
+
+@needs_node
+def test_form_math_matches_python():
+    triples = [(100, 0, -90), (100, 45, 0), (7.5, -120, 33.3), (100, 90, 0), (100, 180, 0),
+               (100, -90, 0), (1e6, 270, 45), (0.001, 33.3, -12.5), (100, 0, 90),
+               (250, 360, -45)]  # fmt: skip
+    got = _many([("forceFromAngles", list(t)) for t in triples])
+    assert [g["ok"] for g in got] == [form.force_from_angles(*t) for t in triples]
+    vectors = [[0, 0, -100], [0, 100, 0], [-100, 0, 0], [70.7, 70.7, 1e-9], [-1, -1e-12, 0],
+               [3, -4, 12], [0, 0, 5], [1e6, 0, 0]]  # fmt: skip
+    got = _many([("anglesFromForce", [v]) for v in vectors])
+    assert [g["ok"] for g in got] == [list(form.angles_from_force(v)) for v in vectors]
+    # every start force round-trips: angles back to the same components (Review Focus 1)
+    for v in vectors:
+        m, az, el = form.angles_from_force(v)
+        assert _js("forceFromAngles", m, az, el) == form.force_from_angles(m, az, el)
+    assert _js("hOptions", CANT_BOUNDS, 200_000) == [
+        h for h in form.H_CHOICES if form.grid_cells(CANT_BOUNDS, h) <= 200_000
+    ]
+
+
+@needs_node
+def test_cells_round_half_to_even_like_python():
+    """25 mm at h 10 is 2.5 cells: Python's round gives 2 (half to even), Math.round 3."""
+    odd = [[0, 0, 0], [25, 15, 35]]
+    calls = [("cellCount", [b, h]) for b in (CANT_BOUNDS, odd) for h in form.H_CHOICES]
+    got = [g["ok"] for g in _many(calls)]
+    assert got == [form.grid_cells(b, h) for b in (CANT_BOUNDS, odd) for h in form.H_CHOICES]
+    for cap in (1, 192, 1536, 24_000, 10**9):
+        assert _js("hOptions", odd, cap) == [
+            h for h in form.H_CHOICES if form.grid_cells(odd, h) <= cap
+        ]
+    assert _js("H_CHOICES") == list(form.H_CHOICES)
+    assert _js("FACE_REGIONS") == list(form.FACE_REGIONS)
+    assert _js("PLANES") == list(form.PLANES) and _js("MAX_ITER") == form.MAX_ITER
+    assert _js("VF_RANGE") == list(form.VF_RANGE) and _js("MAX_SIGMA_DEG") == form.MAX_SIGMA_DEG
+
+
+@needs_node
+def test_cost_twin_matches_the_server():
+    caps = [0.037, 0.04, 0.05, 0.08, 0.0958, 0.1, 0.25]
+    got = _many([("timeoutForCap", [c]) for c in caps])
+    assert [g["ok"] for g in got] == [cost.timeout_for_cap(c) for c in caps]
+    ts = [0, 120, 214, 540]
+    got = _many([("worstCaseUsd", [t]) for t in ts])
+    assert got == [{"ok": pytest.approx(cost.worst_case_usd(t), abs=1e-15)} for t in ts]
+    (small,) = _many([("timeoutForCap", [0.01])])
+    assert small == {"error": cost.TOO_SMALL}
+    assert _js("costLine", 0.05, None).startswith("최대 비용 0.050 USD · 남은 예산 ")
+    assert _js("TOTAL_STOP") == TOTAL_STOP_USD
+
+
+def _snap(**kw) -> dict:
+    base = {"ok": True, "errors": [], "floor_usd": 1.0, "reserved_usd": 0.0,
+            "editor_cap_usd": 0.5, "editor_used_usd": 0.0, "editor_reserved_usd": 0.0,
+            "remaining_total_usd": 9.0, "remaining_editor_usd": 0.5}  # fmt: skip
+    return {**base, **kw}
+
+
+@needs_node
+def test_stop_reason_is_the_budgets_refusal():
+    """The page's reason the run button is off says exactly what the server would refuse with."""
+    snaps = [
+        _snap(),
+        _snap(ok=False, errors=["원장: 원장 파일을 찾지 못했습니다"]),
+        _snap(floor_usd=9.97),
+        _snap(floor_usd=9.9, reserved_usd=0.06),
+        _snap(editor_used_usd=0.46),
+        _snap(editor_used_usd=0.4, editor_reserved_usd=0.06),
+    ]
+    worst = cost.worst_case_usd(cost.timeout_for_cap(0.05))
+    b = Budget.__new__(Budget)
+    expected = []
+    for s in snaps:
+        b.snapshot = lambda s=s: s
+        expected.append(b.refusal(worst, 0.05))
+    got = _many([("stopReason", [s, worst, 0.05]) for s in snaps])
+    assert [g["ok"] for g in got] == expected
+    assert expected[0] is None and all(expected[1:])
+    b.snapshot = lambda: snaps[0]
+    assert _js("stopReason", snaps[0], 0.06, 0.05) == b.refusal(0.06, 0.05)
+
+
+@needs_node
+def test_field_errors_land_on_form_fields():
+    cases = {
+        "physics": "f-physics",
+        "physics[0]": "f-physics",
+        "loads": "f-loads",
+        "loads.tip": "f-load-tip",
+        "loads.tip.region": "f-load-tip-region",
+        "loads.tip.force": "f-load-tip-mag",
+        "loads.tip.force_N": "f-load-tip-mag",
+        "loads.tip.force.magnitude_N": "f-load-tip-mag",
+        "loads.tip.force.azimuth_deg": "f-load-tip-az",
+        "loads.tip.force.elevation_deg": "f-load-tip-el",
+        "loads.heat.power_W": "f-load-heat-power",
+        "loads.tip.plane": "f-load-tip-plane",
+        "delta_T_K": "f-delta",
+        "supports": "f-supports",
+        "supports[1]": "f-sup-1",
+        "supports[0].region": "f-sup-0-region",
+        "supports[0].fix": "f-sup-0-fix",
+        "supports[2].cooled": "f-sup-2-cooled",
+        "supports[2].temperature_K": "f-sup-2-cooled",
+        "temperature_K": "f-temp",
+        "roles": "f-roles",
+        "roles.tip_pad": "f-role-tip_pad",
+        "roles.keep_solid[0]": "f-roles",
+        "roles.design": "f-roles",
+        "regions.tip": "f-role-tip",
+        "sigma_deg": "f-sigma",
+        "cases.swing.direction.sigma_deg": "f-sigma",
+        "cases.swing.direction.plane": "f-loads",
+        "cases": "f-loads",
+        "constraint": "f-constraint",
+        "constraint.volume_fraction": "f-vf",
+        "overrides.volume_fraction": "f-vf",
+        "constraint.mass_g": "f-mass",
+        "h_mm": "f-h",
+        "max_iter": "f-iter",
+        "max_usd": "f-usd",
+        "base_rev": "f-rev",
+        "template": "f-template",
+        "material.E0": "f-general",
+        None: "f-general",
+        "": "f-general",
+    }
+    got = _many([("fieldErrorTarget", [k]) for k in cases])
+    assert dict(zip(cases, [g["ok"] for g in got], strict=True)) == cases
+
+
+@needs_node
+def test_debounce_waits_and_calls_once_with_the_last_value():
+    src = FORM_JS.read_text()
+    assert re.search(r"export function debounce\(fn, ms = 600\)", src)
+    script = f"""
+    (async () => {{
+      const F = await import({json.dumps(FORM_JS.as_uri())});
+      const seen = [];
+      const d = F.debounce(v => seen.push(v), 40);
+      d(1); d(2); setTimeout(() => d(3), 10);
+      await new Promise(r => setTimeout(r, 25));
+      const early = seen.length;
+      await new Promise(r => setTimeout(r, 80));
+      const c = F.debounce(v => seen.push(v), 20); c(9); c.cancel();
+      await new Promise(r => setTimeout(r, 40));
+      console.log(JSON.stringify({{ early, seen }}));
+    }})();
+    """
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {"early": 0, "seen": [3]}
+
+
+def _imports(path: Path) -> list[str]:
+    """The module specifiers a script imports (static `from "x"` and dynamic `import("x")`)."""
+    text = path.read_text()
+    return re.findall(
+        r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']""", text, re.M
+    )
+
+
+def test_editor_js_uses_text_content_only():
+    for name in ("editor.js", "editor-form.js"):
+        text = (WEB / name).read_text()
+        assert "innerHTML" not in text and "outerHTML" not in text, name
+        assert "insertAdjacentHTML" not in text and "document.write" not in text, name
+        assert all("http" not in spec for spec in _imports(WEB / name)), name
+        assert all(spec.startswith("./") for spec in _imports(WEB / name)), name
+    assert set(_imports(WEB / "editor.js")) >= {"./editor-form.js", "./viewer3d.js"}
+
+
+def test_editor_screen_words():
+    """The preview is labelled as conditions before any computation; the editor never says a
+    design is verified, and holds no verdict words of its own (labels come from media.js)."""
+    src = (WEB / "editor.js").read_text()
+    assert "조건 미리보기 — 계산 전" in src and "갱신 중" in src
+    assert "확인하고 실행" in src
+    for state in ("idle", "updating", "ready", "error"):
+        assert f'"{state}"' in src, state
+    for word in ("dataset.rev", "dataset.arrow", "dataset.state"):
+        assert word in src, word
+    for path in WEB.glob("*"):
+        if path.is_file():
+            assert "검증됨" not in path.read_text(errors="replace"), path.name
+    assert "FEM 확인" not in src
+
+
+# ---- Task 16: the confirm window, the job list -----------------------------------------------
+
+
+@needs_node
+def test_the_typing_box_opens_only_at_the_bottom_of_the_window():
+    """`scrollTop + clientHeight >= scrollHeight - 2` (a 2 px slack for fractional zoom)."""
+    cases = [(0, 400, 1000), (598, 400, 1000), (599, 400, 1000), (600, 400, 1000),
+             (0, 400, 400), (0, 400, 300), (10.4, 389.7, 402)]  # fmt: skip
+    got = [g["ok"] for g in _many([("confirmUnlocked", list(c)) for c in cases])]
+    assert got == [t + c >= s - 2 for t, c, s in cases] == [False, True, True, True, True, True,
+                                                              True]  # fmt: skip
+
+
+@needs_node
+def test_typed_digits_are_the_digests_first_eight_hex_digits():
+    digest = "sha256:deadbeef" + "0" * 56
+    cases = [("DEADBEEF", True), ("deadbeef", True), ("DeAdBeEf", True), ("deadbee", False),
+             ("deadbeef0", False), ("deadbeeg", False), (" deadbeef", False), ("", False),
+             ("sha256:d", False), ("00000000", False)]  # fmt: skip
+    got = [g["ok"] for g in _many([("typedOk", [t, digest]) for t, _ in cases])]
+    assert got == [want for _, want in cases]
+    assert _js("typedOk", "deadbeef", "deadbeef" + "0" * 56) is False  # not a sha256: digest
+    assert _js("typedOk", "deadbeef", None) is False
+
+
+CREDENTIAL = """
+(async () => {
+  const F = await import(process.argv[process.argv.length - 1]);
+  const bytes = (...b) => new Uint8Array(b).buffer;
+  const fake = {
+    id: "AQL-_w", rawId: bytes(1, 2, 254, 255), type: "public-key",
+    authenticatorAttachment: "platform",
+    response: { clientDataJSON: bytes(123, 34, 125), authenticatorData: bytes(251, 255, 0),
+                signature: bytes(48, 69, 2, 32, 63), userHandle: null },
+    getClientExtensionResults: () => ({}),
+  };
+  const own = { ...fake, toJSON: () => ({ id: "own", fromBrowser: true }) };
+  const opts = F.requestOptions({ challenge: "AQL-_w", rpId: "x.ts.net", timeout: 120000,
+    userVerification: "required", allowCredentials: [{ id: "-_8", type: "public-key" }] });
+  console.log(JSON.stringify({
+    plain: F.credentialToJSON(fake), own: F.credentialToJSON(own),
+    challenge: [...new Uint8Array(opts.challenge)],
+    allow: [...new Uint8Array(opts.allowCredentials[0].id)],
+    rest: [opts.rpId, opts.timeout, opts.userVerification, opts.allowCredentials[0].type],
+  }));
+})();
+"""
+
+
+@needs_node
+def test_a_credential_goes_to_the_server_as_base64url_json():
+    """`PublicKeyCredential.toJSON()` when the browser has it, else the same shape by hand:
+    every buffer as unpadded base64url (the server's `webauthn` reads exactly that); and the
+    server's request options back to buffers for `navigator.credentials.get`."""
+    pytest.importorskip("cbor2")  # softauthn needs it; CI syncs without the dashboard extra
+    from .softauthn import b64url
+
+    out = subprocess.run([NODE, "-e", CREDENTIAL, "--", FORM_JS.as_uri()],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["plain"] == {
+        "id": "AQL-_w", "rawId": b64url(bytes([1, 2, 254, 255])), "type": "public-key",
+        "authenticatorAttachment": "platform", "clientExtensionResults": {},
+        "response": {"clientDataJSON": b64url(b'{"}'), "authenticatorData": b64url(b"\xfb\xff\x00"),
+                     "signature": b64url(bytes([48, 69, 2, 32, 63])), "userHandle": None},
+    }  # fmt: skip
+    for v in json.dumps(got["plain"]).split('"'):
+        assert "=" not in v and "+" not in v and "/" not in v
+    assert got["own"] == {"id": "own", "fromBrowser": True}
+    assert got["challenge"] == [1, 2, 254, 255] and got["allow"] == [251, 255]
+    assert got["rest"] == ["x.ts.net", 120000, "required", "public-key"]
+
+
+JOB_STATUS = """
+(async () => {
+  const F = await import(process.argv[process.argv.length - 2]);
+  const jobs = JSON.parse(process.argv[process.argv.length - 1]);
+  const word = k => `<${k}>`;
+  const curve = { steps: [[0, 2.0], [41, 1.24]], j0: 2.0, last_step: 41 };
+  const now = Date.parse("2026-12-22T12:01:12Z");
+  const status = j => F.jobStatus(j, word, j.state === "running" ? curve : null, now);
+  console.log(JSON.stringify(jobs.map(status)));
+})();
+"""
+
+
+@needs_node
+def test_a_job_row_says_its_state_first_unless_it_is_done():
+    """Running: "진행 중 — 결과 아님 · 단계 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
+    passed in), then the spend. Any other end (refused, the 0/1 design refused, included): its
+    state text first; a checkpoint-only folder's "running" or "unknown" label is not repeated
+    after it, and its reason comes as `why`."""
+    base = {"created_at": "2026-12-22T12:00:00+00:00", "reserved_usd": 0.0, "usd": None,
+            "estimate": None, "label": None}  # fmt: skip
+    jobs = [
+        {**base, "state": "running", "state_text": "진행 중 — 결과 아님", "reserved_usd": 0.043},
+        {**base, "state": "done", "state_text": "끝남", "label": "synthetic", "usd": 0.0182},
+        {**base, "state": "stopped", "state_text": "중지됨 — 결과 아님", "label": "running",
+         "usd": 0.05, "estimate": True},
+        {**base, "state": "failed", "state_text": "실패 — 결과 아님", "label": "unconverged",
+         "usd": 0.051},
+        {**base, "state": "queued", "state_text": "대기"},
+        {**base, "state": "done", "state_text": "끝남", "label": None, "usd": 0.01},
+        {**base, "state": "stopped", "state_text": "중지됨 — 결과 아님", "label": "unknown",
+         "usd": 0.0499, "complete": False, "estimate": False},
+        {**base, "state": "budget_refused", "state_text": "예산 거절", "usd": 0.0,
+         "complete": False, "estimate": False},
+        {**base, "state": "refused", "state_text": "완료 — 0/1 형상 거부 (결과 아님)",
+         "label": "refused", "usd": 0.0123, "complete": True, "estimate": False},
+        {**base, "state": "failed", "state_text": "실패 — 결과 아님", "label": "unknown",
+         "usd": 0.0044, "complete": True, "estimate": False,
+         "reason": "케이스별 종료 코드 [1] · ValueError: problem: missing keys ['h_mm']"},
+        {**base, "state": "queued", "state_text": "대기",
+         "reason": "앞선 작업이 끝나기를 기다립니다"},
+    ]  # fmt: skip
+    out = subprocess.run([NODE, "-e", JOB_STATUS, "--", FORM_JS.as_uri(), json.dumps(jobs)],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    running, done, stopped, failed, queued, bare, cut, refused, cut_refused, crashed, waiting = (
+        json.loads(out.stdout)
+    )
+    assert running == {"active": True, "parts": ["진행 중 — 결과 아님", "단계 41", "J/J0 0.620",
+                                                  "경과 1분 12초", "예약 0.043 USD"]}  # fmt: skip
+    assert done == {"active": False, "parts": ["<synthetic>", "0.018 USD"]}
+    assert stopped == {
+        "active": False,
+        "parts": ["중지됨 — 결과 아님", "0.050 USD (추정: 최대 비용)"],
+    }
+    assert failed == {"active": False, "parts": ["실패 — 결과 아님", "<unconverged>", "0.051 USD"]}
+    assert queued == {"active": False, "parts": ["대기"]}
+    assert bare == {"active": False, "parts": ["<unknown>", "0.010 USD"]}
+    # an ended job's state text already says it is no result: no 미상 after it
+    assert cut == {
+        "active": False,
+        "parts": ["중지됨 — 결과 아님", "0.050 USD (불완전 기록)"],
+    }
+    assert refused == {"active": False, "parts": ["예산 거절", "0.000 USD"]}
+    # a run whose 0/1 design was refused: its state text first, as every other non-result end
+    assert cut_refused == {
+        "active": False,
+        "parts": ["완료 — 0/1 형상 거부 (결과 아님)", "<refused>", "0.012 USD"],
+    }
+    # a queued job's reason, too, is the one text line (no tooltip repeats it)
+    assert waiting == {"active": False, "parts": ["대기"], "why": "앞선 작업이 끝나기를 기다립니다"}
+    # a failed job says why as text (a phone has no hover for the tooltip)
+    assert crashed == {
+        "active": False,
+        "parts": ["실패 — 결과 아님", "0.004 USD"],
+        "why": "케이스별 종료 코드 [1] · ValueError: problem: missing keys ['h_mm']",
+    }
+    assert _many([("elapsedText", [s]) for s in (0, 59.6, 72, 3600, 3725)]) == [
+        {"ok": "0초"},
+        {"ok": "59초"},
+        {"ok": "1분 12초"},
+        {"ok": "1시간 0분"},
+        {"ok": "1시간 2분"},
+    ]
+
+
+def test_the_confirm_window_and_job_list_keep_the_pages_rules():
+    """The window blocks pasting and dropping the digits, the page says an editor run is no
+    research evidence, and the hooks the browser tests read are there; label words stay in
+    media.js (the editor has none of its own)."""
+    src = (WEB / "editor.js").read_text()
+    html = (WEB / "index.html").read_text()
+    assert re.search(r'<dialog id="confirm"[^>]*data-unlocked="false"', html)
+    for word in ('"paste"', '"drop"', "preventDefault", "편집기 실행은 연구 판정의 근거가 아닙니다",
+                 "dataset.unlocked", "dataset.state", "dataset.label", "/api/editor/jobs",
+                 "/challenge", "/cancel", "/api/editor/passkey", "loadLive", ".load(",
+                 "navigator.credentials.get", "credentialToJSON", "/api/live/steps"):  # fmt: skip
+        assert word in src, word
+    for word in ("FEM 확인", "SYNTHETIC", "미수렴", "미상"):
+        assert word not in src and word not in (WEB / "editor-form.js").read_text(), word
+    assert "window.trabecVer" in (WEB / "media.js").read_text()
+
+
+@needs_node
+def test_a_stop_or_cancel_note_is_the_servers_answer():
+    """A queued job that started before [취소] reached the server was stopped, not cancelled: the
+    note follows the job the server returned."""
+    jobs = [{"state": "cancelled", "state_text": "취소됨", "stopping": False},
+            {"state": "running", "state_text": "진행 중 — 결과 아님", "stopping": True},
+            {"state": "done", "state_text": "끝남", "stopping": False}]  # fmt: skip
+    got = [g["ok"] for g in _many([("cancelNote", [j]) for j in jobs])]
+    assert got == [
+        "취소했습니다.",
+        "중지를 요청했습니다(SIGINT, 30초 뒤 SIGTERM).",
+        "지금 상태: 끝남",
+    ]
+
+
+# ---- Task 18: the enrolment page -------------------------------------------------------------
+
+REGISTRATION = """
+(async () => {
+  const [url, json] = process.argv.slice(-2);
+  const F = await import(url);
+  const { cred, options } = JSON.parse(json);
+  const buf = s => F.fromB64url(s);
+  // a browser's PublicKeyCredential from create(), without toJSON (older engines)
+  const fake = { id: cred.id, rawId: buf(cred.rawId), type: cred.type,
+    authenticatorAttachment: "platform",
+    response: { clientDataJSON: buf(cred.response.clientDataJSON),
+                attestationObject: buf(cred.response.attestationObject),
+                getTransports: () => ["internal", "hybrid"] },
+    getClientExtensionResults: () => ({ credProps: { rk: true } }) };
+  const o = F.creationOptions(options);
+  console.log(JSON.stringify({
+    json: F.credentialToJSON(fake),
+    challenge: F.b64url(o.challenge), user: F.b64url(o.user.id), name: o.user.name,
+    exclude: o.excludeCredentials.map(c => [F.b64url(c.id), c.type]),
+    rest: [o.rp.id, o.timeout, o.authenticatorSelection.userVerification, o.attestation],
+  }));
+})();
+"""
+
+
+@needs_node
+def test_a_registration_goes_to_the_server_as_base64url_json():
+    """The enrolment page's half of the WebAuthn JSON: the server's creation options back to
+    buffers for navigator.credentials.create (challenge, user id, every excluded id), and a
+    registration without toJSON() written by hand in the shape the server's `webauthn` verifies."""
+    pytest.importorskip("webauthn")
+    pytest.importorskip("cbor2")  # softauthn; CI syncs without the dashboard extra
+    from dashboard.editor.passkey import registration_options, verify_registration
+
+    from .softauthn import SoftAuthenticator
+
+    rp, origin = "host.tail1234.ts.net", "https://host.tail1234.ts.net:8443"
+    options, challenge = registration_options(rp, "owner@github", exclude=["AQL-_w", "-_8"])
+    cred = SoftAuthenticator(rp, origin).register(options)
+    out = subprocess.run(
+        [NODE, "-e", REGISTRATION, "--", FORM_JS.as_uri(),
+         json.dumps({"cred": cred, "options": options})],
+        capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    j = got["json"]
+    assert j["response"]["transports"] == ["internal", "hybrid"]
+    assert j["authenticatorAttachment"] == "platform"
+    assert j["clientExtensionResults"] == {"credProps": {"rk": True}}
+    for k in ("id", "rawId", "type"):
+        assert j[k] == cred[k], k
+    for k in ("clientDataJSON", "attestationObject"):
+        assert j["response"][k] == cred["response"][k], k
+    for v in json.dumps(j).split('"'):
+        assert "=" not in v and "+" not in v and "/" not in v
+    assert verify_registration(j, challenge, rp, origin)["id"] == cred["id"]
+    assert got["challenge"] == options["challenge"] and got["user"] == options["user"]["id"]
+    assert got["name"] == "owner@github"
+    assert got["exclude"] == [["AQL-_w", "public-key"], ["-_8", "public-key"]]
+    assert got["rest"] == [rp, 120000, "required", "none"]
+
+
+@needs_node
+def test_an_enrolment_code_is_read_as_the_server_reads_it():
+    """`enrollCode` normalises as passkey._normal does (case, dashes and spaces ignored) and
+    takes only CODE_LEN characters of CODE_ALPHABET, shown as XXXX-XXXX; anything else is null,
+    so the page says so before sending."""
+    pytest.importorskip("webauthn")
+    from dashboard.editor.passkey import CODE_ALPHABET, CODE_LEN, _normal
+
+    ok = ["ABCD-EFGH", "abcd-efgh", " ABCD EFGH ", "ABCDEFGH", "2345-6789", "abcd - efgh"]
+    bad = ["ABCD-EFG", "ABCD-EFGHJ", "ABCD-EFG1", "ABCD-EFGO", "ABCD-EFGI", "ABCD_EFGH", "",
+           "가나다라"]  # fmt: skip
+    got = _many([("enrollCode", [t]) for t in ok + bad] + [("CODE_ALPHABET", [])])
+    want = [f"{_normal(t)[:4]}-{_normal(t)[4:]}" for t in ok] + [None] * len(bad)
+    assert [g["ok"] for g in got[:-1]] == want
+    assert got[-1]["ok"] == CODE_ALPHABET and CODE_LEN == 8
+
+
+@needs_node
+def test_a_request_never_rejects_and_a_refusal_is_korean():
+    """The editor and the enrolment page share one request helper: a network failure answers
+    {status 0, offline}, a refusal shows the server's Korean `error`, else the HTTP status."""
+    src = """
+    (async () => {
+      const F = await import(process.argv[process.argv.length - 1]);
+      globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+      const off = await F.postJson("/api/editor/passkey/enroll/begin", {});
+      console.log(JSON.stringify({ off, offText: F.refusal(off),
+        refused: F.refusal({ status: 403, body: { error: "등록 코드가 맞지 않습니다" } }),
+        bare: F.refusal({ status: 502, body: null }) }));
+    })();
+    """
+    out = subprocess.run([NODE, "-e", src, "--", FORM_JS.as_uri()], capture_output=True,
+                         text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["off"] == {"status": 0, "ok": False, "body": None, "offline": True}
+    assert got["offText"].startswith("대시보드에 닿지 못했습니다")
+    assert got["refused"] == "등록 코드가 맞지 않습니다"
+    assert got["bare"] == "요청이 실패했습니다 (HTTP 502)."
+
+
+def test_the_enrolment_page_keeps_the_pages_rules():
+    """enroll.js: text only, only local imports (the WebAuthn helpers from editor-form.js, no
+    second copy), the steps' words; enroll.html loads no remote script."""
+    js = (WEB / "enroll.js").read_text()
+    for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert word not in js, word
+    assert _imports(WEB / "enroll.js") == ["./editor-form.js"]
+    for fn in ("b64url", "fromB64url", "credentialToJSON", "requestOptions", "creationOptions",
+               "request", "refusal"):  # fmt: skip
+        assert not re.search(rf"\bfunction {fn}\b|\b{fn} = ", js), fn
+    for words in ("기존 패스키로 먼저 확인", "Windows Hello로 등록", "등록된 기기",
+                  "python -m dashboard enroll"):  # fmt: skip
+        assert words in js + (WEB / "enroll.html").read_text(), words
+    html = (WEB / "enroll.html").read_text()
+    assert re.findall(r"""\bsrc\s*=\s*["'](?:https?:)?//""", html) == []
+    assert '<script type="module" src="/enroll.js">' in html
+
+
+# ---- read-only blocks (spec 2026-12-22 scene features, D8) ------------------------------------
+
+LOCKED_SCRIPT = """
+(async () => {
+  const F = await import(process.argv[process.argv.length - 2]);
+  const locked = JSON.parse(process.argv[process.argv.length - 1]);
+  // a stand-in for editor.js's h(): the tree it was asked to build
+  const h = (tag, props, ...kids) => ({ tag, props: props || {}, kids: kids.flat(Infinity) });
+  const tags = [], texts = [];
+  const walk = n => {
+    if (n == null || n === false) return;
+    if (typeof n !== "object") { texts.push(String(n)); return; }
+    tags.push(n.tag); n.kids.forEach(walk);
+  };
+  const tree = F.lockedSection(h, locked);
+  walk(tree);
+  const none = F.lockedSection(h, []);
+  const preview = { twist: { kind: "moment", region: null, nodes: 81, parts: ["tip"] },
+                    tip: { kind: "force", region: "tip", nodes: 25 } };
+  const lines = Object.entries(preview).map(([n, l]) => F.previewLoadText(n, l));
+  console.log(JSON.stringify({ id: tree && tree.props.id, tags, texts, none, lines,
+    kinds: ["force", "power", "uniform", "moment"].map(F.loadKindName) }));
+})();
+"""
+
+
+@needs_node
+def test_read_only_conditions_are_drawn_as_text_only():
+    from tests.dashboard.test_editor_form import LOCKED
+
+    locked = form.locked_conditions(LOCKED)
+    out = subprocess.run(
+        [NODE, "-e", LOCKED_SCRIPT, "--", FORM_JS.as_uri(), json.dumps(locked)],
+        capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert got["id"] == "f-locked" and got["none"] is None
+    assert not {"input", "select", "textarea", "button"} & set(got["tags"])  # no input, only text
+    for x in locked:
+        assert x["text"] in got["texts"]
+    assert "읽기 전용 조건" in got["texts"]
+    # the preview's couple is named as one; other kinds keep the summary's old wording
+    assert got["lines"] == ["twist 짝힘 81", "tip 25"]
+    assert got["kinds"] == ["힘", "열원", "균일 온도 차", "짝힘"]
+
+
+def test_the_screen_shows_the_read_only_list():
+    src = (WEB / "editor.js").read_text()
+    assert "F.lockedSection(h, S.locked)" in src and "d.locked" in src
+    assert "F.previewLoadText(" in src
+
+
+@needs_node
+def test_a_new_load_never_takes_a_couples_name():
+    """T7 parked Minor: a couple has no form row, so its name is not in the form's loads, but the
+    server refuses a form load of that name: the next free name skips it."""
+    locked = [{"field": "loads.load1", "text": "짝힘"}, {"field": "supports[0]", "text": "x"}]
+    assert _js("newLoadName", {"tip": {}}, {"tip": {}}, locked) == "load2"
+    assert _js("newLoadName", {"load1": {}}, {}, []) == "load2"
+    assert _js("newLoadName", {}, {"load1": {}, "load2": {}}, None) == "load3"
+    assert _js("newLoadName", {}, {}, []) == "load1"
+
+
+SPACED_PARTICLE = re.compile(
+    r"[A-Za-z0-9_})\]σ`/>'] "
+    r"(?:을|를|이|가|은|는|의|에|에서|로|으로|와|과|도|이어야|이\(가\))(?=[ .,:)\"`<]|$)"
+)
+
+
+def test_editor_copy_attaches_particles_and_avoids_translationese():
+    """UX-16: Korean particles attach to the word before them ("digest의", never "digest 의"),
+    and the editor says 최대 비용 / 비용 상한, not the translationese 최악 비용 / 작업 상한 /
+    사례 반환 코드. Comments are code, not copy, and are skipped."""
+    files = ["editor.js", "editor-form.js", "viewer3d.js", "index.html", "enroll.js", "enroll.html"]
+    py = Path(__file__).resolve().parents[2] / "dashboard" / "editor"
+    paths = [WEB / f for f in files] + sorted(py.glob("*.py"))
+    for path in paths:
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            code = line.strip()
+            if code.startswith(("//", "#", "*", "<!--")) or '"""' in code:
+                continue
+            assert not SPACED_PARTICLE.search(line), f"{path.name}:{n}: {code}"
+            for word in ("최악 비용", "작업 상한", "사례 반환"):
+                assert word not in line, f"{path.name}:{n}: {word}"

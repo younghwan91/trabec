@@ -1,0 +1,65 @@
+# Heat sink (steady heat conduction): a 40 x 40 x 20 mm box with a chip under a 2 mm spreader plate
+# in the middle of its floor, cooled by two cold bars along the top edges. The hot spot's position
+# on the chip is uncertain (three scenarios). Fast enough for CI; every value is assumed.
+# The scene twin of problems/heat_sink.yaml: it builds the same problem (checked at h 2, 4 and
+# 1.2; it differs at h 0.8, where the example rounds the plate's 2.5 layers to 2, and can differ
+# at an h that does not divide 40 mm, such as 2.4: the example centres the chip on the grid).
+# The example's features are strict (|x - c| < a); a scene box holds the cells whose centres lie
+# in it, boundaries included, so every box below stops 0.05 mm short of the example's edge.
+# Units mm, W, K, W/(mm K).
+schema: trabec.scene/1
+name: heat_sink
+physics: [conduction]
+units: {length: mm, power: W, temperature: K, conductivity: W/(mm K)}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [40.0, 40.0, 20.0]}  # z up, the base at z = 0
+  h_mm: 2.0                     # 20 x 20 x 10 cells
+regions:
+  # the spreader plate: the chip's 16 x 16 mm footprint in the floor's middle, 2 mm thick (the
+  # example's round(2 / h) layers, at least one: a cell centred on z = 2 mm counts)
+  base: {box: {min_mm: [12.05, 12.05, 0.0], max_mm: [27.95, 27.95, 2.0]}}
+  footprint: {face: -z, within: base}        # the chip heats the plate's bottom face
+  # the possible hot spots, 6 x 6 mm squares on the chip, centred at (15, 15), (25, 15), (20, 25)
+  spot_0_column: {box: {min_mm: [12.05, 12.05, 0.0], max_mm: [17.95, 17.95, 20.0]}}
+  spot_1_column: {box: {min_mm: [22.05, 12.05, 0.0], max_mm: [27.95, 17.95, 20.0]}}
+  spot_2_column: {box: {min_mm: [17.05, 22.05, 0.0], max_mm: [22.95, 27.95, 20.0]}}
+  hot_spot_0: {face: -z, within: spot_0_column}
+  hot_spot_1: {face: -z, within: spot_1_column}
+  hot_spot_2: {face: -z, within: spot_2_column}
+  # the cold bars: the top layer within 6 mm of x = 0 and of x = 40, full width
+  left_strip: {box: {min_mm: [0.0, 0.0, 0.0], max_mm: [5.95, 40.0, 20.0]}}
+  right_strip: {box: {min_mm: [34.05, 0.0, 0.0], max_mm: [40.0, 40.0, 20.0]}}
+  cold_left: {face: +z, within: left_strip}
+  cold_right: {face: +z, within: right_strip}
+  cold_bars: {union: [cold_left, cold_right]}
+roles:
+  keep_solid: [base, cold_bars]
+supports:
+  # the bars' top faces are held at one temperature (the example's T = 0: temperatures are solved
+  # relative to it, so the value only names it)
+  - {region: cold_bars, temperature_K: 293.15}   # assumed
+loads:
+  footprint: {region: footprint, power_W: 10.0, spread: face_area}   # assumed: steady chip power
+  hot_spot_0: {region: hot_spot_0, power_W: 5.0, spread: face_area}  # assumed: extra power at the hot spot
+  hot_spot_1: {region: hot_spot_1, power_W: 5.0, spread: face_area}
+  hot_spot_2: {region: hot_spot_2, power_W: 5.0, spread: face_area}
+cases:
+  base: {mean: {footprint: 1.0}, weight: 1.0}   # the footprint power alone
+  hot_spot:                     # footprint plus one of the hot spots, each equally likely
+    scenarios:
+      - {p: 0.33333333333333331, mean: {footprint: 1.0, hot_spot_0: 1.0}}
+      - {p: 0.33333333333333331, mean: {footprint: 1.0, hot_spot_1: 1.0}}
+      - {p: 0.33333333333333331, mean: {footprint: 1.0, hot_spot_2: 1.0}}
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}   # k assumed
+constraint: {volume_fraction: 0.2}   # assumed
+material:
+  k0: 0.167    # assumed: typical handbook conductivity of aluminium 6061-T6, 167 W / (m K); the optimised shape does not depend on it
+  source: "k0: assumed, typical handbook value for aluminium 6061-T6 (167 W/(m K)); isotropic, contact resistances ignored (assumed)"
+provenance:
+  author: human
+  assumed:
+    - chip power 10 W over the footprint, 5 W extra at the hot spot
+    - three hot-spot positions, equally likely
+    - cold-bar temperature 293.15 K (temperatures are solved relative to it)
+    - volume fraction 0.2, k 1

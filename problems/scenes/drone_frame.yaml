@@ -1,0 +1,140 @@
+# Drone frame: a 5-inch quad frame, a free body under inertia relief (motor bosses, bumper struts).
+# The Problem v3 scene twin of problems/drone_frame.yaml: it builds the same problem, checked at h 3 and 6.
+# The example's aero penalty, reference design and credit stay in the example (they are its own parts,
+# not conditions); the twin test leaves exactly those three out (EXAMPLE_ONLY in tests/problem/test_scene_twins.py).
+# The bay box runs 75.001-122.999 mm, not 75-123: the example's bay is open (|x - 99| < 24), and at
+# h 6 a cell centre sits on 75, which a scene's inclusive box would take.
+# Every thrust and foot load is a unit load (force_N [0, 0, 1], the yaw couple 1 N mm per part) and
+# each case's coefficient is the newton value from the example's loads_N (hover 1.6, roll and pitch
+# 15, landing 26, yaw 150); a crash case reads its magnitude from its load, so the crash loads are 300 N.
+# Written by an agent: a person confirms the conditions once before load_problem runs it.
+schema: trabec.scene/1
+name: drone_frame
+physics: [elasticity]
+units: {length: mm, force: N, stress: MPa}
+geometry:
+  source:
+    kind: primitives
+    items:
+      - {name: slab_x, box: {min_mm: [0.0, 24.0, 0.0], max_mm: [198.0, 174.0, 24.0]}}
+      - {name: slab_y, box: {min_mm: [24.0, 0.0, 0.0], max_mm: [174.0, 198.0, 24.0]}}
+      - {name: corner_0, cylinder: {axis: z, centre_mm: [24.0, 24.0, 12.0], r_mm: 24.0, length_mm: 24.0}}
+      - {name: corner_1, cylinder: {axis: z, centre_mm: [24.0, 174.0, 12.0], r_mm: 24.0, length_mm: 24.0}}
+      - {name: corner_2, cylinder: {axis: z, centre_mm: [174.0, 24.0, 12.0], r_mm: 24.0, length_mm: 24.0}}
+      - {name: corner_3, cylinder: {axis: z, centre_mm: [174.0, 174.0, 12.0], r_mm: 24.0, length_mm: 24.0}}
+      - {name: leg_0, cylinder: {axis: z, centre_mm: [21.0, 21.0, -9.0], r_mm: 10.5, length_mm: 18.0}}
+      - {name: leg_1, cylinder: {axis: z, centre_mm: [21.0, 177.0, -9.0], r_mm: 10.5, length_mm: 18.0}}
+      - {name: leg_2, cylinder: {axis: z, centre_mm: [177.0, 21.0, -9.0], r_mm: 10.5, length_mm: 18.0}}
+      - {name: leg_3, cylinder: {axis: z, centre_mm: [177.0, 177.0, -9.0], r_mm: 10.5, length_mm: 18.0}}
+  h_mm: 3.0
+regions:
+  bay: {box: {min_mm: [75.001, 75.001, 12.0], max_mm: [122.999, 122.999, 24.0]}}
+  pad_0: {cylinder: {axis: z, centre_mm: [21.0, 21.0, 21.0], r_mm: 13.5, length_mm: 6.0}}
+  pad_1: {cylinder: {axis: z, centre_mm: [21.0, 177.0, 21.0], r_mm: 13.5, length_mm: 6.0}}
+  pad_2: {cylinder: {axis: z, centre_mm: [177.0, 21.0, 21.0], r_mm: 13.5, length_mm: 6.0}}
+  pad_3: {cylinder: {axis: z, centre_mm: [177.0, 177.0, 21.0], r_mm: 13.5, length_mm: 6.0}}
+  foot_0: {cylinder: {axis: z, centre_mm: [21.0, 21.0, -15.0], r_mm: 10.5, length_mm: 6.0}}
+  foot_1: {cylinder: {axis: z, centre_mm: [21.0, 177.0, -15.0], r_mm: 10.5, length_mm: 6.0}}
+  foot_2: {cylinder: {axis: z, centre_mm: [177.0, 21.0, -15.0], r_mm: 10.5, length_mm: 6.0}}
+  foot_3: {cylinder: {axis: z, centre_mm: [177.0, 177.0, -15.0], r_mm: 10.5, length_mm: 6.0}}
+  boss_0: {cylinder: {axis: z, centre_mm: [21.0, 21.0, 0.0], r_mm: 5.0}}      # the whole column, foot to pad
+  boss_1: {cylinder: {axis: z, centre_mm: [21.0, 177.0, 0.0], r_mm: 5.0}}
+  boss_2: {cylinder: {axis: z, centre_mm: [177.0, 21.0, 0.0], r_mm: 5.0}}
+  boss_3: {cylinder: {axis: z, centre_mm: [177.0, 177.0, 0.0], r_mm: 5.0}}
+  post_0: {cylinder: {axis: z, centre_mm: [83.75, 83.75, 9.0], r_mm: 5.0, length_mm: 6.0}}
+  post_1: {cylinder: {axis: z, centre_mm: [83.75, 114.25, 9.0], r_mm: 5.0, length_mm: 6.0}}
+  post_2: {cylinder: {axis: z, centre_mm: [114.25, 83.75, 9.0], r_mm: 5.0, length_mm: 6.0}}
+  post_3: {cylinder: {axis: z, centre_mm: [114.25, 114.25, 9.0], r_mm: 5.0, length_mm: 6.0}}
+  bumper_disc_0: {cylinder: {axis: z, centre_mm: [7.0294372515228645, 7.0294372515228645, 12.0], r_mm: 6.0, length_mm: 12.0}}
+  bumper_disc_1: {cylinder: {axis: z, centre_mm: [7.0294372515228645, 190.97056274847714, 12.0], r_mm: 6.0, length_mm: 12.0}}
+  bumper_disc_2: {cylinder: {axis: z, centre_mm: [190.97056274847714, 7.0294372515228645, 12.0], r_mm: 6.0, length_mm: 12.0}}
+  bumper_disc_3: {cylinder: {axis: z, centre_mm: [190.97056274847714, 190.97056274847714, 12.0], r_mm: 6.0, length_mm: 12.0}}
+  bumper_0: {intersection: [bumper_disc_0, source]}
+  bumper_1: {intersection: [bumper_disc_1, source]}
+  bumper_2: {intersection: [bumper_disc_2, source]}
+  bumper_3: {intersection: [bumper_disc_3, source]}
+  strut_slot_0: {slot: {axis: z, a_mm: [7.0294372515228645, 7.0294372515228645, 15.0], b_mm: [11.45405845398161, 11.45405845398161, 15.0], r_mm: 4.5, length_mm: 6.0}}
+  strut_slot_1: {slot: {axis: z, a_mm: [7.0294372515228645, 190.97056274847714, 15.0], b_mm: [11.45405845398161, 186.54594154601838, 15.0], r_mm: 4.5, length_mm: 6.0}}
+  strut_slot_2: {slot: {axis: z, a_mm: [190.97056274847714, 7.0294372515228645, 15.0], b_mm: [186.54594154601838, 11.45405845398161, 15.0], r_mm: 4.5, length_mm: 6.0}}
+  strut_slot_3: {slot: {axis: z, a_mm: [190.97056274847714, 190.97056274847714, 15.0], b_mm: [186.54594154601838, 186.54594154601838, 15.0], r_mm: 4.5, length_mm: 6.0}}
+  strut_0: {intersection: [strut_slot_0, source]}
+  strut_1: {intersection: [strut_slot_1, source]}
+  strut_2: {intersection: [strut_slot_2, source]}
+  strut_3: {intersection: [strut_slot_3, source]}
+  pad_top_0: {face: +z, within: pad_0}
+  pad_top_1: {face: +z, within: pad_1}
+  pad_top_2: {face: +z, within: pad_2}
+  pad_top_3: {face: +z, within: pad_3}
+  foot_sole_0: {face: -z, within: foot_0}
+  foot_sole_1: {face: -z, within: foot_1}
+  foot_sole_2: {face: -z, within: foot_2}
+  foot_sole_3: {face: -z, within: foot_3}
+  posts: {union: [post_0, post_1, post_2, post_3]}
+  post_tops: {shared_nodes: [posts, bay]}           # where the payload sits: the post tops under the bay
+  band: {box: {min_mm: [0.0, 0.0, 0.0], max_mm: [198.0, 198.0, 24.0]}}
+  open_band: {difference: [band, source]}
+  outside: {union: [open_band, bay]}                # the example's void cells of the slab layers
+  bumper_skin_0: {shared_nodes: [bumper_0, outside]}
+  bumper_skin_1: {shared_nodes: [bumper_1, outside]}
+  bumper_skin_2: {shared_nodes: [bumper_2, outside]}
+  bumper_skin_3: {shared_nodes: [bumper_3, outside]}
+roles:
+  keep_solid: [pad_0, pad_1, pad_2, pad_3, foot_0, foot_1, foot_2, foot_3, post_0, post_1, post_2, post_3,
+               bumper_0, bumper_1, bumper_2, bumper_3, boss_0, boss_1, boss_2, boss_3, strut_0, strut_1, strut_2, strut_3]
+  keep_out: [bay]
+supports:
+  - {region: post_0, fix: [x, y, z], nodes: three_node_clamp}
+inertia_relief:
+  masses:
+    - {region: pad_top_0, mass_g: 32.0}
+    - {region: pad_top_1, mass_g: 32.0}
+    - {region: pad_top_2, mass_g: 32.0}
+    - {region: pad_top_3, mass_g: 32.0}
+    - {region: post_tops, mass_g: 382.0}
+loads:
+  thrust_0: {region: pad_top_0, force_N: [0.0, 0.0, 1.0]}
+  thrust_1: {region: pad_top_1, force_N: [0.0, 0.0, 1.0]}
+  thrust_2: {region: pad_top_2, force_N: [0.0, 0.0, 1.0]}
+  thrust_3: {region: pad_top_3, force_N: [0.0, 0.0, 1.0]}
+  foot_0: {region: foot_sole_0, force_N: [0.0, 0.0, 1.0]}
+  foot_1: {region: foot_sole_1, force_N: [0.0, 0.0, 1.0]}
+  foot_2: {region: foot_sole_2, force_N: [0.0, 0.0, 1.0]}
+  foot_3: {region: foot_sole_3, force_N: [0.0, 0.0, 1.0]}
+  yaw:
+    moment_Nmm: 1.0
+    axis: z
+    parts:
+      - {region: pad_top_0, about_mm: [21.0, 21.0, 24.0]}
+      - {region: pad_top_1, about_mm: [21.0, 177.0, 24.0]}
+      - {region: pad_top_2, about_mm: [177.0, 21.0, 24.0]}
+      - {region: pad_top_3, about_mm: [177.0, 177.0, 24.0]}
+  crash_0: {region: bumper_skin_0, force_N: [212.13203435596424, 212.13203435596424, 0.0]}
+  crash_1: {region: bumper_skin_1, force_N: [212.13203435596424, -212.13203435596424, 0.0]}
+  crash_2: {region: bumper_skin_2, force_N: [-212.13203435596424, 212.13203435596424, 0.0]}
+  crash_3: {region: bumper_skin_3, force_N: [-212.13203435596424, -212.13203435596424, 0.0]}
+cases:
+  hover: {mean: {thrust_0: 1.6, thrust_1: 1.6, thrust_2: 1.6, thrust_3: 1.6}, weight: 1.0}
+  roll: {mean: {thrust_0: 15.0, thrust_2: 15.0}, weight: 1.0}      # motors on the y- side
+  pitch: {mean: {thrust_0: 15.0, thrust_1: 15.0}, weight: 1.0}     # motors on the x- side
+  yaw: {mean: {yaw: 150.0}, weight: 1.0}
+  landing:
+    scenarios:
+      - {p: 0.25, mean: {foot_0: 26.0}}
+      - {p: 0.25, mean: {foot_1: 26.0}}
+      - {p: 0.25, mean: {foot_2: 26.0}}
+      - {p: 0.25, mean: {foot_3: 26.0}}
+    weight: 1.0
+  crash_0: {direction: {load: crash_0, plane: xy, sigma_deg: 30.0}, weight: 0.25}
+  crash_1: {direction: {load: crash_1, plane: xy, sigma_deg: 30.0}, weight: 0.25}
+  crash_2: {direction: {load: crash_2, plane: xy, sigma_deg: 30.0}, weight: 0.25}
+  crash_3: {direction: {load: crash_3, plane: xy, sigma_deg: 30.0}, weight: 0.25}
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+constraint: {volume_fraction: 0.082}
+material:
+  E0: 1900.0
+  nu: 0.35
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+provenance:
+  author: agent
+  assumed: ["every value copied from problems/drone_frame.yaml (Problem v3); its own comments mark what is assumed",
+            "bay box 75.001-122.999 mm: the example's bay is open (|x - 99| < 24), and at h 6 a cell centre sits on 75"]

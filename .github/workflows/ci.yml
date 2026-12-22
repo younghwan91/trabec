@@ -1,0 +1,40 @@
+name: ci
+permissions:
+  contents: read
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+env:
+  OMP_NUM_THREADS: "1"  # timings and float32 iteration counts depend on the thread count
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      # One xdist worker per vCPU; tests/conftest.py pins each to one
+      # thread.
+      - run: uv run pytest -n auto --durations=15 -m "not fem and not gpu and not slow"
+  fem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      # User-prefix install (no sudo), so the local pre-push runner can execute this job too.
+      - run: test -x "$HOME/.local/opt/calculix/usr/bin/ccx" || command -v ccx || bash tools/install_calculix.sh
+      # The fem tests skip without ccx; fail here instead.
+      - run: test -x "$HOME/.local/opt/calculix/usr/bin/ccx" || command -v ccx
+      - run: uv sync --locked
+      - run: uv run pytest -m fem -rs
+        timeout-minutes: 5

@@ -1,0 +1,33 @@
+# Wall bracket: a 60 x 40 x 60 mm block bolted to a wall (x = 0) by four bolts, holding a load that
+# hangs from a pin lug at its far top end (the pin points out of the wall) and swings sideways along
+# the wall, about the pin. Every value is assumed. Units mm, N, MPa. Positions are absolute: use an h
+# that divides 60 and 40 mm (5, 4, 2.5, 2; not 3) for the exact, mirror-symmetric layout.
+problem: wall_bracket
+h_mm: 5.0                   # 12 x 8 x 12 cells, the coarse local run; 2.5 (24 x 16 x 24) or 2 for Modal
+volume_fraction: 0.2        # assumed
+direction_sigma_deg: 30.0   # assumed (angle of the swing load in the y-z plane)
+k: 1.0                      # assumed
+material:      # same as problems/drone_frame.yaml
+  E0: 1900.0   # within the cited PETG datasheet values 1655-1939 MPa (Ultimaker TDS 1939 MPa XY, Polymaker PolyMax 1684, Jabil 1655); the optimised shape does not depend on it. Isotropic: FDM anisotropy ignored (assumed)
+  nu: 0.35     # assumed: no measured Poisson ratio for printed PETG found
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+penalties: {}  # none
+params:        # wall bracket only, checked by trabec.examples.wall_bracket
+  box_mm: [60.0, 40.0, 60.0]   # x (out of the wall), y (along the wall), z (up)
+  bolts:                       # the wall face: a washer pad per bolt is solid and fixed at x = 0
+    centres_yz_mm: [[10.0, 10.0], [30.0, 10.0], [10.0, 50.0], [30.0, 50.0]]
+    pad_r_mm: 9.0              # washer radius
+    pad_t_mm: 5.0              # pad depth from the wall
+    hole_r_mm: 5.0             # keep-out for the bolt head and the tool, along x ...
+    clearance_mm: 15.0         # ... this far out of the wall
+  lug:                         # the pin lug: a square ring in the y-z plane around a pin bore along x
+    centre_mm: [50.0, 20.0, 50.0]   # x, y, z of the lug centre; the pin axis runs along x through it
+    pin_r_mm: 4.0              # pin bore (keep-out through the lug); the load sits on its whole surface
+    half_mm: 10.0              # half-size of the lug's square outline in y and z
+    length_mm: 20.0            # lug length along the pin (x)
+  keepouts_mm: [[30.0, 30.0, 6.0]]   # [x, z, r] cylinders along y kept empty: a cable run placed on
+                               # the natural strut from the lower bolts to the lug, so the strut forks around it
+  load_N: 100.0                # assumed; with per-case scales it changes the reported compliance, not the design
+  case_weights:
+    hang: 1.0    # the load straight down (-z)
+    swing: 1.0   # the same load at an angle ~ N(-90 deg, sigma) from +y in the y-z plane

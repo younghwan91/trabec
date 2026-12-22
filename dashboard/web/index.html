@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>trabec 연구 현황</title>
+<script>
+  // Apply the saved theme before the first paint (no flash). "auto" follows the system.
+  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="stylesheet" href="app.css">
+<!-- three.js 0.187.0 (MIT), vendored: the 3D view (viewer3d.js, loaded on demand) needs no CDN -->
+<script type="importmap">{"imports": {"three": "/vendor/three/three.module.js"}}</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>trabec <small>연구 현황</small></h1>
+      <!-- 문제 편집 shows only when GET /api/editor/whoami answers 200 (app.js) -->
+      <nav class="tabs" id="tabs" role="tablist" aria-label="화면" hidden>
+        <button type="button" role="tab" id="tab-research" aria-selected="true" aria-controls="research">연구 현황</button>
+        <button type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="editor" hidden>문제 편집</button>
+      </nav>
+    </div>
+    <div class="overall" id="progress" aria-live="polite"></div>
+    <div class="fresh" id="fresh-box">
+      <div id="fresh"></div>
+      <button type="button" class="theme" id="theme" aria-label="테마 바꾸기">테마 자동</button>
+    </div>
+  </header>
+
+  <div id="research" role="tabpanel" aria-labelledby="tab-research">
+  <div class="row r1">
+    <section class="card decide" id="decide" aria-label="내가 정할 것"></section>
+    <section class="card" id="health" aria-label="이상 여부"></section>
+  </div>
+  <div class="row r2">
+    <section class="card" id="lanes" aria-label="작업 갈래"></section>
+    <section class="card" id="spend" aria-label="Modal 지출"></section>
+  </div>
+  <div class="row" id="live-row" hidden>
+    <section class="card" id="live" aria-label="실시간"></section>
+  </div>
+  <div class="row r3">
+    <section class="card" id="runs" aria-label="최근 실행"></section>
+    <section class="card" id="verdicts" aria-label="판정"></section>
+  </div>
+  <div class="row">
+    <section class="card" id="media" aria-label="그림·영상"></section>
+  </div>
+  </div>
+  <section id="editor" class="editor" role="tabpanel" aria-labelledby="tab-editor" data-state="idle" hidden></section>
+</div>
+<div class="tip" id="tip"></div>
+<dialog id="lb" aria-label="그림 크게 보기">
+  <div class="media" id="lb-media"></div>
+  <div class="bar2">
+    <div id="lb-cap"></div>
+    <div style="display:flex;gap:6px;flex:none">
+      <button type="button" id="lb-prev" aria-label="이전">←</button>
+      <button type="button" id="lb-next" aria-label="다음">→</button>
+      <button type="button" id="lb-close">닫기</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="v3d" class="v3d" aria-label="3D 보기">
+  <div class="v3d-head">
+    <div class="v3d-title"><b id="v3d-title"></b> <span id="v3d-badges"></span></div>
+    <div class="v3d-tools" role="toolbar" aria-label="표시">
+      <button type="button" class="tog" id="v3d-loads" data-layer="loads" aria-pressed="true">하중</button>
+      <button type="button" class="tog" id="v3d-supports" data-layer="supports" aria-pressed="true">지지</button>
+      <button type="button" class="tog" id="v3d-uncertainty" data-layer="uncertainty" aria-pressed="true">불확실성</button>
+      <button type="button" class="tog" id="v3d-solid" data-layer="solid" aria-pressed="false">고체</button>
+      <button type="button" class="tog" id="v3d-void" data-layer="void" aria-pressed="false">비움</button>
+      <button type="button" class="tog" id="v3d-heat" data-layer="heat" aria-pressed="true">열</button>
+      <button type="button" id="v3d-reset">시점 초기화</button>
+      <button type="button" id="v3d-close">닫기</button>
+    </div>
+  </div>
+  <div class="v3d-live" id="v3d-live" hidden>
+    <span id="v3d-live-badge"><span class="vbadge live">결과 아님</span></span>
+    <span class="stat num" id="v3d-live-stat" aria-live="polite"></span>
+    <label class="v3d-thr">밀도 기준 <input type="range" id="v3d-thr" min="0.05" max="0.95" step="0.05" value="0.5"> <output id="v3d-thr-v" class="num" for="v3d-thr">0.50</output></label>
+  </div>
+  <div class="v3d-stage" id="v3d-stage"></div>
+  <div class="v3d-foot" id="v3d-foot"></div>
+</dialog>
+<!-- the problem editor's run confirmation (editor.js): read to the end, type the digest's first
+     8 hex digits by hand, then the passkey. data-state: idle | loading | ready | signing |
+     sending | error; data-unlocked: the typing box is open (the window was read to its end). -->
+<dialog id="confirm" class="confirm" aria-labelledby="cf-title" data-state="idle" data-unlocked="false">
+  <div class="cf-head">
+    <b id="cf-title">실행 확인</b>
+    <span class="muted" id="cf-what"></span>
+    <button type="button" class="ed-btn" id="cf-close">닫기</button>
+  </div>
+  <div class="cf-scroll" id="cf-scroll" tabindex="0" aria-label="실행할 조건">
+    <p class="cf-lead">아래 조건 그대로 Modal에서 한 번 실행합니다. 끝까지 읽어야 입력 칸이 열립니다.</p>
+    <h3>실행 설정</h3>
+    <dl class="cf-run num" id="cf-run"></dl>
+    <h3>출발점과 바뀐 곳</h3>
+    <ul class="cf-changes" id="cf-changes"></ul>
+    <h3>조건 미리보기 — 계산 전</h3>
+    <div class="v3d-stage cf-stage" id="cf-stage"></div>
+    <h3>엔진 요약</h3>
+    <pre class="mono cf-summary" id="cf-summary"></pre>
+    <h3>digest</h3>
+    <p class="mono cf-digest" id="cf-digest"></p>
+    <p class="cf-end" id="cf-end">여기까지가 실행할 조건입니다.</p>
+  </div>
+  <div class="cf-foot">
+    <!-- the money and the time limit stay in sight while the conditions above are read -->
+    <p class="cf-sum num" id="cf-sum" aria-live="polite"></p>
+    <label class="cf-type"><span>digest의 <b>sha256:</b> 다음 8자를 직접 적어 주세요</span>
+      <input type="text" id="cf-typed" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="latin" disabled>
+    </label>
+    <p class="cf-msg" id="cf-msg" role="alert" aria-live="assertive"></p>
+    <div class="cf-btns">
+      <button type="button" class="ed-btn" id="cf-again" hidden>확인 요청 다시 받기</button>
+      <button type="button" class="ed-run" id="cf-go" disabled>패스키로 실행</button>
+    </div>
+  </div>
+</dialog>
+<noscript><p class="wrap err">이 화면은 JavaScript가 필요합니다. API: <a href="/api/all">/api/all</a></p></noscript>
+<script src="media.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

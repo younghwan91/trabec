@@ -1,0 +1,6 @@
+{
+ "refused": true,
+ "by": "evaluate_binary",
+ "reason": "evaluate_binary: design is not connected: loads and supports lie in 6 different components",
+ "design": "design"
+}

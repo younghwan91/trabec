@@ -1,0 +1,102 @@
+{
+ "command": "profile",
+ "steps": 188,
+ "seconds_per_step": {
+  "solve": 0.10688915039893628,
+  "sensitivity": 0.005202094941489384,
+  "density": 0.004727807393617109,
+  "update": 0.0023473235585103765
+ },
+ "seconds_per_step_total": 0.11916637629255314,
+ "stage_share": {
+  "solve": 0.8969740771215842,
+  "sensitivity": 0.04365404993702464,
+  "density": 0.03967400487206521,
+  "update": 0.01969786806932606
+ },
+ "solve_share": 0.8969740771215842,
+ "ceiling": {
+  "0": 9.706294998979352,
+  "0.2": 3.540816464151012,
+  "0.25": 3.055586227065883
+ },
+ "counters_per_step": {
+  "iters_max": 10.22872340425532,
+  "iters_sum": 19.80851063829787,
+  "true_res_evals_sum": 10.75531914893617
+ },
+ "convention": "stages as the optimiser books them: solve includes the evaluator's unattributed time and any J0 evaluation of the uniform design (only with a start design), sensitivity is separate; solve_share = solve / (sum of the stages)",
+ "stop": {
+  "r": 0.2,
+  "ceiling": 3.540816464151012,
+  "below_2": false,
+  "measured_on": "cuda (cuda (Tesla T4)), 2 threads"
+ },
+ "result": {
+  "iterations": 188,
+  "converged": true,
+  "converged_at": 187,
+  "converged_by": "change",
+  "J0": 2.0387726948135074
+ },
+ "seconds_wall": 23.293540563999997,
+ "settings": {
+  "h_mm": 2.5,
+  "volume_fraction": 0.3,
+  "k": 1.0,
+  "direction_sigma_deg": 30.0,
+  "material": {
+   "E0": 1900.0,
+   "nu": 0.35,
+   "source": "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed",
+   "emin_ratio": 0.0001,
+   "penal": 3.0
+  },
+  "penalties": {}
+ },
+ "options": {
+  "problem": "problems/cantilever.yaml",
+  "name": "cantilever",
+  "h_mm": 2.5,
+  "device": "cuda",
+  "dtype": "float32",
+  "precond": "mg",
+  "threads": 2,
+  "threads_requested": null,
+  "max_iter": 300
+ },
+ "config": {
+  "max_iter": 300,
+  "radius_mm": 6.0,
+  "beta_schedule": [
+   [
+    0,
+    1.0
+   ],
+   [
+    40,
+    2.0
+   ],
+   [
+    80,
+    4.0
+   ],
+   [
+    120,
+    8.0
+   ]
+  ],
+  "change_tol": 0.01,
+  "move": 0.2,
+  "obj_window": 10,
+  "obj_tol": 0.001,
+  "obj_change_cap": 0.05
+ },
+ "runtime": {
+  "threads": 2,
+  "deterministic": false,
+  "torch": "2.16.0+cu132",
+  "python": "3.12.10",
+  "device": "cuda (Tesla T4)"
+ }
+}

@@ -1,0 +1,209 @@
+"""Scene files (`schema: trabec.scene/1`) under every root's `problems/` and `build/`, with their
+confirmation state, so the page can mark a scene not written by a human (an agent's, the problem
+editor's) that no person has confirmed yet ("확인 필요"). Read-only: confirming stays a CLI
+action (`trabec scene confirm <file> --by <name> --yes`), and the page only shows that command.
+
+State per scene, as `trabec.problem.scene_confirm.confirmation_state` judges it:
+- "not needed": written by a human (`provenance.author` is "human"; an agent's or the problem
+  editor's scene needs a person's confirmation);
+- "confirmed": its `confirmation.digest` equals the digest of its conditions now;
+- "stale": it has a confirmation, but the conditions changed since;
+- "unconfirmed": no confirmation;
+- "unknown": the digest could not be computed here (a mesh file outside the root or too big, a
+  document too large to canonicalise); shown as needing confirmation, never as confirmed.
+
+The dashboard never imports trabec, so the digest is repeated here in plain Python;
+tests/dashboard/test_scenes.py checks it equals the engine's on the samples and on edits. Files
+with the same bytes in several roots (one sample in every worktree) are listed once, with the
+other places.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import date
+from fnmatch import fnmatch
+from pathlib import Path
+
+import yaml
+
+from .files import Guard, Refused, Root, inside
+from .state import mtime_iso
+from .walk import EDITOR_DIR, MAX_FILES_VISITED, build_files
+
+SCHEMA = "trabec.scene/1"
+# = trabec.problem.scene_schema.CONFIRMED_BLOCKS (the test keeps them equal)
+CONFIRMED_BLOCKS = (
+    "physics",
+    "units",
+    "geometry",
+    "regions",
+    "roles",
+    "supports",
+    "loads",
+    "cases",
+)
+# = trabec.problem.scene_schema.CONFIRMED_IF_GIVEN: covered only when the scene has them
+CONFIRMED_IF_GIVEN = ("inertia_relief", "reference")
+SUFFIXES = (".yaml", ".yml")
+MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
+MAX_MESH_BYTES = 64 * 1024 * 1024
+MAX_NODES = 200_000  # values canonicalised per scene (aliases could expand a small file)
+MAX_SAID = 200  # characters of `provenance.said` shown
+
+
+class _TooBig(Exception):
+    pass
+
+
+def _canonical(v: object, budget: list[int]) -> object:
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise _TooBig
+    if v is None or isinstance(v, bool | str):
+        return v
+    if isinstance(v, int | float):
+        return float(v)
+    if isinstance(v, dict):
+        return {str(k): _canonical(x, budget) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_canonical(x, budget) for x in v]
+    if isinstance(v, date):
+        return v.isoformat()
+    return str(v)
+
+
+def _mesh_sha256(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str | None:
+    """sha256 of a mesh source inside the scene's directory; None when there is none or the
+    path leaves the directory (the engine refuses those). _TooBig when it cannot be read here."""
+    geometry = raw.get("geometry")
+    source = geometry.get("source") if isinstance(geometry, dict) else None
+    if not (isinstance(source, dict) and source.get("kind") == "mesh"):
+        return None
+    rel = source.get("path")
+    if not isinstance(rel, str) or not rel or Path(rel).is_absolute():
+        return None
+    base = scene_dir.resolve()
+    path = (base / rel).resolve()
+    if not (path.is_relative_to(base) and path.is_file()):
+        return None
+    try:
+        guard.check(path, within=root)
+        if path.stat().st_size > MAX_MESH_BYTES:
+            raise _TooBig
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, Refused) as err:
+        raise _TooBig from err
+
+
+def conditions_digest(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str | None:
+    """The engine's `conditions_digest`, or None when it cannot be computed here."""
+    budget = [MAX_NODES]
+    try:
+        conditions = {}
+        for block in CONFIRMED_BLOCKS:
+            value = raw.get(block)
+            if block == "geometry" and isinstance(value, dict):
+                value = {k: v for k, v in value.items() if k != "h_mm"}
+            conditions[block] = _canonical(value, budget)
+        for block in CONFIRMED_IF_GIVEN:
+            if block in raw:
+                conditions[block] = _canonical(raw[block], budget)
+        payload: dict = {"schema": _canonical(raw.get("schema"), budget), "conditions": conditions}
+        mesh = _mesh_sha256(raw, scene_dir, root, guard)
+    except (_TooBig, RecursionError):
+        return None
+    if mesh is not None:
+        payload["mesh_sha256"] = mesh
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def scene_state(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str:
+    prov = raw.get("provenance")
+    if isinstance(prov, dict) and prov.get("author") == "human":
+        return "not needed"
+    c = raw.get("confirmation")
+    if not isinstance(c, dict):
+        return "unconfirmed"
+    digest = conditions_digest(raw, scene_dir, root, guard)
+    if digest is None:
+        return "unknown"
+    return "confirmed" if c.get("digest") == digest else "stale"
+
+
+def _problems_files(root: Path, exclude_dirs: list[str]):
+    base = root / "problems"
+    if not base.is_dir():
+        return
+    visited = 0
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if not any(fnmatch(d, p) for p in exclude_dirs))
+        for name in sorted(filenames):
+            visited += 1
+            if visited > MAX_FILES_VISITED:
+                return
+            if name.lower().endswith(SUFFIXES):
+                yield Path(dirpath) / name
+
+
+def _str(v: object) -> str | None:
+    return v if isinstance(v, str) else None
+
+
+def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
+    """{"scenes": [...], "pending": n, "errors": [], "warnings": [...]}: every scene once, those
+    needing a person's confirmation first."""
+    by_bytes: dict[str, dict] = {}
+    warnings: list[str] = []
+    for root in roots:
+        built = build_files(
+            root.path, lambda n: n.lower().endswith(SUFFIXES), exclude_dirs, (EDITOR_DIR,)
+        )
+        files = [*_problems_files(root.path, exclude_dirs), *built]
+        for path in files:
+            rel = path.relative_to(root.path).as_posix()
+            try:
+                inside(path, root.path)
+                text = guard.read_text(path, MAX_SCENE_BYTES)
+            except (OSError, Refused):
+                continue  # too big, a link out of the root or unreadable: not a scene we show
+            if SCHEMA not in text:
+                continue
+            try:
+                raw = yaml.safe_load(text)
+            except (yaml.YAMLError, RecursionError) as err:
+                warnings.append(f"{root.id}/{rel}: YAML 을 읽지 못했습니다 ({type(err).__name__})")
+                continue
+            if not (isinstance(raw, dict) and raw.get("schema") == SCHEMA):
+                continue
+            key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            place = {"root": root.id, "path": rel}
+            if key in by_bytes:
+                by_bytes[key]["also_in"].append(place)
+                continue
+            state = scene_state(raw, path.parent, root.path, guard)
+            prov = raw.get("provenance") if isinstance(raw.get("provenance"), dict) else {}
+            conf = raw.get("confirmation") if isinstance(raw.get("confirmation"), dict) else {}
+            assumed = prov.get("assumed")
+            said = _str(prov.get("said"))
+            needs = state in ("unconfirmed", "stale", "unknown")
+            by_bytes[key] = {
+                "name": _str(raw.get("name")) or path.stem,
+                **place,
+                "also_in": [],
+                "author": _str(prov.get("author")),
+                "state": state,
+                "needs_confirmation": needs,
+                "confirmed_by": _str(conf.get("by")) if state == "confirmed" else None,
+                "confirmed_at": str(conf["at"]) if state == "confirmed" and "at" in conf else None,
+                "said": said[:MAX_SAID] if said else None,
+                "assumed": len(assumed) if isinstance(assumed, list) else 0,
+                "command": f"uv run trabec scene confirm {rel} --by <이름>" if needs else None,
+                "modified_at": mtime_iso(path),
+            }
+    scenes = sorted(by_bytes.values(), key=lambda s: (not s["needs_confirmation"], s["name"]))
+    pending = sum(s["needs_confirmation"] for s in scenes)
+    return {"scenes": scenes, "pending": pending, "errors": [], "warnings": warnings}

@@ -1,0 +1,50 @@
+# Conduction scene: a chip under a 2 mm spreader plate in the middle of a 40 x 40 x 20 mm block,
+# cooled by two strips on the top edges held at 300 K. Where the extra power concentrates on the
+# chip is uncertain: three equally likely spots (discrete scenarios). Every value is assumed.
+# Units mm, W, K, W/(mm K).
+schema: trabec.scene/1
+name: chip_cooler
+physics: [conduction]
+units: {length: mm, power: W, temperature: K, conductivity: W/(mm K)}
+geometry:
+  source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [40.0, 40.0, 20.0]}
+  h_mm: 2.0                       # 20 x 20 x 10 cells
+regions:
+  plate: {box: {min_mm: [12.0, 12.0, 0.0], max_mm: [28.0, 28.0, 2.0]}}
+  chip: {face: -z, within: plate}
+  spot_a: {face: -z, within: spot_a_box}
+  spot_a_box: {box: {min_mm: [12.0, 12.0, 0.0], max_mm: [18.0, 18.0, 2.0]}}
+  spot_b: {face: -z, within: spot_b_box}
+  spot_b_box: {box: {min_mm: [22.0, 12.0, 0.0], max_mm: [28.0, 18.0, 2.0]}}
+  spot_c: {face: -z, within: spot_c_box}
+  spot_c_box: {box: {min_mm: [18.0, 22.0, 0.0], max_mm: [24.0, 28.0, 2.0]}}
+  cool_left: {face: +z, within: left_strip}
+  left_strip: {box: {min_mm: [0.0, 0.0, 18.0], max_mm: [6.0, 40.0, 20.0]}}
+  cool_right: {face: +z, within: right_strip}
+  right_strip: {box: {min_mm: [34.0, 0.0, 18.0], max_mm: [40.0, 40.0, 20.0]}}
+roles:
+  keep_solid: [plate, cool_left, cool_right]
+supports:
+  - {region: cool_left, temperature_K: 300.0}
+  - {region: cool_right, temperature_K: 300.0}
+loads:
+  chip: {region: chip, power_W: 10.0}
+  spot_a: {region: spot_a, power_W: 5.0}
+  spot_b: {region: spot_b, power_W: 5.0}
+  spot_c: {region: spot_c, power_W: 5.0}
+cases:
+  base: {mean: {chip: 1.0}, weight: 1.0}
+  spot:
+    scenarios:
+      - {p: 0.3333333333333333, mean: {chip: 1.0, spot_a: 1.0}}
+      - {p: 0.3333333333333333, mean: {chip: 1.0, spot_b: 1.0}}
+      - {p: 0.3333333333333334, mean: {chip: 1.0, spot_c: 1.0}}
+    weight: 1.0
+objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+constraint: {volume_fraction: 0.2}
+material:
+  k0: 0.167
+  source: "k0: assumed, typical handbook value for aluminium 6061-T6 (167 W/(m K)); isotropic, contact resistances ignored (assumed)"
+provenance:
+  author: human
+  assumed: [chip power 10 W, spot power 5 W, three spot positions, volume fraction 0.2, k 1]

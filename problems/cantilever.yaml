@@ -1,0 +1,19 @@
+# Cantilever: a 60 x 20 x 20 mm box beam fixed at x = 0 with a tip load whose direction is uncertain
+# in the y-z plane. A small second example (fast enough for CI); every value is assumed. Units mm, N, MPa.
+problem: cantilever
+h_mm: 2.5                   # 24 x 8 x 8 cells
+volume_fraction: 0.3        # assumed
+direction_sigma_deg: 30.0   # assumed (angle of the swing load in the y-z plane)
+k: 1.0                      # assumed
+material:      # same as problems/drone_frame.yaml
+  E0: 1900.0   # within the cited PETG datasheet values 1655-1939 MPa (Ultimaker TDS 1939 MPa XY, Polymaker PolyMax 1684, Jabil 1655); the optimised shape does not depend on it. Isotropic: FDM anisotropy ignored (assumed)
+  nu: 0.35     # assumed: no measured Poisson ratio for printed PETG found
+  source: "E0: within the PETG datasheet values 1655-1939 MPa (Ultimaker, Polymaker, Jabil TDS); nu and isotropy: assumed"
+penalties: {}  # none
+params:        # cantilever only, checked by trabec.examples.cantilever
+  box_mm: [60.0, 20.0, 20.0]   # x (length), y, z
+  tip_pad_mm: 5.0              # half-width of the square solid pad on the x = 60 face
+  load_N: 100.0                # assumed
+  case_weights:
+    down: 1.0    # the load along -z
+    swing: 1.0   # the same load at an angle ~ N(-90 deg, sigma) from +y in the y-z plane
