@@ -19,7 +19,7 @@ project and run, deduplicated by content. Read-only: nothing on disk is moved, r
 - **Versions**: in one run folder, `design_v2.png`, `design (1).png`, `design-20261220T1500.png`
   and `design.png` are versions of one figure; the newest is shown, the rest are `older`.
 - **Verification** of a file is one of `RANK`: "fem", "fem_final", "synthetic", a state of
-  `NOT_A_RESULT` (aborted, running, unconverged, refused, check_failed, reference_refused,
+  `NOT_A_RESULT` (aborted, running, refused, unconverged, check_failed, reference_refused,
   mass_refused, not_a_result), "supplementary" (a repaired 0/1 cut, `verdicts.is_supplementary`),
   "unverified" or "unknown". One function, `run_label`, reads a run folder's records and says
   which, for every producer; "fem" (FEM 확인) needs a positive record that the run converged, that
@@ -96,11 +96,11 @@ NPZ_META_MAX_BYTES = 32 * 1024 * 1024
 REASONS = ("pytest_temp", "partial", "empty", "thumbnail_cache", "outside_root", "link_in_root",
            "secret", "unreadable", "truncated")  # fmt: skip
 # The states of a run whose design is not a result (`run_label`), in the order the rule checks them.
-NOT_A_RESULT = ("aborted", "running", "unconverged", "refused", "check_failed",
+NOT_A_RESULT = ("aborted", "running", "refused", "unconverged", "check_failed",
                 "reference_refused", "mass_refused", "not_a_result")  # fmt: skip
 # least verified first; "fem_final" = a video whose own recording verified only its final step
 # "supplementary" = a repaired-cut output (보조 결과): FEM numbers, but not the optimiser's design
-RANK = {"synthetic": 0, "aborted": 1, "running": 2, "unconverged": 3, "refused": 4,
+RANK = {"synthetic": 0, "aborted": 1, "running": 2, "refused": 3, "unconverged": 4,
         "check_failed": 5, "reference_refused": 6, "mass_refused": 7, "not_a_result": 8,
         "supplementary": 9, "unverified": 10, "unknown": 11, "fem_final": 12,
         "fem": 13}  # fmt: skip
@@ -346,6 +346,8 @@ def _dict(v) -> dict:
 _NOT_CONVERGED = re.compile(r"\bnot converged\b")
 _CONVERGED = re.compile(r"(?<!not )\bconverged\b")
 _NOT_A_RESULT = re.compile(r"\bnot a result\b")
+CUT_REFUSED = re.compile(r"\b0/1 cut refused(?: \((.*?)\)(?=;| - |$))?")  # cli.py `_run_status`
+_CASE_DIR = re.compile(r"(build/modal/[^/]+/case-\d+)(?:/|$)")
 UNREADABLE = "_unreadable"  # `docs` value key of a record that exists but could not be read
 # An unfinished run that has written nothing for this long has stopped (중단됨: crashed, killed or
 # timed out): the CLI rewrites history.json every --checkpoint-every steps and writes final.json
@@ -373,10 +375,24 @@ def _connected(d: dict) -> bool | None:
     return None
 
 
-def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
+def silent(seconds: float) -> bool:
+    """Whether an unfinished run whose newest record is this old has stopped (`ABORTED_AFTER_S`)."""
+    return seconds > ABORTED_AFTER_S
+
+
+def ended_by(returncode) -> str:
+    """How the process of a Modal case on record ended: "ok" (exit 0, or 3, the CLI's word for a
+    refusal: it ran to its end) or "broke" (any other code, or none: killed)."""
+    return "ok" if returncode in (0, 3) and not isinstance(returncode, bool) else "broke"
+
+
+def run_label(
+    docs: dict, ages: dict | None = None, ended: str | None = None
+) -> tuple[str, str] | None:
     """The one labelling rule: (verification, the record that decides it) of a run folder's
     design, from its records (`docs`: file name -> parsed JSON, or {UNREADABLE: True} for one that
-    exists but could not be read; `ages`: file name -> seconds since it was written), or None
+    exists but could not be read; `ages`: file name -> seconds since it was written; `ended`:
+    `ended_by` of the process when a record outside the folder says that it is over), or None
     when they say nothing (미상). Every producer and every recording goes through it: a
     recording's verified event is shown as "fem_final" only where this says "fem".
 
@@ -389,13 +405,17 @@ def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
     docs/results keeps history_slim.json in place of history.json. A `--cut connect` run marks
     its outputs supplementary (`is_supplementary`). The first state that applies wins:
 
-    synthetic (a record says so) > aborted (중단됨: unfinished, and nothing written for
-    `ABORTED_AFTER_S`) > running (진행 중: checkpointing, or optimised but not yet evaluated) >
-    unconverged (미수렴) > refused (the 0/1 cut) > check_failed (check not ok, or not connected) >
-    reference_refused > mass_refused (no equal mass) > not_a_result (the run's status says so for
-    a reason not listed here) > supplementary (보조 결과(연결 보정): a repaired cut, never the
-    optimiser's result) > unverified (another record refuses, fails or says surrogate-only or
-    `verified: false`) > fem.
+    synthetic (a record says so) > aborted (중단됨: unfinished, and its process broke or wrote
+    nothing for `ABORTED_AFTER_S`) > running (진행 중: checkpointing, or optimised but not yet
+    evaluated) > refused (the 0/1 cut) > unconverged (미수렴) > check_failed (check not ok, or not
+    connected) > reference_refused > mass_refused (no equal mass) > not_a_result (the run's
+    status says so for a reason not listed here) > supplementary (보조 결과(연결 보정): a repaired
+    cut, never the optimiser's result) > unverified (another record refuses, fails or says
+    surrogate-only or `verified: false`) > fem.
+
+    A run whose process ended by itself (`ended` "ok", or a runtime.json, its last record, as new as
+    its history) is neither running nor aborted: without a final.json the confirmation is missing,
+    and the other records decide.
 
     "fem" (FEM 확인) needs a positive record of each condition; a missing or unreadable record
     fails closed (None). From the CLI's records: final.json with FEM numbers and its own
@@ -421,11 +441,20 @@ def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
     from_reference = reference is not None or comparison is not None or "reference" in inits
     finished = "final.json" in docs or "final.json" in unreadable
 
-    if hist_name and (result.get("stopped_by") == "running" or not finished):
-        newest = min((ages.get(n, 0.0) for n in (*docs, *unreadable)), default=0.0)
-        if newest > ABORTED_AFTER_S:
-            return "aborted", hist_name
-        return "running", hist_name
+    writing = result.get("stopped_by") == "running"
+    if ended is None and not writing and "runtime.json" in docs:
+        ended = "ok" if ages.get("runtime.json", 0.0) <= ages.get(hist_name, 0.0) else None
+    if hist_name and (writing or not finished):
+        if ended is None or ended == "broke":
+            newest = min((ages.get(n, 0.0) for n in (*docs, *unreadable)), default=0.0)
+            return ("aborted" if ended or silent(newest) else "running"), hist_name
+        if writing:
+            return None  # the process ended, yet its last history says otherwise: nothing holds
+    for n in ("final.json", "check.json"):
+        if _dict(docs.get(n)).get("refused"):
+            return "refused", n
+    if CUT_REFUSED.search(status):
+        return "refused", "runtime.json"
     if hist_name and (
         result.get("converged") is False or result.get("stopped_by") not in (None, "rule")
     ):
@@ -437,9 +466,6 @@ def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
             continue
         if d.get("converged") is False or _dict(d.get("result")).get("converged") is False:
             return "unconverged", n
-    for n in ("final.json", "check.json"):
-        if _dict(docs.get(n)).get("refused"):
-            return "refused", n
     final_conn = _dict(final.get("connectivity")).get("connected")
     if check.get("ok") is False or _dict(check.get("connectivity")).get("connected") is False:
         return "check_failed", "check.json"
@@ -483,12 +509,35 @@ def run_label(docs: dict, ages: dict | None = None) -> tuple[str, str] | None:
     return None
 
 
+@dataclass
+class FolderRecords:
+    """The records of one run folder: `docs` as `run_label` takes them, `mtimes` when each was
+    written (epoch s), `errors` {name: why} of those that are there and could not be read."""
+
+    docs: dict[str, object] = field(default_factory=dict)
+    mtimes: dict[str, float] = field(default_factory=dict)
+    errors: dict[str, str] = field(default_factory=dict)
+    label: tuple[str, str | None] = ("unknown", None)
+
+    def get(self, name: str) -> dict:
+        """The record `name`, {} when it is missing, unreadable or no object."""
+        doc = _dict(self.docs.get(name))
+        return {} if doc.get(UNREADABLE) else doc
+
+
+def folder_records(
+    root: Root, guard: Guard, rel_dir: str, ended: str | None = None
+) -> FolderRecords:
+    """One run folder's records (relative to `root`), read as the gallery reads them, and their
+    label by `run_label` alone; "unknown" (미상) when they say nothing. `ended` spares the look at
+    the folder's Modal case (`_Folders.case_end`)."""
+    return _Folders(root, guard, set()).read(rel_dir, ended)
+
+
 def folder_label(root: Root, guard: Guard, rel_dir: str) -> tuple[str, str | None]:
-    """(verification, the record that decides it) of one run folder (relative to `root`), read as
-    the gallery reads it and decided by `run_label` alone; "unknown" (미상) when it says nothing.
+    """(verification, the record that decides it) of one run folder: `folder_records`' label.
     The problem editor labels a finished job with this (`editor/jobs.py`)."""
-    verdict = _Folders(root, guard, set()).records(rel_dir)[2]
-    return verdict if verdict else ("unknown", None)
+    return folder_records(root, guard, rel_dir).label
 
 
 def _npz_meta(path: Path) -> dict | None:
@@ -580,51 +629,70 @@ class _Folders:
             return None
         return r if r.is_relative_to(self.root.path) and r.is_file() else None
 
-    def records(self, rel_dir: str) -> tuple:
-        """(example, source, (verdict, source) or None, design stems) from the run records in one
-        folder; the verdict is `run_label`'s."""
-        if rel_dir in self._rec:
-            return self._rec[rel_dir]
-        d = self.root.path / rel_dir
+    def case_end(self, rel_dir: str) -> str | None:
+        """`ended_by` of the Modal case that `rel_dir` belongs to: the runner writes
+        build/modal/<batch>/case-NN.json beside case-NN/ when the process is over. None without."""
+        m = _CASE_DIR.match(rel_dir)
+        p = self._confined(self.root.path / f"{m[1]}.json") if m else None
+        try:
+            doc = self.guard.read_json(p, RECORD_MAX_BYTES) if p is not None else None
+        except (OSError, ValueError, Refused):
+            return None
+        return ended_by(doc.get("returncode")) if isinstance(doc, dict) else None
+
+    def read(self, rel_dir: str, ended: str | None = None) -> FolderRecords:
+        """The run records in one folder and what `run_label` says about them."""
+        d, out = self.root.path / rel_dir, FolderRecords()
         # a folder reached through a link speaks for another folder: none of its records count,
         # nor does a record that is a link out of this folder (fail closed, never "fem")
         real_dir = self._own_dir(d)
         if real_dir is None:
-            self._rec[rel_dir] = (None, None, None, set())
-            return self._rec[rel_dir]
-        example = source = None
-        docs: dict[str, object] = {}
-        ages: dict[str, float] = {}
+            return out
         names = [n for n in RECORDS if (d / n).exists()]
         try:
             names += sorted(p.name for p in d.glob("case-*.json"))
         except OSError:
             pass
-        now = time.time()
         for n in names:
             p = self._confined(d / n)
             if p is None:
                 continue
             if self._own_file(real_dir, d / n) is None:  # a link to another folder's record
-                docs[n] = {UNREADABLE: True}
+                out.docs[n] = {UNREADABLE: True}
                 continue
             try:
-                ages[n] = now - p.stat().st_mtime
-                doc = self.guard.read_json(p, RECORD_MAX_BYTES)
-            except (OSError, ValueError, Refused):
-                docs[n] = {UNREADABLE: True}  # there but unreadable (too large, cut off): no "fem"
-                continue
-            if example is None:
-                for v in _names_in(doc):
-                    if ex := _as_example(v, self.known):
-                        example, source = ex, n
-                        break
-            docs[n] = doc
-        verdict = run_label(docs, ages)
+                out.mtimes[n] = p.stat().st_mtime
+                out.docs[n] = self.guard.read_json(p, RECORD_MAX_BYTES)
+            except (OSError, ValueError, Refused) as err:
+                out.docs[n] = {UNREADABLE: True}  # too large or cut off: no "fem"
+                out.errors[n] = str(err)
+        if ended is None and any(n in out.docs for n in HISTORIES):
+            result = next((r for n in HISTORIES if (r := _dict(out.get(n).get("result")))), {})
+            if result.get("stopped_by") == "running" or "final.json" not in out.docs:
+                ended = self.case_end(rel_dir)  # only an unfinished folder asks
+        now = time.time()
+        ages = {n: now - t for n, t in out.mtimes.items()}
+        extra = {} if ended is None else {"ended": ended}
+        out.label = run_label(out.docs, ages, **extra) or ("unknown", None)
+        return out
+
+    def records(self, rel_dir: str) -> tuple:
+        """(example, source, (verdict, source) or None, design stems) from the run records in one
+        folder; the verdict is `run_label`'s."""
+        if rel_dir in self._rec:
+            return self._rec[rel_dir]
+        rec = self.read(rel_dir)
+        example = source = None
+        for n in rec.docs:
+            if ex := next((e for v in _names_in(rec.get(n)) if (e := _as_example(v, self.known))),
+                          None):  # fmt: skip
+                example, source = ex, n
+                break
+        verdict = None if rec.label == ("unknown", None) else rec.label
         designs: set[str] = set()  # the stem of the design the FEM record names explicitly
         # only the record whose own numbers are the FEM evidence can name the evaluated design
-        if verdict and verdict[0] == "fem" and isinstance(docs[verdict[1]].get("design"), str):
-            designs.add(PurePosixPath(docs[verdict[1]]["design"]).stem.lower())
+        if verdict and verdict[0] == "fem" and isinstance(rec.docs[verdict[1]].get("design"), str):
+            designs.add(PurePosixPath(rec.docs[verdict[1]]["design"]).stem.lower())
         out = (example, source, verdict, designs)
         self._rec[rel_dir] = out
         return out

@@ -123,7 +123,7 @@ function galleryPartner(list, i, older) {
     fem: "수렴한 실행의 0/1 설계를 FEM으로 평가했고 검사를 통과했습니다. 수치는 실행 기록에 있습니다.",
     fem_final: "영상 끝의 최종 설계만 FEM으로 확인했습니다. 중간 프레임은 확인 대상이 아닙니다.",
     synthetic: "합성 데이터입니다. 결과가 아닙니다.",
-    aborted: "실행이 끝나지 않은 채 한 시간 넘게 아무것도 기록하지 않았습니다(중단되었거나 제한 시간을 넘김). 결과가 아닙니다.",
+    aborted: "실행이 끝까지 가지 못하고 멈췄습니다(오류나 제한 시간으로 끝났거나 한 시간 넘게 새 기록이 없음). 결과가 아닙니다.",
     running: "실행이 아직 끝나지 않았습니다(0/1 설계의 FEM 평가 전). 결과가 아닙니다.",
     unconverged: "최적화가 수렴하지 않은 채 멈췄습니다(반복 상한 또는 시간 상한). 결과가 아닙니다.",
     refused: "FEM 확인에서 0/1 설계가 거부되었습니다(하중과 지지가 이어지지 않는 등). 결과가 아닙니다.",
@@ -141,7 +141,7 @@ function galleryPartner(list, i, older) {
     unreadable: "읽을 수 없음", truncated: "파일 수 상한에서 멈춘 워크트리",
   };
   const RANK = {  // least verified first
-    synthetic: 0, aborted: 1, running: 2, unconverged: 3, refused: 4, check_failed: 5,
+    synthetic: 0, aborted: 1, running: 2, refused: 3, unconverged: 4, check_failed: 5,
     reference_refused: 6, mass_refused: 7, not_a_result: 8, supplementary: 9, unverified: 10,
     unknown: 11, fem_final: 12, fem: 13,
   };
