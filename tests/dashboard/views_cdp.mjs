@@ -366,14 +366,20 @@ function install() {
     for (const el of root().querySelectorAll(CONTROL + ',[tabindex="0"]')) {
       if (el.tabIndex < 0 || off(el) || !seen(el) || kinds.has(name(el).replace(/#\S+$/, "") + own(el))) continue;
       kinds.add(name(el).replace(/#\S+$/, "") + own(el));
-      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-      const before = await steady(el);
-      el.focus();
-      if (document.activeElement !== el) continue;
-      // a busy page may show the ring some frames late; one that is not there after FOCUS_MS never comes
-      const t0 = performance.now();
-      do { await frame(); await frame(); } while (look(el) === before && performance.now() - t0 < FOCUS_MS);
-      if (el.isConnected && el.matches(":focus-visible") && look(el) === before) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
+      // Asked twice before it counts: on a busy machine the look after blur() may still be the focused one, and
+      // then focus() changes nothing.
+      for (let left = 2, wait = 0; left > 0; left--, wait = 300) {
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        if (wait) await new Promise(r => setTimeout(r, wait));
+        const before = await steady(el);
+        el.focus();
+        if (document.activeElement !== el) break;
+        // a busy page may show the ring some frames late; one that is not there after FOCUS_MS never comes
+        const t0 = performance.now();
+        do { await frame(); await frame(); } while (look(el) === before && performance.now() - t0 < FOCUS_MS);
+        if (!el.isConnected || !el.matches(":focus-visible") || look(el) !== before) break;
+        if (left === 1) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
+      }
     }
     if (document.activeElement) document.activeElement.blur();
     if (had && had !== document.body) had.focus({ preventScroll: true });
@@ -463,6 +469,7 @@ function install() {
       const asked = ENDPOINTS.filter(k => !late.includes(k) && (!loadRound || LOADED[k] !== loadRound));
       if (asked.length) return "answers of " + asked.join(", ");
       if (drawTimer) return "a drawing";
+      if (typeof V3D_READING !== "undefined" && V3D_READING) return "the 3D view's files";  // or its new try of them
       const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
       return part && !late.length ? "the part " + name(part) : "";
     },

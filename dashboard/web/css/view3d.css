@@ -51,7 +51,7 @@
 .v3d-label::before { content: ""; width: 7px; height: 7px; background: var(--c); }
 .v3d-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(80%, 44ch); text-align: center; font-size: var(--fs-3);
   padding: var(--s-2) var(--s-3); color: var(--muted); }
-.v3d-msg.note, .v3d-msg.err { top: auto; bottom: var(--s-3); transform: translateX(-50%); }
+.v3d-msg.note, .v3d-msg.err, .v3d-instead ~ .v3d-msg { top: auto; bottom: var(--s-3); transform: translateX(-50%); }
 .v3d-msg.note { color: var(--fg); }
 .v3d-msg.err { color: var(--bad-ink); font-weight: var(--fw-strong); }
 .v3d-msg.hidden, .v3d-legend.hidden { display: none; }
@@ -126,7 +126,7 @@ dialog.v3d:focus { outline: none; }
 .v3d-cut input { flex: 1 1 auto; width: 240px; min-width: 0; }
 .v3d-cut output { min-width: 60px; text-align: right; }
 .v3d .v3d-credits { left: auto; right: var(--s-4); bottom: var(--s-4); max-width: 300px; text-align: right; }
-.v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: calc(var(--v3d-foot, 56px) + 16px); }  /* over the section's slider, too */
+.v3d .v3d-msg.note, .v3d .v3d-msg.err, .v3d .v3d-instead ~ .v3d-msg { bottom: calc(var(--v3d-foot, 56px) + 16px); }  /* over the section's slider, too */
 .v3d-hud { position: absolute; left: var(--s-4); bottom: var(--s-4); padding: var(--s-1) var(--s-2); display: flex; align-items: flex-end; gap: var(--s-3); color: var(--muted); font-size: var(--fs-1); pointer-events: none; }
 .v3d-axes { width: 56px; height: 56px; }
 .v3d-axes line { stroke: var(--line-strong); stroke-width: 1.5; }
@@ -196,7 +196,7 @@ dialog.v3d:focus { outline: none; }
   .v3d-hud { left: var(--s-2); bottom: var(--v3d-foot, 132px); }
   .v3d-axes { width: 44px; height: 44px; }
   .v3d .v3d-credits { display: none; }  /* 더보기 has them */
-  .v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: calc(var(--v3d-foot, 132px) + 64px); }
+  .v3d .v3d-msg.note, .v3d .v3d-msg.err, .v3d .v3d-instead ~ .v3d-msg { bottom: calc(var(--v3d-foot, 132px) + 64px); }
 }
 /* on its side: one column at the left holds the words and the tools, the stage has the whole height */
 @media (min-width: 561px) and (max-height: 500px) and (orientation: landscape) {
@@ -239,7 +239,7 @@ dialog.v3d:focus { outline: none; }
   .v3d-bar { position: static; }
   #v3d-show { display: none; }
   #v3d-go { border-left-width: 0; }
-  .v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: var(--s-1); }
+  .v3d .v3d-msg.note, .v3d .v3d-msg.err, .v3d .v3d-instead ~ .v3d-msg { bottom: var(--s-1); }
 }
 
 /* 파일 정보 of the phone's 더보기 */
