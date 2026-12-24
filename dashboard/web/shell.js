@@ -157,6 +157,8 @@ async function setupTabs() {
   $("more-open").addEventListener("click", openMore);
   $("more").addEventListener("click", e => { if (e.target === $("more")) $("more").close(); });
   addEventListener("popstate", () => showTab(viewOf(location.hash)));
+  // its "#view-title" is no address of a view: following it would open 개요
+  document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); $("view-title").focus(); });
   showTab(viewOf(location.hash));
   let r;
   try { r = await fetch("/api/editor/whoami", { cache: "no-store" }); } catch (e) { return; }
@@ -168,13 +170,18 @@ async function setupTabs() {
   }
 }
 // The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
+// The questions are the number; the scenes to confirm, dozens at any time, stand quietly beside it and
+// stay out of the browser tab, so a new question changes both.
 const SHELL_N = { bad: 0, wait: 0 };
 function renderCounts() {
-  SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length + pendingScenes().length;
+  SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length;
+  const scenes = pendingScenes().length;
   try { SHELL_N.bad = problems().filter(p => p.level === "bad").length; } catch (e) { SHELL_N.bad = 0; }
-  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "vh" }, before + " "), String(n), h("span", { class: "vh" }, "건")); };
+  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "sr" }, before + " "), String(n), h("span", { class: "sr" }, "건")); };
   put("n-overview", SHELL_N.bad, "고장");
-  put("n-inbox", SHELL_N.wait, "대기");
+  put("n-inbox", SHELL_N.wait, "질문");
+  put("n-scenes", scenes, "확인할 장면");
+  $("tab-inbox").title = scenes ? `질문 ${SHELL_N.wait}건, 확인할 장면 ${scenes}건` : "";
   palNews();
   renderTitle(shellNow());
 }
@@ -189,7 +196,7 @@ function renderTitle(s) {
 // The phone's sheet: the views its bar has no place for, the theme, and the record's age.
 function openMore() {
   const d = $("more"), at = D.state && D.state.data ? D.state.data.updated_at : null;
-  fill($("more-body"),
+  fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", null, "더보기"), closeButton(() => d.close())),
     h("div", { class: "sheet-views" }, SHELL_REST.filter(v => !$("tab-" + v).hidden).map(v =>
       h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { d.close(); goTo(v); } }, glyph(v), VIEWS[v]))),
     h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),

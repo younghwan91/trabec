@@ -21,7 +21,7 @@ def _js(expr: str):
     """`expr` evaluated beside every top-level gallery*/lb* function of the two scripts."""
     src = (WEB / "media.js").read_text() + (WEB / "lightbox.js").read_text()
     decls = re.findall(r"^function (?:gallery|lb(?:Zoom|Clamp|Ids)\().*?^\}$", src, re.M | re.S)
-    decls += re.findall(r"^const (?:galleryBase|LB_MAX) = .*?;", src, re.M)
+    decls += re.findall(r"^const (?:galleryBase|LB_MAX|GALLERY_\w+) = .*?;(?= *//|$)", src, re.M)
     code = "\n".join(decls) + f"\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -32,7 +32,46 @@ def entry(path: str, run: str = "a", state: str = "unknown", kind: str = "design
     media = "image" if path.endswith(".png") else "video"
     return {"m": {"id": f"{run}/{path}", "root": "lab", "path": f"build/{run}/{path}",
                   "kind": kind, "media": media},
-            "r": {"worktree": "lab", "folder": f"build/{run}"}, "v": state}  # fmt: skip
+            "r": {"worktree": "lab", "folder": f"build/{run}"}, "v": state, "k": kind}  # fmt: skip
+
+
+def test_a_picture_of_conditions_or_without_a_run_is_no_design():
+    """The API calls every plain picture a design; the page tells the sketches of conditions and the
+    pictures nobody's run wrote apart, by the file's name, its folder and its run."""
+    files = [
+        ("build/edits/batch2/e_truck.edit.png", "design", False, "cond"),
+        ("build/modal/x/case-00/run/part.edit.png", "design", True, "cond"),  # wherever it lies
+        ("build/photo/wrench/outline.png", "design", False, "cond"),
+        ("build/scene-confirm/hot1/view.png", "design", False, "cond"),
+        ("build/modal/x/case-00/run/design.png", "design", True, "design"),
+        ("build/modal/x/case-00/run/comparison.png", "design", True, "design"),
+        ("build/local/design.png", "design", False, "design"),  # the run list may be missing
+        ("build/dashboard/enroll.png", "design", False, "other"),
+        ("build/modal/x/loss.png", "graph", True, "graph"),
+    ]
+    got = _js(
+        f"{json.dumps(files)}.map(([path, kind, run]) => "
+        "galleryClass({ path, kind, media: 'image', project_from: 'none' }, run))"
+    )
+    assert got == [f[3] for f in files]
+    movie = "{ path: 'build/edits/a.mp4', kind: 'video', media: 'video' }"
+    assert _js(f"galleryClass({movie}, false)") == "video"
+    named = "{ path: 'build/x/y.png', kind: 'design', media: 'image', project_from: 'name' }"
+    assert _js(f"galleryClass({named}, false)") == "design"
+
+
+def test_verified_designs_come_first_and_conditions_after_every_run():
+    groups = [
+        [entry("a.png", kind="design"), entry("design.png", state="fem", kind="design")],
+        [entry("design.png", state="unconverged")],
+        [entry("m.mp4", kind="video")],
+        [entry("m.mp4", kind="video", state="fem_final")],  # a video is no verified design
+        [entry("x.edit.png", kind="cond")],
+        [entry("y.png", kind="other")],
+        [entry("loss.png", kind="graph")],
+    ]
+    got = _js(f"{json.dumps(groups)}.map(galleryPart)")
+    assert got == ["fem", "design", "video", "video", "cond", "other", "design"]
 
 
 def test_a_run_is_named_by_the_segment_that_tells_it_apart():

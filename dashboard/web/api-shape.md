@@ -88,7 +88,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
 FEM numbers and is neither refused, disconnected nor reached through a link; a run still writing has
 none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
 (tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
-shows a "design" value as the run's J/J0 and marks a "step" value "마지막 단계"; it never ranks one
+shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
 against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
 so its end differs from a "design" value.
 
@@ -99,7 +99,7 @@ whole. The list shortens it to a reason ("시간 초과 520초", "19 failed, 105
 
 `verification` is `media.folder_label` of the run's own folder: its records alone, never those
 of a byte-identical copy elsewhere (the gallery labels a deduplicated file from its oldest copy's
-folder). The page's green "완료" needs `verification: "fem"` and no flag below; every other
+folder). The page's green "FEM 확인" needs `verification: "fem"` and no flag below; every other
 exit-0 run reads "실행 끝". A design reached through a link (the file or a folder on its way) is not
 the shape the folder's records checked: `linked: true`, `verification: "unknown"`. A history
 reached through a link is not read (no curve, flags, convergence or steps).
@@ -140,6 +140,10 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
   "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "source": "…/ledger.md", "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
                "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "rule *"}],
+  // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
+  // `entries`, always an estimate. In no total, phase or `floor` above.
+  "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
+  "unlisted_errors": [],             // a summary.json that could not be read
   "errors": []
 }
 ```
@@ -147,7 +151,8 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
 The headline is the larger of `ledger.usd` and `total.spent_usd`, which is the same rule the
 runner's budget guard uses. The page names which one it used. For P0 it takes the larger of
 `ledger.p0_usd` and the P0 row. The difference between the ledger and the records is shown as
-"원장에만 있는 N USD".
+"원장에만 있는 N USD". The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
+of them only), says how many come from `unlisted`, and never adds them to the headline.
 
 ## `GET /api/verdicts`
 
@@ -193,7 +198,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
     "id": "drone_frame", "name": "drone_frame",   // "other" → name "기타" (only when non-empty)
                                      // "editor" → name "편집기": the problem editor's runs (only when non-empty)
     "count": 7,                      // files shown (newest version of each, deduplicated)
-    "older": 0, "shown": 7, "capped": false,      // [media] max_items caps the files per project
+    "older": 0, "shown": 7, "capped": false,      // [media] max_items (500) caps the files per project
     "newest": "…",                   // null for an example with no media yet
     // projects also include names a run folder's own problem yaml declares (`problem: scan_part`)
     "runs": [{                       // one run folder in one worktree, newest first

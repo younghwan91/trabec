@@ -3,11 +3,12 @@
 #view-overview { gap: var(--s-5); }
 :where(#view-overview) ul { list-style: none; margin: 0; padding: 0; }
 #view-overview .glyph { color: var(--muted); }
+#view-overview .btn .glyph { color: inherit; }
 @media (pointer: coarse) { #view-overview .more > summary { min-height: var(--control); display: flex; align-items: center; } }
 
 /* a white render does not glare on the dark page */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ov-pic img { filter: brightness(.86); } }
-:root[data-theme="dark"] .ov-pic img { filter: brightness(.86); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ov-pic { filter: brightness(.86); } }
+:root[data-theme="dark"] .ov-pic { filter: brightness(.86); }
 
 /* a part's title, the way to its view */
 .ov-h { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
@@ -17,13 +18,14 @@
 /* 지금: the sentence, then two lists side by side */
 .ov-head { margin: 0; font-size: var(--fs-7); font-weight: 750; line-height: 1.2; letter-spacing: -.03em; }
 .ov-head .bad { color: var(--bad-ink); }
+.ov-head .soft { color: var(--muted); font-weight: 500; }
 .ov-head .skel { width: 9em; height: 1.2em; }
 .ov-lead { margin: var(--s-2) 0 0; color: var(--muted); }
 .ov-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--s-4) var(--s-6); margin-top: var(--s-4); align-items: start; }
 .ov-lists li { border-top: 1px solid var(--line); }
 .ov-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 18px; gap: var(--s-3); align-items: center; width: 100%; min-height: 52px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
-.ov-row > .glyph { grid-column: 4; }
+.ov-row > .chev { grid-column: 4; }
 .ov-row:hover { background: var(--sunken); }
 .ov-tag { font-size: var(--fs-1); font-weight: 700; line-height: 22px; text-align: center; border-radius: var(--r-1); }
 .ov-tag.wait { background: var(--accent-fill); color: #fff; }
@@ -31,7 +33,7 @@
 .ov-tag.warn { background: var(--warn); color: #191919; }
 .ov-what { min-width: 0; }
 .ov-what b { display: block; font-weight: 600; }
-.ov-what .sub { display: block; font-size: var(--fs-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-what .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-1); color: var(--muted); overflow: hidden; }
 .ov-at { font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
 .ov-lists .more { margin: 0; border-top: 1px solid var(--line); }
 .ov-legend p { margin: 0 0 var(--s-1); font-size: var(--fs-1); color: var(--muted); }
@@ -39,10 +41,12 @@
 
 /* 실시간 (live.js draws it), only while something runs */
 #live { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 0 var(--s-3); align-items: center; border-block: 1px solid var(--line); padding: var(--s-2) 0; }
-#live h2 { grid-row: 1 / span 9; align-self: start; margin: var(--s-1) 0 0; font-size: var(--fs-4); font-weight: 650; }
-#live h2 .muted { font-size: var(--fs-1); font-weight: 400; }
-.liverun { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-3); align-items: center; grid-column: 2; }
-.liverun .ttl { font-weight: 600; }
+#live h2 { align-self: start; margin: var(--s-3) 0 0; font-size: var(--fs-4); font-weight: 650; }
+#live h2 .muted { display: block; font-size: var(--fs-1); font-weight: 400; }
+.liverun { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; min-height: 52px; }
+.liverun + .liverun { border-top: 1px solid var(--line); }
+.liverun b { margin-right: var(--s-2); font-weight: 600; }
+.liverun .what > .muted { font-size: var(--fs-1); }
 .liverun .meta { font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
 
 /* 새 설계: the pictures, beside the other runs */
@@ -50,22 +54,29 @@
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin-top: var(--s-1); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.ov-pic { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); margin-bottom: 6px; }
+.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); margin-bottom: 6px; }
 .ov-tile:hover .ov-pic { border-color: var(--accent); }
-/* the left of the render's two views: the 548 px square at (100, 130) of a picture 1500 px wide,
-   below the plot's title and short of the z axis' numbers; the part sits in the middle of the axes' box */
-.ov-pic img { position: absolute; left: -18.2%; top: -23.7%; width: 273.7%; }
-.ov-pic img.whole { left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
-.ov-cap { display: flex; align-items: center; gap: var(--s-2); }
-.ov-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-open { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-1); color: var(--muted); }
+/* the whole picture, until overview.js has found the part in it: then the part fills the plate, which is
+   as white as the render's own ground */
+.ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
+.ov-pic img.in { opacity: 1; }
+.ov-pic.cut { background: #fff; }
+.ov-pic.cut img { inset: auto; height: auto; }
+.ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-1); color: var(--muted); }
 .ov-tile:hover .ov-open, #view-overview .ov-tile:hover .glyph { color: var(--accent); }
-.ov-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .ov-meta { font-size: var(--fs-1); color: var(--muted); }
-.ov-runs li { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; min-height: 40px; padding: 4px 0; border-top: 1px solid var(--line); }
+/* a run's name on two lines: the problem gives way, h and the folder are always whole */
+#view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
+#view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .ov-runs ul { margin-top: var(--s-1); }
-.ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; }
-.ov-run .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-runs li { border-top: 1px solid var(--line); }
+.ov-runrow { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto 18px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+  border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
+.ov-runrow:hover { background: var(--sunken); }
+.ov-runrow > .st-mark { justify-self: start; }
+.ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
+.ov-run > .muted { font-size: var(--fs-1); }
 
 /* 진행, 지출, 판정 */
 .ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
@@ -82,7 +93,8 @@
 .ov-caps li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
 .ov-caps .num { min-width: 78px; text-align: right; }
 .ov-qs li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
-.ov-qs .vchip { padding: 0 6px; font-size: 11px; line-height: 17px; }
+.ov-qs .vchip { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
+.ov-qs li + li { margin-top: 2px; }
 
 @media (max-width: 1180px) {
   #home { grid-template-columns: minmax(0, 1fr); }
@@ -90,12 +102,15 @@
 }
 @media (max-width: 760px) {
   #live { grid-template-columns: minmax(0, 1fr); }
-  #live h2 { grid-row: auto; }
-  .liverun { grid-column: 1; }
+  #live h2 { margin-top: var(--s-1); }
+  #live h2 .muted { display: inline; margin-left: 6px; }
   .ov-figures { grid-template-columns: minmax(0, 1fr); }
   .ov-head { font-size: var(--fs-6); }
 }
 @media (max-width: 560px) {
+  .liverun { grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
+  .liverun b { display: block; }
+  .liverun .btn { grid-column: 2; justify-self: start; }
   .ov-designs > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-3); }
   .ov-designs > ul > li:first-child { grid-column: 1 / -1; }
 }

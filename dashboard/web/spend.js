@@ -30,7 +30,8 @@ function phaseRows(s = D.spend) {
 // ---- what the view says and draws (pure; tests/dashboard/test_spend_js.py) ------------------------
 const SPEND_WARN = 80;  // % of a cap from which the page says so
 const spendLevel = r => r == null ? null : r > 100 ? "bad" : r >= SPEND_WARN ? "warn" : null;
-// One sentence per cap that is nearly or fully used. A phase's cap comes from the dashboard's
+const spendSum = v => fmtMoney(v, { total: true });
+// One sentence per cap that is nearly or fully used (`key`: its phase, "" the total). A phase's cap comes from the dashboard's
 // configuration; when the ledger names another one the sentence says so, for the reader to settle.
 function spendAlerts(total, rows) {
   const out = [];
@@ -38,11 +39,11 @@ function spendAlerts(total, rows) {
     const r = ratio(p.used, p.cap), level = spendLevel(r);
     if (!level) continue;
     const over = p.used - p.cap, tag = p.estimate ? " (추정)" : "";
-    let text = r < 100 ? `${p.phase} 지출이 상한의 ${Math.floor(r)} %입니다. ${fmtSpend(-over)} USD 남았습니다${tag}.`
-      : over < 0.005 ? `${p.phase} 지출이 상한 ${fmtUsd(p.cap)} USD에 닿았습니다${tag}.`
-      : `${p.phase} 지출이 상한 ${fmtUsd(p.cap)} USD를 ${fmtUsd(over)} USD 넘었습니다${tag}.`;
-    if (isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005) text += ` 원장에는 상한이 ${fmtUsd(p.ledgerCap)} USD로 적혀 있습니다.`;
-    out.push({ level, text });
+    let text = r < 100 ? `${p.phase} 지출이 상한의 ${Math.floor(r)}%입니다. ${spendSum(-over)} USD 남았습니다${tag}.`
+      : over < 0.005 ? `${p.phase} 지출이 상한 ${spendSum(p.cap)} USD에 닿았습니다${tag}.`
+      : `${p.phase} 지출이 상한 ${spendSum(p.cap)} USD를 ${spendSum(over)} USD 넘었습니다${tag}.`;
+    if (isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005) text += ` 원장에는 상한이 ${spendSum(p.ledgerCap)} USD로 적혀 있습니다.`;
+    out.push({ key: p.key ?? "", level, text });
   }
   return out.sort((a, b) => (a.level === "warn") - (b.level === "warn"));
 }
@@ -80,26 +81,46 @@ const spendIn = phase => e => !phase || (phase === SPEND_NONE ? e.phase == null 
 const spendRun = e => String(e.out_dir || "—").replace(/-\d{8}T\d{6}Z$/, "");
 const spendDevice = e => e.gpu === "none" ? `CPU ${e.cpu ?? ""}`.trim() : e.gpu || "—";
 const spendPhase = k => k == null ? "미지정" : PHASE_KO[k] || k;
-const SPEND_SORT = { run: spendRun, date: e => (spendDate(e.date) || { t: -Infinity }).t, device: spendDevice, usd: e => e.usd, phase: e => spendPhase(e.phase) };
+const SPEND_SORT = { run: e => [e.title, spendRun(e)].filter(Boolean).join(" "), date: e => (spendDate(e.date) || { t: -Infinity }).t, device: spendDevice, usd: e => e.usd, phase: e => spendPhase(e.phase) };
+// Every run with a cost, once: the spend lines, then the batches only their own summary names (spend.py
+// keeps an out_dir in one of the two). With /api/runs each gets its `title` and its `runs`, one per case.
+function spendRows(s, runs) {
+  const by = new Map();
+  for (const r of runs) if (r.source === "modal") by.set(r.out_dir, [...(by.get(r.out_dir) || []), r]);
+  return [...(s.entries || []), ...(s.unlisted || []).map(e => ({ ...e, unlisted: true }))].map(e => {
+    const mine = by.get(e.out_dir) || [], titles = [...new Set(mine.map(runTitle))];
+    return { ...e, runs: mine, title: !titles.length ? null : titles.length === 1 ? titles[0] : `${titles[0]} 외 ${titles.length - 1}가지` };
+  });
+}
+// What the list says about its own sum: how much of it no spend line holds, and a sum above the money
+// spent (`used`), which means that runs are missing there.
+function spendGaps(rows, used, phase = "전체") {
+  const sum = rs => rs.reduce((a, e) => a + e.usd, 0), un = rows.filter(e => e.unlisted), all = sum(rows), out = [];
+  if (un.length) out.push(`${un.length === rows.length ? "모두" : `이 가운데 ${un.length}건 ${spendSum(sum(un))} USD는`} 지출 기록에 없어 실행이 남긴 추정 비용으로 셌습니다.`);
+  if (isNum(used) && all > used + 0.005) out.push(`합이 ${phase} 지출 ${spendSum(used)} USD보다 큽니다. 원장이나 지출 기록에 빠진 실행이 있습니다.`);
+  return out;
+}
 function spendFind(entries, { phase = "", q = "", by = "date", dir = -1 } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), key = SPEND_SORT[by] || SPEND_SORT.date;
-  const mine = spendIn(phase), text = e => [e.out_dir, spendDevice(e), spendPhase(e.phase), e.root].join(" ").toLowerCase();
+  const mine = spendIn(phase), text = e => [e.title, e.out_dir, spendDevice(e), spendPhase(e.phase), e.root].join(" ").toLowerCase();
   const cmp = (a, b) => { const x = key(a), y = key(b); return x === y ? 0 : typeof x === "string" ? x.localeCompare(y, "ko", { numeric: true }) : x < y ? -1 : 1; };
   return entries.filter(e => mine(e) && words.every(w => text(e).includes(w))).sort((a, b) => dir * cmp(a, b));
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------
-const SPEND = { key: null, phase: "", q: "", sort: pref("spend.sort", { by: "date", dir: -1 }), opts: null, at: null, line: null, ui: null };
-const SPEND_DAY = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+const SPEND_PAGE = 30;
+const SPEND = { key: null, phase: "", q: "", all: false, rows: [], sort: pref("spend.sort", { by: "date", dir: -1 }), opts: null, at: null, line: null, ui: null };
+const SPEND_DAY = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric" });
 const spendWhen = d => !d ? "날짜 없음" : (d.day ? SPEND_DAY : KST).format(new Date(d.t));
 
 function renderSpend() {
   // the 30 s refresh redraws nothing unless the answer changed: the focus and the readout stay
-  const { generated_at: _, ...body } = D.spend || {};
-  const key = JSON.stringify([body, FAILED.spend || null]);
+  const { generated_at: _, ...body } = D.spend || {}, runs = (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || [];
+  const key = JSON.stringify([body, FAILED.spend || null, runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
   if (key === SPEND.key) return;
   const ok = !!(D.spend && D.spend.total), s = D.spend;
-  $("spend-detail").hidden = !ok || (spendTotal(s).used == null && !(s.entries || []).length);  // nothing spent: said once
+  SPEND.rows = ok ? spendRows(s, runs) : [];
+  $("spend-detail").hidden = !ok || (spendTotal(s).used == null && !SPEND.rows.length);  // nothing spent: said once
   if (!ok) fill($("spend"), D.spend ? h("p", { class: "quiet" }, "지출 기록 형식이 맞지 않습니다. 대시보드 서버를 다시 시작해 주세요.") : quiet("spend") || skeletonLines(3));
   else {
     fill($("spend"), quiet("spend"), spendNotes(s), spendHead(s), spendPhases(s));
@@ -110,30 +131,29 @@ function renderSpend() {
 }
 // What makes the numbers below incomplete, said before them.
 function spendNotes(s) {
-  const note = (text, tip) => h("p", { class: "quiet", title: tip || null }, text), errs = s.errors || [];
+  const note = (text, tip) => h("p", { class: "quiet", title: tip || null }, text), errs = s.errors || [], lost = s.unlisted_errors || [];
   return [
     s.ledger && s.ledger.error ? note("원장에서 지출 합계를 읽지 못했습니다." + (spendTotal(s).from ? " 실행 기록만 셌습니다." : ""), s.ledger.error) : null,
     s.floor && s.floor.error ? note("편집기 지출이 원장에 이미 있는지 확인하지 못했습니다.", s.floor.error) : null,
     ledgerNotes(s).map(n => note(n)),
-    errs.length ? note(`지출 기록 ${errs.length}건을 읽지 못해 합계에서 뺐습니다.`, errs.join("\n")) : null];
+    errs.length ? note(`지출 기록 ${errs.length}건을 읽지 못해 합계에서 뺐습니다.`, errs.join("\n")) : null,
+    lost.length ? note(`실행 ${lost.length}건은 요약을 읽지 못해 비용을 알 수 없습니다. 아래 목록에 없습니다.`, lost.join("\n")) : null];
 }
 function spendHead(s) {
   const t = spendTotal(s), left = isNum(t.used) && isNum(t.cap) ? t.cap - t.used : null;
   const [label, value] = left == null ? ["쓴 돈", t.used] : left < 0 ? ["상한을 넘은 돈", -left] : ["남은 돈", left];
   if (t.used == null) return emptyState("아직 지출 기록이 없습니다", "Modal 실행이 끝나면 쓴 돈과 남은 돈이 여기에 나옵니다.");
-  const alerts = spendAlerts(t, phaseRows(s));
-  return h("div", { class: "spend-head" },
-    h("div", null, h("h2", null, label),
-      h("p", { class: "spend-left" + (left != null && left < 0 ? " over" : "") }, h("b", null, fmtSpend(value)), " USD", est(t.estimate)),
-      h("p", { class: "spend-src", title: t.from === "원장" && s.ledger.source ? s.ledger.source : null }, `${t.from} 기준`,
-        t.from === "원장" && t.unrec > 0 ? [` · 원장에 아직 없는 편집기 지출 ${fmtSpend(t.unrec)} USD 포함`, est(true)] : null)),
-    alerts.length ? h("ul", { class: "spend-alerts" }, alerts.map(a => h("li", { class: a.level }, glyph("alert"), h("span", null, a.text))))
-      : h("p", { class: "spend-calm" }, `상한의 ${SPEND_WARN} %를 넘은 단계가 없습니다.`));
+  return h("div", { class: "spend-head" }, h("h2", null, label),
+    h("p", { class: "spend-left" + (left != null && left < 0 ? " over" : "") }, h("b", null, spendSum(value)), " USD", est(t.estimate)),
+    h("p", { class: "spend-src", title: t.from === "원장" && s.ledger.source ? s.ledger.source : null }, `${t.from} 기준`,
+      t.from === "원장" && t.unrec > 0 ? [` · 원장에 아직 없는 편집기 지출 ${fmtMoney(t.unrec)} USD 포함`, est(true)] : null,
+      spendAlerts(t, phaseRows(s)).length ? null : ` · 상한의 ${SPEND_WARN}%를 넘은 단계가 없습니다`));
 }
 // The total and every phase on one USD scale: a track as long as the cap, the spend in it, what is
-// over the cap past the cap line. A cell is worth the same money in every row.
+// over the cap past the cap line. A cell is worth the same money in every row. A cap that needs a
+// look says so right under its own bar.
 function spendPhases(s) {
-  const t = spendTotal(s), rows = [{ ...t, phase: "전체", all: true }, ...spendParts(s)];
+  const t = spendTotal(s), rows = [{ ...t, key: "", phase: "전체", all: true }, ...spendParts(s)], alerts = spendAlerts(t, phaseRows(s));
   const top = Math.max(0, ...rows.flatMap(p => [p.used, p.cap]).filter(isNum));
   if (!top) return null;
   const step = spendStep(top, 60), n = Math.ceil(top / step - 1e-9), pct = v => v / (n * step) * 100 + "%";
@@ -144,34 +164,38 @@ function spendPhases(s) {
     const cells = h("span", { class: "cells" }, cap ? part("cap", 0, cap) : null,
       used ? part("used" + (level === "warn" ? " warn" : ""), 0, over ? cap : used) : null, over ? part("used bad", cap, used) : null);
     cells.style.setProperty("--n", n);
-    const line = cap != null ? h("i", { class: "cap-line" }) : null;
+    const line = cap != null ? h("i", { class: "cap-line" }) : null, say = alerts.find(a => a.key === p.key);
     if (line) line.style.left = pct(cap);
-    const left = cap == null || !isNum(p.used) ? "—" : over ? `${fmtSpend(used - cap)} 초과` : fmtSpend(cap - used);
+    const left = cap == null || !isNum(p.used) ? "—" : over ? `${spendSum(used - cap)} 초과` : spendSum(cap - used);
     return h("div", { role: "row", class: "spend-phase" + (p.all ? " all" : "") },
       cell("name", h("b", null, p.phase), p.from && p.from !== t.from ? h("small", null, p.from) : null),
       h("span", { class: "plot", "aria-hidden": "true" }, cells, line),
-      cell("num v", h("small", null, "사용 "), fmtSpend(p.used), est(p.estimate && p.used > 0)),
-      cell("num v", h("small", null, "상한 "), fmtUsd(p.cap)),
-      p.all ? null : cell("num v" + (over ? " over" : ""), over ? null : h("small", null, "남음 "), left));  // the total's is the headline
+      cell("num v", h("small", null, "사용 "), spendSum(p.used), est(p.estimate && p.used > 0)),
+      cell("num v", h("small", null, "상한 "), spendSum(p.cap)),
+      p.all ? null : cell("num v" + (over ? " over" : ""), over ? null : h("small", null, "남음 "), left),  // the total's is the headline
+      say ? cell("say " + say.level, glyph("alert"), h("span", null, say.text)) : null);
   };
-  return h("div", { class: "spend-phases", role: "table", "aria-label": "단계별 지출과 상한 (USD)" },
-    h("div", { role: "row", class: "spend-phase head" }, cell("name"), h("span", { class: "plot key" }, `한 칸 ${fmtUsd(step, step < 0.1 ? 3 : 2)} USD · 세로선은 상한`),
+  return h("div", { class: "card" }, h("div", { class: "spend-phases", role: "table", "aria-label": "단계별 지출과 상한 (USD)" },
+    h("div", { role: "row", class: "spend-phase head" }, cell("name"), h("span", { class: "spend-key" }, `한 칸 ${fmtUsd(step, step < 0.1 ? 3 : 2)} USD, 세로선은 상한`),
       ["사용", "상한", "남음"].map(x => h("span", { role: "columnheader", class: "num v" }, x))),
-    rows.map(row));
+    rows.map(row)));
 }
 
-// The phase choice, the search and the column heads are built once; only what they rule is redrawn.
+// The search, the phase choice and the column heads are built once; only what they rule is redrawn.
+// They stand over one panel: the spend over time and the runs it is made of.
 function spendControls(s) {
   if (!SPEND.ui) {
-    const search = searchBox("실행·장치 찾기", "", q => { SPEND.q = q; drawSpendRows(); });
-    const head = h("tr", { role: "row" }, [["run", "실행"], ["date", "날짜"], ["device", "장치"], ["phase", "단계"], ["usd", "비용"]].map(([k, name]) =>
-      h("th", { role: "columnheader", scope: "col", class: "c-" + k, "data-by": k }, h("button", { type: "button", onclick: () => spendSortBy(k) }, name, glyph("down")))));
-    const sum = h("p", { class: "spend-sum num", role: "status" }), rows = h("tbody", { role: "rowgroup" }), none = h("div");
+    const search = searchBox("실행·장치 찾기", "", q => { SPEND.q = q; SPEND.all = false; drawSpendDetail(); });
+    const head = h("tr", { role: "row" }, [["run", "실행"], ["date", "시작"], ["device", "장치"], ["phase", "단계"], ["usd", "비용, USD"]].map(([k, name]) =>
+      h("th", { role: "columnheader", scope: "col", class: "c-" + k, "data-by": k }, h("button", { type: "button", onclick: () => spendSortBy(k) }, h("span", null, name), glyph("down")))),
+      h("th", { role: "columnheader", class: "c-go" }, h("span", { class: "sr" }, "열기")));
+    const sum = h("p", { class: "spend-sum num", role: "status" }), gaps = h("div", { class: "spend-gaps" }), rows = h("tbody", { role: "rowgroup" }), none = h("div"), pick = h("div", { class: "spend-pick" });
     const table = h("table", { class: "spend-table", role: "table", "aria-label": "실행별 지출" }, h("thead", { role: "rowgroup" }, head), rows);
     const plot = h("div", { class: "spend-plot", tabindex: "0", role: "group" }), legend = h("div", { class: "spend-legend" }), read = h("p", { class: "spend-read num", "aria-live": "polite" });
-    SPEND.ui = { search, head, sum, rows, none, table, plot, legend, read };
-    fill($("spend-time"), h("h2", null, "쌓인 지출"), legend, plot, read);
-    fill($("spend-runs"), h("div", { class: "toolbar" }, h("h2", null, "실행별 지출"), sum, h("span", { class: "push" }, search)), table, none);
+    const time = h("div", { class: "spend-time" }, legend, plot, read);
+    SPEND.ui = { search, head, sum, gaps, rows, none, table, plot, legend, read, time, pick };
+    fill($("spend-detail"), h("div", { class: "spend-title" }, h("h2", null, "실행별 지출"), sum), gaps,
+      h("div", { class: "toolbar" }, search, pick), h("div", { class: "card" }, time, table, none));
     plot.addEventListener("pointermove", e => spendPoint(e.clientX - plot.getBoundingClientRect().left));
     plot.addEventListener("pointerdown", e => spendPoint(e.clientX - plot.getBoundingClientRect().left));
     plot.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") spendRead(null); });
@@ -184,12 +208,13 @@ function spendControls(s) {
     });
     new ResizeObserver(() => { if (plot.clientWidth && plot.clientWidth !== SPEND.width) drawSpendTime(); }).observe(plot);
   }
-  const opts = [["", "전체"], ...spendParts(s).filter(p => p.used > 0).map(p => [p.key, p.phase])];
+  const { pick } = SPEND.ui, opts = [["", "전체"], ...spendParts(s).filter(p => p.used > 0 || SPEND.rows.some(spendIn(p.key))).map(p => [p.key, p.phase])];
+  if (SPEND.rows.some(spendIn(SPEND_NONE)) && !opts.some(o => o[0] === SPEND_NONE)) opts.push([SPEND_NONE, "미지정"]);
   if (JSON.stringify(opts) !== SPEND.opts) {
     SPEND.opts = JSON.stringify(opts);
     if (!opts.some(o => o[0] === SPEND.phase)) SPEND.phase = "";
-    $("spend-pick").hidden = opts.length < 3;
-    fill($("spend-pick"), segmented("단계", opts, SPEND.phase, v => { SPEND.phase = v; drawSpendDetail(); }));
+    pick.hidden = opts.length < 3;
+    fill(pick, segmented("단계", opts, SPEND.phase, v => { SPEND.phase = v; SPEND.all = false; drawSpendDetail(); }));
   }
 }
 function spendSortBy(by) {
@@ -199,41 +224,59 @@ function spendSortBy(by) {
   drawSpendRows();
 }
 function drawSpendDetail() { SPEND.at = null; drawSpendTime(); drawSpendRows(); }
+// The money of the chosen phase, or of all.
+const spendPart = () => (SPEND.phase ? spendParts(D.spend).find(r => r.key === SPEND.phase) : { ...spendTotal(), phase: "전체" }) || { used: null, cap: null, phase: "미지정" };
 
+// One case opens its run; a batch of several lists its cases in 실행.
+const spendOpen = e => e.runs.length > 1 ? runsFind(e.out_dir) : openRun(e.runs[0]);
+function spendRow(e, max, mixed) {
+  const n = e.runs.length, bare = !n, date = spendDate(e.date);
+  const name = n === 1 ? runLabel(e.runs[0]) : h("span", { class: "run-id", title: `${e.title || ""}\n${e.out_dir}`.trim() }, h("b", null, bare ? spendRun(e) : e.title),
+    bare ? null : h("span", { class: "dir" }, spendRun(e)), n > 1 ? h("span", { class: "dir num" }, `묶음 ${n}건`) : null);
+  const cell = (cls, ...kids) => h("td", { role: "cell", class: cls }, kids);
+  return h("tr", { role: "row", class: bare ? null : "opens", onclick: bare ? null : ev => { if (!ev.target.closest("button")) spendOpen(e); } },
+    cell("c-run", bare ? name : h("button", { type: "button", "data-f": "spend|" + e.out_dir, onclick: () => spendOpen(e) }, name), e.complete === false ? mark("미완료", "warn", { small: true }) : null),
+    cell("c-date num", !date || date.day ? spendWhen(date) : when(new Date(date.t).toISOString())),
+    cell("c-device", h("span", { title: spendDevice(e) }, spendDevice(e))),
+    cell("c-phase", spendPhase(e.phase)),
+    cell("c-usd num", h("span", null, bar(ratio(e.usd, max), null, true), mixed ? est(e.estimate) : null, h("b", { title: `${e.usd} USD` }, fmtMoney(e.usd)))),
+    cell("c-go", bare ? null : chevron()));
+}
 function drawSpendRows() {
-  const { head, sum, rows, none, table, search } = SPEND.ui, all = D.spend.entries || [];
+  const { head, sum, gaps, rows, none, table, search } = SPEND.ui, all = SPEND.rows;
   const list = spendFind(all, { phase: SPEND.phase, q: SPEND.q, ...SPEND.sort }), max = Math.max(0, ...all.map(e => e.usd));
+  const total = rs => rs.reduce((a, e) => a + e.usd, 0), guess = list.length > 0 && list.every(e => e.estimate), mixed = !guess && list.some(e => e.estimate);
   for (const th of head.children) {
     const on = th.dataset.by === SPEND.sort.by;
     on ? th.setAttribute("aria-sort", SPEND.sort.dir < 0 ? "descending" : "ascending") : th.removeAttribute("aria-sort");
   }
-  fill(sum, `${list.length}건 `, h("b", null, fmtSpend(list.reduce((a, e) => a + e.usd, 0))), " USD", est(list.some(e => e.estimate)));
+  fill(head.querySelector(".c-usd span"), guess ? "추정 비용, USD" : "비용, USD");
+  fill(sum, `${list.length}건 `, h("b", null, spendSum(total(list))), " USD", est(guess || mixed));
+  const part = spendPart();
+  fill(gaps, SPEND.q || !list.length ? null : spendGaps(list, part.used, part.phase).map(t => h("p", null, t)));
   sum.hidden = table.hidden = !list.length;
   search.hidden = !all.length;
-  fill(rows, list.map(e => h("tr", { role: "row" },
-    h("td", { role: "cell", class: "c-run mono", title: e.out_dir }, spendRun(e), e.complete === false ? h("span", { class: "est" }, "미완료") : null),
-    h("td", { role: "cell", class: "c-date num" }, spendWhen(spendDate(e.date))),
-    h("td", { role: "cell", class: "c-device" }, spendDevice(e)),
-    h("td", { role: "cell", class: "c-phase" }, spendPhase(e.phase)),
-    h("td", { role: "cell", class: "c-usd num" }, h("span", null, bar(ratio(e.usd, max), null, true), h("b", null, fmtUsd(e.usd, 4)), h("span", { class: "mark" }, est(e.estimate)))))));
+  const cut = SPEND.all || list.length <= SPEND_PAGE + 3 ? list.length : SPEND_PAGE, rest = list.slice(cut);
+  keepFocus(table, () => fill(rows, list.slice(0, cut).map(e => spendRow(e, max, mixed)),
+    rest.length ? h("tr", { role: "row", class: "rest" }, h("td", { role: "cell", colspan: 6 },
+      btn(`나머지 ${rest.length}건 보기`, () => { SPEND.all = true; drawSpendRows(); }), h("span", { class: "muted num" }, `모두 ${spendSum(total(rest))} USD`))) : null));
   fill(none, list.length ? null
     : !all.length ? emptyState("실행별 기록이 없습니다", spendTotal().used == null ? null : "쓴 돈은 원장에 합계만 있습니다.")
-    : SPEND.q ? emptyState("찾는 실행이 없습니다", null, btn("검색 지우기", () => { const i = search.querySelector("input"); i.value = SPEND.q = ""; drawSpendRows(); i.focus(); }))
+    : SPEND.q ? emptyState("찾는 실행이 없습니다", null, btn("찾는 말 지우기", () => { const i = search.querySelector("input"); i.value = SPEND.q = ""; drawSpendDetail(); i.focus(); }))
     : emptyState(`${spendPhase(SPEND.phase)} 단계의 실행 기록이 없습니다`, "이 단계의 지출은 원장에 합계만 있어 날짜와 실행을 알 수 없습니다."));
 }
 
 function drawSpendTime() {
-  const s = D.spend, { plot, legend } = SPEND.ui, all = s.entries || [], key = SPEND.phase;
-  const p = key ? spendParts(s).find(r => r.key === key) : spendTotal(s);
+  const { plot, legend, time } = SPEND.ui, all = SPEND.rows, key = SPEND.phase, p = spendPart();
   const line = SPEND.line = spendTimeline(all.filter(spendIn(key)), p.used);
-  $("spend-time").hidden = !line.points.length;  // nothing dated: the list below says why
+  time.hidden = !line.points.length || !!SPEND.q;  // nothing dated: the list says why; a search is about its runs
   const w = plot.clientWidth, H = w < 560 ? 190 : 220, pts = line.points;
   SPEND.width = w;
   line.records = p.estimate;  // the sum itself is an estimate when the run records lead
   fill(legend,
-    pts.length ? h("span", null, h("i", { class: "dated" }), `날짜가 있는 실행 ${pts.length}건 `, h("b", { class: "num" }, fmtSpend(line.sum)), " USD", est(line.estimate)) : null,
+    pts.length ? h("span", null, h("i", { class: "dated" }), `날짜가 있는 실행 ${pts.length}건 `, h("b", { class: "num" }, spendSum(line.sum)), " USD", est(line.estimate)) : null,
     line.undated ? h("span", null, h("i", { class: "undated" }), line.undated - line.dateless < 1e-6 ? "날짜가 적히지 않은 실행 " : line.dateless ? "원장에 합계만 있거나 날짜가 적히지 않은 지출 " : "원장에 합계만 있어 날짜를 모르는 지출 ",
-      h("b", { class: "num" }, fmtSpend(line.undated)), " USD", est(line.undatedEstimate)) : null);
+      h("b", { class: "num" }, spendSum(line.undated)), " USD", est(line.undatedEstimate)) : null);
   if (!pts.length || !w) return;  // drawn by the observer when the view is shown
   const total = pts[pts.length - 1].total, top = Math.max(total, p.cap || 0), step = spendStep(top, 5), yMax = top * 1.14;
   const first = pts[0].t, last = pts[pts.length - 1].t, span = Math.max(last - first, DAY / 2), now = Date.now();
@@ -247,14 +290,14 @@ function drawSpendTime() {
   if (line.undated) g.append(svg("rect", { class: "undated", x: L, y: y(line.undated), width: w - L - R, height: y(0) - y(line.undated) }));
   const path = pts.reduce((d, q) => d + `H${x(q.t).toFixed(1)}V${y(q.total).toFixed(1)}`, `M${L} ${y(line.undated).toFixed(1)}`) + `H${w - R}`;
   g.append(svg("path", { class: "wash", d: `${path}V${y(line.undated)}H${L}Z` }));
-  if (isNum(p.cap)) { rule("cap", L, y(p.cap), w - R, y(p.cap)); text("cap-text", L + 6, y(p.cap) - 6, `상한 ${fmtUsd(p.cap)} USD`); }
+  if (isNum(p.cap)) { rule("cap", L, y(p.cap), w - R, y(p.cap)); text("cap-text", L + 6, y(p.cap) - 6, `상한 ${spendSum(p.cap)} USD`); }
   g.append(svg("path", { class: "line", d: path }));
   SPEND.cross = svg("line", { class: "cross", y1: T, y2: H - B, x1: 0, x2: 0 });
   SPEND.dot = svg("rect", { class: "dot", width: 10, height: 10 });
   g.append(SPEND.cross, SPEND.dot);
-  text("end", w - R + 8, y(total) + 5, fmtSpend(total));
+  text("end", w - R + 8, y(total) + 5, spendSum(total));
   SPEND.x = x; SPEND.y = y;
-  plot.setAttribute("aria-label", `${key ? p.phase : "전체"} 누적 지출 ${fmtSpend(total)} USD${isNum(p.cap) ? `, 상한 ${fmtUsd(p.cap)} USD` : ""}. 화살표 키로 실행을 하나씩 봅니다.`);
+  plot.setAttribute("aria-label", `${key ? p.phase : "전체"} 누적 지출 ${spendSum(total)} USD${isNum(p.cap) ? `, 상한 ${spendSum(p.cap)} USD` : ""}. 화살표 키로 실행을 하나씩 봅니다.`);
   fill(plot, g);
   spendRead(SPEND.at);
 }
@@ -281,8 +324,8 @@ function spendRead(i) {  // null: the newest run
   for (const k of ["x1", "x2"]) SPEND.cross.setAttribute(k, SPEND.x(p.t));
   SPEND.dot.setAttribute("x", SPEND.x(p.t) - 5);
   SPEND.dot.setAttribute("y", SPEND.y(p.total) - 5);
-  fill(SPEND.ui.read, h("span", null, i == null ? "마지막 실행 " : null, spendWhen(p)), h("span", { class: "mono" }, spendRun(p.e)),
-    h("span", null, h("b", null, `+${fmtUsd(p.e.usd, 4)}`), " USD", est(p.e.estimate)), h("span", null, "누적 ", h("b", null, fmtSpend(p.total)), " USD", est(SPEND.line.records)));
+  fill(SPEND.ui.read, h("span", null, i == null ? "마지막 실행 " : null, spendWhen(p)), h("span", null, p.e.title ? `${p.e.title} ` : null, h("span", { class: "dir" }, spendRun(p.e))),
+    h("span", null, h("b", null, `+${fmtMoney(p.e.usd)}`), " USD", est(p.e.estimate)), h("span", null, "누적 ", h("b", null, spendSum(p.total)), " USD", est(SPEND.line.records)));
 }
 command({ id: "spend.search", label: "지출에서 실행 찾기", view: "spend", key: "/", run: () => { if (SPEND.ui) SPEND.ui.search.querySelector("input").focus(); } });
 fill($("spend"), skeletonLines(3));  // until the first answer
