@@ -214,7 +214,7 @@ function spendHead(s) {
   const t = spendTotal(s), left = isNum(t.used) && isNum(t.cap) ? t.cap - t.used : null;
   const [label, value] = left == null ? ["쓴 돈", t.used] : left < 0 ? ["상한을 넘은 돈", -left] : ["남은 돈", left];
   const bound = !t.least ? null : left != null && left >= 0 ? "많아야 " : "적어도 ", quietCaps = !t.least && !spendAlerts(t, phaseRows(s)).length;
-  if (t.used == null) return spendUnknown(s) ? emptyState("쓴 돈을 알 수 없습니다", (s.unpriced || []).length ? `비용이 적히지 않은 실행이 ${s.unpriced.length}건 있습니다.` : "지출 기록이 있지만 읽지 못했습니다.")
+  if (t.used == null) return spendUnknown(s) ? emptyState("쓴 돈을 알 수 없습니다", (s.unpriced || []).length ? `비용이 적히지 않은 실행이 ${s.unpriced.length}건 있습니다.` : spendUnread(s) ? "있는 지출 기록을 읽지 못했습니다." : "합계를 대신할 실행별 기록도 없습니다.")
     : emptyState("아직 지출 기록이 없습니다", ["Modal 실행이 끝나면 쓴 돈과 남은 돈이 여기에 나옵니다.", isNum(t.cap) ? `상한은 ${spendSum(t.cap)} USD입니다.` : null,
       spendNoLedger(s) ? "합계를 적는 원장도 아직 없습니다. 에이전트가 만듭니다." : null].filter(Boolean).join(" "));
   const src = [t.least ? (spendNoLedger(s) ? "원장이 아직 없어 아래 목록의 실행만 셌습니다. 원장은 에이전트가 만듭니다. " : "") + "목록에 없는 지출이 있으면 남은 돈은 이보다 적습니다." : (t.from === "원장" && spendAsOf(s)) || `${t.from} 기준`,

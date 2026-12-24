@@ -640,12 +640,13 @@ function renderRuns() {
   if (p.noted !== note) { p.noted = note; fill(p.quiet, quiet("runs"), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null, RUNS_UI.gone ? quietNote(RUNS_UI.gone) : null); }
   runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
-  const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
+  const now = JSON.stringify([D.runs.runs, D.runs.left_out || null, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
   if (now === RUNS_UI.drawn) return;
   RUNS_UI.drawn = now;
   renderRunsBest(rs);
   const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by);
   const rows = RUNS_UI.q ? hits.map(r => ({ runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
+  const left = D.runs.left_out || [], filters = Object.keys(RUN_DIMS).some(dim => RUNS_UI[dim].length);
   const bare = p.table.classList.contains("nil");  // the button of the empty list was pressed: back to the search
   p.table.className = `tbl bleed runs-table by-${RUNS_UI.by.key}` + (hits.length || ed.length ? "" : " nil") + (RUNS_UI.tools.pick || rows.some(g => g.runs.length > 1) ? "" : " nopick");
   const was = p.table.querySelector("svg.runs-curve[tabindex='0']"), curve = was && was.dataset.f, read = was && was === document.activeElement ? was._at : null;
@@ -654,8 +655,9 @@ function renderRuns() {
     fill(p.head, runsHead(all));
     fill(p.rows, rows.slice(0, cut).map(runsGroup),
       rows.length > cut ? h("tr", { class: "rest", role: "row" }, h("td", wide, btn(`나머지 ${rows.slice(cut).reduce((a, g) => a + g.runs.length, 0)}건 보기`, () => { RUNS_UI.all = true; renderRuns(); }, { "data-f": "rest" }))) : null,
-      hits.length ? null : h("tr", { class: "rest", role: "row" }, h("td", wide, rs.length
-        ? emptyState("찾는 실행이 없습니다", "필터를 하나씩 지우거나 모두 지워 보세요.", btn("필터 모두 지우기", runsClear))
+      hits.length || ed.length ? null : h("tr", { class: "rest", role: "row" }, h("td", wide, all.length
+        ? filters ? emptyState("찾는 실행이 없습니다", "필터를 하나씩 지우거나 모두 지워 보세요.", btn("필터 모두 지우기", runsClear)) : emptyState("찾는 실행이 없습니다", null, btn("찾는 말 지우기", runsClear))
+        : left.length ? emptyState("보여 줄 실행이 없습니다", "있는 실행 기록을 읽지 못했습니다.")
         : emptyState("실행 기록이 없습니다", "실행이 끝나면 다음 갱신 때 이 목록에 나타납니다."))));
     fill(p.editor, ed.length ? [h("tr", { class: "group", role: "row" }, h("td", wide, h("h3", { class: "sec-title" }, "편집기 ", h("span", { class: "muted num" }, dayCounts(editor))),
       h("span", { class: "muted" }, "연구 판정의 근거가 아니므로 위의 집계에 넣지 않습니다."))), ed.map(runRow)] : null);
