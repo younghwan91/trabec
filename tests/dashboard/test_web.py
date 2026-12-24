@@ -769,6 +769,16 @@ def test_the_browsers_bar_has_the_ground_of_the_page():
     assert "headTheme(t);" in (WEB / "shell.js").read_text()
 
 
+def test_a_limit_keeps_its_colour_when_the_system_sets_the_colours():
+    """Forced colours paint a plain element's ground away: without this the line that marks a cap
+    (지출) or a limit (연구) is gone, and the bar beside it says nothing."""
+    css = (WEB / "app.css").read_text()
+    kept = re.search(r"^  ([^{}\n]*)\{ forced-color-adjust: none; \}", css, re.M).group(1)
+    assert {".cap-line", ".rs-limit"} <= {x.strip() for x in kept.split(",")}
+    assert "cap-line" in (WEB / "spend.js").read_text()
+    assert "rs-limit" in (WEB / "research.js").read_text()
+
+
 def test_the_native_parts_and_signs_are_drawn_once():
     """css/parts.css has the check box, the slider, the select, the scroll bar and the chevrons:
     the enrolment page loads it too, and with forced colours the native look stays."""

@@ -116,10 +116,10 @@ input, select, textarea { font-size: var(--fs-field); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
 .toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
-.toolbar .search { flex: 0 1 300px; }
+.toolbar .search { flex: 1 1 200px; max-width: 300px; }  /* it gives way before a control has to stand alone on a second line */
 .toolbar select { max-width: min(100%, 260px); }  /* its look: css/parts.css */
 .view > .toolbar { margin-bottom: calc(var(--s-3) - var(--sec)); }  /* nearer to its card than two cards are */
-@media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; } }
+@media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; max-width: 100%; } }
 .foot { font-size: var(--fs-1); color: var(--muted); margin-top: var(--s-3); }
 
 /* ---- the ranks of text ----
@@ -293,5 +293,5 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])) :not(svg, svg *) {
     background: transparent !important; border-color: HighlightText !important; color: HighlightText !important; }
   :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])):focus-visible { outline: 4px double HighlightText !important; outline-offset: -5px !important; }
-  .bar, .bar > i, .dot, .chip::before, .rs-cells button::before, .runs-key, .job::before, .spend-legend i, .cells, .cells *, .rs-limit, .rs-key::before, input[type="range"] { forced-color-adjust: none; }
+  .bar, .bar > i, .dot, .chip::before, .rs-cells button::before, .runs-key, .job::before, .spend-legend i, .cells, .cells *, .rs-limit, .cap-line, .rs-key::before, input[type="range"] { forced-color-adjust: none; }
 }
