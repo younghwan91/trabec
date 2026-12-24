@@ -64,10 +64,25 @@ proc.once("exit", code => end(4, `Chromium exited (code ${code})`));
 // Installed before the page's scripts: the page's slow timers are kept, so a check can run its
 // 30 s refresh at once, whatever the function behind it is called.
 function hookTimers() {
-  const real = window.setInterval;
+  const real = window.setInterval, clear = window.clearInterval, held = new Map();  // id -> [its list, its call]
   window.__slow = [];
   window.__ticks = [];
-  window.setInterval = (f, ms, ...a) => { if (typeof f === "function") (ms >= 3000 ? window.__slow : window.__ticks).push(() => f(...a)); return real(f, ms, ...a); };
+  window.setInterval = (f, ms, ...a) => {
+    const id = real(f, ms, ...a);
+    if (typeof f === "function") {
+      const list = ms >= 3000 ? window.__slow : window.__ticks, call = () => f(...a);
+      list.push(call);
+      held.set(id, [list, call]);
+    }
+    return id;
+  };
+  // a timer the page has stopped is not started by a check: it would say again what is over
+  window.clearInterval = id => {
+    const [list, call] = held.get(id) || [];
+    if (list) list.splice(list.indexOf(call), 1);
+    held.delete(id);
+    clear(id);
+  };
 }
 // Everything a check needs, as window.__t. A check that cannot be sure says nothing.
 function install() {
@@ -447,7 +462,7 @@ function install() {
   window.__t = {
     listen, stop,
     spoken: () => { const g = group(); spoken(g); return g.all(); },
-    tick: () => { for (const f of window.__ticks) f(); },
+    tick: () => { for (const f of [...window.__ticks]) f(); },
     describe: el => ({ element: name(el), text: words(el) }),
     fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); titles(g); if (phone) { targets(g); fields(g); } return g.all(); },
     marks,
@@ -455,7 +470,7 @@ function install() {
     insets: box => { const g = group(); insets(g, box); return g.all(); },
     focus: async () => { const g = group(); await focus(g); return g.all(); },
     mark: () => { window.__places = places(); },
-    refresh: () => { for (const f of window.__slow) f(); return window.__slow.length; },
+    refresh: () => { const all = [...window.__slow]; for (const f of all) f(); return all.length; },
     shift: () => { const g = group(); moved(g, window.__places, places()); return g.all(); },
     // pictures below the fold load only when they are near it: load them for the full page
     eager: () => Promise.all([...document.querySelectorAll('img[loading="lazy"]')].filter(i => i.checkVisibility())
