@@ -625,3 +625,35 @@ def test_no_text_is_smaller_than_the_type_scale():
         if float(size) < 12
     ]
     assert small == []
+
+
+def _asked_for(js: str) -> set[str]:
+    """The `.class` and `#id` names in a script's querySelector, querySelectorAll and closest."""
+    out: set[str] = set()
+    for _, sel in re.findall(r"\b(?:querySelector(?:All)?|closest)\(\s*(['\"`])(.*?)\1", js, re.S):
+        sel = re.sub(r"\[[^\]]*\]", "", re.sub(r"\$\{[^}]*\}", "", sel))  # not in attribute values
+        out |= set(re.findall(r"[.#][A-Za-z][\w-]*", sel))
+    return out
+
+
+def test_the_browser_scripts_look_for_what_the_page_draws():
+    """The scripts that drive the page in a browser take minutes and run in CI; a class renamed in
+    the page leaves them clicking on nothing. Every class and id they look for is drawn."""
+    sources = {p.name: p.read_text() for p in [*WEB.glob("*.js"), *WEB.glob("*.html")]}
+    classes = set().union(*(_drawn_by(t) for n, t in sources.items() if n.endswith(".js")))
+    for given in re.findall(r'\bel\("\w+", "([^"]+)"', sources["viewer3d.js"]):  # its own maker
+        classes |= set(given.split())
+    for name, text in sources.items():
+        if name.endswith(".html"):
+            classes |= set().union(*_classes_in(text, set()).values())
+    all_text = "\n".join(sources.values())
+    found: set[str] = set()
+    for script in sorted(Path(__file__).parent.glob("*.mjs")):
+        asked = _asked_for(script.read_text())
+        found |= asked
+        gone = {a for a in asked if a[0] == "." and a[1:] not in classes}
+        gone |= {a for a in asked if a[0] == "#" and f'"{a[1:]}"' not in all_text}
+        assert not gone, (script.name, sorted(gone))
+    assert len(found) > 20, found  # the pattern still reads the scripts
+    assert _asked_for("""q.querySelector('#a .b[data-x="c.d"] i.e').closest(".f")""") == {
+        "#a", ".b", ".e", ".f"}  # fmt: skip

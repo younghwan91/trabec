@@ -210,7 +210,7 @@ def _drive(repo: Path, tmp_path: Path, scenario: str) -> dict:
         run = run_driver([CHROME, f"{base}/#editor=cantilever", scenario], timeout=240)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     for name, step in seen["steps"].items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, seen)
     return seen["steps"]
@@ -498,7 +498,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)
@@ -648,7 +648,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)

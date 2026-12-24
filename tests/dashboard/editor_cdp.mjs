@@ -428,7 +428,7 @@ try {
     };
     out.steps.first = await runOnce("first", d => d.slice(7, 15).toUpperCase());
     out.steps.running = await untilRows(r => r.some(x => x.state === "running" && x.text.includes("J/J0")));
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     out.steps.live = await untilView(v => v.view === "job" && v.step !== null && v.curve && v.curve.includes("J/J0"));
     await type("ed-thr", "0.3");  // UX-21: the live density threshold, as 실시간 has
     out.steps.thrMoved = await view();
@@ -451,7 +451,7 @@ try {
     // the slider (moved to 0.3 on the first job) holds for the next live view too: the viewer
     // starts every live view at 0.5, the page applies the slider's value
     out.steps.running2 = await untilRows(r => r.some(x => x.id !== firstId && x.state === "running"));
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     out.steps.live2 = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null && v.canvas.includes("실시간 밀도"));
     out.steps.done = await untilRows(r => r.some(x => x.id !== firstId && x.state === "done"));
     const secondId = (out.steps.done.find ? out.steps.done : []).find(x => x.state === "done")?.id;
@@ -501,13 +501,13 @@ try {
     await evaluate(`${$("cf-go")}.click()`);
     st.closed = await untilDialog(d => !d.open || d.state === "error", 20000);
     st.running = await untilRows(r => r.some(x => x.state === "running"), 30000);
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     st.live = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null, 20000);
     st.done = await untilRows(r => r.some(x => x.state === "done"), 40000);
     // the shown job turns into its result by itself once it is done
     st.result = await untilView(v => v.mode === "result" && v.layers.includes("loads") && !v.msg.includes("불러오는 중"), 20000);
     st.runList = await evaluate(`(() => {
-      const ids = el => [...el.querySelectorAll(".run")].map(r => r.dataset.id);
+      const ids = el => [...el.querySelectorAll("tr[data-id]")].map(r => r.dataset.id);
       const group = document.querySelector('#runs [data-group="editor"]'), editor = group ? ids(group) : [];
       return { editor, research: ids(document.getElementById("runs")).filter(i => !editor.includes(i)),
         groupHead: group ? group.querySelector("h3").textContent : null,
