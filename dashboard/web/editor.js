@@ -27,9 +27,8 @@ import * as G from "./scene-geom.js";
 
 const PREVIEW_LABEL = "조건 미리보기 — 계산 전";
 const PREVIEW_FOOT = "미리보기는 어느 영역에 무엇을 걸었는지만 그립니다. 형상도, 계산 결과도 아닙니다.";
-const PHYSICS = [["elasticity", "탄성"], ["conduction", "열전도"], ["thermoelastic", "열-탄성"]];
-const PHYSICS_KO = Object.fromEntries(PHYSICS);
-const ROLE_KO = { design: "설계", keep_solid: "고체", keep_out: "비움", void: "설계 밖" };
+const { PHYSICS_KO, ROLE_KO, regionLabel, RETRY_MS, everyText } = F;
+const PHYSICS = Object.entries(PHYSICS_KO);
 const LAYER_KO = { loads: "하중", supports: "지지", uncertainty: "불확실성", solid: "고체", void: "비움", heat: "열" };
 const AXES = ["x", "y", "z"];
 const DRAFT_ID = /^d\d{8}T\d{6}-[0-9a-f]{6}$/;
@@ -40,6 +39,7 @@ const LIVE_LABEL = "진행 중 — 결과 아님";
 const NOT_EVIDENCE = "편집기 실행은 연구 판정의 근거가 아닙니다";
 const JOB_ID = /^\d{4,}$/;
 const LAST_DRAFT = "trabec-editor-draft";  // localStorage: the draft shown last, reopened by a bare #editor
+const KEPT = "trabec-editor-kept.";  // localStorage, + a draft's id: its edit that is not saved yet (keepEdit)
 
 // ---- DOM helpers: text only ------------------------------------------------------------------
 const $ = id => document.getElementById(id);
@@ -60,7 +60,7 @@ function h(tag, props, ...kids) {
 const clone = v => JSON.parse(JSON.stringify(v));
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 const g = v => isNum(v) ? String(Number(v.toPrecision(6))) : "—";
-const regionLabel = n => n.startsWith("face_") ? `격자 면 ${n.slice(5)}` : n;
+const sentence = t => /[.!?]$/.test(t) ? t : t + ".";
 
 // ---- state -------------------------------------------------------------------------------------
 const S = {
@@ -71,7 +71,7 @@ const S = {
   locked: [],  // the draft's read-only conditions (form.locked_conditions): shown, never sent
   run: { h_mm: null, max_iter: DEFAULT_ITER, max_usd: null },
   bounds: null, preview: null, previewKey: null, sentForms: {}, shown: null,
-  version: 0, committed: 0, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
+  version: 0, committed: 0, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
   // the preview drawn last (its scene.json) and its `<draft id>:<rev>@<h>`, the request's own;
   // cleared whenever the draft is left, so the confirm window never shows another draft's
   sceneDoc: null, sceneKey: null,
@@ -89,13 +89,12 @@ function setState(state) { S.root.dataset.state = state; }
 // editor-form.js's: never rejects; a request that does not reach the dashboard answers
 // {status: 0, offline: true}, which every caller shows as an error, and the screen tries again
 // after RETRY_MS.
-const RETRY_MS = 3000;
 const { getJson, postJson, refusal } = F;
 // A failed request: its message beside `field` (else at the top), state error, and (noted in
 // S.offline with the draft generation it failed for) a retry later when the dashboard could not
 // be reached.
 function failed(res, field) {
-  errorAt(field, refusal(res));
+  errorAt(field, refusal(res, everyText(RETRY_MS)));
   setState("error");
   if (res.offline) S.offline = S.gen;
 }
@@ -113,9 +112,17 @@ function retryStart(fn) {
 const draftUrl = (...parts) => ["/api/editor/drafts", encodeURIComponent(S.draft.id), ...parts].join("/");
 
 // ---- errors beside their fields ------------------------------------------------------------------
-function clearErrors() {
-  for (const el of S.root.querySelectorAll(".ferr")) { el.textContent = ""; el.hidden = true; }
-  for (const el of S.root.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");
+function clearErrors() {  // the cost cap's own error is no answer of the server: showCapError keeps it
+  for (const el of S.root.querySelectorAll(".ferr:not(#f-usd-err)")) { el.textContent = ""; el.hidden = true; }
+  for (const el of S.root.querySelectorAll("[aria-invalid]:not(#f-usd)")) el.removeAttribute("aria-invalid");
+}
+function showCapError() {
+  const box = $("f-usd-err"), input = $("f-usd");
+  if (!box || S.local.has("f-usd")) return;  // what was typed is no number: numberInput says so
+  const text = S.run.max_usd == null ? "" : F.capError(S.run.max_usd) || "";
+  if (box.textContent !== text) box.textContent = text;
+  box.hidden = !text;
+  text ? input.setAttribute("aria-invalid", "true") : input.removeAttribute("aria-invalid");
 }
 function errorAt(field, message) {
   const target = F.fieldErrorTarget(field);
@@ -151,7 +158,7 @@ function localOk(id) {
 // and `max` (the server's bounds) are the input's own and a value outside them stays here.
 function numberInput(id, value, set, { nullable = false, step = "any", integer = false, signed = false, kind = "form", min = null, max = null } = {}) {
   // an iPhone's decimal pad has no minus key: a field that takes one asks for the full keyboard
-  const input = h("input", { type: "number", id, step, inputmode: signed ? "text" : "decimal", class: "num", min, max });
+  const input = h("input", { type: "number", id, step, inputmode: signed ? "text" : "decimal", class: "num", min, max, "aria-describedby": id + "-err" });
   input.value = value == null ? "" : String(value);
   input.addEventListener("input", () => {
     const text = input.value.trim();
@@ -227,6 +234,7 @@ const goneRow = (name, back) => h("p", { class: "gone" }, h("span", null, h("s",
   h("button", { type: "button", class: "undo", "aria-label": `${name} 되살리기`, onclick: () => { back(); renderForm(); changed("form"); } }, glyph("reset"), "되살리기"));
 function refreshLive() {
   for (const fn of S.live) fn();
+  showCapError();
   // a changed field marks its folded row and its step, so a change is never hidden in a fold
   for (const row of S.root.querySelectorAll("#ed-form details")) row.classList.toggle("diff", !!row.querySelector('.fld.diff, .gone, [data-added="true"]') || row.dataset.added === "true");
   for (const sec of S.root.querySelectorAll("#ed-form details.sec")) sec.querySelector(".fix").hidden = !sec.querySelector(".ferr:not([hidden])");
@@ -791,37 +799,53 @@ function stopReasons() {
   if (S.job) stop(`지금 3D 보기는 작업 #${Number(S.job.id)}입니다.`, ["편집 중인 판 보기", () => showDraft()]);
   if (S.who && S.who.allowed === false) stop("이 로그인은 편집기로 실행할 수 없습니다.");
   if (S.passkey && Array.isArray(S.passkey.devices) && !S.passkey.devices.length) stop("등록된 패스키가 없습니다.");  // the link to add one is under it
-  if (S.local.size) stop("고칠 칸이 있습니다.", ["그 칸으로", goError]);
-  else if (S.version !== S.committed && S.root.dataset.state === "error") stop("화면의 조건이 아직 저장되지 않았습니다.", errorShown() ? ["이유 보기", goError] : null);
+  if (S.local.size) for (const [id, message] of S.local) {
+    const name = S.root.querySelector(`label[for="${CSS.escape(id)}"]`);
+    stop(sentence((name ? name.textContent + ": " : "") + message), ["그 칸으로", () => goField(id)]);
+  } else if (S.version !== S.committed && S.root.dataset.state === "error") stop("화면의 조건이 아직 저장되지 않았습니다." + errorText(), errorShown() ? ["이유 보기", goError] : null);
   else if (S.version !== S.committed) wait("조건을 저장하는 중입니다.");
-  if (!isNum(S.run.max_usd)) stop("비용 상한을 적어 주세요.", ["그 칸으로", () => goField("f-usd")]);
+  const cap = F.capError(S.run.max_usd);
+  if (cap) stop(sentence(cap), ["그 칸으로", () => goField("f-usd")]);
   else {
-    let worst = null;
-    try { worst = F.worstCaseUsd(F.timeoutForCap(S.run.max_usd)); } catch (e) { stop(`${e.message}.`, ["그 칸으로", () => goField("f-usd")]); }
-    if (worst != null) {
-      const why = S.budget ? F.stopReason(S.budget, worst, S.run.max_usd)
-        : `예산을 확인할 수 없어 실행하지 않습니다: ${S.budgetError || "예산을 받지 못했습니다"}`;
-      if (why) stop(why);
-    }
+    const why = S.budget ? F.stopReason(S.budget, F.worstCaseUsd(F.timeoutForCap(S.run.max_usd)), S.run.max_usd)
+      : `예산을 확인할 수 없어 실행하지 않습니다: ${S.budgetError || "예산을 받지 못했습니다"}`;
+    if (why) stop(sentence(why));
   }
   if (!(Number.isInteger(S.run.max_iter) && S.run.max_iter >= 1 && S.run.max_iter <= F.MAX_ITER)) stop(`최대 반복은 1–${F.MAX_ITER}이어야 합니다.`, ["그 칸으로", () => goField("f-iter")]);
   const key = `${S.rev}@${S.run.h_mm}`;
   if (S.root.dataset.state === "updating") wait("미리보기를 갱신하는 중입니다.");
-  else if (S.draft && !(S.preview && S.preview.ok && S.previewKey === key)) stop(`판 r${S.rev ?? "—"}, h ${g(S.run.h_mm)} mm에서 통과한 미리보기가 없습니다.`, errorShown() ? ["이유 보기", goError] : null);
+  else if (S.draft && !(S.preview && S.preview.ok && S.previewKey === key)) stop(`판 r${S.rev ?? "—"}, h ${g(S.run.h_mm)} mm에서 통과한 미리보기가 없습니다.` + (S.version === S.committed && !S.local.size ? errorText() : ""), errorShown() ? ["이유 보기", goError] : null);
   return out;
 }
-const errorShown = () => S.root.querySelector(".ed-form .ferr:not([hidden]), .ed-head .ferr:not([hidden])");
+const errorShown = () => S.root.querySelector(".ed-form .ferr:not([hidden]):not(#f-usd-err), .ed-head .ferr:not([hidden])");
+// The reason shown at a field, once more as a sentence: its Korean line, not the engine's under it.
+const errorText = () => { const e = errorShown(); return e ? " " + sentence(e.textContent.split("\n")[0]) : ""; };
 function goError() { const e = errorShown(); if (e) goField(e.id.replace(/-err$/, "")); }
+// The job these very conditions already are, or null: an edit, saved or not, makes them others.
+const sameJob = () => S.draft && S.version === S.committed && !S.local.size ? R.sameRun(S.jobs, S.draft.id, S.rev, S.run) : null;
+// Said in the run box: what was just paid for is the first thing there, and the button, still there,
+// is another run and no longer the loudest thing.
+function drawSameJob(j) {
+  const box = $("ed-queued"), run = $("ed-run"), key = j ? j.id + j.state : "";
+  if ((box.dataset.key || "") === key) return;  // the link in it keeps the focus
+  box.dataset.key = key;
+  box.hidden = !j;
+  box.replaceChildren(...(j ? [h("b", null, R.sameRunText(j)), " ", h("button", { type: "button", class: "undo", onclick: () => focusJob(j.id) }, "작업 보기")] : []));
+  run.textContent = j ? "확인하고 한 번 더 실행" : "확인하고 실행";
+  run.classList.toggle("again", !!j);
+}
 function updateCost() {
   const cost = $("ed-cost"), stop = $("ed-stop"), run = $("ed-run"), ready = $("ed-ready");
   if (!cost) return;
+  const same = sameJob();
+  drawSameJob(same);
   cost.textContent = isNum(S.run.max_usd) ? F.costLine(S.run.max_usd, S.budget) : "최대 비용 — · 비용 상한을 적어 주세요";
   drawMoney();
   const why = stopReasons(), stops = why.filter(r => !r.wait);
   run.disabled = why.length > 0;
   stop.hidden = !stops.length;
   ready.hidden = stops.length > 0;
-  ready.textContent = why.length ? why[0].text : `판 r${S.rev}의 조건으로 실행할 수 있습니다.`;
+  ready.textContent = why.length ? why[0].text : same ? "한 번 더 실행하면 같은 조건을 다시 계산하고 비용도 따로 듭니다." : `판 r${S.rev}의 조건으로 실행할 수 있습니다.`;
   const text = JSON.stringify(stops.map(r => [r.text, r.go && r.go[0]]));
   if (stop.dataset.key === text) return;  // the same reasons: a button in the list keeps the focus
   stop.dataset.key = text;
@@ -845,7 +869,7 @@ async function loadBudget() {
   try {
     const res = await getJson("/api/editor/budget");
     if (res.ok && res.body) { S.budget = res.body; S.budgetError = null; }
-    else { S.budget = null; S.budgetError = refusal(res); }
+    else { S.budget = null; S.budgetError = refusal(res, everyText(BUDGET_MS)); }
   } catch (e) { S.budget = null; S.budgetError = (e && e.message) || String(e); }
   if (S.run.max_usd == null && S.budget && isNum(S.budget.job_default_usd)) {
     S.run.max_usd = S.budget.job_default_usd;
@@ -872,7 +896,7 @@ const schedule = F.debounce(() => commit(), F.DEBOUNCE_MS);
 // kind "form": a new revision then a preview; "h": a preview at another h; "run": money only.
 function changed(kind) {
   if (!S.draft) return;  // between starts: there is no form to save
-  if (kind === "form") S.version++;
+  if (kind === "form") { S.version++; outdateKept(); keepEdit(); }
   if (kind === "form" || kind === "h") {
     clearTimeout(S.commitRetry);  // the commit this schedules is the retry
     setState("updating");
@@ -902,31 +926,92 @@ async function commit() {
   }
 }
 
+// One form as a new revision; true when it was written. `keepalive`: the request outlives the page
+// (a tab closed, a reload). One at a time, whoever asks: S.writing is the one on its way.
+function writeRevision(gen) {
+  return S.writing || (S.writing = sendRevision(gen).finally(() => { S.writing = S.writingForm = null; }));
+}
+async function sendRevision(gen) {
+  const version = S.version, sent = S.writingForm = clone(S.form), post = () => postJson(draftUrl("revisions"), { base_rev: S.rev, form: sent }, { keepalive: true });
+  S.hist.record(sent);
+  let res = await post();
+  if (gen !== S.gen) return false;
+  if (res.status === 409 && res.body && Number.isInteger(res.body.latest)) {  // another tab wrote one: ours applies to the start too
+    S.rev = res.body.latest;
+    res = await post();
+    if (gen !== S.gen) return false;
+  }
+  if (res.status !== 201 || !res.body) {
+    failed(res, res.body && res.body.field);
+    return false;
+  }
+  S.rev = res.body.rev;
+  S.changes = Array.isArray(res.body.changes) ? res.body.changes : [];
+  S.sentForms[S.rev] = sent;
+  S.committed = version;
+  S.writingForm = null;
+  keepEdit();
+  renderHead();
+  return true;
+}
+
+// ---- an edit that is not saved yet ---------------------------------------------------------------
+// Kept in this browser, under its draft, from the key press to the server's 201: whatever ends the
+// page in between, the edit is offered when the draft is opened again (F.keptEdit), never applied
+// by itself. {base: the revision it was made on, form, via: the form of a request on its way}.
+function keepEdit() {
+  try {
+    if (S.version === S.committed) localStorage.removeItem(KEPT + S.draft.id);
+    else localStorage.setItem(KEPT + S.draft.id, JSON.stringify({ base: S.rev, form: S.form, via: S.writingForm }));
+  } catch (e) { /* private mode */ }
+}
+function dropKept(draft) {
+  try { localStorage.removeItem(KEPT + draft); } catch (e) { /* private mode */ }
+}
+function readKept(d) {
+  let kept = null;
+  try { kept = F.keptEdit(JSON.parse(localStorage.getItem(KEPT + d.id)), d); } catch (e) { kept = null; }
+  if (!kept) dropKept(d.id);
+  return kept;
+}
+// Leaving, or the tab put away: what waits for the debounce, the retry or a preview goes out now.
+function sendNow() {
+  if (!S.draft || S.version === S.committed || S.local.size || S.writing) return;
+  schedule.cancel();
+  if (!S.busy) { commit(); return; }
+  S.again = true;  // a preview is on its way: the loop previews the new revision after it
+  writeRevision(S.gen);
+}
+// The conditions moved on without the kept edit: it would overwrite what was typed since.
+function outdateKept() {
+  if (!S.kept || !S.kept.ok) return;
+  S.kept.ok = false;
+  renderKept();
+}
+function renderKept() {
+  const box = $("ed-kept"), k = S.kept;
+  box.hidden = !k;
+  if (!k) { box.replaceChildren(); return; }
+  const done = () => { S.kept = null; renderKept(); $("ed-pick").focus({ preventScroll: true }); };
+  box.replaceChildren(
+    h("p", null, h("b", null, `보내지 못한 변경 ${k.changes.length}개가 있습니다`), " ", k.ok ? "지난번에 저장되기 전에 화면이 닫혔거나 연결이 끊겼습니다."
+      : "그 뒤에 이 초안의 조건이 바뀌어 되살릴 수 없습니다. 필요하면 아래 값을 보고 직접 고쳐 주세요."),
+    h("ul", { class: "changes" }, k.changes.map(c => h("li", null, h("span", null, c.name), h("span", { class: "num" }, `${c.from} → ${c.to}`)))),
+    h("div", { class: "acts" },
+      k.ok ? btn("되살리기", () => { S.form = clone(k.form); S.kept = null; renderForm(); changed("form"); done(); }) : null,
+      btn("버리기", () => { if (k.ok) dropKept(S.draft.id); done(); }, { quiet: true })));
+}
+
 async function commitOnce() {
   if (!S.draft) return;  // a new start is on its way; nothing is saved to the one left
   const gen = S.gen;  // a new draft (another start) makes every answer of the old one stale
   clearErrors();
   for (const [id, message] of S.local) localError(id, message);
   if (S.local.size) { setState("error"); return; }
+  if (S.writing) await S.writing;  // sent by sendNow meanwhile
+  if (gen !== S.gen) return;
   if (S.version !== S.committed) {
-    const version = S.version, sent = clone(S.form);
-    S.hist.record(sent);
-    let res = await postJson(draftUrl("revisions"), { base_rev: S.rev, form: sent });
-    if (gen !== S.gen) return;
-    if (res.status === 409 && res.body && Number.isInteger(res.body.latest)) {  // another tab wrote one: ours applies to the start too
-      S.rev = res.body.latest;
-      res = await postJson(draftUrl("revisions"), { base_rev: S.rev, form: sent });
-      if (gen !== S.gen) return;
-    }
-    if (res.status !== 201 || !res.body) {
-      failed(res, res.body && res.body.field);
-      return;
-    }
-    S.rev = res.body.rev;
-    S.changes = Array.isArray(res.body.changes) ? res.body.changes : [];
-    S.sentForms[S.rev] = sent;
-    S.committed = version;
-    renderHead();
+    if (!(await writeRevision(gen))) return;
     if (S.again) return;  // the form moved on meanwhile: preview the next revision instead
   }
   await previewOnce(gen);
@@ -985,6 +1070,7 @@ function useDraft(d) {
   S.changes = d.changes || [];
   S.sentForms = { [S.rev]: clone(d.form) };
   S.version = S.committed = 0;
+  S.kept = readKept(d);
   S.hist = F.formHistory(S.form);
   S.open = new Map();
   S.hover = S.point = null;
@@ -997,6 +1083,7 @@ function useDraft(d) {
   try { history.replaceState(null, "", "#editor=" + encodeURIComponent(d.id)); } catch (e) { /* file: or sandbox */ }
   try { localStorage.setItem(LAST_DRAFT, d.id); } catch (e) { /* private mode */ }
   renderHead();
+  renderKept();
   renderForm();
   renderSummary(null);
   setState("updating");
@@ -1022,6 +1109,8 @@ async function startFrom(template) {
     S.local.clear();
     S.live = [];
     S.hover = S.point = null;
+    S.kept = null;  // still in the browser, for when that draft is opened again
+    renderKept();
     renderHead();
     drawPointed();
     // what the view and the summary show is the start left: marked stale until the new preview
@@ -1039,7 +1128,7 @@ async function startFrom(template) {
     failed(res, res.body && res.body.field || "template");
     // never "불러오는 중" for good, in the form or the 3D view: the reason, and (unless a retry is
     // coming) a way to try again; replaceChildren would print a null as text, so only nodes are passed
-    const why = res.offline ? `출발점(${template})을 불러오지 못했습니다. 대시보드에 닿으면 다시 불러옵니다.`
+    const why = res.offline ? `출발점(${template})을 불러오지 못했습니다. ${everyText(RETRY_MS)}`
       : `출발점(${template})을 불러오지 못했습니다: ${refusal(res)}`;
     $("ed-form").replaceChildren(...[h("p", { class: "muted note", id: "ed-switching" }, why),
       res.offline ? null : button("다시 시도", () => startFrom(template), { id: "ed-start-again" })].filter(Boolean));
@@ -1058,7 +1147,7 @@ async function loadPasskey() {
   const res = await getJson("/api/editor/passkey");
   const el = $("ed-passkey"), band = $("ed-banner");
   if (!res.ok || !res.body || !Array.isArray(res.body.devices)) {
-    el.textContent = "패스키 상태를 읽지 못했습니다: " + refusal(res);
+    el.textContent = "패스키 상태를 읽지 못했습니다: " + refusal(res, everyText(RETRY_MS));
     if (res.offline) setTimeout(loadPasskey, RETRY_MS);
     return;
   }
@@ -1106,7 +1195,7 @@ function cfPaint() {
 }
 // the server's words as a sentence, then what to do about them
 const cfRefusal = res => {
-  const why = refusal(res), then = R.adviceFor(res.body && res.body.field);
+  const why = refusal(res, everyText(RETRY_MS)), then = R.adviceFor(res.body && res.body.field);
   return then ? `${why}${/[.!?]$/.test(why) ? "" : "."} ${then}` : why;
 };
 function cfGoOk() {
@@ -1301,10 +1390,17 @@ async function signAndSubmit() {
   const res = await postJson("/api/editor/jobs", { draft: c.draft, rev: c.rev, file_sha256: c.body.file_sha256,
     digest: c.body.digest, typed, run: c.body.run || c.run, assertion });
   loadJobs();  // whatever the window does now, the list shows what the server has
+  const job = res.status === 201 && res.body && res.body.job;
+  if (job) {  // also when the window was closed meanwhile: the run is paid for
+    S.rowMsg.set(job.id, { text: "대기열에 넣었습니다. 차례가 되면 시작합니다.", state: job.state });
+    S.jobs = [job, ...S.jobs.filter(j => j.id !== job.id)];
+    renderJobs();
+    updateCost();
+  }
   if (gen !== S.cfGen || S.cf !== c) return;
-  if (res.status === 201 && res.body && res.body.job) {
-    S.rowMsg.set(res.body.job.id, { text: "대기열에 넣었습니다.", state: res.body.job.state });
+  if (job) {
     cfEl().close();
+    focusJob(job.id);  // after the window gave the focus back to the run button
     return;
   }
   cfState("error");
@@ -1336,7 +1432,7 @@ async function loadJobs() {
   const box = $("ed-jobs-err");
   if (!res.ok || !res.body || !Array.isArray(res.body.jobs)) {
     S.jobsLost = S.jobsLost || Date.now();
-    const again = `${JOBS_MS / 1000}초마다 다시 시도합니다.`, at = ms => when(new Date(ms).toISOString());
+    const again = everyText(JOBS_MS), at = ms => when(new Date(ms).toISOString());
     box.textContent = `작업 목록을 새로 불러오지 못해 ${S.jobsAt ? at(S.jobsAt) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${again}`;
     box.hidden = !S.jobs.length;
     if (!S.jobs.length) $("ed-job-list").replaceChildren(res.status === 404  // never "불러오는 중" for good
@@ -1359,7 +1455,30 @@ async function loadJobs() {
     if (j.live && (F.ACTIVE_JOB.has(j.state) || (S.job && S.job.id === j.id && !S.curves.has(j.id)))) loadCurve(j);
   }
   renderJobs();
+  updateCost();
+  askRuns();
   followShownJob();
+}
+// A job's row in the middle of the window, with the focus: where its state is read.
+function focusJob(id) {
+  const row = drawnRows.get(id);
+  if (!row) return;
+  row.el.scrollIntoView({ block: "center" });
+  row.el.focus({ preventScroll: true });
+}
+
+// ---- a job's run in 실행 ---------------------------------------------------------------------------
+// The run of a job that ended with a result folder, from the page's own list (/api/runs), or null.
+const pageRuns = () => (D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : []);
+const runOfJob = j => j.out_dir && !F.ACTIVE_JOB.has(j.state) ? pageRuns().find(r => r.editor === true && r.out_dir === j.out_dir) || null : null;
+const ranHere = new Set();  // jobs seen running: once ended, the page's list is asked for their run
+function askRuns() {
+  let ask = false;
+  for (const j of S.jobs) {
+    if (F.ACTIVE_JOB.has(j.state)) ranHere.add(j.id);
+    else if (ranHere.delete(j.id) && j.out_dir && !runOfJob(j)) ask = true;
+  }
+  if (ask) refreshNow();  // shell.js; else the run comes with the next REFRESH_MS
 }
 
 function askTemplate(draft) {
@@ -1397,7 +1516,7 @@ function renderJobs() {
     return;
   }
   // the control in use keeps the keyboard when its row is redrawn
-  const at = document.activeElement, held = at && list.contains(at) && at.dataset.act
+  const at = document.activeElement, held = at && at !== list && list.contains(at) && at.closest(".job")
     ? { id: at.closest(".job").dataset.job, act: at.dataset.act } : null;
   const ids = new Set(S.jobs.map(j => j.id));
   for (const id of drawnRows.keys()) if (!ids.has(id)) drawnRows.delete(id);
@@ -1405,7 +1524,7 @@ function renderJobs() {
     const note = rowNote(j), now = Date.now();
     const st = F.jobStatus(j, labelWord, S.curves.get(j.id) || null, now), curve = S.curves.get(j.id);
     const key = JSON.stringify([j, st, S.templateOf.get(j.draft) || null, curve ? [curve.last_step, curve.rows] : null,
-      !!(S.job && S.job.id === j.id), S.cancelling.has(j.id), note]);
+      !!(S.job && S.job.id === j.id), S.cancelling.has(j.id), note, (runOfJob(j) || {}).id]);
     const old = drawnRows.get(j.id);
     if (old && old.key === key) return old.el;
     const el = jobRow(j, st, note);
@@ -1414,7 +1533,7 @@ function renderJobs() {
   });
   if (rows.length !== list.children.length || rows.some((el, i) => list.children[i] !== el)) list.replaceChildren(...rows);
   if (held && !list.contains(document.activeElement)) {
-    const row = rows.find(el => el.dataset.job === held.id), el = row && row.querySelector(`[data-act="${held.act}"]`);
+    const row = rows.find(el => el.dataset.job === held.id), el = row && (held.act ? row.querySelector(`[data-act="${held.act}"]`) : row);
     if (el && !el.disabled) el.focus({ preventScroll: true });
   }
 }
@@ -1451,19 +1570,22 @@ function jobRow(j, st, note) {
   const tpl = S.templateOf.get(j.draft);
   const design = j.files && fileUrl(j.files["design.stl"]);
   const canLive = !!j.live && st.active, canShow = canLive || !!design;
-  const hmm = j.run && isNum(j.run.h_mm) ? `h ${g(j.run.h_mm)} mm` : null, no = `작업 #${Number(j.id)}`;
-  const name = tpl || j.draft || "—", title = [name, hmm].filter(Boolean).join(" · ");
+  const run = runOfJob(j), no = `작업 #${Number(j.id)}`;
+  // the name 실행 gives the run (runs.js), of the run itself once its record names a problem
+  const title = runTitle(run && run.example ? run : { example: tpl || j.draft || "—", h_mm: j.run && isNum(j.run.h_mm) ? j.run.h_mm : null });
+  const [name, hmm] = title.split(/ · (?=h )/);
   const actions = [];
   const asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
   if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} 중지` }));
   else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: asking, "aria-label": `${no}, ${title} 취소` }));
+  if (run) actions.push(button("실행 기록", () => openRun(run), { class: "btn", "data-act": "run", title: "J/J0, 수렴 곡선, 비용과 파일", "aria-label": `${no}, ${title} 실행 기록 보기` }));
   if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => openJob(j.id), { class: "btn", "data-act": "show", "aria-label": `${no}, ${title} ${canLive ? "실시간 보기" : "3D 보기"}` }));
   const shown = S.job && S.job.id === j.id;
   const cost = R.jobCost(j), took = st.active || j.state === "queued" ? null : R.jobSeconds(j);
-  const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, "aria-current": shown ? "true" : null },
+  const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, tabindex: "-1", "aria-current": shown ? "true" : null },
     h("div", { class: "job-head" },
-      h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !canShow, onclick: () => openJob(j.id),
-        title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
+      h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !run && !canShow, onclick: () => run ? openRun(run) : openJob(j.id),
+        title: run ? "실행 기록을 봅니다" : canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
       h("span", { class: "job-when num" }, `${no} · 판 r${j.rev ?? "—"}`, st.active ? null : " · ",  // an active job's line says how long it has run
         st.active ? null : h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
         took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
@@ -1511,6 +1633,7 @@ async function cancelJob(j) {
   S.rowMsg.set(j.id, job ? { text: F.cancelNote(job), state: job.state } : { text: refusal(res), state: j.state });
   if (job) S.jobs = S.jobs.map(x => x.id === job.id ? { ...x, ...job } : x);
   renderJobs();
+  updateCost();
   loadJobs();
 }
 
@@ -1603,7 +1726,7 @@ async function liveTick(j, token) {
   if (!mine()) return;
   const f = res.body;
   if (!res.ok || !f || !f.grid) {
-    S.viewer.message("실시간 기록을 읽지 못했습니다: " + refusal(res) + " 다시 시도합니다.", "note");
+    S.viewer.message("실시간 기록을 읽지 못했습니다: " + refusal(res, everyText(LIVE_FRAME_MS)), "note");
     return next();
   }
   if (f.rho_file !== S.liveRho && typeof f.rho_url === "string" && f.rho_url.startsWith("/api/live/rho?")) {
@@ -1717,7 +1840,7 @@ function skeleton() {
           turnButton("ed-undo", "한 단계 뒤로", "Ctrl+Z", "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", () => undoStep(true)),
           turnButton("ed-redo", "한 단계 앞으로", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false)))),
       h("div", { class: "ed-cards", id: "ed-cards", role: "group", "aria-label": "출발점", hidden: true }),
-      box, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
+      h("div", { class: "ed-kept", id: "ed-kept", role: "status", hidden: true }), box, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
     // the form, the 3D view, then the money and the run button: in this order in the page (the
     // keyboard's order and a phone's), while on a desktop the grid puts the run bar under the form,
     // in sight as the form scrolls
@@ -1742,6 +1865,7 @@ function skeleton() {
       h("div", { class: "card ed-runbar", id: "ed-runbar" },
         h("p", { class: "cost num", id: "ed-cost" }),
         h("div", { class: "bar thin", id: "ed-money", role: "img", hidden: true }, h("i", { class: "used" }), h("i")),
+        h("p", { class: "queued", id: "ed-queued", role: "status", hidden: true }),
         h("div", { class: "stop", id: "ed-stop", hidden: true }),
         h("div", { class: "ed-go" },
           h("button", { type: "button", class: "ed-run", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
@@ -1778,6 +1902,8 @@ export async function mount(root, who) {
   sel.addEventListener("change", () => startFrom(sel.value));
   wirePointing();
   document.addEventListener("keydown", undoKeys);
+  addEventListener("pagehide", sendNow);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); });
   command({ id: "editor.undo", label: "편집 한 단계 뒤로", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
   command({ id: "editor.redo", label: "편집 한 단계 앞으로", view: "editor", key: "Ctrl+Shift+Z", run: () => undoStep(false) });
   command({ id: "editor.start", label: "출발점 바꾸기", view: "editor", run: () => { if (!$("ed-pick").disabled) { showCards(true); $("ed-pick").focus(); } } });
@@ -1795,7 +1921,7 @@ async function begin() {
     else setState("error");  // the form's place says why, once
     $("ed-start-name").textContent = "출발점 없음";
     $("ed-form").replaceChildren(tpl.ok ? emptyState("출발점이 없습니다", "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요.")
-      : lost("출발점을 불러오지 못했습니다", tpl.offline ? `${RETRY_MS / 1000}초마다 다시 시도합니다.` : "서버가 거절했습니다. 원인을 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin())));
+      : lost("출발점을 불러오지 못했습니다", tpl.offline ? everyText(RETRY_MS) : "서버가 거절했습니다. 원인을 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin())));
     if (S.viewer) S.viewer.message("출발점이 있어야 조건을 그립니다.", "note");
     if (tpl.offline) retryStart(begin);
     return;
@@ -1827,6 +1953,7 @@ async function begin() {
     const res = await getJson("/api/editor/drafts/" + encodeURIComponent(reopen));
     if (res.ok && res.body && res.body.form) { useDraft(res.body); return; }
     if (res.offline) { failed(res, null); retryStart(begin); return; }  // not gone: unreachable
+    if (res.status === 404) dropKept(reopen);
   }
   const start = S.templates.find(t => t.id === want) || S.templates.find(t => t.id === "cantilever") || S.templates[0];
   sel.value = start.id;

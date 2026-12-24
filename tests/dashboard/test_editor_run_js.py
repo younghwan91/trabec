@@ -54,6 +54,30 @@ def test_the_digest_is_split_and_never_changed():
 
 
 @needs_node
+def test_the_run_box_knows_these_conditions_are_a_job():
+    """The same draft, revision and run settings; a job still going counts before a finished one, a
+    failed or cancelled one never does."""
+    run = {"h_mm": 2.5, "max_iter": 150, "max_usd": 0.05}
+
+    def job(i, state, **k):
+        return {"id": f"{i:04d}", "state": state, "draft": "d1", "rev": 2, "run": run, **k}
+
+    jobs_ = [job(16, "done"), job(13, "running"), job(12, "queued", rev=1)]
+    calls = [("sameRun", [jobs_, "d1", 2, run]), ("sameRun", [jobs_[:1], "d1", 2, run]),
+             ("sameRun", [jobs_, "d1", 2, {**run, "max_usd": 0.06}]),
+             ("sameRun", [jobs_, "d2", 2, run]),
+             ("sameRun", [[job(9, "failed"), job(8, "cancelled")], "d1", 2, run])]  # fmt: skip
+    going, done, *others = _js(*calls)
+    assert going["id"] == "0013" and done["id"] == "0016" and others == [None] * 3
+    words = _js(*[("sameRunText", [j]) for j in (job(14, "queued"), going, done)])
+    assert words == [
+        "이 조건은 작업 #14로 대기열에 있습니다.",
+        "이 조건은 작업 #13으로 실행 중입니다.",
+        "이 조건은 작업 #16으로 이미 끝까지 실행했습니다.",
+    ]
+
+
+@needs_node
 def test_a_timeline_shows_only_the_stages_a_job_entered():
     jobs = [{"state": "queued"}, {"state": "submitting"}, {"state": "running", "live": "x"},
             {"state": "done", "out_dir": "editor-1"}, {"state": "failed", "out_dir": "editor-1"},

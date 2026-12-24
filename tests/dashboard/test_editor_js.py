@@ -10,19 +10,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from dashboard.editor import cost, form
 from dashboard.editor.budget import TOTAL_STOP_USD, Budget
 
 WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
 FORM_JS = WEB / "editor-form.js"
+SCENES = Path(__file__).resolve().parents[2] / "problems" / "scenes"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="needs node")
 CANT_BOUNDS = [[0.0, 0.0, 0.0], [60.0, 20.0, 20.0]]
 
 RUNNER = """
 (async () => {
-  const [url, json] = process.argv.slice(-2);
+  const url = process.argv.at(-1), json = require("fs").readFileSync(0, "utf8");
   const F = await import(url);
   const calls = JSON.parse(json);
   const out = calls.map(([fn, args]) => {
@@ -37,8 +39,8 @@ RUNNER = """
 def _many(calls: list[tuple[str, list]]) -> list[dict]:
     """[{ok: value} | {error: message}] of each `fn(*args)` in editor-form.js, one node run."""
     out = subprocess.run(
-        [NODE, "-e", RUNNER, "--", FORM_JS.as_uri(), json.dumps(calls)],
-        capture_output=True, text=True, timeout=60,
+        [NODE, "-e", RUNNER, "--", FORM_JS.as_uri()],
+        input=json.dumps(calls), capture_output=True, text=True, timeout=60,
     )  # fmt: skip
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -304,6 +306,101 @@ def _imports(path: Path) -> list[str]:
     return re.findall(
         r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']""", text, re.M
     )
+
+
+@needs_node
+def test_a_cap_too_low_is_said_once_and_plainly():
+    """The field and the run bar say the same words; the cost line holds no error of its own."""
+    got = _many([("capError", [v]) for v in (0.05, 0.02, 0, -1, None)])
+    small = cost.TOO_SMALL
+    assert [g["ok"] for g in got] == [None, small, small, small, "비용 상한을 적어 주세요"]
+    assert _js("costLine", 0.02, None) == "최대 비용 — · 남은 예산 —"
+
+
+def _edits(f: dict):
+    """Forms a reader could leave behind, each a copy of `f` with one thing changed."""
+    for change in ("vf", "force", "azimuth", "physics", "region", "added", "sigma", "fix"):
+        g = json.loads(json.dumps(f))
+        force = next((x for x in g["loads"].values() if x["force"]), None)
+        if change == "vf":
+            key = next(iter(g["constraint"]))
+            g["constraint"][key] = 0.41 if key == "volume_fraction" else g["constraint"][key] * 1.1
+        elif change == "force" and force:
+            force["force"]["magnitude_N"] = 777.0
+        elif change == "azimuth" and force and not force["plane"]:  # written back as -90
+            force["force"].update(azimuth_deg=270.0, elevation_deg=12.3456)
+        elif change == "physics":
+            g["physics"] = "conduction" if f["physics"] != "conduction" else "elasticity"
+        elif change == "region":  # the server makes the region under a load solid
+            next(iter(g["loads"].values()))["region"] = "face_+x"
+        elif change == "added" and f["physics"] != "conduction":
+            down = {"magnitude_N": 50.0, "azimuth_deg": 0.0, "elevation_deg": -90.0}
+            g["loads"]["load1"] = {"region": "face_+z", "force": down, "power_W": None,
+                                   "plane": None}  # fmt: skip
+        elif change == "sigma" and any(x["plane"] for x in g["loads"].values()):
+            g["sigma_deg"] = 17.0
+        elif change == "fix" and f["physics"] != "conduction":
+            g["supports"][0]["fix"] = ["x"] if g["supports"][0]["fix"] != ["x"] else ["y"]
+        if g != f:
+            yield change, g
+
+
+@needs_node
+def test_an_edit_that_arrived_is_not_offered_again():
+    """The page may be closed before the server's 201: whether the edit arrived is read from the
+    draft. Every sample start with every kind of edit: the form the server gives back is the same
+    conditions (however it rounds, turns or drops a value), the form before the edit is not."""
+    calls, what = [], []
+    for path in sorted(SCENES.glob("*.yaml")):
+        start = yaml.safe_load(path.read_text())
+        doc, _ = form.apply_form(start, form.form_from_scene(start))  # as the editor writes it
+        start = yaml.safe_load(form.dump_scene(doc, "x"))
+        before = form.form_from_scene(start)
+        for change, edited in _edits(before):
+            try:
+                doc, _ = form.apply_form(start, edited)
+            except form.FormError:
+                continue  # refused: it never arrives
+            after = form.form_from_scene(yaml.safe_load(form.dump_scene(doc, "x")))
+            calls += [("formDiff", [after, edited]), ("formDiff", [before, edited])]
+            what.append((path.stem, change))
+    got = [g["ok"] for g in _many(calls)]
+    assert len(what) > 25 and {c for _, c in what} >= {"vf", "force", "azimuth", "physics",
+                                                      "region", "added", "sigma"}  # fmt: skip
+    for at, arrived, lost in zip(what, got[::2], got[1::2], strict=True):
+        assert arrived == [], (at, arrived)
+        assert lost, at
+
+
+@needs_node
+def test_a_kept_edit_is_offered_only_on_the_revision_it_was_made_on():
+    start = yaml.safe_load((SCENES / "cantilever.yaml").read_text())
+    f = form.form_from_scene(start)
+    edited, later = (dict(e[1]) for e in list(_edits(f))[:2])
+
+    def draft(rev, at):
+        return {"revisions": [{"rev": i + 1} for i in range(rev)], "form": at}
+
+    same, newer, own, gone, junk = _many([
+        ("keptEdit", [{"base": 2, "form": edited, "via": None}, draft(2, f)]),
+        ("keptEdit", [{"base": 2, "form": edited, "via": None}, draft(3, later)]),
+        # the revision after its base is the edit's own first half, on its way as the page closed
+        ("keptEdit", [{"base": 2, "form": edited, "via": later}, draft(3, later)]),
+        ("keptEdit", [{"base": 2, "form": edited, "via": None}, draft(3, edited)]),
+        ("keptEdit", [{"base": 2, "form": {"x": 1}}, draft(2, f)]),
+    ])  # fmt: skip
+    assert same["ok"]["ok"] is True and same["ok"]["form"] == edited
+    assert same["ok"]["changes"] == [{"name": "부피 분율", "from": "0.3", "to": "0.41"}]
+    assert newer["ok"]["ok"] is False and own["ok"]["ok"] is True
+    assert gone["ok"] is None and junk["ok"] is None
+
+
+def test_a_kept_edit_waits_for_the_reader():
+    """Leaving sends what is pending and asks nothing; a kept edit is applied by its button only."""
+    src = (WEB / "editor.js").read_text()
+    assert "beforeunload" not in src and "keepalive: true" in src
+    assert 'addEventListener("pagehide", sendNow)' in src
+    assert src.count("k.form") == 1 and 'btn("되살리기", () => { S.form = clone(k.form)' in src
 
 
 def test_editor_js_uses_text_content_only():
@@ -615,6 +712,7 @@ def test_a_request_never_rejects_and_a_refusal_is_korean():
       globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
       const off = await F.postJson("/api/editor/passkey/enroll/begin", {});
       console.log(JSON.stringify({ off, offText: F.refusal(off),
+        again: F.refusal(off, F.everyText(F.RETRY_MS)),
         refused: F.refusal({ status: 403, body: { error: "등록 코드가 맞지 않습니다" } }),
         bare: F.refusal({ status: 502, body: null }) }));
     })();
@@ -624,7 +722,9 @@ def test_a_request_never_rejects_and_a_refusal_is_korean():
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout)
     assert got["off"] == {"status": 0, "ok": False, "body": None, "offline": True}
-    assert got["offText"].startswith("대시보드에 닿지 못했습니다")
+    # who asks again, and when: the page after its interval, or the reader
+    assert got["offText"] == "대시보드에 닿지 못했습니다. 연결을 확인하고 다시 눌러 주세요."
+    assert got["again"] == "대시보드에 닿지 못했습니다. 3초마다 다시 시도합니다."
     assert got["refused"] == "등록 코드가 맞지 않습니다"
     assert got["bare"] == "요청이 실패했습니다 (HTTP 502)."
 

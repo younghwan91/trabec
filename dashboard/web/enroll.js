@@ -17,7 +17,6 @@ const API = "/api/editor/passkey";
 const NAME_MAX = 64;  // passkey.NAME_MAX
 // passkey.CHALLENGE_TTL, less a margin: the server's clock starts when it answers the challenge
 const CONFIRM_MS = 120000 - 10000;
-const RETRY_MS = 3000;
 
 const $ = id => document.getElementById(id);
 const S = { devices: [], assertion: null, busy: false };
@@ -97,8 +96,8 @@ async function loadDevices() {
     msg(F.refusal(res) + " 설정 파일의 [editor]에 enabled = true와 origin을 적고 대시보드를 다시 시작하세요.", "err");
   } else if (res.offline) {
     setState("error");
-    msg(F.OFFLINE, "err");
-    setTimeout(() => start().catch(fatal), RETRY_MS);
+    msg(F.refusal(res, F.everyText(F.RETRY_MS)), "err");
+    setTimeout(() => start().catch(fatal), F.RETRY_MS);
   } else {
     setState("broken");  // e.g. 500: a passkey store that cannot be read is never "no passkey yet"
     msg(F.refusal(res), "err");

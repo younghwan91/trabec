@@ -40,6 +40,18 @@ const ADVICE = {
 };
 export const adviceFor = field => Object.hasOwn(ADVICE, field) ? ADVICE[field] : "";
 
+// ---- these conditions as a job ------------------------------------------------------------------
+// The job that runs, will run or ran exactly revision `rev` of `draft` with these run settings, or
+// null: one still going before one that is done; one that was cancelled or failed counts for nothing.
+const SAME = { queued: "대기열에 있습니다", submitting: "시작하는 중입니다", running: "실행 중입니다", done: "이미 끝까지 실행했습니다" };
+export function sameRun(jobs, draft, rev, run) {
+  const same = jobs.filter(j => Object.hasOwn(SAME, j.state) && j.draft === draft && j.rev === rev
+    && ["h_mm", "max_iter", "max_usd"].every(k => j.run && j.run[k] === run[k]));
+  return same.find(j => j.state !== "done") || same[0] || null;
+}
+// "#14로" but "#13으로": the particle follows the number as it is read (영/십, 삼, 육 end in a consonant).
+export const sameRunText = job => `이 조건은 작업 #${Number(job.id)}${/[036]$/.test(job.id) ? "으로" : "로"} ${SAME[job.state]}.`;
+
 // ---- the job list ------------------------------------------------------------------------------
 export const STAGES = ["대기", "준비", "실행", "끝"];
 
@@ -89,7 +101,7 @@ const REASONS = [
   [/^실행기가 거절했습니다/, "실행기가 시작 전에 거절했습니다. 원문의 이유를 확인하세요."],
   [/^얼린 장면 파일/, "확인한 조건의 사본이 없어 시작하지 않았습니다. 다시 확인하고 실행하세요."],
   [/커밋하지 않은 변경/, "엔진 코드에 커밋하지 않은 변경이 있어 시작하지 않았습니다. 커밋한 뒤 다시 실행하세요."],
-  [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다. 잠시 뒤 다시 실행하세요."],
+  [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다. 그 저장소에서 git이 되는지 확인한 뒤 다시 실행하세요."],
   [/^실행기를 띄우지 못했습니다/, "실행기를 시작하지 못했습니다. 원문의 오류를 확인하세요."],
   [/^끝을 기록하지 못했습니다/, "작업의 끝을 기록하지 못했습니다. 결과로 쓰지 말고 디스크 여유를 확인하세요."],
   [/^시간 초과/, "제한 시간을 넘겨 멈췄습니다. 최대 반복을 줄이거나 h를 키워 다시 실행하세요."],
