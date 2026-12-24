@@ -248,10 +248,10 @@ def _app_js(*names: str) -> str:
 
 def _node(body: str) -> object:
     deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "fill", "isNum", "more", "section",
-                   "secTitle", "runStatus", "failed", "isEditorRun", "runGroups", "lastDay",
-                   "dayCounts", "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR", "runsHead", "RUN_DIMS",
-                   "RUN_KEYS", "runJ", "ofDesign", "runMatches", "sortRuns", "runsFold",
-                   "NOT_RESULT_FLAGS", "runVerdict",
+                   "secTitle", "runStatus", "failed", "isEditorRun", "runGroups", "runAt",
+                   "lastDay", "dayCounts", "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR", "runsHead",
+                   "RUN_DIMS", "RUN_KEYS", "runJ", "ofDesign", "runMatches", "sortRuns",
+                   "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
                    "runProblems", "runWhy", "runReason", "runTimeout")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"

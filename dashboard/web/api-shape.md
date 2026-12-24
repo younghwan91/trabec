@@ -120,7 +120,7 @@ records of its folder are an earlier run's: `refused`, `stopped_by`, `seconds`â€
 
 **Continued runs.** `seconds`, `batch_usd` and `iterations` of a row: the first two are those of its
 own part, so sums over rows stay right; the iterations count from the first part on. `chain`
-{`parts`, `iterations`, `seconds`, `usd`} gives all of them for the whole. A part that is not in the
+{`parts`, `iterations`, `seconds`, `usd`, `usd_estimate`} gives all of them for the whole. A part that is not in the
 list makes `parts` and both sums null; a part without a time or a price of its own that sum.
 
 **Copies.** `copies` holds the ids of a Modal case's copies in other worktrees and of every local

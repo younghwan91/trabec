@@ -170,6 +170,7 @@ def test_a_local_run_with_a_broken_history_is_still_a_row(lab):
     rid = lab.local("print/cut", finished(history_json='{"rows": ['))
     out = lab.collect()
     r = next(r for r in out["runs"] if r["id"] == rid)
+    assert r["ended_at"] is None and r["written_at"]  # how it ended is not known
     assert r["unreadable"] == ["history.json"] and r["curve"] == [] and r["status"] == "unknown"
     assert [e for e in out["errors"] if "print/cut/history.json" in e]
 
@@ -209,7 +210,7 @@ def test_a_continued_run_knows_the_whole_and_keeps_its_own_cost(lab):
     r = lab.row(b)
     assert r["resumes"] == a and r["batch_usd"] == 0.141 and r["seconds"] == 688.0
     assert r["chain"] == {"parts": 2, "iterations": 315, "seconds": 1485.0,
-                          "usd": pytest.approx(0.303)}  # fmt: skip
+                          "usd": pytest.approx(0.303), "usd_estimate": True}  # fmt: skip
     first = lab.row(a)
     assert first["resumes"] is None and first["chain"] is None
 
@@ -221,7 +222,13 @@ def test_a_chain_with_an_unknown_part_does_not_pretend_to_a_sum(lab):
     docs = finished(history_json=hist(steps(t=9.0)), runtime_json=gone)
     r = lab.row(lab.local("print/orphan", docs))
     assert r["resumes"] is None
-    assert r["chain"] == {"parts": None, "iterations": 3, "seconds": None, "usd": None}
+    assert r["chain"] == {
+        "parts": None,
+        "iterations": 3,
+        "seconds": None,
+        "usd": None,
+        "usd_estimate": False,
+    }
 
 
 def test_a_local_run_continues_a_local_one(lab):

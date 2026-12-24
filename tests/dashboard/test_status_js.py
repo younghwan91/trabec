@@ -35,8 +35,9 @@ def _js(names: tuple[str, ...], expr: str):
     return json.loads(out.stdout)
 
 
-RUN = ("runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged", "runVerdict",
-       "RUN_ST", "ownLabel", "runChip", "notResult")  # fmt: skip
+RUN = ("runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged", "NO_DESIGN",
+       "runStates", "runVerdict", "RUN_ST", "ownLabel", "VER_STATES", "runChip",
+       "notResult")  # fmt: skip
 
 
 def _verdicts(runs: list[dict]) -> list[list]:

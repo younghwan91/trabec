@@ -66,7 +66,7 @@
   .runs-row .run-id .h { margin-left: calc(-1 * var(--s-2)); }
   .runs-row .run-id .dir { max-width: 100%; margin-left: 0; }
 }
-.runs-row .l2 { display: flex; font-size: var(--fs-1); color: var(--muted); }
+.runs-row .l2 { display: flex; gap: var(--s-3); font-size: var(--fs-1); color: var(--muted); }
 .runs-row .l2 > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-row .l2 > * { min-width: 0; }
 .runs-row .why { color: var(--bad-ink); }
@@ -129,6 +129,7 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
 .runs-chart .lead { stroke: var(--line-strong); }
 .runs-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3) var(--s-4); padding: var(--s-4) 0; border-block: 1px solid var(--line); }
 .runs-facts dd, .runs-paths dd { margin: 0; }
+.runs-facts dd .btn { margin: calc((1lh - var(--control)) / 2) 0 calc((1lh - var(--control)) / 2) calc(-1 * var(--s-3) - 1px); }  /* its word stands under the label */
 .runs-sub { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); }
 .runs-sub h3 { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-strong); }
 .runs-detail .cmd { margin-top: calc(-1 * var(--s-2)); }
@@ -166,7 +167,6 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
 @media (max-width: 1300px) {
   .runs-row .secs, .runs-table th.secs { display: none; }
   .runs-row .took { display: inline; }
-  .runs-row .l2 { gap: var(--s-3); }
   .runs-row .l2 > .took { flex: none; }
   #runs > h2 { display: flex; align-items: center; min-height: var(--control); }
   .runs-order { display: block; position: absolute; top: 0; right: 0; }

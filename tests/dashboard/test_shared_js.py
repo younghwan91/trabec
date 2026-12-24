@@ -181,7 +181,7 @@ def test_a_verified_run_is_the_only_green_mark():
     """runState: one word and one tone per state, no icon; the green one is FEM evidence alone, and
     a run that only ended is neutral, without a tick."""
     names = ("mark", "runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged",
-             "runVerdict", "RUN_ST", "RUN_TONE", "runState")  # fmt: skip
+             "NO_DESIGN", "runStates", "runVerdict", "RUN_ST", "RUN_TONE", "runState")  # fmt: skip
     ok = {"status": "ok", "converged": True, "verification": "fem"}
     runs = [ok, {**ok, "verification": "unknown"}, {**ok, "converged": False}, {"status": "failed"},
             {"status": "unknown"}, {**ok, "synthetic": True}]  # fmt: skip

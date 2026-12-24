@@ -63,15 +63,15 @@ function ovCapWords(p) {
   const other = isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005;
   return `${fmtUsd(p.used)} / ${fmtUsd(p.cap)} USD${p.estimate ? " (추정)" : ""}${other ? ` · 원장에는 상한이 ${fmtUsd(p.ledgerCap)} USD로 적혀 있습니다` : ""}`;
 }
-// The 주의 lines of the last 24 hours' research runs: a failed or refused run. Editor runs are
+// The 주의 lines of the last 24 hours' research runs: a refused, failed or aborted run. Editor runs are
 // the owner's own experiments, never research health (they show in their own group instead).
 function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
-    if (!r.started_at || now - Date.parse(r.started_at) > DAY) continue;
-    if (!failed(r) && !r.refused) continue;
-    out.push({ level: "warn", title: failed(r) ? "실행이 실패했습니다" : "FEM 확인에서 0/1 설계가 거부되었습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
-      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at: r.started_at, view: "runs", run: r.id });
+    const at = (runAt(r) || {}).at, title = { refused: "FEM 확인에서 0/1 설계가 거부되었습니다", failed: "실행이 실패했습니다", aborted: "실행이 중단되었습니다" }[runVerdict(r)];
+    if (!title || !at || now - Date.parse(at) > DAY) continue;
+    out.push({ level: "warn", title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
   }
   return out;
 }
@@ -181,7 +181,7 @@ function ovDesigns(media, runs) {
 function ovRunRows(runs) {
   const out = [];
   for (const r of runs) {
-    const key = [runTitle(r), runVerdict(r), runChip(r), ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
+    const key = [runTitle(r), ...runStates(r), runChip(r), ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
     if (last && last.key === key) last.n++;
     else out.push({ key, r, n: 1 });
   }
@@ -281,14 +281,14 @@ function ovTile({ m, run }) {
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
-    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
+    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `처음 설계 대비 목적함수, ${jWhat(run)}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
 function ovRunRow({ r, n }) {
   const [state, chip] = runMarkPair(r, true);
   return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
     h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip),
-    h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
+    h("span", { class: "ov-at num" }, runWhen(r)), chevron()));
 }
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);

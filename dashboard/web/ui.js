@@ -232,7 +232,8 @@ function runOf(root, path, runs = (D.runs && D.runs.runs) || []) {
   const p = String(path || "").replace(/\/+$/, "");
   if (!p) return null;
   for (const r of runs) {
-    const id = `${r.out_dir}/${r.case}`;
+    const id = `${r.out_dir}/${r.case}`, twin = (r.copies || []).filter(c => c.endsWith("/history.json") && c.startsWith(root + "/")).map(c => dirOf(c.slice(root.length + 1)));
+    if (twin.length && (twin.includes(p) || twin.includes(dirOf(p)))) return r;  // a folder that holds a copy of its history
     if (r.root !== root && !(r.copies || []).includes(`${root}/${id}`)) continue;
     if (r.source === "modal") {
       const batch = `build/modal/${r.out_dir}`, own = `${batch}/${r.case}`;

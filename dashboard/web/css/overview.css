@@ -29,6 +29,7 @@
 .ov-what b { display: block; font-weight: var(--fw-strong); }
 .ov-what .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-1); color: var(--muted); overflow: hidden; }
 .ov-at { font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
+.ov-at .sub { display: block; }
 .ov-lists .more { margin: 0; border-top: 1px solid var(--line); }
 .ov-legend p { margin: 0 0 var(--s-1); font-size: var(--fs-1); color: var(--muted); }
 .ov-legend b { color: var(--fg); }

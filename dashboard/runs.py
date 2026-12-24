@@ -766,6 +766,7 @@ def _link_parts(runs: list[dict]) -> None:
             "iterations": r["iterations"],
             "seconds": sum(secs) if whole and None not in secs else None,
             "usd": sum(usd) if whole and None not in usd else None,
+            "usd_estimate": any(p["batch_usd_estimate"] for p in parts),
         }
 
 
@@ -884,7 +885,7 @@ def _local_row(
         "args": [],
         "resumed_from": first(options, "resumed_from", _text),
         "started_at": folder_stamp(folder),
-        "ended_at": None if going else written,
+        "ended_at": None if going or path.name in rec.errors else written,
         "written_at": written,
         "batch_cases": None,
         "batch_usd": None,

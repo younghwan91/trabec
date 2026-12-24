@@ -14,9 +14,10 @@ from tests.dashboard.test_status_js import RUN, _js
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
-         "runTimeout", "runReason", "runWhy", "runName", "runJ", "ofDesign", "jWords")  # fmt: skip
-LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
-        "sortRuns")  # fmt: skip
+         "runTimeout", "runReason", "runWhy", "runName", "runJ", "ofDesign", "jWhat",
+         "jWords", "runAt", "runOthers")  # fmt: skip
+LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits", "runMatches",
+        "runCounts", "sortRuns")  # fmt: skip
 
 
 def _run(rid: str, end: float | None = None, **over) -> dict:

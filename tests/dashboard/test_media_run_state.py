@@ -396,7 +396,7 @@ def test_a_runs_green_comes_from_its_own_folder_never_a_copy(lib):
     assert row["linked"]["verification"] == "unknown" and row["linked"]["linked"] is True
     assert row["linked"]["design"]["path"] == "build/runs/linked/design.stl"
     app = page_js()
-    assert "femFolders" not in app and "copies" not in app.split("function runVerdict", 1)[1][:600]
+    assert "femFolders" not in app and "copies" not in app.split("function runStates", 1)[1][:900]
 
 
 def _modal_case(root: Path, batch: str, outputs=("run/history.json", "run/design.stl")) -> Path:
