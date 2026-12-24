@@ -1,0 +1,19 @@
+/* runs: loaded after app.css, whose tokens and parts it uses. */
+/* runs */
+.runs-h, .run { display: grid; grid-template-columns: 64px minmax(0, 1fr) 150px 64px 92px; gap: 12px; align-items: center; }
+.runs-h { font-size: 11px; color: var(--muted); padding-bottom: 6px; }
+.run-group { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+.run-group h3 { font-size: 13px; margin: 0 0 8px; }
+.runs-h .r, .run .r { text-align: right; }
+.run { padding: 8px 0; border-top: 1px solid var(--line); }
+.run .ttl { font-weight: 700; }
+.run .meta { font-size: 12px; color: var(--muted); }
+.run .warnline { grid-column: 2 / -1; font-size: 12px; color: var(--warn-ink); display: flex; gap: 6px; align-items: center; margin-top: -4px; }
+@media (max-width: 900px) {
+  .runs-h { display: none; }
+  .run { grid-template-columns: 64px minmax(0, 1fr) auto; }
+  .run .spark { grid-column: 2; }
+  .run .secs { grid-column: 3; grid-row: 1; }
+  .run .cost { grid-column: 3; grid-row: 2; }
+  .run .spark.empty { display: none; }
+}

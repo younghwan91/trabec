@@ -1,0 +1,58 @@
+/* shell: the frame around every view (shell.js). Loaded after app.css, whose tokens and parts it uses. */
+.skip { position: absolute; left: var(--s-3); top: -60px; z-index: 70; padding: var(--s-2) var(--s-3); background: var(--fg); color: var(--bg); border-radius: var(--r-2); }
+.skip:focus { top: var(--s-3); }
+.app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
+.main { width: 100%; max-width: 1360px; padding: 0 var(--s-6) var(--s-7); }
+
+/* the rail of views */
+.rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-4) var(--s-3); border-right: 1px solid var(--line); background: var(--card); }
+.brand { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); min-height: 36px; }
+.brand h1 { margin: 0; font-size: var(--fs-4); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.brand h1 small { display: block; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.mark { width: 26px; height: 26px; fill: var(--accent); flex: none; }
+.tabs { display: grid; gap: 2px; }
+.tabs button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 36px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-2);
+  background: transparent; color: var(--fg); font-size: var(--fs-3); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--fast); }
+.tabs button:hover { background: var(--sunken); }
+.tabs button[aria-selected="true"] { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.tabs .gl { display: inline-flex; }
+.tabs .n { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: var(--r-1); background: var(--warn); color: #191919; font-size: var(--fs-1); font-weight: 700; line-height: 20px; text-align: center; }
+
+/* the top line: which view, how fresh, the theme */
+.top { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; }
+.view-title { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; outline: 0; }
+.fresh { margin-left: auto; font-size: var(--fs-1); color: var(--muted); text-align: right; white-space: nowrap; }
+.fresh br { display: none; }
+.fresh b { font-weight: 500; margin-right: var(--s-2); }
+.fresh .dot { display: inline-block; width: 8px; height: 8px; background: var(--good); margin-right: 6px; }
+.fresh.stale .dot { background: var(--bad); }
+.fresh.stale b { color: var(--bad-ink); }
+.theme .lab { font-weight: 400; color: var(--muted); }
+.view { display: grid; gap: var(--s-4); }
+
+/* 진행: the whole and its phases */
+.overall { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: center; }
+.overall .big { font-size: var(--fs-6); font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.overall .big small { font-size: var(--fs-4); font-weight: 600; }
+.phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.phase .lab { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-1); margin-bottom: 3px; }
+.phase .lab b { font-weight: 700; }
+.phase .lab .est, .cap .lab .est { padding: 1px 4px; font-size: 11px; }
+.phase .lab span.name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  /* the rail becomes a bar at the bottom, in the thumb's reach */
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .main { padding: 0 var(--s-3) 96px; }
+  .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--line); }
+  .brand { display: none; }
+  .tabs { display: flex; overflow-x: auto; gap: 0; }
+  .tabs button { position: relative; flex: 1 0 68px; flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 0 var(--s-1); border-radius: 0; font-size: 11px; }
+  .tabs .n { position: absolute; top: 4px; left: calc(50% + 4px); margin: 0; min-width: 18px; line-height: 16px; font-size: 11px; }
+  .phases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .fresh .muted, .fresh [title] { display: none; }
+  .overall { grid-template-columns: 1fr; }
+  .phase .lab span.name { display: none; }
+}

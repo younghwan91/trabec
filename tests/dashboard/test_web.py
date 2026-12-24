@@ -21,6 +21,7 @@ from dashboard.config import PhaseRule, parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import Service  # noqa: E402
 from dashboard.state import load_example  # noqa: E402
+from tests.dashboard.page_src import page_css, page_js, scripts, styles  # noqa: E402
 
 WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
 # The endpoints app.js polls (its ENDPOINTS list); the page judges health from these alone.
@@ -64,7 +65,8 @@ def test_index_loads_with_its_assets(client):
     for section in ("progress", "fresh", "decide", "health", "lanes", "spend", "runs",
                     "verdicts", "media", "lb"):  # fmt: skip
         assert f'id="{section}"' in page, section
-    assets = (("app.js", "javascript"), ("media.js", "javascript"), ("app.css", "text/css"))
+    assert "app.js" in scripts() and "media.js" in scripts() and "app.css" in styles()
+    assets = [(n, "javascript") for n in scripts()] + [(n, "text/css") for n in styles()]
     for asset, kind in assets:
         assert f'"{asset}"' in page
         a = client.get("/" + asset)
@@ -72,7 +74,7 @@ def test_index_loads_with_its_assets(client):
 
 
 def test_every_polled_endpoint_is_ok(client):
-    js = (WEB / "app.js").read_text()
+    js = page_js()
     listed = re.search(r"const ENDPOINTS = \[([^\]]*)\]", js).group(1)
     assert tuple(re.findall(r'"(\w+)"', listed)) == POLLED
     for name in POLLED:
@@ -94,7 +96,7 @@ def test_every_polled_endpoint_is_ok(client):
 
 def test_front_end_never_parses_values_as_html():
     """Every API value must reach the page as text (textContent / text nodes)."""
-    for name in ("app.js", "media.js", "index.html"):
+    for name in (*scripts(), "index.html"):
         src = (WEB / name).read_text()
         hits = re.findall(r"\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write", src)
         assert hits == [], (name, hits)
@@ -159,7 +161,7 @@ def test_viewer_dialog_is_in_the_page(client):
 def test_verdict_evidence_shows_each_sigmas_numbers():
     """app.js `sigmaEvidence` (run under node, with the `isNum` it uses): the numbers the
     verdicts endpoint returns per sigma reach the page (spec goal 4: 근거 수치)."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     is_num = re.search(r"^const isNum = .*$", src, re.M).group(0)
     fn = re.search(r"^function sigmaEvidence\(sigmas\) \{.*?^\}", src, re.M | re.S).group(0)
     sigmas = {"30": {"iou": 0.6234, "gain": 0.18, "scatter": 0.0312, "pass": True},
@@ -176,7 +178,7 @@ def test_verdict_evidence_shows_each_sigmas_numbers():
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_a_stale_state_file_is_flagged():
     """app.js `isStale`: state.json older than STALE_H hours is a 주의 (a stalled controller)."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     lines = [re.search(rf"^const {n} = .*$", src, re.M).group(0) for n in ("STALE_H", "isStale")]
     probe = "[new Date(Date.now() - 7 * 3600e3).toISOString(), new Date().toISOString(), null, 'x']"
     js = "\n".join(lines) + f"\nconsole.log(JSON.stringify({probe}.map(isStale)))"
@@ -190,7 +192,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
     """app.js `phaseRows`: a phase whose records fall short of the ledger header (or are empty,
     their worktrees removed) shows the ledger's figure and says so; the editor phase is named in
     Korean and a figure under 0.01 keeps 4 decimals."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0)
               for n in ("isNum", "fmtUsd", "fmtSpend", "PHASE_KO")]  # fmt: skip
     fn = re.search(r"^function phaseRows\(.*?^\}", src, re.M | re.S).group(0)
@@ -228,7 +230,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
 def test_a_run_answers_to_its_copies_ids():
     """runs.py lists a batch's worktree copies once (`copies`); app.js `runIds` keeps a shared
     #3d= link to a dropped copy opening the kept row, and the row's tooltip names the copies."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     fn = re.search(r"^const runIds = .*$", src, re.M).group(0)
     probe = "[runIds({id: 'a', copies: ['b', 'c']}), runIds({id: 'x'})]"
     js = f"{fn}\nconsole.log(JSON.stringify({probe}))"
@@ -242,7 +244,7 @@ def test_the_spend_headline_is_the_floor_the_editor_budget_uses():
     """app.js `spendTotal` shows spend.py's `floor` (ledger header + editor lines it does not
     list yet, or the run records when they lead), not its own max of the two; and the spend card
     names the ledger header's unread phase parts (`ledgerNotes`)."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0) for n in ("isNum", "ledgerNotes")]
     fn = re.search(r"^function spendTotal\(.*?^\}", src, re.M | re.S).group(0)
     unrec = [{"out_dir": "editor-0001", "usd": 0.0044}]
@@ -289,13 +291,86 @@ def test_page_has_the_tab_hidden_by_default():
     page = INDEX.read_text()
     assert 'id="tab-editor"' in page and "hidden" in _tag(page, "tab-editor")
     assert ">문제 편집<" in page and ">연구 현황<" in page
-    assert 'aria-selected="true"' in _tag(page, "tab-research")
+    assert 'aria-selected="true"' in _tag(page, "tab-overview")
     editor = _tag(page, "editor")
     assert editor.startswith("<section") and "hidden" in editor and 'data-state="idle"' in editor
     assert 'id="research"' in page
-    js = (WEB / "app.js").read_text()
+    js = page_js()
     assert '"/api/editor/whoami"' in js and 'import("./editor.js")' in js
     assert re.search(r"\.status === 200", js)
+
+
+def _node(code: str) -> object:
+    out = subprocess.run(
+        [shutil.which("node"), "-e", code], capture_output=True, text=True, timeout=60
+    )
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _views() -> list[str]:
+    return re.findall(
+        r"(\w+): \"", re.search(r"^const VIEWS = \{(.*?)\};$", page_js(), re.M).group(1)
+    )
+
+
+def test_every_view_has_its_tab_and_panel():
+    """shell.js VIEWS, the rail and the panels name the same views, in the same order."""
+    page = INDEX.read_text()
+    views = _views()
+    assert re.findall(r'role="tab" id="tab-(\w+)"', page) == views
+    for v in views:
+        panel = "editor" if v == "editor" else f"view-{v}"
+        assert f'aria-controls="{panel}"' in _tag(page, f"tab-{v}"), v
+        assert f'aria-labelledby="tab-{v}"' in _tag(page, panel), v
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_an_address_opens_its_view():
+    """`#/<view>` is a view's address; the editor and a run's 3D view keep their own, and an
+    address the page does not know is 개요."""
+    src = page_js()
+    code = "\n".join(re.search(rf"^{k}.*?^\}}?;?$" if k.startswith("function") else rf"^{k}.*$",
+                               src, re.M | re.S if k.startswith("function") else re.M).group(0)
+                     for k in ("const VIEWS", "function viewOf"))  # fmt: skip
+    hashes = ["", "#/runs", "#/spend", "#editor", "#editor=cantilever", "#3d=a%2Fb&layers=loads",
+              "#live=x", "#/nope", "#/editor", "#/toString"]  # fmt: skip
+    got = _node(f"{code}\nconsole.log(JSON.stringify({json.dumps(hashes)}.map(viewOf)));")
+    assert got == ["overview", "runs", "spend", "editor", "editor", "runs", "runs", "overview",
+                   "overview", "overview"]  # fmt: skip
+
+
+def test_no_script_writes_null_on_the_page():
+    """`replaceChildren(null)` writes the word "null" (the freshness line did, without a
+    state.json): the page's scripts give it no `cond ? node : null` argument; `fill` skips them."""
+    for name in scripts():
+        for m in re.finditer(
+            r"\.replaceChildren\((?!\.\.\.)(.*?)\);$", (WEB / name).read_text(), re.M | re.S
+        ):
+            depth, top = 0, ""
+            for ch in m.group(1):  # the call's own arguments, without what nested calls hold
+                depth += ch in "([{"
+                top += ch if depth == 0 else ""
+                depth -= ch in ")]}"
+            assert ": null" not in top and "&&" not in top, (name, m.group(0)[:120])
+
+
+def test_the_font_is_vendored_with_its_licence(client):
+    """Pretendard (OFL 1.1) comes from dashboard/web/vendor with the checksums it was copied with;
+    the page asks no other host for a font or a stylesheet."""
+    import hashlib
+
+    vendor = WEB / "vendor" / "pretendard"
+    assert "SIL Open Font License, Version 1.1" in (vendor / "LICENSE").read_text()
+    sums = re.findall(r"^([0-9a-f]{64})  (\S+)$", (vendor / "SOURCE.txt").read_text(), re.M)
+    assert {n for _, n in sums} == {"LICENSE", "PretendardVariable.woff2"}
+    for digest, name in sums:
+        assert hashlib.sha256((vendor / name).read_bytes()).hexdigest() == digest, name
+    urls = re.findall(r"""url\(["']?([^"')]+)""", page_css())
+    assert "/vendor/pretendard/PretendardVariable.woff2" in urls
+    for url in urls:
+        assert url.startswith("/vendor/") and client.get(url).status_code == 200, url
+    assert "@import" not in page_css()
 
 
 def test_editor_scripts_are_served(client):
@@ -319,7 +394,6 @@ def test_the_enrolment_page_is_served(client):
 
 
 # ---- contrast (UX-15): white text on the dashboard's fills, accent text on cards ---------------
-CSS = WEB / "app.css"
 
 
 def _rules(css: str) -> dict[str, dict[str, str]]:
@@ -364,7 +438,7 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
     """White text on a filled badge, chip or button, and accent-coloured text on a card, is at
     least 4.5:1 in the light and the dark theme (the review measured 3.03 for .ver.fem, 3.45 for
     the 편집기 badge, 4.13 and 3.43 for the primary buttons)."""
-    rules = _rules(CSS.read_text())
+    rules = _rules(page_css())
     light = rules[":root"]
     dark = {**light, **rules[':root[data-theme="dark"]']}
     filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",

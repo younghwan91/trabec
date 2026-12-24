@@ -1,0 +1,112 @@
+/* editor: loaded after app.css, whose tokens and parts it uses. */
+/* 문제 편집 */
+.editor { margin-top: 10px; }
+.ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ed-head .changes { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.ed-head .changes .mono { color: var(--fg); }
+.ed-btn, .ed-head select, .ed-form select, .ed-form input[type="number"] { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 2px 6px; font: inherit; font-size: 13px; color: inherit; }
+.ed-btn { cursor: pointer; background: transparent; }
+.ed-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ed-body { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 16px; margin-top: 16px; align-items: start; }
+/* the left column: the form (no scroll box of its own: the page scrolls) and under it the run
+   bar, which stays in sight above the sticky note while the form scrolls; the 3D view, right,
+   spans both rows and stays in sight too. The page order is form, view, run bar (a phone's). */
+.ed-form { display: grid; gap: 10px; grid-column: 1; grid-row: 1; }
+.ed-runbar { grid-column: 1; grid-row: 2; position: sticky; bottom: 38px; z-index: 3; display: grid; gap: 6px; padding: 10px 14px;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, .08); }
+.ed-runbar .cost { margin: 0; font-size: 13px; }
+.ed-runbar .stop { margin: 0; font-size: 12px; color: var(--warn-ink); overflow-wrap: anywhere; }
+.ed-view { grid-column: 2; grid-row: 1 / span 2; }
+@media (min-width: 901px) {
+  .editor .ed-view { position: sticky; top: 8px; max-height: calc(100vh - 54px); overflow-y: auto; }
+}
+.ed-form .sec { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 8px 0 0; display: grid; gap: 6px; min-width: 0; }
+.ed-form .sec:first-child { border-top: 0; padding-top: 0; }
+.ed-form legend { font-size: 12px; font-weight: 700; color: var(--muted); padding: 0 4px 0 0; }
+.ed-form .item { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.ed-form .item.unused { opacity: .6; }
+.ed-form .rowhead { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ed-form .rowhead .ed-btn { margin-left: auto; font-size: 11px; padding: 0 6px; }
+.fld { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; }
+.fld .lab { min-width: 5.5em; color: var(--muted); }
+.fld .unit { color: var(--muted); }
+.pair { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pair .lab { min-width: auto; }
+.vec { font-size: 12px; }
+.radios { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.axes { display: inline-flex; gap: 8px; }
+.ax, .radio { display: inline-flex; align-items: center; gap: 3px; }
+.ferr { flex-basis: 100%; color: var(--bad-ink); font-size: 12px; overflow-wrap: anywhere; }
+.ferr[hidden] { display: none; }
+[aria-invalid="true"] { border-color: var(--bad) !important; outline: 1px solid var(--bad); }
+.ed-form .note { margin: 0; font-size: 12px; }
+.ed-run { justify-self: start; border: 1px solid var(--accent-fill); background: var(--accent-fill); color: #fff; border-radius: 8px; padding: 6px 14px; font-weight: 700; cursor: pointer; }
+.ed-run:disabled { background: transparent; color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+.ed-view { padding: 0; overflow: hidden; }
+.ed-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; }
+.ed-view-head .v3d-tools { margin-left: auto; }
+.ed-view-head .v3d-thr { margin-left: 0; }
+.vbadge.pre { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--fg); border: 1px solid var(--accent); }
+.ed-updating { display: none; font-size: 12px; font-weight: 700; color: var(--warn-ink); }
+.editor[data-state="updating"] .ed-updating { display: inline; }
+.ed-stage { height: min(62vh, 640px); transition: opacity .15s; }
+.editor[data-state="updating"] .ed-stage, .editor[data-state="error"] .ed-stage { opacity: .45; }
+.ed-summary { display: grid; gap: 4px; padding: 10px 14px 0; font-size: 13px; }
+.ed-summary .ok { color: var(--good-ink); }
+.ed-summary .bad { color: var(--bad-ink); overflow-wrap: anywhere; }
+.ed-summary pre { white-space: pre-wrap; margin: 6px 0 0; font-size: 11px; max-height: 260px; overflow: auto; }
+.ed-view .foot { padding: 0 14px 12px; }
+/* the 3D view dims for the draft's own updates only, never over a job shown in it */
+.editor[data-view="job"] .ed-stage { opacity: 1; }
+.editor[data-view="job"] .ed-updating { display: none; }
+.editor[data-view="job"] .ed-summary { display: none; }
+/* the draft's, not the job's */
+.ed-stale-note { display: none; font-size: 12px; font-weight: 700; color: var(--warn-ink); }
+.editor[data-stale="true"]:not([data-view="job"]) .ed-stale-note { display: inline; }
+.editor[data-stale="true"]:not([data-view="job"]) .ed-stage, .editor[data-stale="true"] .ed-summary { opacity: .4; }
+.ed-job-title { font-size: 13px; font-weight: 700; }
+.ed-passkey { flex: 1 1 22em; font-size: 12px; overflow-wrap: anywhere; }
+/* the 7-day new-passkey warning: kept (a security notice), in one compact line where it fits */
+.ed-banner { margin: 0 0 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--warn); color: var(--warn-ink);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12px; font-weight: 600; line-height: 1.4; }
+.ed-curve { padding: 8px 14px 0; }
+.ed-curve-head { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.ed-curve svg { display: block; width: 100%; height: 90px; background: var(--track); border-radius: 6px; }
+.ed-jobs { margin-top: 16px; }
+.ed-jobs h2 { margin: 0 0 8px; font-size: 15px; }
+.ed-jobs h2 .muted { font-weight: 400; font-size: 12px; }
+.ed-job-list { display: grid; gap: 4px; }
+.ed-job-list .job { display: grid; grid-template-columns: minmax(150px, max-content) 1fr auto; gap: 4px 12px; align-items: center;
+  padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; font-size: 13px; }
+.ed-job-list .job.shown { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.ed-job-list .job[data-state="running"] .job-status, .ed-job-list .job[data-state="submitting"] .job-status { color: var(--warn-ink); font-weight: 600; }
+.ed-job-list .job-title { border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+.ed-job-list .job-title:disabled { cursor: default; color: var(--muted); }
+.ed-job-list .job-status { min-width: 0; overflow-wrap: anywhere; }
+.ed-job-list .job-actions { display: flex; gap: 6px; }
+.ed-job-list .job-actions .v3d-btn { margin-left: 0; }
+.ed-job-list .job-msg { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+/* how a job ended, at a glance: failed red, other non-result ends amber; a done job by its label */
+.ed-job-list .job[data-state="failed"] .job-status, .ed-job-list .job[data-state="aborted"] .job-status { color: var(--bad-ink); font-weight: 600; }
+.ed-job-list .job[data-state="refused"] .job-status, .ed-job-list .job[data-state="stopped"] .job-status,
+.ed-job-list .job[data-state="budget_refused"] .job-status { color: var(--warn-ink); font-weight: 600; }
+.ed-job-list .job[data-state="done"][data-label="fem"] .job-status, .ed-job-list .job[data-state="done"][data-label="fem_final"] .job-status { color: var(--good-ink); font-weight: 600; }
+.ed-job-list .job[data-state="done"][data-label="unverified"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="unconverged"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="refused"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="check_failed"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="reference_refused"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="mass_refused"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="not_a_result"] .job-status,
+.ed-job-list .job[data-state="done"][data-label="aborted"] .job-status { color: var(--warn-ink); }
+.ed-job-list .job-why { grid-column: 1 / -1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+/* fixed at the bottom of the editor: an editor run is never evidence for a research verdict */
+.ed-note { position: sticky; bottom: 0; z-index: 2; margin: 16px 0 0; padding: 6px 12px; text-align: center; font-size: 12px; font-weight: 700;
+  color: var(--fg); background: var(--card); border-top: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .ed-body { grid-template-columns: 1fr; }
+  /* one column: the form, the preview, then the money and the run button */
+  .ed-form, .ed-view, .ed-runbar { grid-column: auto; grid-row: auto; }
+  .ed-runbar { position: static; box-shadow: none; }
+  .ed-job-list .job { grid-template-columns: 1fr; }
+}
