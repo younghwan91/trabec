@@ -118,37 +118,55 @@
 </dialog>
 <!-- the problem editor's run confirmation (editor.js): read to the end, type the digest's first
      8 hex digits by hand, then the passkey. data-state: idle | loading | ready | signing |
-     sending | error; data-unlocked: the typing box is open (the window was read to its end). -->
-<dialog id="confirm" class="confirm" aria-labelledby="cf-title" data-state="idle" data-unlocked="false">
+     sending | error; data-unlocked: the typing box is open (the window was read to its end);
+     data-step: the reader's next step, for the look only: wait | read | type | key | again. -->
+<dialog id="confirm" class="confirm" aria-labelledby="cf-title" data-state="idle" data-unlocked="false" data-step="wait">
   <div class="cf-head">
-    <b id="cf-title">실행 확인</b>
+    <h2 id="cf-title">실행 확인</h2>
     <span class="muted" id="cf-what"></span>
-    <button type="button" class="ed-btn" id="cf-close">닫기</button>
+    <button type="button" class="btn" id="cf-close">닫기</button>
   </div>
-  <div class="cf-scroll" id="cf-scroll" tabindex="0" aria-label="실행할 조건">
-    <p class="cf-lead">아래 조건 그대로 Modal에서 한 번 실행합니다. 끝까지 읽어야 입력 칸이 열립니다.</p>
-    <h3>실행 설정</h3>
-    <dl class="cf-run num" id="cf-run"></dl>
-    <h3>출발점과 바뀐 곳</h3>
-    <ul class="cf-changes" id="cf-changes"></ul>
-    <h3>조건 미리보기 — 계산 전</h3>
-    <div class="v3d-stage cf-stage" id="cf-stage"></div>
+  <!-- the money and the time limit stay in sight while the conditions below are read -->
+  <dl class="cf-sum num" id="cf-sum"></dl>
+  <div class="cf-scroll" id="cf-scroll" tabindex="0" autofocus role="region" aria-label="실행할 조건">
+    <p class="cf-lead">아래 조건 그대로 Modal에서 한 번 실행합니다.</p>
+    <div class="cf-top">
+      <div>
+        <h3>출발점과 바뀐 곳</h3>
+        <ul class="cf-changes" id="cf-changes"></ul>
+        <h3>계산 설정</h3>
+        <dl class="cf-run num" id="cf-run"></dl>
+      </div>
+      <div class="cf-pre">
+        <h3>조건 미리보기 — 계산 전</h3>
+        <div class="v3d-stage cf-stage" id="cf-stage"></div>
+      </div>
+    </div>
     <h3>엔진 요약</h3>
     <pre class="mono cf-summary" id="cf-summary"></pre>
-    <h3>digest</h3>
+    <h3>조건의 digest</h3>
     <p class="mono cf-digest" id="cf-digest"></p>
-    <p class="cf-end" id="cf-end">여기까지가 실행할 조건입니다.</p>
+    <p class="cf-end" id="cf-end">여기까지가 실행할 조건입니다. 큰 글자 8개를 아래에 옮겨 적으세요.</p>
   </div>
   <div class="cf-foot">
-    <!-- the money and the time limit stay in sight while the conditions above are read -->
-    <p class="cf-sum num" id="cf-sum" aria-live="polite"></p>
-    <label class="cf-type"><span>digest의 <b>sha256:</b> 다음 8자를 직접 적어 주세요</span>
-      <input type="text" id="cf-typed" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="latin" disabled>
-    </label>
-    <p class="cf-msg" id="cf-msg" role="alert" aria-live="assertive"></p>
-    <div class="cf-btns">
-      <button type="button" class="ed-btn" id="cf-again" hidden>확인 요청 다시 받기</button>
-      <button type="button" class="ed-run" id="cf-go" disabled>패스키로 실행</button>
+    <ol class="cf-steps">
+      <li data-s="read">
+        <span class="cf-name">끝까지 읽기</span>
+        <span class="cf-read"><span class="bar thin" id="cf-read-bar" role="progressbar" aria-label="읽은 만큼" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span><span class="num" id="cf-read">0%</span></span>
+      </li>
+      <li data-s="type">
+        <label class="cf-type"><span class="cf-name">sha256: 다음 8자 적기</span>
+          <input type="text" id="cf-typed" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="latin" disabled>
+        </label>
+      </li>
+      <li data-s="key">
+        <span class="cf-name">지문·얼굴·PIN으로 확인</span>
+        <button type="button" class="btn primary" id="cf-go" disabled>패스키로 실행</button>
+      </li>
+    </ol>
+    <div class="cf-say">
+      <p class="cf-msg" id="cf-msg" role="alert" aria-live="assertive"></p>
+      <button type="button" class="btn primary" id="cf-again" hidden>확인 요청 다시 받기</button>
     </div>
   </div>
 </dialog>
