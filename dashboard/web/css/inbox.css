@@ -43,7 +43,7 @@
 .inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-4) 10px var(--pad);
   border: 0; background: transparent; text-align: left; cursor: pointer; }
 .inbox-row:focus-visible { outline-offset: -2px; }
-.inbox-row[aria-current]:not(:hover, :active) { background-color: transparent; }  /* chosen shows only beside what it chose, below */
+.inbox-row[aria-current] { background-color: transparent; }  /* chosen shows only beside what it chose, below */
 .inbox-row .t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: var(--fw-strong); }
 .inbox-row.member .t { font-weight: var(--fw-text); }
 .inbox-row .d { overflow: hidden; color: var(--muted); font-size: var(--fs-2); text-overflow: ellipsis; white-space: nowrap; }
@@ -89,7 +89,7 @@
 }
 /* not on a phone on its side: a second scroll in 390 px of height; the scene opens in the drawer there */
 @media (min-height: 481px) { @container (min-width: 660px) {
-  .inbox-row[aria-current]:not(:hover, :active), .inbox-row[aria-current]:hover { background-color: var(--accent-soft); }
+  .inbox-row[aria-current] { background-color: var(--accent-soft); }
   .inbox-split:not(.no-rows) { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); }
   .inbox-split:not(.no-rows) > div:first-child { border-right: 1px solid var(--line); }
   .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: var(--band); align-self: start; max-height: calc(100dvh - var(--band) - var(--views-foot)); overflow: auto; padding: var(--pad); }
@@ -114,3 +114,4 @@
   .inbox-states .num { display: none; }
   .inbox-cmd { flex-direction: column; }
 }
+@media (hover: none) { .inbox-row[aria-current]:active { background-color: var(--press); } }

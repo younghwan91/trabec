@@ -4,10 +4,6 @@
 #view-overview .glyph { color: var(--muted); }
 #view-overview .btn .glyph { color: inherit; }
 
-/* a white render does not glare on the dark page */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ov-pic { filter: brightness(.86); } }
-:root[data-theme="dark"] .ov-pic { filter: brightness(.86); }
-
 /* a part's title, the way to its view */
 /* its button is as high as a control; the words stand as far from what is around them as every section title */
 .ov-h { margin: calc((24px - var(--control)) / 2) 0 calc(var(--s-3) + (24px - var(--control)) / 2); }
@@ -52,12 +48,11 @@
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); margin-bottom: 6px; }
-/* the whole picture, until overview.js has found the part in it: then the part fills the plate, which is
-   as white as the render's own ground */
+.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); margin-bottom: 6px; }
+/* the whole picture, until overview.js has found the part in it: then the part fills the plate, whose
+   ground is the render's own (.pic, parts.css) */
 .ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
 .ov-pic img.in { opacity: 1; }
-.ov-pic.cut { background: #fff; }
 .ov-pic.cut img { inset: auto; height: auto; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
@@ -78,7 +73,7 @@
 .ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
 .ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
 .ov-figures > section:empty { border: 0; }
-.ov-figures p { margin: var(--s-2) 0 0; }
+.ov-figures p { margin: 0; }
 .ov-fig { margin-bottom: var(--s-2); }
 .ov-phases b, .ov-caps b, .ov-qs b { font-weight: var(--fw-strong); }
 .ov-phases li { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }

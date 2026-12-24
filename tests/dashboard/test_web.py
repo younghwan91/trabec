@@ -560,7 +560,7 @@ def test_what_marks_a_control_is_seen_in_both_themes():
         for ground in ("--bg", "--card", "--sunken", "--layer"):
             assert _ratio(at("--line-control"), at(ground)) >= 3, (dark, ground)
     rules = _rules(page_css())
-    for sel in (".btn", ".seg", ".search", ".toolbar select", ".en-input"):
+    for sel in (".btn", ".seg", ".search", ":root select:not([multiple])", ".en-input"):
         edge = rules[sel].get("border") or rules[sel]["outline"]
         assert "var(--line-control)" in edge, sel
 
@@ -647,14 +647,14 @@ def test_the_browsers_bar_has_the_ground_of_the_page():
     """theme-color cannot read a token: each page names --bg of both themes, and the theme picked by
     hand (index.html's headTheme) leaves one of the two in force."""
     app = (WEB / "app.css").read_text()
-    grounds = re.findall(r"--bg:\s*(#[0-9a-f]{6})", app)
+    grounds = re.search(r"--bg: light-dark\((#\w{6}), (#\w{6})\)", app).groups()
     for page in ("index.html", "enroll.html"):
         src = (WEB / page).read_text()
         said = dict(
             re.findall(r'<meta name="theme-color" content="(#\w{6})"[^>]* data-t="(\w+)">', src)
         )
         light, dark = (next(c for c, t in said.items() if t == x) for x in ("light", "dark"))
-        assert light == grounds[0] and set(grounds[1:]) <= {dark}, (page, said, grounds)
+        assert (light, dark) == grounds, page
         assert 'name="color-scheme" content="light dark"' in src and "headTheme(t)" in src
     assert "headTheme(t);" in (WEB / "shell.js").read_text()
 

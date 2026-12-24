@@ -254,15 +254,17 @@ function ovCut(img) {
   const pc = (v, of) => (v / of * 100).toFixed(2) + "%", { box, clip } = c;
   return { width: pc(w, box.w), left: pc(-box.x, box.w), top: pc(-box.y, box.h), clipPath: `inset(${pc(clip.t, hh)} ${pc(clip.r, w)} ${pc(clip.b, hh)} ${pc(clip.l, w)})` };
 }
-function ovPicture(url, time) {
-  const key = url + "|" + time;
-  return h("img", { src: url, alt: "", onload: e => {
+function ovPicture(url, m) {
+  const key = url + "|" + m.file_mtime;
+  const el = h("img", { src: url, alt: "", onload: e => {
     const img = e.target;
     if (!OV_CUTS.has(key)) OV_CUTS.set(key, ovCut(img));
     const cut = OV_CUTS.get(key);
     if (cut) { Object.assign(img.style, cut); img.parentElement.classList.add("cut"); }
     img.classList.add("in");
   } });
+  if (window.galleryLook) galleryLook(el, m);  // how it looks in the dark (media.js, css/parts.css)
+  return el;
 }
 // A design leads to its 3D view, else to its run, else to the picture in 그림·영상.
 function ovShow(m, run, d3) {
@@ -275,7 +277,7 @@ function ovShow(m, run, d3) {
 function ovTile({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
   return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
-    h("span", { class: "ov-pic" }, url ? ovPicture(url, m.file_mtime) : null),
+    h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
