@@ -10,6 +10,12 @@
 .ferr { flex-basis: 100%; color: var(--bad-ink); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .ferr, #ed-check { white-space: pre-line; }  /* an engine refusal: its Korean line, then the engine's */
 .ferr[hidden] { display: none; }
+/* a field two windows changed: it waits for the reader, nothing is wrong with it */
+.ferr.clash { color: var(--fg); }
+.undo[aria-disabled="true"] { color: var(--muted); cursor: default; }
+/* what came from another window, in one line of the head */
+.ed-moved { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
+.ed-moved[hidden] { display: none; }
 
 /* the head: it lies on the page, one bordered button in it */
 .ed-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-5); }
@@ -66,6 +72,7 @@
 .ed-form .sec > summary .sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.35; text-align: right; }
 .ed-form .sec[open] > summary .sum { visibility: hidden; }
 .ed-form .sec > summary .fix { flex: none; color: var(--bad-ink); font-size: var(--fs-1); font-weight: var(--fw-strong); }
+.ed-form .sec > summary .fix.clash { color: var(--accent); }
 .ed-form .sec > .rows, .ed-form fieldset.sec { display: grid; gap: var(--s-3); padding: var(--s-1) 0 var(--s-4); }
 .ed-form fieldset.sec { padding-top: var(--s-3); }
 .ed-form fieldset.sec > legend { float: left; padding: 0; font-size: var(--fs-3); font-weight: var(--fw-strong); }

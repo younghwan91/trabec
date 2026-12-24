@@ -29,26 +29,72 @@ export function firstWrong(typed, digits) {
   return null;
 }
 
-// What the reader can do about a refusal that names `field`, after the server's own words.
-const REOPEN = "창을 닫고 미리보기가 끝난 뒤 다시 여세요.";
-const ADVICE = {
-  max_usd: "창을 닫고 비용 상한을 낮추거나, 앞선 작업이 끝난 뒤 다시 시도하세요.",
-  max_iter: "창을 닫고 최대 반복을 고치세요.",
-  h_mm: REOPEN, digest: REOPEN, rev: REOPEN, draft: REOPEN, run: REOPEN,
-  typed: "확인 요청을 다시 받아 큰 글자 8개를 새로 적어 주세요.",
-  assertion: "확인 요청을 다시 받으세요.",
+// What follows a refusal: [the next step in words, what the button does]. `again` stands only where asking
+// again can succeed. The server's own sentence comes first (editor.js); these never repeat it.
+export const ACTS = { again: "확인 요청 다시 받기", close: "창 닫기", enroll: "패스키 등록", jobs: "작업 목록 보기", spend: "지출 보기" };
+const REOPEN = ["창을 닫고 미리보기가 끝난 뒤 다시 여세요.", "close"];
+const NEXT = {
+  passkey: ["패스키를 등록한 뒤 다시 실행하세요.", "enroll"],
+  queue: ["작업 목록에서 앞선 작업의 진행을 볼 수 있습니다.", "jobs"],
+  budget: ["지출을 확인하고, 비용 상한을 낮추거나 앞선 작업이 끝난 뒤 다시 실행하세요.", "spend"],
+  login: ["이 기기의 Tailscale이 켜져 있고 허용된 계정으로 로그인되어 있는지 확인한 뒤 확인 요청을 다시 받으세요.", "again"],
+  typed: ["확인 요청을 다시 받아 큰 글자 8개를 새로 적어 주세요.", "again"],
+  assertion: ["확인 요청을 다시 받으세요.", "again"],
+  max_usd: ["창을 닫고 비용 상한을 고치세요.", "close"],
+  max_iter: ["창을 닫고 최대 반복을 고치세요.", "close"],
+  "geometry.source": ["", "close"],
 };
-export const adviceFor = field => Object.hasOwn(ADVICE, field) ? ADVICE[field] : "";
-// Whether that is to close the window: the button under the refusal then does it.
-export const adviceCloses = field => adviceFor(field).startsWith("창을 닫고");
+export function nextStep(res) {
+  const field = res.body && res.body.field, own = Object.hasOwn(NEXT, field) ? NEXT[field] : null;
+  if (res.offline || !(res.status >= 400 && res.status < 500) || res.status === 429) return { text: "", act: "again" };
+  const [text, act] = res.status === 409 && field === "max_usd" ? NEXT.budget  // the budget's refusal, not the form's
+    : own || (res.status === 403 && field == null ? NEXT.login : REOPEN);  // guard.py names no field
+  return { text, act };
+}
+
+// What went wrong at the device (the DOMException of the browser's passkey prompt), in the reader's words:
+// {text, raw, act}. act null: the same button asks the passkey again; else what the one button does.
+const RETRY_KEY = "[패스키로 실행]을 누르면 다시 묻습니다.";
+const DEVICE = {
+  NotAllowedError: [`패스키 확인이 취소되었거나 시간이 지났습니다. ${RETRY_KEY}`, null],
+  AbortError: [`패스키 확인이 중단되었습니다. ${RETRY_KEY}`, null],
+  OperationError: [`다른 패스키 확인이 아직 열려 있습니다. 그 창을 닫은 뒤 ${RETRY_KEY}`, null],
+  SecurityError: ["이 주소에서는 등록된 패스키를 쓸 수 없습니다. 창을 닫고 패스키를 등록한 HTTPS 주소로 다시 여세요.", "close"],
+  NotSupportedError: ["이 브라우저나 주소에서는 패스키를 쓸 수 없습니다. 창을 닫고 tailnet의 HTTPS 주소로 다시 여세요.", "close"],
+};
+export function deviceWords(e) {
+  const name = e && e.name, raw = String((e && e.message) || e || "");
+  const [text, act] = Object.hasOwn(DEVICE, name) ? DEVICE[name] : [`패스키를 쓰지 못했습니다. ${RETRY_KEY}`, null];
+  return { text, act, raw: name === "NotAllowedError" ? "" : raw };  // a cancelled prompt is no fault to look up
+}
+
+// ---- a job whose outcome is unknown ---------------------------------------------------------------
+// Only a 4xx with the server's own reason says that nothing was queued. No answer, a time-out, any 5xx
+// and an answer nobody can read leave it open.
+export const outcomeUnknown = res => !(res.status >= 400 && res.status < 500 && res.body && typeof res.body.error === "string");
+export const LOOK_MS = 4000;  // the list is read at once and again after this long, before it is believed
+// The job of the press in the queue's list. `jobs`: the list as just read, null when it could not be.
+// `asked`: {draft, rev, digest, run, known}: what was sent, and the ids listed before the press (null: not
+// known then). `waited`: ms since the press was found unanswered. {state, job}: "found"; "looking" until the
+// second look; then "none", "unknown" (no list), or "maybe" (a job of these conditions, perhaps an older one).
+export function jobAfterPress(jobs, asked, waited) {
+  const late = waited >= LOOK_MS;
+  if (!jobs) return { state: late ? "unknown" : "looking", job: null };
+  const same = jobs.filter(j => j.draft === asked.draft && j.rev === asked.rev && j.digest === asked.digest && sameSettings(j.run, asked.run));
+  if (asked.known) {
+    const job = same.find(j => !asked.known.includes(j.id));
+    if (job) return { state: "found", job };
+  } else if (same.length) return { state: late ? "maybe" : "looking", job: late ? same[0] : null };
+  return { state: late ? "none" : "looking", job: null };
+}
 
 // ---- these conditions as a job ------------------------------------------------------------------
 // The job that runs, will run or ran exactly revision `rev` of `draft` with these run settings, or
 // null: one still going before one that is done; one that was cancelled or failed counts for nothing.
+const sameSettings = (a, b) => ["h_mm", "max_iter", "max_usd"].every(k => a && b && a[k] === b[k]);
 const SAME = { queued: "대기열에 있습니다", submitting: "준비 중입니다", running: "실행 중입니다", done: "이미 끝까지 실행했습니다" };
 export function sameRun(jobs, draft, rev, run) {
-  const same = jobs.filter(j => Object.hasOwn(SAME, j.state) && j.draft === draft && j.rev === rev
-    && ["h_mm", "max_iter", "max_usd"].every(k => j.run && j.run[k] === run[k]));
+  const same = jobs.filter(j => Object.hasOwn(SAME, j.state) && j.draft === draft && j.rev === rev && sameSettings(j.run, run));
   return same.find(j => j.state !== "done") || same[0] || null;
 }
 // "#14로" but "#13으로": the particle follows the number as it is read (영/십, 삼, 육 end in a consonant).
@@ -74,6 +120,25 @@ export function jobStages(job) {
 const TONE = { running: "solid warn", refused: "bad", failed: "bad", aborted: "bad", stopped: "warn", budget_refused: "warn" };
 export const jobLabel = job => /^[a-z_]+$/.test(job.label || "") && job.label !== "running" ? job.label : "unknown";
 export const jobMark = job => job.state === "done" ? `ver ${jobLabel(job)}` : `st-mark ${TONE[job.state] || ""}`.trim();
+
+// Why a job ended, where its own reason says less than the job knows. {limit}: seconds, for a job its time
+// limit stopped; the runner gives the exit code None to such a case only, and until 2026-12-25 that was all
+// the reason said. {bare: true}: an exit code and no error to read behind it.
+export function whyEnded(job) {
+  const why = String(job.reason || ""), said = /^제한 시간 (\d+)초/.exec(why), codes = /^케이스별 종료 코드 \[([^\]]*)\]$/.exec(why);
+  if (said) return { limit: Number(said[1]) };
+  if (!codes) return {};
+  return /\bNone\b/.test(codes[1]) && !/[1-9]/.test(codes[1]) && finite(job.timeout_s) ? { limit: job.timeout_s } : { bare: true };
+}
+
+// Why the stage of a job is empty: {text, retry}. `retry`: the server may still answer, so it is asked again.
+export function stageWords(err) {
+  const raw = String((err && err.message) || err || ""), m = /HTTP (\d+)/.exec(raw), status = (err && err.status) || (m ? Number(m[1]) : 0);
+  if (status === 404) return { text: "설계 파일이 없습니다. 지워졌거나 옮겨졌을 수 있습니다.", retry: false };
+  if (status) return { text: `설계 파일을 불러오지 못했습니다(HTTP ${status}).`, retry: status >= 500 };
+  if (err && ["TypeError", "TimeoutError", "AbortError"].includes(err.name)) return { text: "서버가 응답하지 않아 설계 파일을 불러오지 못했습니다.", retry: true };
+  return { text: /[.!?]$/.test(raw) ? raw : raw + ".", retry: false };
+}
 
 // Seconds from the request to the last record of an ended job; null when a time is missing.
 export function jobSeconds(job) {

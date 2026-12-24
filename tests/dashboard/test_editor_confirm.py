@@ -378,7 +378,10 @@ def test_run_settings_are_bound(ctx, soft):
 
 def test_challenge_needs_an_enrolled_passkey(ctx):
     r = ctx.challenge()
-    assert r.status_code == 409 and r.json()["error"] == "먼저 패스키를 등록하세요"
+    assert r.status_code == 409 and r.json() == {
+        "error": "등록된 패스키가 없습니다.",
+        "field": "passkey",
+    }
 
 
 def test_bodies_are_checked(ctx, soft):

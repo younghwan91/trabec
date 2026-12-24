@@ -240,7 +240,8 @@ try {
     if (!ed) return { state: null };  // the page is still loading
     return { state: ed.dataset.state, rev: ed.dataset.rev || null, arrow: ed.dataset.arrow || null, head: t("ed-changes"),
       revText: t("ed-rev"), hash: location.hash, template: document.getElementById("f-template")?.value || null,
-      errors: [...document.querySelectorAll(".ferr:not([hidden])")].map(e => e.textContent),
+      // what is said, without the words of the buttons in it ([다시 시도])
+      errors: [...document.querySelectorAll(".ferr:not([hidden])")].map(e => [...e.childNodes].filter(n => n.nodeName !== "BUTTON").map(n => n.textContent).join("").trim()),
       rejections: window.__rejections || 0 };
   })()`);
   const until = async (pred, ms = 40000) => {
@@ -395,7 +396,7 @@ try {
     out.steps.refusedPage = await evaluate(`(() => ({ stale: document.getElementById("editor").dataset.stale || null,
       note: document.getElementById("ed-switching")?.textContent || null, again: !!document.getElementById("ed-start-again"),
       view: (document.querySelector("#ed-stage .v3d-msg") || {}).textContent || "" }))()`);
-    await sleep(3500);  // nothing retries a refusal by itself
+    await sleep(3500);  // a start the server answered with an error is asked for again seldom (30 s)
     out.steps.stillRefused = await snap();
     refusing = false;
     await send("Fetch.disable");
