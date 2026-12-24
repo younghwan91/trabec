@@ -19,7 +19,7 @@
 /* ---- controls ---- */
 .g-controls { margin-bottom: var(--s-5); }
 .g-controls .toolbar { margin-bottom: 0; }
-.g-controls .search { width: 220px; }
+.g-controls .search { flex: 1 1 200px; max-width: 300px; }  /* it gives way before the tools take a second line */
 .g-select { width: 100%; max-width: 200px; }
 .g-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
@@ -40,11 +40,18 @@
 .g-when { margin-left: auto; white-space: nowrap; }
 .g-grid { display: grid; align-items: end; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--s-4); }
 .g-root[data-size="small"] .g-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--s-3); }
-.g-tile { min-width: 0; }
+.g-tile { min-width: 0; border-radius: var(--r-2); cursor: pointer; }
+/* the whole tile opens its picture; [비교] answers for itself */
+@media (hover: hover) { .g-tile:hover:not(:has(.g-cmp:hover)) { box-shadow: 0 0 0 6px var(--hover-row); background: var(--hover-row); } }
 /* the frame takes the picture's own shape; until it is there, that of most renders. A tall one is held back. */
 .g-pic { position: relative; display: grid; place-items: center; width: 100%; min-height: 80px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-2); cursor: zoom-in; container-type: inline-size; }
-.g-pic :is(img, video) { display: block; width: 100%; height: auto; max-height: 75cqw; aspect-ratio: auto 50 / 27; object-fit: contain; }
-.g-cover img, .g-cover video, .lb-th img, .lb-th video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.g-pic > :is(img, video) { display: block; width: 100%; height: auto; max-height: 75cqw; aspect-ratio: auto 50 / 27; object-fit: contain; }
+:is(.g-pic, .g-cover, .lb-th) > .part-pic { width: 100%; border: 0; border-radius: 0; }  /* the frame around it is theirs */
+/* the halves of 참조와 비교, in words while the cut hides the figure's own titles */
+.g-halves { position: absolute; inset: var(--s-2) 0 auto; display: grid; grid-template-columns: 1fr 1fr; padding-left: var(--s-2); font-size: var(--fs-1); line-height: 18px; text-align: left; }
+.g-halves > span { justify-self: start; padding: 0 var(--s-1); border-radius: var(--r-1); background: var(--card); color: var(--fg); }
+.g-pic:not(:has(> .part-pic.cut > .part-two)) .g-halves, .g-pic:has(.part-pic > [data-lost]) .g-halves { display: none; }
+:is(.g-cover, .lb-th) > :is(img, video) { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 :is(.g-cover, .lb-th) > [data-look="own"] { object-fit: cover; }  /* a plot has its paper around it; any other fills the frame */
 /* the words on a plate whose picture did not come (media.js galleryPlate); a small plate has room for one line */
 .g-none { display: grid; justify-items: center; gap: 2px; padding: var(--s-2); font-size: var(--fs-2); line-height: 1.4; text-align: center; color: var(--muted); }
@@ -58,10 +65,11 @@
 .g-pic:has(> [data-lost]) { aspect-ratio: 50 / 27; }  /* the room most renders take: the list keeps its height */
 .g-play { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-2); background: var(--card); color: var(--fg); }
 .g-play .glyph { fill: currentColor; }
-.g-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s-2); padding: var(--s-2) 0 0; font-size: var(--fs-2); }
-.g-cap b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-strong); }
-.g-meta { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--fs-1); color: var(--muted); }
-.g-cmp { grid-column: 2; grid-row: 1 / 3; }
+.g-cap { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding-top: var(--s-1); font-size: var(--fs-2); }
+.g-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); min-width: 0; font-size: var(--fs-1); color: var(--muted); }
+.g-meta b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--fg); }
+.g-cmp { flex: none; margin-right: calc(-1 * var(--s-3)); }
+@media (hover: hover) { .g-tile:not(:hover, :focus-within) .g-cmp[aria-pressed="false"] { color: var(--muted); } }  /* quiet until the pointer or the focus comes */
 .g-end { height: 1px; }
 .g-wait { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
 .g-wait .skel { height: auto; aspect-ratio: 50 / 27; }
@@ -166,7 +174,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 @media (max-width: 560px) {
   .ptabs { flex-wrap: nowrap; margin-inline: calc(-1 * var(--s-3)); padding: 3px var(--s-3); overflow-x: auto; }
   .ptab { flex: none; }
-  .g-controls .search { flex: 1 1 calc(100% - 140px); width: 0; }
+  .g-controls .search { flex: 1 1 calc(100% - 140px); width: 0; max-width: none; }
   .g-controls .push { order: 1; margin-left: 0; }
   .g-controls .search ~ :not(.push) { order: 2; max-width: 100%; }
   .g-controls :has(> .g-select) { flex: 1 1 40%; }
@@ -174,8 +182,8 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
   .g-head { flex-wrap: wrap; gap: 0 var(--s-2); }
   .g-head h3 { max-width: 100%; }
   .g-root[data-size="small"] .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .g-root[data-size="small"] .g-cap { grid-template-columns: minmax(0, 1fr); }
-  .g-root[data-size="small"] .g-cmp { grid-column: 1; grid-row: 3; justify-self: start; }
+  .g-root[data-size="small"] .g-cap { flex-wrap: wrap; }
+  .g-root[data-size="small"] .g-cmp { margin-left: calc(-1 * var(--s-3)); }
   .g-rest { display: none; }
   .lb-who { flex-wrap: wrap; gap: 0 var(--s-2); padding: var(--s-1) var(--s-3); }
   .lb-ctl { gap: 0; justify-content: space-between; }
