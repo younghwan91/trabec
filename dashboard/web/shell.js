@@ -42,6 +42,7 @@ function renderFresh() {
   if (rec.dataset.at !== String(at)) { rec.dataset.at = String(at); fill(rec, "진행 기록 ", when(at)); }
   renderBand(s);
   renderTitle(s);
+  if (VIEW === "editor" && !WHO) openEditor();
   againTell();
 }
 function shellText(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -172,11 +173,67 @@ function viewOf(hash) {
 }
 const viewBase = name => name === "editor" ? "#editor" : name === "overview" ? "" : "#/" + name;
 const viewUrl = (name = VIEW) => location.pathname + location.search + viewBase(name);  // without a layer's own
-// The editor view appears only when GET /api/editor/whoami answers 200 (the editor is on); its
-// script (editor.js, which brings the 3D viewer) is loaded the first time the view opens.
+// The editor is on when GET /api/editor/whoami answers 200 and off when it answers 404; anything else is no
+// answer, and is asked again with every refresh. WHO is its answer; its script (editor.js, which brings the 3D
+// viewer) is loaded the first time the view opens. A browser that has seen the editor keeps its name in the rail
+// until the server says that it is off, so one lost request does not take it away.
+const ED = { state: "ask", status: 0, at: 0, busy: null, hand: false, failed: null };  // state: "ask" | "on" | "off" | "lost"; hand: the reader asked
 let EDITOR = null, WHO = null;
+// The state after an answer: its HTTP status, or 0 for none.
+const editorState = status => status === 200 ? "on" : status === 404 ? "off" : "lost";
+function askEditor() {
+  if (WHO) { if (ED.failed && VIEW === "editor") openEditor(); return null; }
+  if (ED.busy) return ED.busy;
+  ED.busy = (async () => {
+    const res = await askServer("/api/editor/whoami"), status = res.offline ? 0 : res.status;
+    ED.busy = null;
+    ED.hand = false;
+    ED.status = status;
+    ED.at = Date.now();
+    ED.state = editorState(status);
+    if (ED.state === "on") WHO = res.body || {};  // unread: the tab still opens; POSTs will say why they fail
+    if (ED.state !== "lost") setPref("editor.on", ED.state === "on");
+    showEditorTab();
+    if (HIST.page.view !== "editor") return;
+    if (ED.state !== "off") { openEditor(); return; }
+    Object.assign(HIST.page, { view: "overview", base: "" });  // no step of the history leads to what is not there
+    histSync();
+    showTab("overview");
+    toast("이 서버에서는 문제 편집이 꺼져 있습니다.");
+  })();
+  if (VIEW === "editor") openEditor();
+  return ED.busy;
+}
+const showEditorTab = () => { $("tab-editor").hidden = !WHO && (ED.state === "off" || !(pref("editor.on", false) || VIEW === "editor")); };
+const editorLost = (text, again, busy, why) => h("div", { class: "empty lost" }, h("b", null, "편집기를 불러오지 못했습니다"), h("p", null, text),
+  btn(busy ? "다시 묻는 중입니다" : "다시 시도", again, { "data-f": "again", "aria-busy": busy ? "true" : null }), why ? h("p", { class: "why" }, `받은 오류: ${why}`) : null);
+// The editor's own view: the editor, or one sentence on why it is not there yet.
+function openEditor() {
+  const el = $("editor");
+  if (!WHO) {
+    const say = serverLost() ? "server" : ED.state === "lost" ? `lost ${ED.at} ${ED.hand}` : "ask";
+    if (el.dataset.say === say) return;
+    el.dataset.say = say;
+    const why = ED.status ? `오류로 답했습니다(HTTP\u00a0${ED.status})` : "답하지 않았습니다";
+    keepFocus(el, () => fill(el, say === "ask" ? emptySmall("편집기를 불러오는 중입니다.")
+      : say === "server" ? emptySmall("서버가 다시 답하면 편집기가 여기에 열립니다.")  // the band says what is wrong
+        : editorLost(`${shellTime(ED.at)}에 물었지만 서버가 ${why}. ${RETRY_KO}`, () => { ED.hand = true; askEditor(); }, ED.hand)), near => near || $("view-title"));
+    return;
+  }
+  if (EDITOR) return;
+  delete el.dataset.say;
+  if (el.contains(document.activeElement)) $("view-title").focus({ preventScroll: true });  // [다시 시도] goes with its message
+  // a module that failed is asked for under a new address: a browser may keep the failure of the old one
+  EDITOR = (ED.failed ? import(`./editor.js?again=${ED.failed}`) : import("./editor.js")).then(m => { ED.failed = null; return m.mount(el, WHO); }).catch(err => {
+    console.error("editor", err);
+    EDITOR = null;
+    ED.failed = Date.now();
+    el.dataset.state = "error";
+    keepFocus(el, () => fill(el, editorLost(RETRY_KO, openEditor, false, (err && err.message) || String(err))), near => near || $("view-title"));
+  });
+}
 function showTab(name) {
-  if (name === "editor" && !WHO) name = "overview";
+  if (name === "editor" && !WHO && ED.state === "off") name = "overview";
   const at = document.activeElement, left = at && at.closest(".view, #editor");
   VIEW = name;
   for (const v of Object.keys(VIEWS)) {
@@ -194,14 +251,8 @@ function showTab(name) {
   renderTitle(shellNow());
   if (left && left.hidden) $("view-title").focus({ preventScroll: true });  // the pressed control went with its view
   document.body.dataset.tab = name;
-  if (name === "editor" && !EDITOR) {
-    EDITOR = import("./editor.js").then(m => m.mount($("editor"), WHO)).catch(err => {
-      console.error("editor", err);
-      EDITOR = null;
-      $("editor").dataset.state = "error";
-      fill($("editor"), h("p", { class: "card err" }, `편집기를 불러오지 못했습니다(${(err && err.message) || err}). 페이지를 새로 고쳐 주세요.`));
-    });
-  }
+  if (!WHO) showEditorTab();
+  if (name === "editor") openEditor();
 }
 function goTo(name) {  // a reader's move to a view: a step of the browser's history
   histTurn(name);  // ui.js
@@ -247,7 +298,7 @@ function tabKeys(e) {
   if (now.focus) now.focus();
 }
 document.addEventListener("keydown", tabKeys);
-async function setupTabs() {
+function setupTabs() {
   for (const el of document.querySelectorAll("[data-glyph]")) fill(el, glyph(el.dataset.glyph));
   for (const v of Object.keys(VIEWS)) {
     $("tab-" + v).addEventListener("click", () => goTo(v));
@@ -263,15 +314,11 @@ async function setupTabs() {
   $("more").addEventListener("click", e => { if (e.target === $("more")) layerShut($("more")); });
   // its "#view-title" is no address of a view: following it would open 개요
   document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); skipToView(); });
+  showEditorTab();
   histStart();
-  let r;
-  try { r = await fetch("/api/editor/whoami", { cache: "no-store" }); } catch (e) { return; }
-  if (r.status === 200) {
-    WHO = {};
-    try { WHO = await r.json() || {}; } catch (e) { /* the tab still opens; POSTs will say why they fail */ }
-    $("tab-editor").hidden = false;
-    if (HIST.page.view === "editor") showTab("editor");
-  }
+  askEditor();
+  onServerBack(askEditor);
+  setInterval(() => { if (ED.state !== "off") askEditor(); }, REFRESH_MS);
 }
 // The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
 // The questions are the number; the scenes to confirm, dozens at any time, stand quietly beside it and
@@ -279,12 +326,21 @@ async function setupTabs() {
 const SHELL_N = { bad: 0, wait: 0 };
 function renderCounts() {
   SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length;
-  const scenes = pendingScenes().length;
+  const scenes = pendingScenes().length, sure = serverLost() ? { asks: "ok", scenes: "ok" } : waitsKnown();  // a lost server is said once, not here
   try { SHELL_N.bad = problems().filter(p => p.level === "bad").length; } catch (e) { SHELL_N.bad = 0; }
-  // seen as a number whose tooltip says what it counts; heard once, in words, at the end of the tab's name
-  const put = (id, n, what) => { const el = $(id); el.hidden = !n; el.title = `${what} ${n}건`; shellText(el, String(n)); return n ? el.title : null; };
+  // seen as a number whose tooltip says what it counts ("39+": at least, "?": unknown, quiet in both cases);
+  // heard once, in words, at the end of the tab's name
+  const put = (id, n, what, how = "ok") => {
+    const el = $(id), words = countWords(n, how), none = !n && (how === "ok" || how === "yet" || how === "wait"), unknown = words === "알 수 없음";
+    el.hidden = none;
+    el.title = `${what} ${words}`;
+    if (id === "n-inbox") el.className = unknown ? "q num" : "n ask num";
+    shellText(el, unknown ? "?" : n + (how === "least" ? "+" : ""));
+    return none ? null : el.title;
+  };
   shellText($("say-overview"), put("n-overview", SHELL_N.bad, "고장") || "");
-  shellText($("say-inbox"), [put("n-inbox", SHELL_N.wait, "질문"), put("n-scenes", scenes, "확인할 장면")].filter(Boolean).join(", "));
+  shellText($("say-inbox"), [put("n-inbox", SHELL_N.wait, "질문", sure.asks), put("n-scenes", scenes, "확인할 장면", sure.scenes)].filter(Boolean).join(", "));
+  if ($("n-inbox").textContent === "?" && $("n-scenes").textContent === "?") { $("n-inbox").hidden = true; $("n-scenes").title = $("say-inbox").textContent; }  // one "?" for both
   palNews();
   renderTitle(shellNow());
 }

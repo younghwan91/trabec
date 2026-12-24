@@ -77,26 +77,13 @@ def test_unreadable_documents_are_rejected_whole(mutate, needle):
             "lanes[0].updated_at",
         ),
         (lambda d: d["lanes"][0].update(updated_at="2026-12-21"), "lanes", "lanes[0].updated_at"),
-        (
-            lambda d: d["decisions_pending"].append({"id": "a"}),
-            "decisions_pending",
-            "decisions_pending[0].title",
-        ),
-        (
-            lambda d: d["decisions_pending"].append(
-                {"id": "a", "title": "t", "link": "javascript:alert(1)"}
-            ),
-            "decisions_pending",
-            "decisions_pending[0].link",
-        ),
     ],
 )
 def test_a_bad_item_is_dropped_and_the_rest_kept(mutate, section, needle):
     good = len(validate(load_example())[0][section])
     data, errors, warnings = _broken(mutate)
     assert errors == [] and data is not None
-    added = section == "decisions_pending"  # those cases append a bad item to an empty list
-    assert len(data[section]) == good - (0 if added else 1)
+    assert len(data[section]) == good - 1
     assert any(needle in w and "dropped" in w for w in warnings), warnings
     assert data["overall"]["percent"] == 35 and data["phases"]  # the rest is still there
 
@@ -151,6 +138,34 @@ def test_decision_keeps_its_link_and_absent_link_is_null():
     assert [d["link"] for d in data["decisions_pending"]] == ["https://github.com/o/r/pull/1", None]
 
 
+def test_a_waiting_question_is_kept_with_what_it_has():
+    """A question that is badly written still waits for the owner: a bad field is null and named,
+    an unsafe link never leaves the server, and only what is no object at all is dropped."""
+
+    def add(d):
+        d["decisions_pending"] += [
+            {"id": "a", "title": "", "detail": "why", "options": ["x"]},
+            {"id": "b", "title": "t", "link": "javascript:alert(1)", "since": "yesterday"},
+            {"title": "no id", "options": "x"},
+            {"id": "b", "title": "same id"},
+            "just words",
+        ]
+
+    data, errors, warnings = _broken(add)
+    assert errors == []
+    got = data["decisions_pending"]
+    assert [(d["id"], d["title"]) for d in got] == [
+        ("a", None),
+        ("b", "t"),
+        ("#3", "no id"),
+        ("b #4", "same id"),
+    ]
+    assert (got[0]["detail"], got[0]["options"]) == ("why", ["x"])
+    assert (got[1]["link"], got[1]["since"], got[2]["options"]) == (None, None, [])
+    assert ["dropped" in w for w in warnings] == [False] * 4 + [True]
+    assert "decisions_pending[0].title" in warnings[0] and "decisions_pending[4]" in warnings[-1]
+
+
 def test_all_statuses_accepted():
     for status in LANE_STATUSES:
         data, errors, _ = _broken(lambda d, s=status: d["lanes"][0].update(status=s))
@@ -160,15 +175,18 @@ def test_all_statuses_accepted():
 def test_collect_reports_missing_bad_and_good_files(tmp_path, guard):
     missing = collect_state(tmp_path / "state.json", guard)
     assert missing["ok"] is False and missing["data"] is None
-    assert "not found" in missing["errors"][0]
+    assert "not found" in missing["errors"][0] and missing["missing"] is True
 
     bad = tmp_path / "bad.json"
     bad.write_text("{not json")
     out = collect_state(bad, guard)
-    assert out["ok"] is False and "unreadable" in out["errors"][0]
+    assert out["ok"] is False and "unreadable" in out["errors"][0] and out["missing"] is False
 
     good = tmp_path / "good.json"
     good.write_text(json.dumps(load_example()))
     out = collect_state(good, guard)
     assert out["ok"] is True and out["errors"] == [] and out["file_mtime"]
     assert out["data"]["lanes"][0]["id"] == "T8"
+    good.unlink()  # it was there: a loss, not a first day
+    out = collect_state(good, guard)
+    assert (out["ok"], out["missing"], out["data"]) == (False, False, None)

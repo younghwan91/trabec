@@ -24,7 +24,7 @@
 .tabs .n.bad { background: var(--bad-fill); color: var(--bad-on); }
 .tabs .n.ask { background: var(--accent-fill); color: var(--accent-on); }
 .tabs .q { margin: 0 calc(-1 * var(--s-1)) 0 auto; color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-text); }
-.tabs .q:not([hidden]) + .n { margin-left: 0; }
+.tabs .q:not([hidden]) + :is(.n, .q) { margin-left: 0; }
 .more-tab { display: none; }
 .rail-foot { margin-top: auto; color: var(--muted); font-size: var(--fs-2); }
 .rail-foot kbd { margin-left: auto; }
@@ -152,6 +152,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
   .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: var(--fw-strong); line-height: 20px; pointer-events: none; opacity: 0; }
   .tabs .q { position: absolute; bottom: 2px; left: calc(50% + 10px); margin: 0; line-height: 16px; }
+  .tabs #n-inbox.q { top: 3px; bottom: auto; }
   .tabs button:focus-visible .lab, .rail-foot:focus-visible .lab { opacity: 1; }
   @media (hover: hover) { .tabs button:hover .lab, .rail-foot:hover .lab { opacity: 1; } }
   .tabs .n, .tabs .go { position: absolute; top: 3px; left: calc(50% + 6px); box-shadow: 0 0 0 2px var(--card); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }

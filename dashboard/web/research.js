@@ -248,9 +248,9 @@ function renderLanes() {
   const noPrs = !!(FAILED.prs || (D.prs && D.prs.error)), left = lanes.filter(l => l.status !== "done").length;
   p.count(lanes.length ? `${left}개 남음${D.prs || FAILED.prs ? "" : " · PR 상태를 불러오는 중"}` : "");
   $("lanes").querySelector(".seg").hidden = !lanes.length;
-  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, quietKey("state")], () => [
+  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, quietKey("state"), stateMissing()], () => [
     quiet("state"),
-    !st ? (!D.state ? null : quietNote("진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.", { lost: true })) : [
+    !st ? (!D.state ? null : stateMissing() ? emptyState("아직 진행 기록이 없습니다", "작업을 맡은 에이전트가 적으면 갈래마다 상태와 다음 할 일을 보여 줍니다.") : quietNote("진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.", { lost: true })) : [
       dropped ? quietNote(`형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 주의 목록에 있습니다.`, { lost: true }) : null,
       noPrs && lanes.length ? quietNote("PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.", { id: "rs-noprs" }) : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
