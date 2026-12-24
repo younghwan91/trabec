@@ -163,7 +163,7 @@ function researchQuestion(v) {
     h("div", { class: "rs-ask" }, h("h3", { id: "rs-" + v.question }, q[0]),
       h("p", null, h("span", { class: "rs-lab" }, "통과 기준"), " ", q[1])),
     h("div", { class: "rs-proof" },
-      groups.length ? [VWHY[v.status] ? h("p", { class: "rs-why" }, VWHY[v.status]) : null, errors.map(e => h("p", { class: "err" }, String(e)))] : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), " ", q[2]),
+      groups.length ? [VWHY[v.status] ? h("p", { class: "rs-why" }, VWHY[v.status]) : null, errors.map(e => h("p", { class: "err" }, String(e)))] : v.unreadable ? h("p", { class: "rs-why" }, "판정 기록이 있지만 읽지 못해 답을 알 수 없습니다.") : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), " ", q[2]),
       sup.map(x => h("p", { class: "rs-sup", title: [x.label, researchFile(x)].filter(Boolean).join("\n") || null },
         h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x), " ", h("span", { class: "muted" }, researchAt(x)))),
       measured ? h("p", { class: "rs-note" }, "아래 수치는 이득 ± 산포(%)입니다. ", h("span", { class: "rs-key" }, "산포의 2배")) : null),

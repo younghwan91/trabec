@@ -223,6 +223,7 @@ of them only), says how many come from `unlisted`, and adds them to the headline
       "records": [0]                 // all its records but the supplementary ones, newest first
     }],
     "supplementary_results": 0,      // files that never answer
+    "unreadable": 0,                 // its files that are there and could not be read; alone they make it "unknown", never "none"
     "results": [{"status": "…", "pass": true, "complete": true, "example": "drone_frame", "h_mm": 6.0,
                  "supplementary": false, "badge": null,   // true: "보조 결과(연결 보정)"; repaired 0/1 cut
                  "repaired_designs": null, "label": null, // the file's own count and status text, if any
