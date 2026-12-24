@@ -619,7 +619,7 @@ function renderRuns() {
   if (!D.runs || !Array.isArray(D.runs.runs)) {
     RUNS_UI.parts = null;
     renderRunsBest([]);
-    section("runs", "최근 실행", null, quiet("runs") || quietNote("실행 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true }));
+    section("runs", "최근 실행", null, quiet("runs"));
     return;
   }
   const all = D.runs.runs, { research: rs, editor } = runGroups(all), gone = RUNS_UI.picked.filter(p => !all.some(r => r.id === p.id));
@@ -636,8 +636,11 @@ function renderRuns() {
     RUNS_UI.drawn = null;
     p.title = section("runs", "최근 실행", dayCounts(rs), p.root).childNodes[0];
   } else fill(p.title, ...secTitle("최근 실행", dayCounts(rs)).childNodes);
-  const note = JSON.stringify([FAILED.runs, GOT_AT.runs && FAILED.runs ? GOT_AT.runs : null, RUNS_UI.lost, RUNS_UI.gone]);
-  if (p.noted !== note) { p.noted = note; fill(p.quiet, quiet("runs"), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null, RUNS_UI.gone ? quietNote(RUNS_UI.gone) : null); }
+  const lost = new Set((D.runs.left_out || []).map(e => `${e.file}: ${e.why}`)), note = JSON.stringify([RUNS_UI.lost, RUNS_UI.gone, [...lost]]);
+  if (p.noted !== note) {
+    p.noted = note;
+    keepFocus(p.quiet, () => fill(p.quiet, leftOut("runs", { only: line => lost.has(line), says: "해 이 목록에서 뺐습니다." }), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null, RUNS_UI.gone ? quietNote(RUNS_UI.gone) : null), near => near || runsHome());
+  }
   runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
   const now = JSON.stringify([D.runs.runs, D.runs.left_out || null, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);

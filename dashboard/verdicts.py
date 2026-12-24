@@ -38,7 +38,7 @@ from pathlib import PurePath
 
 from .config import DEFAULT_EXCLUDE_DIRS, DEFAULT_VERDICT_FILES
 from .ended import case_closed, silent
-from .files import Guard, Refused, Root
+from .files import Guard, Refused, Root, inside
 from .state import mtime_iso
 from .walk import EDITOR_DIR, STAMP, build_files, is_editor_path
 
@@ -198,6 +198,11 @@ def collect_verdicts(
             if not m or is_editor_path(rel):  # editor runs are not research evidence
                 continue
             q = f"Q{m.group(1)}"
+            try:  # a link out of the root is no record of this question
+                inside(path, root.path)
+            except Refused as err:
+                errors.append(f"{root.id}/{rel}: {err}")
+                continue
             try:
                 doc = guard.read_json(path, within=root.path)
                 if not isinstance(doc, dict):

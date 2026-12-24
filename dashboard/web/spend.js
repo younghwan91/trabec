@@ -184,14 +184,14 @@ const spendWhen = d => !d ? "날짜 없음" : (d.day ? SPEND_DAY : KST).format(n
 function renderSpend() {
   // the 30 s refresh redraws nothing unless the answer changed: the focus and the readout stay
   const { generated_at: _, ...body } = D.spend || {}, runs = (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || [];
-  const key = JSON.stringify([body, FAILED.spend || null, runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
+  const key = JSON.stringify([body, quietKey("spend"), quietKey("runs"), runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
   if (key === SPEND.key) return;
   const ok = !!(D.spend && D.spend.total), s = D.spend;
   SPEND.rows = ok ? spendRows(s, runs) : [];
   $("spend-detail").hidden = !ok || (spendTotal(s).used == null && !SPEND.rows.length);  // nothing spent: said once
-  if (!ok) fill($("spend"), D.spend ? quietNote("지출 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true }) : quiet("spend") || skeletonLines(3));
+  if (!ok) fill($("spend"), quiet("spend"));
   else {
-    fill($("spend"), quiet("spend"), spendNotes(s), spendHead(s), spendPhases(s));
+    fill($("spend"), spendNotes(s), spendHead(s), spendPhases(s));
     const reading = SPEND.at != null && SPEND.line ? SPEND.line.points[SPEND.at].e.out_dir : null;
     spendControls(s);
     drawSpendDetail();
@@ -202,13 +202,12 @@ function renderSpend() {
 }
 // What makes the numbers below incomplete, said before them.
 function spendNotes(s) {
-  const note = (text, tip) => quietNote(text, { lost: true, title: tip || null }), errs = s.errors || [], lost = s.unlisted_errors || [];
+  const note = (text, tip) => quietNote(text, { lost: true, title: tip || null });
   return [
     s.ledger && s.ledger.error && !spendNoLedger(s) ? note(spendLedgerWhy(s) + (spendTotal(s).from ? " 아래 목록에 있는 실행만 셌습니다." : ""), s.ledger.error) : null,
     s.floor && s.floor.error ? note("편집기 지출이 원장에 이미 있는지 확인하지 못했습니다.", s.floor.error) : null,
     ledgerNotes(s).map(n => note(n)),
-    errs.length ? note(`지출 기록 ${errs.length}건을 읽지 못해 합계에서 뺐습니다.`, errs.join("\n")) : null,
-    lost.length ? note(`실행 ${lost.length}건은 요약을 읽지 못해 비용을 알 수 없습니다. 아래 목록에 없습니다.`, lost.join("\n")) : null];
+    leftOut("spend", { says: spendTotal(s).from === "원장" ? "해 아래 목록에서 뺐습니다." : "해 합계와 목록에서 뺐습니다." })];
 }
 function spendHead(s) {
   const t = spendTotal(s), left = isNum(t.used) && isNum(t.cap) ? t.cap - t.used : null;
@@ -343,7 +342,7 @@ function drawSpendRows() {
     if (b) b.disabled = all.length < 2;
     if (b) fill(b, th.dataset.by === "usd" && guess ? "추정 비용, USD" : SPEND_COLS[th.dataset.by], on ? glyph(SPEND.sort.dir < 0 ? "down" : "up", true) : null);
   }
-  fill(sum, `${list.length}건 `, h("b", null, spendSum(total(list))), " USD", est(guess || mixed));
+  fill(sum, `${list.length}건 `, h("b", null, spendSum(total(list))), " USD", est(guess || mixed), D.runs ? null : FAILED.runs ? " · 실행 기록을 불러오지 못해 폴더 이름만 보여 줍니다" : " · 실행 이름을 불러오는 중");
   const part = spendPart(), bare = D.spend.unpriced || [];
   fill(gaps, SPEND.q || !list.length ? null : spendGaps(list, part.used, part.phase).map(t => h("p", null, t)),
     bare.length && !SPEND.q && !SPEND.phase ? h("p", { title: bare.join("\n") }, `비용이 적히지 않은 실행 ${bare.length}건은 이 목록에 없습니다.`) : null);

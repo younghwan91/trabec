@@ -133,49 +133,148 @@ def test_a_runs_name_is_its_problem_h_and_folder():
     assert re.search(r"\.run-id b\.h \{ flex: none;", css)
 
 
-def test_lost_data_says_what_since_when_and_what_next():
-    """Without data: a message of its own with the fault's start and the raw error. With older data:
-    one line that dates it. Without a fault: nothing."""
-    names = ("SOURCE_KO", "RETRY_KO", "clockOf", "quietNote", "quiet", "lostData")
+LOADING = ("ENDPOINTS", "NO_ANSWER", "SOURCE_KO", "RETRY_KO", "clockOf", "serverLost", "waiting",
+           "WAIT_LONG_MS", "waitText", "waitLine", "quiet", "quietKey", "lostData")  # fmt: skip
+NO_BOX = "const ASKED_AT = {}, againBox = (label, k) => h('div', {}, `[${label}] ${k}`);\n"
+
+
+def test_a_part_without_its_data_says_what_it_waits_for_or_what_failed():
+    """Not here yet: a line that names the source, and after 4 s that it takes long. Lost: a message
+    of its own with the fault's start, the raw error and the way to try again. With the whole server
+    lost not a word of it: the band says it. Older data: nothing; the band dates it."""
+    got = _js(
+        LOADING,
+        NO_BOX
+        + """const at = Date.parse("2026-12-22T01:55:00Z"), out = [], keys = [];
+        const see = () => { const q = quiet("runs"); keys.push(quietKey("runs")); out.push(q && [q.className, q.kids.map(k => k.text ?? k)]); };
+        see(); ASKED_AT.runs = Date.now() - 5000; see();
+        FAILED.runs = "HTTP 500"; FAILED_AT.runs = at; see();
+        for (const k of ENDPOINTS) FAILED[k] = NO_ANSWER; see();
+        D.runs = {}; see();
+        console.log(JSON.stringify([out, new Set(keys).size]));""",  # noqa: E501
+    )
+    assert got == [
+        [
+            ["empty small", ["실행 기록을 불러오는 중입니다."]],
+            ["empty small", ["실행 기록을 기다리는 중입니다. 평소보다 오래 걸립니다."]],
+            [
+                "empty lost",
+                [
+                    "실행 기록을 불러오지 못했습니다",
+                    "12월 22일 10:55부터 받지 못했습니다. 30초마다 다시 시도합니다.",
+                    "받은 오류: HTTP 500",
+                    "[다시 시도] runs",
+                ],
+            ],
+            ["empty small", ["서버와 연결되면 실행 기록을 보여 줍니다."]],
+            None,
+        ],
+        4,
+    ]
+
+
+def test_each_source_is_drawn_when_it_answers_and_an_older_answer_never_wins():
+    """The run list is here while the PR list is still awaited; an answer of an earlier round that
+    comes late changes nothing; a body this page does not know is a loss, the older data stays."""
+    got = _js(
+        ("ENDPOINTS", "NO_ANSWER", "SHAPE", "waiting", "loadTake"),
+        """const ASKED_AT = {}, LOADED = {}, drawn = [], drawSoon = k => drawn.push(k); let lastOk = null;
+        const good = n => ({ ok: true, body: { runs: [n] } }), out = [];
+        for (const k of ENDPOINTS) ASKED_AT[k] = 1;
+        loadTake("runs", 2, good("new")); loadTake("runs", 1, good("old")); loadTake("runs", 1, { offline: true });
+        out.push(D.runs.runs, FAILED.runs || null, waiting("runs"), waiting("prs"), [...drawn]);
+        loadTake("runs", 3, { ok: true, body: { items: [] } }); out.push(D.runs.runs, FAILED.runs);
+        loadTake("runs", 4, { why: "http", status: 503 }); out.push(FAILED.runs);
+        loadTake("runs", 5, good("back")); out.push(D.runs.runs, FAILED.runs || null, FAILED_AT.runs || null);
+        console.log(JSON.stringify(out))""",  # noqa: E501
+    )
+    assert got == [["new"], None, None, 1, ["runs"], ["new"], "알 수 없는 형식", "HTTP 503",
+                   ["back"], None, None]  # fmt: skip
+
+
+def test_a_list_says_what_it_left_out():
+    """How many, which file and why in the reader's words; the parser's own text is the tooltip."""
+    names = ("LEFT", "LEFT_WHY", "leftWhy", "leftOut")
     got = _js(
         names,
-        """const at = Date.parse("2026-12-22T01:55:00Z"), out = [quiet("runs")];
-        FAILED.runs = "HTTP 500"; FAILED_AT.runs = at;
-        const lost = quiet("runs"); out.push([lost.className, lost.kids.map(k => k.text)]);
-        D.runs = {}; GOT_AT.runs = at - 3600e3;
-        const old = quiet("runs"); out.push([old.className, old.text]);
-        console.log(JSON.stringify(out));""",
+        """const OPEN = new Set();
+        D.scenes = { errors: [], warnings: ["lab/build/shelf.yaml: YAML을 읽지 못했습니다 (ScannerError)"] };
+        D.runs = { errors: ["lab/a/history.json: Expecting value: line 1 column 1 (char 0)", "lab/b/case.json: not an object"], warnings: [] };
+        D.media = { errors: [] };
+        const see = (...a) => { const d = leftOut(...a); return d && [d.kids[0].text, d.kids[1].kids.map(l => [l.text, l.attrs.title])]; };
+        console.log(JSON.stringify([see("scenes"), see("runs"), see("media"), see("verdicts"),
+          see("runs", { only: l => /b\\/case/.test(l), says: "해 뺐습니다." })]))""",  # noqa: E501
     )
-    assert got[0] is None
-    assert got[1] == [
-        "empty lost",
-        [
-            "실행 기록을 불러오지 못했습니다",
-            "12월 22일 10:55부터 받지 못했습니다. 30초마다 다시 시도합니다.",
-            "받은 오류: HTTP 500",
-        ],
+    assert got[0] == ["장면 파일 1건을 읽지 못해 이 목록에서 뺐습니다.",
+                      [["lab/build/shelf.yaml YAML 형식이 맞지 않습니다",
+                        "lab/build/shelf.yaml: YAML을 읽지 못했습니다 (ScannerError)"]]]  # noqa: E501  # fmt: skip
+    assert got[1][0].startswith("실행 기록 파일 2건을 읽지 못했습니다. ")
+    assert [row[0] for row in got[1][1]] == [
+        "lab/a/history.json JSON 형식이 맞지 않습니다",
+        "lab/b/case.json 내용의 형식이 맞지 않습니다",
     ]
-    assert got[2] == [
-        "quiet lost",
-        "실행 기록을 새로 불러오지 못해 12월 22일 09:55에 받은 내용을 보여 줍니다. "
-        "30초마다 다시 시도합니다.",
+    assert got[2:4] == [None, None] and got[4][0] == "실행 기록 파일 1건을 읽지 못해 뺐습니다."
+
+
+def test_every_request_ends_and_says_how():
+    """askServer: a limit reads as no answer, a proxy's bare 502 too; the server's own words come
+    first; what is no JSON is not understood; what is sent is what the caller gave."""
+    src = """
+    const reply = (status, text, id = "p1") => ({ status, ok: status < 300, headers: new Map([["x-trabec-page", id]]),
+      text: async () => text, arrayBuffer: async () => new ArrayBuffer(3) });
+    const say = r => [r.why, r.status, r.ok, r.offline, r.text];
+    (async () => {
+      const out = [], sent = [];
+      const run = async (f, init) => { globalThis.fetch = async (u, i) => { sent.push(i); return f(i); }; const r = await askServer("/api/x", init); out.push(say(r)); return r; };
+      await run(() => reply(200, '{"a": 1}'), { method: "POST", body: "b", keepalive: true });
+      await run(() => { throw new TypeError("Failed to fetch"); });
+      await run(i => new Promise((_, no) => i.signal.addEventListener("abort", () => no(new Error("aborted")))), { limit: 30 });
+      await run(() => reply(502, "Bad Gateway"));
+      await run(() => reply(500, '{"error": "디스크가 가득 찼습니다."}'));
+      await run(() => reply(503, "x"));
+      await run(() => reply(200, "<html>"));
+      const own = new AbortController(); own.abort();
+      await run(i => { if (i.signal.aborted) throw new Error("aborted"); }, { signal: own.signal });
+      const bytes = await run(() => reply(200, "", "p2"), { as: "bytes" });
+      const { signal, ...first } = sent[0];
+      console.log(JSON.stringify([out, first, bytes.body.byteLength, PAGE_ID]));
+    })();
+    """  # noqa: E501
+    code = (WEB / "ask.js").read_text() + src
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    got, sent, size, page = json.loads(out.stdout)
+    silent = "서버가 응답하지 않습니다."
+    assert got == [
+        [None, 200, True, False, ""],
+        ["silent", 0, False, True, silent],
+        ["silent", 0, False, True, silent],
+        ["silent", 502, False, True, silent],
+        ["http", 500, False, False, "디스크가 가득 찼습니다."],
+        ["http", 503, False, False, "서버가 오류로 답했습니다(HTTP 503)."],
+        ["unread", 200, False, False, "서버의 답을 이해하지 못했습니다."],
+        ["stopped", 0, False, False, ""],
+        [None, 200, True, False, ""],
     ]
+    assert sent == {"cache": "no-store", "method": "POST", "body": "b", "keepalive": True}
+    assert size == 3 and page == {"first": "p1", "now": "p2"}  # the server has another page now
 
 
 def test_a_server_that_answers_with_an_error_is_not_silent():
     """serverLost: null while one endpoint gives data; an HTTP error is an answer, but the proxy's
     502 and 504 speak for a server that gives none."""
     got = _js(
-        ("ENDPOINTS", "serverLost"),
+        ("ENDPOINTS", "NO_ANSWER", "serverLost"),
         """const all = (...t) => { ENDPOINTS.forEach((k, i) => { FAILED[k] = t[i % t.length]; }); return serverLost(); };
-        const out = [serverLost(), all("Failed to fetch"), all("HTTP 500"), all("Failed to fetch", "HTTP 404", "HTTP 503"), all("HTTP 502")];
+        const out = [serverLost(), all("Failed to fetch"), all("HTTP 500"), all("Failed to fetch", "HTTP 404", "HTTP 503"), all("HTTP 502"), all(NOT_READ)];
         delete FAILED.runs; out.push(serverLost());
         console.log(JSON.stringify(out));""",  # noqa: E501
     )
     silent = {"silent": True, "code": None, "text": "서버가 응답하지 않습니다."}
     error = {"silent": False, "code": 500, "text": "서버가 오류로 답했습니다(HTTP 500)."}
     other = {"silent": False, "code": 503, "text": "서버가 오류로 답했습니다(HTTP 503)."}
-    assert got == [None, silent, error, other, silent, None]
+    unread = {"silent": False, "code": None, "text": "서버의 답을 이해하지 못했습니다."}
+    assert got == [None, silent, error, other, silent, unread, None]
 
 
 def test_a_verified_run_is_the_only_green_mark():

@@ -9,6 +9,8 @@
 // Directions, z up: the azimuth is the angle in the x-y plane from +x towards +y, the elevation
 // the angle from the x-y plane towards +z.
 
+import "./ask.js";  // the request helper: askServer(), the page's own when it is there
+
 export const H_CHOICES = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];  // form.H_CHOICES
 // form.FACE_REGIONS: the grid's six faces as regions a load or support may pick
 export const FACE_REGIONS = ["face_-x", "face_+x", "face_-y", "face_+y", "face_-z", "face_+z"];
@@ -528,19 +530,13 @@ export function enrollCode(text) {
 }
 
 // ---- requests ----------------------------------------------------------------------------------
-// Never rejects: a request that does not reach the dashboard (a restart, the tailnet dropping)
+// askServer() (ask.js) for the editor and the enrolment page: never rejects, always ends ({limit: ms} in
+// `init`, 20 s by default); a request that does not reach the dashboard (a restart, the tailnet dropping)
 // answers {status: 0, offline: true}, which every caller shows as an error.
 export const OFFLINE = "서버가 응답하지 않습니다.";
 export const RETRY_MS = 3000;  // the editor and the enrolment page ask again after this long
 export const everyText = ms => `${ms / 1000}초마다 다시 시도합니다.`;
-export async function request(url, init) {
-  let r;
-  try { r = await fetch(url, { cache: "no-store", ...init }); }
-  catch (e) { return { status: 0, ok: false, body: null, offline: true }; }
-  let body = null;
-  try { body = await r.json(); } catch (e) { /* not JSON */ }
-  return { status: r.status, ok: r.ok, body };
-}
+export const request = (url, init) => globalThis.askServer(url, init);
 export const getJson = url => request(url);
 export const postJson = (url, data, init = {}) => request(url, { method: "POST", credentials: "same-origin",
   headers: { "content-type": "application/json" }, body: JSON.stringify(data), ...init });
@@ -548,7 +544,7 @@ export const postJson = (url, data, init = {}) => request(url, { method: "POST",
 // did not reach the dashboard says what follows: `next`, the caller's interval when it asks again by
 // itself (everyText), else the reader's own turn.
 export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세요.") => res.offline ? `${OFFLINE} ${next}`
-  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
+  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || res.text || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
 
 // A failed preview's text: its Korean line, then (an engine refusal) the engine's own words.
 export const previewErrorText = err => {

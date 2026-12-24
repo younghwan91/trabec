@@ -5,7 +5,9 @@ POST routes are the problem editor's under `/api/editor/` (dashboard/editor), re
 when `[editor] enabled = true` and each passing `editor.guard.checked_post` (content type, size,
 Origin, Sec-Fetch-Site, the Tailscale login) first; with the editor off every `/api/editor/*`
 path is 404. With the editor on, the server also runs the editor's job queue (editor/jobs.py)
-from startup to shutdown. No route sends CORS headers. Files are served only by
+from startup to shutdown. No route sends CORS headers. Every /api answer names the
+page it belongs to (`x-trabec-page`: a hash of web/ at the server's start), so a page left open
+over an update can say that it is old. Files are served only by
 `files.resolve_served` (allowlisted roots, resolved paths, served types only): an STL over its cap
 is answered 413 and a run's scene.json is validated first (`scene.validate_scene`), 422 with the
 reason when it is malformed. Live runs (dashboard/live.py): `/api/live` lists them, `/api/live/frame
@@ -19,6 +21,7 @@ says so (its API answers 404).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -48,16 +51,30 @@ def _no_constant(name: str):
     raise SceneError(f"{name}: 유한한 숫자가 아닙니다")
 
 
-class _Headers:
-    """Adds security headers to every response and `no-store` to the API."""
+def page_id(web_dir: Path) -> str:
+    """A hash of the page's files: another one after a restart means that an open page is old."""
+    h = hashlib.sha256()
+    for p in sorted(web_dir.rglob("*")) if web_dir.is_dir() else ():
+        if p.is_file():
+            body = p.read_bytes()
+            h.update(f"{p.relative_to(web_dir).as_posix()}\0{len(body)}\0".encode() + body)
+    return h.hexdigest()[:16]
 
-    def __init__(self, app):
+
+class _Headers:
+    """Adds security headers to every response, `no-store` and the id of the server's page to the
+    API, and `no-cache` to the page's own files: a browser asks for them again at each load, so a
+    reload after an update never mixes old scripts with new ones."""
+
+    def __init__(self, app, page: str = ""):
         self.app = app
+        self.page = page.encode()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         api = scope["path"].startswith("/api/")
+        own = not api and not scope["path"].startswith("/files/")
 
         async def wrapped(message):
             if message["type"] == "http.response.start":
@@ -66,6 +83,9 @@ class _Headers:
                 headers += [(k, v) for k, v in SECURITY_HEADERS.items() if k not in names]
                 if api:
                     headers.append((b"cache-control", b"no-store"))
+                    headers.append((b"x-trabec-page", self.page))
+                elif own and b"cache-control" not in names:
+                    headers.append((b"cache-control", b"no-cache"))
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -202,4 +222,4 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
 
 def build(service: Service, web_dir: Path | None = None):
     """The ASGI app with the header middleware around it."""
-    return _Headers(create_app(service, web_dir))
+    return _Headers(create_app(service, web_dir), page_id(web_dir or service.config.web_path))
