@@ -97,7 +97,7 @@ so its end differs from a "design" value.
 `error_tail` is the end of `stderr_tail`, else of `stdout`, of a Modal case that failed: at most 6
 lines and 600 characters, null for any other run. Programs wrote it, so a line that looks like it
 carries a secret (token, key, password, a URL with credentials, a long opaque string) is dropped
-whole. The list shortens it to a reason ("시간 초과 520초", "19 failed, 1054 passed").
+whole. The list shortens it to a reason ("제한 시간 520초 초과", "19 failed, 1054 passed").
 
 `verification` is `media.folder_label` of the run's own folder: its records alone, never those
 of a byte-identical copy elsewhere (the gallery labels a deduplicated file from its oldest copy's
@@ -124,7 +124,7 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and adds "묶음 전체" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
 
 ## `GET /api/spend`
 
@@ -280,7 +280,7 @@ reference_refused, mass_refused, not_a_result, supplementary, unverified, unknow
 fem. The card chip on the page is
 recomputed from the files the filters show.
 
-The page shows fem as "FEM 확인", fem_final as "최종 FEM 확인" (with "영상 끝의 최종 설계만 FEM 으로
+The page shows fem as "FEM 확인", fem_final as "최종 FEM 확인" (with "영상 끝의 최종 설계만 FEM으로
 확인했습니다. 중간 프레임은 확인 대상이 아닙니다." as tooltip and as lightbox caption text),
 synthetic as "SYNTHETIC", unverified as "UNVERIFIED", unknown as "미상" and the states above as
 in the table. Videos load nothing until they scroll into view; then the frame at 0.5 s is

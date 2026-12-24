@@ -485,8 +485,8 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.activeElement.textContent === '비우기'"],
         ["the bar is gone", "key:Enter", f"RUNS_UI.picked.length === 0 && {kept}"],
         ["nothing found", "runsFind('no such run'); "
-         + button.format("#runs", "조건 모두") + ".focus()",
-         "document.activeElement.textContent === '조건 모두 지우기'"],
+         + button.format("#runs", "필터 모두") + ".focus()",
+         "document.activeElement.textContent === '필터 모두 지우기'"],
         ["all conditions cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
     ]  # fmt: skip
     say = "$('said').textContent"

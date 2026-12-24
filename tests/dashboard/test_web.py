@@ -218,9 +218,9 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
     assert [{k: r[k] for k in keep} for r in rows] == [
         {"phase": "P0", "used": 3.2375, "cap": 3.3, "estimate": False, "from": "원장"},
         {"phase": "P1", "used": 1.1311, "cap": 5.0, "estimate": False, "from": "원장"},
-        {"phase": "P2", "used": 0.5, "cap": 3.0, "estimate": True, "from": "실행 기록"},
+        {"phase": "P2", "used": 0.5, "cap": 3.0, "estimate": True, "from": "지출 기록"},
         {"phase": "예비", "used": 0, "cap": 0.75, "estimate": False, "from": None},
-        {"phase": "편집기", "used": 0.0044, "cap": 0.5, "estimate": True, "from": "실행 기록"},
+        {"phase": "편집기", "used": 0.0044, "cap": 0.5, "estimate": True, "from": "지출 기록"},
         {"phase": "P3", "used": 0.01, "cap": 1.0, "estimate": False, "from": "원장"},
     ]
     assert texts == ["<0.01", "1.13", "0.00", "—"]
@@ -270,7 +270,7 @@ def test_the_spend_headline_is_the_floor_the_editor_budget_uses():
         4.4012,
         0.0044,
     )
-    assert (b["used"], b["from"], b["estimate"], b["led"]) == (5.0, "실행 기록", True, 1.0)
+    assert (b["used"], b["from"], b["estimate"], b["led"]) == (5.0, "지출 기록", True, 1.0)
     assert notes == ["원장 머리말 일부를 읽지 못했습니다: phase list: part not read: 'P1 about 1'"]
     assert none == []
     assert "ledgerNotes(s)" in src  # shown in the spend card
