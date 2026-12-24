@@ -213,7 +213,7 @@ function runReason(r) {
   const t = r.error_tail || "", s = runTimeout(r);
   if (s != null) return `제한 시간 ${s}초 초과`;
   const tests = [...t.matchAll(/^.*\b\d+ (?:failed|passed)\b.* in [\d.]+s\b.*$/gm)].pop();
-  if (tests) return tests[0].match(/\d+ (?:failed|passed|errors?)\b/g).join(", ");
+  if (tests) return "테스트 " + [...tests[0].matchAll(/(\d+) (failed|passed|error)/g)].map(m => `${m[1]}개 ${{ failed: "실패", passed: "통과", error: "오류" }[m[2]]}`).join(", ");
   const error = [...t.matchAll(/\b(\w*(?:Error|Exception|Interrupt)): (.+)$/gm)].pop();
   const last = t.split("\n").filter(x => /[\p{L}\d]/u.test(x)).pop();
   return error ? runCut(error[0]) : last ? runCut(last.trim()) : null;
@@ -256,7 +256,7 @@ const run3dButton = r => way3d(r, { "data-f": r.id + "|3d", title: r.scene ? "�
 // While a phone's list is choosing (RUNS_UI.choosing), the row is one target that picks: no name, curve or 3D in
 // it takes the tap, and the tick is the row's state. Else the row opens its run.
 function runRow(r) {
-  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), at = RUNS_UI.picked.findIndex(p => p.id === r.id), choosing = RUNS_UI.choosing, key = RUNS_UI.sort.key;
+  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), others = Array.isArray(chip), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), at = RUNS_UI.picked.findIndex(p => p.id === r.id), choosing = RUNS_UI.choosing, key = RUNS_UI.sort.key;
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids), name = runCalled(r);
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${name} 비교에 담기`,
@@ -275,8 +275,8 @@ function runRow(r) {
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": runHeard(r) },
       runsLine(choosing ? h("span", { class: "ttl" }, runLabel(r)) : h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", "aria-label": runHeard(r, true), onclick: () => openRun(r) }, runLabel(r)), by,
         RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, 부피, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
-        r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
-      h("div", { class: "l2", title: ids }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null,
+        r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), others ? null : chip),
+      h("div", { class: "l2", title: ids }, others ? chip : null, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null,
         r.chain ? h("span", { title: `${r.resumed_from}\n반복은 처음부터 세고, 시간과 비용은 이 부분만의 값입니다.` }, "앞 실행을 이어 감") : null,
         isNum(r.seconds) ? h("span", { class: "took" }, `${fmtSecs(r.seconds)} 걸림${prep ? "(준비 포함)" : ""}`) : null)),
     cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : h("span", { class: "drawn" }, spark(runCurve(r), { result: v === "result", of: runHeard(r), f: r.id + "|curve" }),
@@ -305,9 +305,9 @@ function runsFold(rs) {
 // Why the runs of a fold ended, the most frequent reason first, or null when none says: "제한 시간 130초
 // 초과 3회, 다른 이유 1가지"; one reason they all share stands alone. Test runs share theirs whatever the number that failed.
 function runsWhy(rs) {
-  const n = new Map(), fails = rs.map(r => /\b(\d+) failed\b/.exec(runWhy(r) || "")).filter(Boolean).map(m => Number(m[1]));
+  const n = new Map(), fails = rs.map(r => /^테스트 (\d+)개 실패/.exec(runWhy(r) || "")).filter(Boolean).map(m => Number(m[1]));
   const lo = Math.min(...fails), hi = Math.max(...fails), tests = `테스트 ${lo === hi ? lo : `${lo}~${hi}`}개 실패`;
-  for (const w of rs.map(runWhy)) if (w) { const k = /\b\d+ failed\b/.test(w) ? tests : w; n.set(k, (n.get(k) || 0) + 1); }
+  for (const w of rs.map(runWhy)) if (w) { const k = /^테스트 \d+개 실패/.test(w) ? tests : w; n.set(k, (n.get(k) || 0) + 1); }
   const all = [...n].sort((a, b) => b[1] - a[1]);
   if (!all.length) return null;
   return all[0][1] === rs.length ? all[0][0] : `${all[0][0]} ${all[0][1]}회` + (all.length > 1 ? `, 다른 이유 ${all.length - 1}가지` : "");

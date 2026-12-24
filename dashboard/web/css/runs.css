@@ -66,9 +66,10 @@
   .runs-row .run-id .h { margin-left: calc(-1 * var(--s-2)); }
   .runs-row .run-id .dir { max-width: 100%; margin-left: 0; }
 }
-.runs-row .l2 { display: flex; gap: var(--s-3); font-size: var(--fs-1); color: var(--muted); }
+.runs-row .l2 { display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-1); color: var(--muted); }
 .runs-row .l2 > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-row .l2 > * { min-width: 0; }
+.runs-row .l2 > .st-mark { flex: none; }
 .runs-row .why { color: var(--bad-ink); }
 .runs-row .dev { color: var(--muted); }
 .runs-row .dev span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }

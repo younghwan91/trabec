@@ -191,7 +191,8 @@ def test_a_failure_gives_its_reason_in_a_few_words():
     runs = [_run("f", **{**fail, "returncode": code, "error_tail": t}) for t, code in tails]
     got = _js(WORDS, f"{json.dumps(runs)}.map(runWhy)")
     assert got[:7] == [
-        "제한 시간 520초 초과", "19 failed, 1054 passed", "1 failed, 2 passed",
+        "제한 시간 520초 초과", "테스트 19개 실패, 1054개 통과",
+        "테스트 1개 실패, 2개 통과",
         "ModuleNotFoundError: No module named 'dashboard'",
         "ValueError: problem: missing keys ['a']",
         "OutOfMemoryError: CUDA out of memory", "trabec: it broke"]  # fmt: skip
