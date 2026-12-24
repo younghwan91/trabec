@@ -247,16 +247,20 @@ def test_an_answer_that_is_held_already_is_not_parsed():
 
 def test_a_list_says_what_it_left_out():
     """How many, which file and why in the reader's words; the parser's own text is the tooltip."""
-    names = ("LEFT", "LEFT_WHY", "leftWhy", "leftOut")
+    names = ("LEFT", "LEFT_EMPTIED", "LEFT_WHY", "leftWhy", "leftOut")
     got = _js(
         names,
         """const OPEN = new Set();
         D.scenes = { errors: [], warnings: ["lab/build/shelf.yaml: YAML을 읽지 못했습니다 (ScannerError)"] };
         D.runs = { errors: ["lab/a/history.json: Expecting value: line 1 column 1 (char 0)", "lab/b/case.json: not an object"], warnings: [] };
         D.media = { errors: [] };
+        const nan = "s.jsonl line 4: cases 값이 유한한 숫자가 아니어서 비워 두었습니다";
+        D.spend = { errors: ["s.jsonl line 3: bad usd nan", nan] };
+        D.state = { warnings: [nan] };
         const see = (...a) => { const d = leftOut(...a); return d && [d.kids[0].text, d.kids[1].kids.map(l => [l.text, l.attrs.title])]; };
         console.log(JSON.stringify([see("scenes"), see("runs"), see("media"), see("verdicts"),
-          see("runs", { only: l => /b\\/case/.test(l), says: "해 뺐습니다." })]))""",  # noqa: E501
+          see("runs", { only: l => /b\\/case/.test(l), says: "해 뺐습니다." }),
+          see("spend", { says: "해 합계와 목록에서 뺐습니다." }), see("state")]))""",  # noqa: E501
     )
     assert got[0] == ["장면 파일 1건을 읽지 못해 이 목록에서 뺐습니다.",
                       [["lab/build/shelf.yaml YAML 형식이 맞지 않습니다",
@@ -267,6 +271,11 @@ def test_a_list_says_what_it_left_out():
         "lab/b/case.json 내용의 형식이 맞지 않습니다",
     ]
     assert got[2:4] == [None, None] and got[4][0] == "실행 기록 파일 1건을 읽지 못해 뺐습니다."
+    # a record that only lost a value is in the list, so it is not called left out
+    assert got[5][0] == ("지출 기록 1건을 읽지 못해 합계와 목록에서 뺐습니다. "
+                         "다른 1건은 숫자가 아닌 값을 비워 두었습니다.")  # fmt: skip
+    assert got[5][1][0][0] == "s.jsonl line 3 금액이 0 이상의 숫자가 아닙니다"
+    assert got[6][0] == "진행 기록의 항목 1건은 숫자가 아닌 값을 비워 두었습니다."
 
 
 def test_every_request_ends_and_says_how():

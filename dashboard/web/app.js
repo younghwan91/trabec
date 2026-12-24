@@ -266,22 +266,27 @@ const LEFT = {  // source -> [what it could not read, where the lines are, wheth
   media: ["그림 파일", b => b.errors || [], true], verdicts: ["판정 기록", b => b.errors || [], true],
   spend: ["지출 기록", b => [...(b.errors || []), ...(b.unlisted_errors || [])], true], state: ["진행 기록의 항목", b => b.warnings || [], true],
 };
+const LEFT_EMPTIED = /비워 두었습니다$/;  // the record is in the list, only a value of it is not (records.not_numbers)
 const LEFT_WHY = [  // the reader's words for the parser's; its own stand in the tooltip
   [/YAML/, "YAML 형식이 맞지 않습니다"], [/JSON|Expecting|line \d+ column|Extra data|Unterminated|Invalid control/, "JSON 형식이 맞지 않습니다"], [/read cap|too large/i, "파일이 너무 큽니다"],
-  [/outside/, "읽을 수 있는 폴더 밖에 있습니다"], [/secret/, "비밀 파일이라 읽지 않습니다"], [/Permission/i, "읽을 권한이 없습니다"], [/No such file|not found/i, "파일이 없습니다"],
+  [/^(bad|negative) usd/, "금액이 0 이상의 숫자가 아닙니다"], [/outside/, "읽을 수 있는 폴더 밖에 있습니다"], [/secret/, "비밀 파일이라 읽지 않습니다"], [/Permission/i, "읽을 권한이 없습니다"], [/No such file|not found/i, "파일이 없습니다"],
 ];
 function leftWhy(line) {
   const at = line.indexOf(": "), file = at > 0 ? line.slice(0, at) : line, raw = at > 0 ? line.slice(at + 2) : line, hit = LEFT_WHY.find(([re]) => re.test(raw));
   return { file, why: hit ? hit[1] : /[가-힣]/.test(raw) ? raw : "내용의 형식이 맞지 않습니다", raw: line };
 }
 // The line of a list that left something out: how many, and behind it which file and why; null when it holds all.
+// A record that only lost a value is counted apart: it is in the list, and in the sums as far as it has numbers.
 //   only  line => boolean: the lines this list is about (as the server wrote them); default all
 //   says  the sentence after "<what> N건을 읽지 못": default "해 이 목록에서 뺐습니다."
 function leftOut(k, { only = null, says = null } = {}) {
   const [what, from, missing] = LEFT[k], rows = D[k] ? from(D[k]).filter(only || (() => true)).map(leftWhy) : [], key = "left:" + k;
   if (!rows.length) return null;
+  const emptied = rows.filter(r => LEFT_EMPTIED.test(r.raw)).length, lost = rows.length - emptied;
+  const told = [lost ? `${what} ${lost}건을 읽지 못${says || (missing ? "해 이 목록에서 뺐습니다." : "했습니다. 이 목록에서 빠졌거나 일부가 비어 있을 수 있습니다.")}` : null,
+    emptied ? `${lost ? "다른" : what} ${emptied}건은 숫자가 아닌 값을 비워 두었습니다.` : null].filter(Boolean).join(" ");
   const d = h("details", { class: "left-out", "data-k": key },
-    h("summary", { class: "quiet lost", "data-f": key }, h("span", null, `${what} ${rows.length}건을 읽지 못${says || (missing ? "해 이 목록에서 뺐습니다." : "했습니다. 이 목록에서 빠졌거나 일부가 비어 있을 수 있습니다.")}`)),
+    h("summary", { class: "quiet lost", "data-f": key }, h("span", null, told)),
     h("ul", null, rows.map(r => h("li", { title: r.raw }, h("span", { class: "mono" }, r.file), " ", r.why))));
   d.open = OPEN.has(key);
   return d;
