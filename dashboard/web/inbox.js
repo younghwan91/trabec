@@ -105,7 +105,7 @@ function inboxCopy(text, label, attrs, source, done) {
 }
 // The confirm command. Its <이름> placeholder stays: the person who confirms types their own name
 // (--by), which no page fills in for them.
-const copyButton = text => inboxCopy(text, "복사", { class: "btn copy", "aria-label": "명령 복사", title: "명령 복사 (c)" }, b => b.parentElement && b.parentElement.querySelector("code"));
+const copyButton = text => inboxCopy(text, "복사", { class: "btn copy", "aria-label": "명령 복사", title: "명령 복사 (c)", "data-f": "copy" }, b => b.parentElement && b.parentElement.querySelector("code"));
 
 // ---- one scene ----
 // The request, whole. A long one shows its first lines and folds the rest away behind one tap; how long it is
@@ -114,7 +114,7 @@ const SAID_LINES = 6;  // = .inbox-said .fold
 const inboxLong = (height, line) => height / line > SAID_LINES + 2;  // never a tap for two lines
 function inboxRequest(text) {
   const p = h("p", { class: text.length > 90 ? "long" : null }, unparted(text.replace(/\n\s*\n/g, "\n")));  // no empty line: the fold could end on it
-  const b = btn("요청 끝까지 보기", () => { open = !open; fit(); if (!open) p.scrollIntoView({ block: "nearest" }); }, { quiet: true, icon: "down" });
+  const b = btn("요청 끝까지 보기", () => { open = !open; fit(); if (!open) p.scrollIntoView({ block: "nearest" }); }, { quiet: true, icon: "down", "data-f": "rest" });
   let open = false;
   b.classList.add("inbox-rest");
   function fit() {
@@ -143,10 +143,10 @@ function sceneDetail(s, inDrawer) {
       h("dt", null, "고친 때"), h("dd", null, when(s.modified_at)),
       h("dt", null, "파일"), h("dd", null, h("ul", { class: "mono" }, place(s))),
       copies.length ? [h("dt", null, "다른 사본"), h("dd", null, copies.length > 3
-        ? h("details", { class: "more", "data-k": "inbox-copies" }, h("summary", null, `${copies.length}곳`), h("ul", { class: "mono" }, copies.map(place)))
+        ? h("details", { class: "more", "data-k": "inbox-copies" }, h("summary", { "data-f": "copies" }, `${copies.length}곳`), h("ul", { class: "mono" }, copies.map(place)))
         : h("ul", { class: "mono" }, copies.map(place)))] : null),
     s.command ? h("div", { class: "inbox-do" },
-      h("h4", null, "확인하는 방법"),
+      h(inDrawer ? "h3" : "h4", null, "확인하는 방법"),
       h("p", null, h("b", null, s.root), " 폴더의 터미널에서 ", h("code", null, "<이름>"), "을 본인 이름으로 바꿔 실행하면 조건이 모두 나옵니다. 맞으면 끝에 ",
         h("code", null, "--yes"), "를 붙여 한 번 더 실행합니다."),
       h("div", { class: "inbox-cmd" }, h("code", { class: "cmd" }, s.command.split(/(<[^>]*>)/).map(t => t.startsWith("<") ? h("span", { class: "who" }, t) : t)), copyButton(s.command))) : null];
@@ -197,6 +197,11 @@ function drawInboxList() {
   const s = inboxSelected(), sig = JSON.stringify(s);
   if (sig !== INBOX.drawn.detail) { INBOX.drawn.detail = sig; fill(detail, s ? sceneDetail(s) : null); }
 }
+// Where the reader is in the scenes: the chosen one's row, without rows the search, without scenes the questions.
+function inboxHere() {
+  if (INBOX.el.box.hidden) return document.querySelector("#decide :is([data-ask], .inbox-noask, .inbox-none)") || $("view-title");
+  return inboxRows().find(r => r.tabIndex === 0) || (pendingScenes().length ? INBOX.el.search.querySelector("input") : $("view-title"));
+}
 function inboxStop(row) { for (const r of inboxRows()) r.tabIndex = r === row ? 0 : -1; }  // one tab stop in the list
 // The chosen scene's row, or its group's while the group is closed.
 function markInbox() {
@@ -228,8 +233,10 @@ function clickInbox(e) {
     return;
   }
   chooseScene(row.dataset.key);
-  if (!inboxWide()) { const s = inboxSelected(); openDrawer(s.name, sceneDetail(s, true)); }
+  if (!inboxWide()) { const s = inboxSelected(); openInboxDrawer(s); }
 }
+// Closed, it gives the focus to the scene's row, or to the one in its place when the scene waits no more.
+const openInboxDrawer = s => openDrawer(s.name, sceneDetail(s, true), null, { focus: inboxHere });
 function keyInbox(e) {
   const row = e.target.closest(".inbox-row");
   if (!row || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -280,7 +287,7 @@ function inboxOpen(id) {
   const row = inboxRows().find(r => r.dataset.key === id);
   row.scrollIntoView({ block: "center" });
   row.focus({ preventScroll: true });
-  if (!inboxWide()) openDrawer(s.name, sceneDetail(s, true));
+  if (!inboxWide()) openInboxDrawer(s);
   return true;
 }
 // For a row that names one thing here (the overview, the palette), after goTo("inbox"): the question
@@ -333,7 +340,7 @@ function buildInboxScenes() {
   el.split = h("div", { class: "inbox-split" },
     h("div", null, el.list, h("p", { class: "inbox-keys" }, h("kbd", null, "↑"), h("kbd", null, "↓"), h("span", null, "이동"), h("kbd", null, "c"), h("span", null, "명령 복사"))), el.detail);
   el.box = h("section", { class: "inbox-scenes", "aria-label": "조건 확인" },
-    h("div", { class: "inbox-head" }, h("h2", null, "조건 확인", el.n), el.sum),
+    h("div", { class: "inbox-head" }, h("h2", null, "조건 확인 ", el.n), el.sum),
     h("p", { class: "inbox-lead" }, "에이전트가 요청을 읽고 하중, 고정, 형상을 적은 장면입니다. 조건이 틀려도 계산은 끝까지 돌기 때문에 사람이 먼저 확인해야 합니다."),
     el.quiet, h("div", { class: "toolbar" }, el.search, el.states, el.folder), el.split);
 }
@@ -351,24 +358,24 @@ function sceneBlock(scenes) {
   return box;
 }
 // One possible answer: words to read, and a button that copies them with the question.
-function inboxOption(d, o, done) {
+function inboxOption(d, o, done, i) {
   const text = inboxAnswer(d, o), li = h("li", null, h("span", { class: "o" }, unparted(o)));
   const shown = () => {  // no clipboard: the text itself, to select
     let p = li.querySelector("code");
     if (!p) li.append(p = h("code", { class: "sunken", oncopy: done }, text));
     return p;
   };
-  li.append(inboxCopy(text, "답 복사", { class: "btn", "aria-label": `${o}: 이 답 복사`, title: "질문과 이 답을 복사합니다" }, shown, done));
+  li.append(inboxCopy(text, "답 복사", { class: "btn", "data-f": `answer:${d.id}:${i}`, "aria-label": `${o}: 이 답 복사`, title: "질문과 이 답을 복사합니다" }, shown, done));
   return li;
 }
 function askItem(d) {
   const href = safeHref(d.link), note = h("div", { class: "inbox-copied", role: "status" }, inboxCopiedNote(d));
   const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); };
-  return h("li", { "data-ask": d.id, tabindex: "-1" },
+  return h("li", { "data-ask": d.id, "data-f": `ask:${d.id}`, tabindex: "-1" },
     h("div", null, h("h3", null, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
-    d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map(o => inboxOption(d, o, done(o)))), note) : null,
+    d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": `답: ${d.title}` }, d.options.map((o, i) => inboxOption(d, o, done(o), i))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
-      href ? h("a", { class: "go", href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ↗") : null));
+      href ? h("a", { class: "go", "data-f": `more:${d.id}`, "aria-label": `자세히 보기: ${d.title} (새 탭)`, href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ↗") : null));
 }
 function drawAsks(el, scenes) {
   const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null;
@@ -380,16 +387,27 @@ function drawAsks(el, scenes) {
       h("div", { class: "empty lost" }, h("b", null, "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
         st && st.errors && st.errors.length ? h("p", { class: "why" }, "받은 오류: " + st.errors.join("; ")) : null));
   } else if (!items.length) {
-    fill(el, quiet("state"), scenes.length || FAILED.scenes ? h("p", { class: "inbox-noask" }, h("b", null, "답할 질문이 없습니다."), " 아래 조건만 확인하면 됩니다.")
-      : h("div", { class: "inbox-none" }, h("div", { class: "word" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
+    fill(el, quiet("state"), scenes.length || FAILED.scenes ? h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), " 아래 조건만 확인하면 됩니다.")
+      : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "word" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
   } else {
-    fill(el, h("h2", null, "질문", h("span", { class: "muted num" }, `${items.length}건`)), quiet("state"),
+    fill(el, h("h2", null, "질문 ", h("span", { class: "muted num" }, `${items.length}건`)), quiet("state"),
       h("p", { class: "inbox-lead" }, "답은 작업을 맡긴 에이전트에게 알려 주세요. [답 복사]를 누르면 질문과 답이 함께 복사됩니다."),
       h("ol", { class: "inbox-qs" }, items.map(askItem)));
   }
 }
+// The poll takes away what was answered or confirmed elsewhere. A control that goes with it leaves the focus on
+// the question in its place (then the last one, then the words that none is left), or on the scenes' list: never
+// on another scene's copy button, which looks the same.
+function inboxNext({ f, ask, key }) {
+  const all = [...INBOX.asks.querySelectorAll("[data-ask]")];
+  if (ask >= 0) return all[Math.min(ask, all.length - 1)] || INBOX.asks.querySelector("[tabindex]") || inboxHere();
+  const same = f && key === INBOX.key && !INBOX.el.box.hidden && INBOX.el.detail.querySelector(`[data-f="${f}"]`);
+  return same || inboxHere();
+}
 function renderDecisions() {
-  const el = $("decide"), scenes = pendingScenes();
+  const el = $("decide"), scenes = pendingScenes(), at = document.activeElement, held = el.contains(at);
+  const li = held && at.closest("[data-ask]");
+  const was = held && { f: at.dataset.f, ask: li ? [...li.parentElement.children].indexOf(li) : -1, key: INBOX.key };
   if (!INBOX.asks || !el.contains(INBOX.asks)) {
     INBOX.asks = h("section", { class: "inbox-asks", "aria-label": "질문" });
     INBOX.drawn = {};
@@ -397,6 +415,9 @@ function renderDecisions() {
   }
   drawAsks(INBOX.asks, scenes);
   sceneBlock(scenes);
+  if (!held || (at.isConnected && !at.closest("[hidden]"))) return;
+  const again = li && was.f && [...INBOX.asks.querySelectorAll("[data-f]")].find(x => x.dataset.f === was.f);
+  if (again || !el.contains(document.activeElement) || document.activeElement === at) (again || inboxNext(was)).focus({ preventScroll: true });
 }
 
 command({ id: "inbox.copy", label: "확인 명령 복사", view: "inbox", key: "c", run: () => {

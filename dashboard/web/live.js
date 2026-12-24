@@ -68,8 +68,8 @@ const LIVE_ROWS = new Map();  // run id -> {el, badge, name, meta, path, r}
 let LIVE_HEAD = null;
 function liveRow(r) {
   const row = { r, badge: h("span"), name: h("b"), meta: h("span", { class: "num" }), path: h("span", { class: "muted" }) };
-  row.el = h("li", { class: "liverun" }, row.badge, h("div", { class: "what" }, row.name, row.path, h("div", { class: "meta" }, row.meta)),
-    btn("실시간 보기", () => openLive(row.r), { icon: "cube", title: "최적화 중인 모양을 3D로 봅니다 (결과 아님)" }));
+  row.el = h("li", { class: "liverun" }, row.badge, h("div", { class: "what" }, row.name, " ", row.path, h("div", { class: "meta" }, row.meta)),
+    row.open = btn("실시간 보기", () => openLive(row.r), { icon: "cube", title: "최적화 중인 모양을 3D로 봅니다 (결과 아님)" }));
   return row;
 }
 function renderLive() {
@@ -78,20 +78,24 @@ function renderLive() {
   if (!LIVE_HEAD || !box.contains(LIVE_HEAD.ul)) {  // the first time, or after guarded() wrote its message
     LIVE_ROWS.clear();
     LIVE_HEAD = { n: h("span", { class: "muted num" }), ul: h("ul") };
-    fill(box, h("h2", null, "실시간", LIVE_HEAD.n), LIVE_HEAD.ul);
+    fill(box, h("h2", null, "실시간 ", LIVE_HEAD.n), LIVE_HEAD.ul);
   }
   shellText(LIVE_HEAD.n, `${list.length}건 · 결과 아님`);
+  const held = [...LIVE_ROWS.values()].findIndex(x => x.open === document.activeElement);
   for (const id of LIVE_ROWS.keys()) if (!list.some(r => r.id === id)) { LIVE_ROWS.get(id).el.remove(); LIVE_ROWS.delete(id); }
   list.forEach((r, i) => {
     if (!LIVE_ROWS.has(r.id)) LIVE_ROWS.set(r.id, liveRow(r));
     const row = LIVE_ROWS.get(r.id), b = liveBadge(r).key;
     row.r = r;
     if (row.key !== b) { row.key = b; fill(row.badge, liveBadgeEl(r, true)); }
-    shellText(row.name, r.run || r.path);
+    if (row.name.textContent !== (r.run || r.path)) { shellText(row.name, r.run || r.path); row.open.setAttribute("aria-label", `실시간 보기: ${r.run || r.path}`); }
     shellText(row.path, `${r.root}/${r.path}`);
     shellText(row.meta, `${liveStat(r)} · ${r.live && !r.final ? `${Math.round(r.age_seconds)}초 전 갱신` : liveState(r)}`);
     if (LIVE_HEAD.ul.children[i] !== row.el) LIVE_HEAD.ul.insertBefore(row.el, LIVE_HEAD.ul.children[i] || null);
   });
+  if (held < 0 || document.activeElement !== document.body) return;  // the reader's row ended: the next one, else what follows the strip
+  const next = [...LIVE_HEAD.ul.querySelectorAll("button")];
+  (next[Math.min(held, next.length - 1)] || $("home").querySelector("button") || $("view-title")).focus({ preventScroll: true });
 }
 function stopLive() {
   LIVE_TOKEN++;

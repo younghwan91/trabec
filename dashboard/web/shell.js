@@ -51,9 +51,10 @@ function renderBand(s) {
   const key = s.band ? "lost" + (lastOk || 0) : s.key === "ok" && now < shellBackUntil ? "back" : s.key === "ok" ? "" : shellBand;
   if (key === shellBand) return;
   shellBand = key;
-  const el = $("offline");
+  const el = $("offline"), held = el.contains(document.activeElement);  // [다시 연결] goes away with the band
   el.hidden = !key;
   el.dataset.state = key === "back" ? "back" : "lost";
+  if (held) $("refresh").focus({ preventScroll: true });
   if (!key) return;
   if (key === "back") { fill(el, glyph("check"), h("p", null, h("b", null, "다시 연결됐습니다."), " 화면은 최신 내용입니다.")); return; }
   fill(el, glyph("alert"), h("p", null, h("b", null, lastOk ? "서버가 응답하지 않습니다." : "서버에 연결하지 못했습니다."), " ",
@@ -100,6 +101,7 @@ const viewUrl = (name = VIEW) => location.pathname + location.search + viewBase(
 let EDITOR = null, WHO = null;
 function showTab(name) {
   if (name === "editor" && !WHO) name = "overview";
+  const at = document.activeElement, left = at && at.closest(".view, #editor");
   VIEW = name;
   // one tab stop per tab list; arrows move within it. A phone's bar hides the rest's own tabs.
   const stop = SHELL_PHONE.matches && SHELL_REST.includes(name) ? "overview" : name;
@@ -113,6 +115,7 @@ function showTab(name) {
   $("view-title").textContent = VIEWS[name];
   $("more-open").toggleAttribute("data-on", SHELL_REST.includes(name));
   renderTitle(shellNow());
+  if (left && left.hidden) $("view-title").focus({ preventScroll: true });  // the pressed control went with its view
   document.body.dataset.tab = name;
   if (name === "editor" && !EDITOR) {
     EDITOR = import("./editor.js").then(m => m.mount($("editor"), WHO)).catch(err => {
@@ -127,6 +130,14 @@ function goTo(name) {  // a reader's move to a view: a step of the browser's his
   histTurn(name);  // ui.js
   showTab(name);
   scrollTo(0, 0);
+}
+// The skip link: the first control of the shown view's content, else the content itself.
+const SHELL_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex="0"]';
+function skipToView() {
+  const view = $(VIEW === "editor" ? "editor" : "view-" + VIEW);
+  const first = [...view.querySelectorAll(SHELL_STOPS)].find(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+  if (!first) view.tabIndex = -1;
+  (first || view).focus();
 }
 // Arrow keys, Home and End within any tab list (the rail's views, the media library's project
 // tabs): the next visible tab is selected (clicked) and focused. A list drawn again by the click
@@ -158,7 +169,7 @@ async function setupTabs() {
   $("more-open").addEventListener("click", openMore);
   $("more").addEventListener("click", e => { if (e.target === $("more")) layerShut($("more")); });
   // its "#view-title" is no address of a view: following it would open 개요
-  document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); $("view-title").focus(); });
+  document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); skipToView(); });
   histStart();
   let r;
   try { r = await fetch("/api/editor/whoami", { cache: "no-store" }); } catch (e) { return; }
@@ -177,11 +188,10 @@ function renderCounts() {
   SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length;
   const scenes = pendingScenes().length;
   try { SHELL_N.bad = problems().filter(p => p.level === "bad").length; } catch (e) { SHELL_N.bad = 0; }
-  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "sr" }, before + " "), String(n), h("span", { class: "sr" }, "건")); };
-  put("n-overview", SHELL_N.bad, "고장");
-  put("n-inbox", SHELL_N.wait, "질문");
-  put("n-scenes", scenes, "확인할 장면");
-  $("tab-inbox").title = scenes ? `질문 ${SHELL_N.wait}건, 확인할 장면 ${scenes}건` : "";
+  // seen as a number whose tooltip says what it counts; heard once, in words, at the end of the tab's name
+  const put = (id, n, what) => { const el = $(id); el.hidden = !n; el.title = `${what} ${n}건`; shellText(el, String(n)); return n ? el.title : null; };
+  shellText($("say-overview"), put("n-overview", SHELL_N.bad, "고장") || "");
+  shellText($("say-inbox"), [put("n-inbox", SHELL_N.wait, "질문"), put("n-scenes", scenes, "확인할 장면")].filter(Boolean).join(", "));
   palNews();
   renderTitle(shellNow());
 }
@@ -198,7 +208,7 @@ function openMore() {
   const d = $("more"), at = D.state && D.state.data ? D.state.data.updated_at : null;
   fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", null, "더보기"), closeButton(() => layerShut(d))),
     h("div", { class: "sheet-views" }, SHELL_REST.filter(v => !$("tab-" + v).hidden).map(v =>
-      h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { layerShut(d); goTo(v); } }, glyph(v), VIEWS[v]))),
+      h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { layerShut(d); goTo(v); $("view-title").focus({ preventScroll: true }); } }, glyph(v), VIEWS[v]))),
     h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),
     at ? h("div", { class: "sheet-row" }, h("span", null, "진행 기록"), h("span", { class: "num" + (isStale(at) ? " old" : "") }, when(at))) : null);
   layer({ dialog: d, again: openMore });

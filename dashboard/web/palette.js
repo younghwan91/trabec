@@ -142,6 +142,7 @@ function palMove(i, scroll) {
   palAt = i;
   if (el) { el.setAttribute("aria-selected", "true"); $("pal-q").setAttribute("aria-activedescendant", el.id); }
   else $("pal-q").removeAttribute("aria-activedescendant");
+  $("pal-q").setAttribute("aria-expanded", String(!!el));
   if (scroll) i === 0 ? $("pal-list").scrollTop = 0 : el && el.scrollIntoView({ block: "nearest" });
 }
 function palGo(i) {
