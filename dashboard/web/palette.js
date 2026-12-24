@@ -76,7 +76,7 @@ function palEntries() {
   // every run of the list, found by its title, its folder or its case; its shape is one click on
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
     const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
-    out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at),
+    out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: runAt(r) ? ago(runAt(r).at) + (r.started_at ? "" : " " + runAt(r).word) : "—",
       names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: "runs", shape: !!shape, weight: 3,
       marks: () => [nr ? verChipOf(r, nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }

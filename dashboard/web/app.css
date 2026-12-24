@@ -233,10 +233,10 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   border-radius: var(--r-1); font-size: var(--fs-2); font-weight: var(--fw-strong); line-height: 1.3; color: var(--muted); white-space: nowrap; vertical-align: middle; }
 .st-mark.sm, .ver.sm, .vbadge, .est { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
 .est { border-color: var(--line); font-weight: var(--fw-text); }
-.st-mark.warn, .vchip:is(.incomplete, .unknown), .vbadge.ended, .ver.unconverged { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-ink); }
+.st-mark.warn, .vchip.unknown, .vbadge.ended, .ver.unconverged { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-ink); }
 .st-mark.bad, .ver:is(.aborted, .refused, .check_failed, .reference_refused, .mass_refused, .not_a_result) { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-ink); }
 .st-mark.good, .ver.fem, .vchip.pass { background: var(--good-fill); border-color: var(--good-fill); color: var(--good-on); }
-.st-mark.solid.bad, .ver.unverified, .vchip.fail, .vbadge.unv { background: var(--bad-fill); border-color: var(--bad-fill); color: var(--bad-on); }
+.st-mark.solid.bad, .ver.unverified, .vbadge.unv { background: var(--bad-fill); border-color: var(--bad-fill); color: var(--bad-on); }
 .st-mark.solid.warn, .ver:is(.supplementary, .running), .vbadge:is(.sup, .live) { background: var(--warn-fill); border-color: var(--warn-fill); color: var(--warn-on); }
 .st-mark.solid.ask, .vbadge.need { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }  /* it waits for the reader */
 .ver.synthetic, .vbadge.syn { background: var(--syn-fill); border-color: var(--syn-fill); color: var(--syn-on); }
@@ -253,6 +253,7 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
 .run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-strong); }
 .run-id b.h { flex: none; min-width: 0; white-space: pre; }
+.run-id .vol { font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 .run-id .dir { flex: 0 1 auto; min-width: 0; margin-left: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 /* on a phone the name may take a second line, which starts at the edge of the first; the folder takes a
    line of its own before the name is cut */

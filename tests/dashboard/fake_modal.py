@@ -108,8 +108,8 @@ def write_live(live: Path, tag: str, steps: int = 2) -> None:
     n = SHAPE[0] * SHAPE[1] * SHAPE[2]
     for i in range(steps):
         now = time.time()
-        row = {"step": i, "J": 2.0 - i, "f": 1.0, "beta": 1.0 + i, "change": 0.2, "volume": 0.3,
-               "seconds": 0.1, "t_wall": now}  # fmt: skip
+        row = {"step": i, "J": 2.0 - i, "f": 1.0 - i / 2, "beta": 1.0 + i, "change": 0.2,
+               "volume": 0.3, "seconds": 0.1, "t_wall": now}  # fmt: skip
         with (live / "steps.jsonl").open("a") as f:
             f.write(json.dumps(row) + "\n")
         name = f"rho-{i:06d}.u8.gz"

@@ -170,7 +170,7 @@ def test_verdict_evidence_shows_each_sigmas_numbers():
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [
         "σ 30° IoU 0.62 · 이득 0.180 · 산포 0.031",
-        "σ 45° 무효",
+        "σ 45° 0/1 거부",
         "σ 60° IoU — · 이득 — · 산포 —",
     ]
 
@@ -194,7 +194,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
     Korean and a figure under 0.01 never reads as nothing."""
     src = page_js()
     consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0)
-              for n in ("isNum", "PHASE_KO")]  # fmt: skip
+              for n in ("isNum", "PHASE_KO", "spendLost")]  # fmt: skip
     fn = "\n".join(re.search(rf"^function {n}\(.*?^\}}", src, re.M | re.S).group(0)
                    for n in ("fmtMoney", "phaseRows"))  # fmt: skip
     spend = {"phases": [
@@ -246,7 +246,10 @@ def test_the_spend_headline_is_the_floor_the_editor_budget_uses():
     list yet, or the run records when they lead), not its own max of the two; and the spend card
     names the ledger header's unread phase parts (`ledgerNotes`)."""
     src = page_js()
-    consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0) for n in ("isNum", "ledgerNotes")]
+    consts = [
+        re.search(rf"^const {n} = .*$", src, re.M).group(0)
+        for n in ("isNum", "ledgerNotes", "spendLost")
+    ]
     fn = re.search(r"^function spendTotal\(.*?^\}", src, re.M | re.S).group(0)
     unrec = [{"out_dir": "editor-0001", "usd": 0.0044}]
     led = {
@@ -266,7 +269,7 @@ def test_the_spend_headline_is_the_floor_the_editor_budget_uses():
     assert (a["used"], a["from"], a["estimate"], a["led"], a["unrec"]) == (
         4.4056,
         "원장",
-        False,
+        True,  # the editor's part is the runner's estimate, so the total is one
         4.4012,
         0.0044,
     )

@@ -8,7 +8,7 @@
 .rs-lab { margin-right: var(--s-1); font-size: var(--fs-1); color: var(--muted); }
 
 /* ---- the questions: verdict, question and criterion, evidence ---- */
-.rs-q { display: grid; grid-template-columns: 76px minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.rs-q { display: grid; grid-template-columns: 112px minmax(0, 6fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .rs-q:last-child { padding-bottom: 0; }
 .rs-verdict { display: grid; gap: var(--s-1); justify-items: start; align-content: start; }
 .rs-id { font-size: var(--fs-4); font-weight: var(--fw-title); line-height: 1.75; }
@@ -16,19 +16,25 @@
 .rs-ask h3 { margin: 0 0 var(--s-1); font-size: var(--fs-5); font-weight: var(--fw-strong); line-height: 1.4; letter-spacing: -.02em; }
 .rs-ask p, .rs-proof p { font-size: var(--fs-2); }
 .rs-proof { display: grid; gap: var(--s-3); align-content: start; min-width: 0; padding-top: var(--s-1); }
-.rs-proof .rs-src { font-size: var(--fs-3); }
-.rs-src b { font-weight: var(--fw-strong); margin-right: var(--s-1); }
-.rs-ev tbody th { width: 44px; color: var(--fg); font-weight: var(--fw-strong); }
+/* one body per example: its answer, and under it what the other grids gave */
+.rs-ev { grid-column: 2 / -1; table-layout: fixed; }
+.rs-ev > thead th:first-child { width: 24%; }
+.rs-ev > thead th:last-child { width: 78px; }
+.rs-ev > tbody > tr > * { height: auto; padding-block: var(--s-2); vertical-align: top; }
+.rs-ev > tbody > .under > * { padding-top: 0; }
+.rs-ev > tbody > tr:not(:last-child) > * { border-bottom: 0; }
+.rs-ev b { display: block; font-weight: var(--fw-strong); overflow-wrap: anywhere; }
 .rs-ev small { font-size: var(--fs-1); color: var(--muted); }
-/* the limit's mark, in the heading beside its words and on every meter */
-.rs-key { margin-left: var(--s-1); white-space: nowrap; }
+.rs-ev .muted, .rs-ev .rs-none { font-size: var(--fs-1); color: var(--muted); }
+/* the limit's mark, in the note beside its words and on every meter */
+.rs-key { margin-left: var(--s-2); white-space: nowrap; }
 .rs-key::before { content: ""; display: inline-block; width: 2px; height: 12px; margin-right: 5px; background: var(--fg); vertical-align: -2px; }
-.rs-val { display: grid; grid-template-columns: minmax(48px, 1fr) 52px; align-items: center; gap: var(--s-2); }
-.rs-val > span { text-align: right; white-space: nowrap; }
-.rs-meter { position: relative; }
-.rs-limit { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg); }
-.rs-proof .rs-reason { font-size: var(--fs-1); color: var(--muted); }
-.rs-body details.rs-old { grid-column: 2 / -1; margin: 0; padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.rs-val { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding-right: var(--s-4); }
+.rs-val > .num { min-width: 78px; }
+.rs-meter { position: relative; flex: 1 1 72px; }
+.rs-limit { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); }
+.rs-proof .rs-note { margin: 0; font-size: var(--fs-1); }
+.rs-body details.rs-old { grid-column: 2 / -1; margin: 0; }
 .rs-body .rs-note { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-2); color: var(--muted); }
 .rs-past tbody th { width: auto; font-weight: var(--fw-text); }
 
@@ -70,26 +76,32 @@
   .rs-meta a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; }
 }
 @media (max-width: 1100px) {
-  .rs-q { grid-template-columns: 76px minmax(0, 1fr); }
+  .rs-q { grid-template-columns: 112px minmax(0, 1fr); }
   .rs-proof { grid-column: 2; }
 }
 @media (max-width: 700px) {
   .rs-q { grid-template-columns: minmax(0, 1fr); }
   .rs-proof { grid-column: 1; }
   .rs-verdict { display: flex; align-items: center; gap: var(--s-3); }
-  .rs-ev :is(thead th, tbody th, tbody td) { padding-right: var(--s-3); }
-  .rs-ev tbody :is(th, td) { height: 48px; }
-  .rs-key { display: block; margin: 0; }
-  .rs-val { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .rs-val > .rs-meter { order: 1; }
-  .rs-val > span { text-align: left; }
+  /* an example becomes two lines: its name and result, then the numbers under their sigma */
+  .rs-ev { grid-column: 1; }
+  .rs-ev, .rs-ev tbody { display: block; }
+  .rs-val { padding: 0; }
+  .rs-ev thead { display: none; }
+  .rs-ev tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
+  .rs-ev tbody { border-top: 1px solid var(--line); }
+  .rs-ev.rs-ev > tbody > tr > * { padding: 0; border: 0; }
+  .rs-ev th { grid-column: 1 / 3; }
+  .rs-ev td:last-child { order: -1; }
+  .rs-ev th { order: -2; }
+  .rs-ev .rs-none { grid-column: 1 / -1; }
   /* a record becomes two lines: the problem and its result, then the numbers under their sigma */
   .rs-body details.rs-old { grid-column: 1; }
   .rs-past, .rs-past tbody { display: block; }
   .rs-past thead { display: none; }
   .rs-past tr { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) minmax(0, 4fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
-  .rs-ev.rs-past tbody :is(th, td) { height: auto; padding: 0; border: 0; text-align: left; }
-  .rs-past [data-s]::before { content: attr(data-s); display: block; font-size: var(--fs-1); color: var(--muted); }
+  .rs-body .rs-past tbody :is(th, td) { height: auto; padding: 0; border: 0; text-align: left; }
+  .rs-body [data-s]::before { content: attr(data-s); display: block; font-size: var(--fs-1); color: var(--muted); }
   .rs-past td:last-child { order: -1; }
   .rs-past :is(th, td:nth-child(2)) { order: -2; }
   .rs-map { grid-template-columns: minmax(0, 1fr); }

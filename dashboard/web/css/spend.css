@@ -41,19 +41,25 @@
 .spend-room { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }
 
 /* spend over time */
-.spend-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); font-size: var(--fs-2); color: var(--muted); }
-.spend-legend b, .spend-read b { font-weight: var(--fw-strong); color: var(--fg); }
-.spend-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--accent); }
-.spend-legend .undated { background: var(--track); outline: 1px solid var(--line-strong); outline-offset: -1px; }
+.spend-time { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: var(--s-3) var(--s-5); }
+.spend-time[hidden] { display: none; }
+.spend-time:has(> .spend-rest[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.spend-line { min-width: 0; }
+.spend-legend { font-size: var(--fs-2); color: var(--muted); }
+/* money without a date stands beside the line, never under it */
+.spend-rest { display: grid; align-content: start; gap: var(--s-4); }
+.spend-rest[hidden] { display: none; }
+.spend-rest p { margin: 0; font-size: var(--fs-2); color: var(--muted); }
+.spend-rest .sum { font-size: var(--fs-3); }
+.spend-rest .sum b { font-size: var(--fs-4); font-weight: var(--fw-strong); color: var(--fg); }
+.spend-rest .why { margin-top: var(--s-1); }
+.spend-read b { font-weight: var(--fw-strong); color: var(--fg); }
 .spend-plot { margin-top: var(--s-3); touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .spend-plot svg { display: block; }
 .spend-plot text { font-size: var(--fs-1); fill: var(--muted); font-variant-numeric: tabular-nums; }
 .spend-plot .end { font-size: var(--fs-3); font-weight: var(--fw-strong); fill: var(--fg); }
-.spend-plot .cap-text { fill: var(--fg); }
 .spend-plot .grid { stroke: var(--line); }
-.spend-plot .cap { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .spend-plot .cross { stroke: var(--line-strong); }
-.spend-plot .undated { fill: var(--track); }
 .spend-plot .wash { fill: var(--accent); opacity: .16; }
 .spend-plot .line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .spend-plot .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
@@ -85,6 +91,7 @@
 .spend-table .rest td { white-space: normal; }
 .spend-table .rest .muted { margin-left: var(--s-3); }
 
+@media (max-width: 900px) { .spend-time { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
   /* a phase: its name and numbers, then its cells over the full width */
   .spend-phase { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; font-size: var(--fs-2); }

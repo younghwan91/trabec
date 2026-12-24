@@ -95,6 +95,7 @@ def test_an_unconverged_run_reads_as_no_result(tmp_path):
     history = {"command": "run", "result": {"converged": False, "stopped_by": "max_seconds"},
                "rows": [{"iteration": 0, "J": 2.0}, {"iteration": 1, "J": 1.5}]}  # fmt: skip
     (run / "history.json").write_text(json.dumps(history))
+    (run / "final.json").write_text(json.dumps({"J": 1.5}))  # evaluated: the run has ended
     (run / "design.stl").write_bytes(tetra_stl())
     (run / "scene.json").write_text(json.dumps(scene_doc()))
     with shot.serve([str(tmp_path / "wt")]) as base:

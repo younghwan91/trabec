@@ -10,8 +10,8 @@ secret, and it must be a folder named `live`. Only the frame's known keys are pa
 checked (numbers finite, the grid three positive cells counts, the density file name
 `rho-<step>.u8.gz`), so a malformed frame is refused, never echoed. `live_steps` reads the
 run's `steps.jsonl` for its convergence curve: [step, J] of every readable row (thinned to
-MAX_CURVE_POINTS, first and last kept) and J0, the first finite J. `editor` is true for a run
-the problem editor started (`walk.is_editor_path`). Standard library only.
+MAX_CURVE_POINTS, first and last kept), the first J, and J0 where the rows hold it. `editor`
+is true for a run the problem editor started (`walk.is_editor_path`). Standard library only.
 """
 
 from __future__ import annotations
@@ -204,13 +204,24 @@ def _thin(points: list, n: int) -> list:
     return [points[i] for i in picks]
 
 
+def _j0(scales: list) -> float | None:
+    """J0, the J of the evenly filled block, from J / f of every row, or None. A row does not name
+    J0, but f = J / J0 + the weighted penalties (trabec/topopt/optimize.py), so without penalties
+    J / f is J0 in every row; with them it moves. One row alone does not show which. The first J is
+    J0 only for a run that starts from that block, which the file does not say either."""
+    if len(scales) < 2 or None in scales or min(scales) <= 0:
+        return None
+    return scales[0] if max(scales) - min(scales) <= 1e-6 * scales[0] else None
+
+
 def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
-    """{id, rows, steps: [[step, J], ...], j0, last_step} of a run's steps.jsonl, or Refused.
-    A row that is not JSON, has no integer step or no finite J is skipped (the writer writes a
-    non-finite J as null); `j0` is the first finite J, null when there is none."""
+    """{id, rows, steps: [[step, J], ...], j_first, j0, last_step} of a run's steps.jsonl, or
+    Refused. A row that is not JSON, has no integer step or no finite J is skipped (the writer
+    writes a non-finite J as null); `j_first` is the first finite J and `j0` is `_j0`'s."""
     root, live_dir = resolve_live(roots, run_id, guard)
     rid = f"{root.id}/{live_dir.relative_to(root.path).as_posix()}"
     points: list[list] = []
+    scales: list[float | None] = []
     try:
         real = guard.check(live_dir / STEPS, within=root.path)
         if real.parent != live_dir:
@@ -229,6 +240,9 @@ def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
         if isinstance(step, bool) or not isinstance(step, int) or step < 0 or j is None:
             continue
         points.append([step, j])
+        f = _num(row.get("f"))
+        scales.append(j / f if f else None)
     return {"id": rid, "rows": len(points), "steps": _thin(points, MAX_CURVE_POINTS),
-            "j0": points[0][1] if points else None,
+            "j_first": points[0][1] if points else None,
+            "j0": _j0(scales),
             "last_step": points[-1][0] if points else None}  # fmt: skip

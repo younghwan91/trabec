@@ -5,20 +5,27 @@
 // ---- the words ---------------------------------------------------------------------------------------
 // The verdict in a sentence or two: what happened, and whether the design counts as a result.
 function runSay(r) {
-  const v = runVerdict(r), split = r.refused ? refusedText(r.refused) : null;
-  const refused = split && "FEM 확인에서 0/1 설계가 거부되었습니다." + (split === r.refused ? "" : ` ${split.replace(/있음$/, "있습니다")}.`);
+  if (q4Refused(r)) return failureWords(r.refused, r).text;  // the study ran to its end; that is its answer
+  const all = runStates(r), v = all[0], split = r.refused ? refusedText(r.refused, r.components) : null, last = () => `마지막 기록은 ${ago(r.written_at)}입니다.`;
   const limit = { max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한" }[r.stopped_by];
-  if (v === "failed") {
-    if (refused) return refused + (limit && unconverged(r) ? ` ${limit}에 걸려 수렴하지도 못했습니다.` : "") + " 결과가 아닙니다.";
-    const cap = runTimeout(r);
-    if (cap != null) return `제한 시간 ${cap}초를 넘겨 멈췄습니다. 결과가 아닙니다.`;
-    return r.returncode == null ? "종료 코드 없이 끝났습니다. 제한 시간을 넘겼거나 강제로 종료되었을 수 있습니다. 결과가 아닙니다."
-      : `오류로 끝났습니다(종료 코드 ${r.returncode}). 결과가 아닙니다.`;
-  }
-  if (v === "refused") return refused + " 결과가 아닙니다.";
-  if (v === "unconverged") return (limit ? `수렴하기 전에 ${limit}에 걸려 멈췄습니다.` : "수렴하지 않은 채 끝났습니다.") + " 결과가 아닙니다.";
+  // still going, or gone silent: what it holds now is no result, and nothing has ended
+  if (v === "running") return r.stopped_by ? `최적화는 ${unconverged(r) ? `${limit ? limit + "에 걸려 " : ""}수렴하지 못했고` : "끝났고"}, FEM 확인은 아직 기록되지 않았습니다. 지금 값은 결과가 아닙니다.` : `아직 돌고 있습니다. ${last()} 지금 값은 결과가 아닙니다.`;
+  if (v === "aborted") return `끝까지 가지 못하고 멈췄습니다.${unconverged(r) ? " 수렴하지도 못했습니다." : ""} ${last()} 결과가 아닙니다.`;
+  const say = {
+    refused: () => "FEM 확인에서 0/1 설계가 거부되었습니다." + (!split || split === r.refused ? "" : ` ${split.replace(/있음$/, "있습니다")}.`),
+    failed: first => {
+      const cap = runTimeout(r), it = first ? "" : "실행도 ";
+      if (cap != null) return `${it}제한 시간 ${cap}초를 넘겨 멈췄습니다.`;
+      return r.returncode == null ? `${it}종료 코드 없이 끝났습니다. 제한 시간을 넘겼거나 강제로 종료되었을 수 있습니다.` : `${it}오류로 끝났습니다(종료 코드 ${r.returncode}).`;
+    },
+    unconverged: first => first ? limit ? `수렴하기 전에 ${limit}에 걸려 멈췄습니다.` : "수렴하지 않은 채 끝났습니다." : `${limit ? limit + "에 걸려 " : ""}수렴하지도 못했습니다.`,
+  };
+  if (say[v]) return [...all.map((k, i) => say[k](!i)), "결과가 아닙니다."].join(" ");
   if (v === "result") return "수렴했고, 0/1 설계가 FEM 확인을 통과했습니다.";
-  if (v === "unknown") return "종료 기록이 없는 로컬 실행입니다. 결과인지 알 수 없습니다.";
+  // a record that is there and cannot be read is no missing one
+  if ((r.unreadable || []).length) return `${r.unreadable.join(", ")}을 읽지 못해 이 실행의 설계가 결과인지 알 수 없습니다.`;
+  if (v === "unknown") return "종료 기록이 없는 실행입니다. 결과인지 알 수 없습니다.";
+  if (r.task === "measurement") return "측정이 끝났습니다." + (r.solver_converged === false ? " 방정식 풀이는 수렴하지 않았습니다." : "") + " 설계를 만든 실행이 아닙니다.";
   if (r.supplementary) return "실행은 끝났습니다. 설계는 끊어진 곳을 이어 붙인 보조 결과이며, 최적화가 낸 결과가 아닙니다.";
   if (r.synthetic) return "실행은 끝났습니다. 합성 데이터로 만든 설계라서 결과가 아닙니다.";
   if (r.unverified) return "실행은 끝났습니다. 대리모델만 거치고 FEM으로 확인하지 않아 결과가 아닙니다.";
@@ -44,15 +51,33 @@ function runFlags(args) {
   return out;
 }
 // What an agent needs to look into a run that is no result: where its record lies, its state, the reason.
-const runRecord = r => { const p = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : r.history; return p ? `${r.root}/${p}` : null; };
+const runRecord = r => { const p = r.source === "modal" && r.out_dir ? `build/modal/${r.out_dir}/${r.case || "summary"}.json` : r.history; return p ? `${r.root}/${p}` : null; };
 function runBrief(r) {
-  const v = runVerdict(r), code = v === "failed" ? (r.returncode == null ? ", 종료 코드 없음" : `, 종료 코드 ${r.returncode}`) : "";
-  return [`실행: ${runTitle(r).replaceAll("\u00a0", " ")} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${RUN_ST[v][3]}${code}, 결과 아님`,
+  const all = runStates(r), code = all.includes("failed") ? (r.returncode == null ? ", 종료 코드 없음" : `, 종료 코드 ${r.returncode}`) : "";
+  return [`실행: ${runTitle(r).replaceAll("\u00a0", " ")} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${all.map(v => RUN_ST[v][3]).join(", ")}${code}, 결과 아님`,
     runWhy(r) ? `이유: ${runWhy(r)}` : null, r.refused ? `거부 원문: ${r.refused}` : null, r.error_tail ? `로그 끝부분:\n${r.error_tail.trim()}` : null].filter(Boolean).join("\n");
 }
 const shellWord = a => /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replaceAll("'", "'\\''") + "'";
 const runStop = r => { const by = r.converged_by || r.stopped_by; return by ? STOP[by] || by : null; };
-const runCost = r => isNum(r.batch_usd) ? `${fmtMoney(r.batch_usd)} USD${r.batch_usd_estimate ? " (추정)" : ""}${r.batch_cases > 1 ? `, ${r.batch_cases}건 합계` : ""}` : null;
+// A continued run counts its iterations from the first part on, so its time and cost are the whole's too; where a part
+// has none on record, they are its own and say so. (A row of the list and 지출 keep each part's own.)
+const RUN_TIMES = ["", "", "두", "세", "네"];
+const partsWord = (r, whole) => !r.chain ? "" : whole ? `, ${RUN_TIMES[r.chain.parts] ? RUN_TIMES[r.chain.parts] + " " : r.chain.parts}번에 나눠 실행` : ", 마지막 부분만";
+function runTook(r) {
+  const all = r.chain && r.chain.seconds;
+  return isNum(all) ? fmtSecs(all) + partsWord(r, true) : isNum(r.seconds) ? fmtSecs(r.seconds) + (r.seconds_from === "wall" ? ", 준비 포함" : "") + partsWord(r, false) : null;
+}
+function runCost(r) {
+  const all = r.chain && r.chain.usd, kind = on => on ? " (추정)" : " (청구)";
+  if (isNum(all)) return `${fmtMoney(all)} USD${kind(r.chain.usd_estimate)}${partsWord(r, true)}`;
+  return isNum(r.batch_usd) ? `${fmtMoney(r.batch_usd)} USD${kind(r.batch_usd_estimate)}${r.batch_cases > 1 ? `, ${r.batch_cases}건 합계` : ""}${partsWord(r, false)}` : null;
+}
+// The run this one continues, as a way there; its name alone when it is not in the list.
+function runBefore(r, over) {
+  if (!r.chain) return null;
+  const prev = r.resumes && (runsKnown() || []).find(x => x.id === r.resumes);
+  return prev ? btn(runName(prev), () => openRun(prev, { over }), { quiet: true, "aria-label": `${runHeard(prev, true)}, 앞 실행 열기` }) : "목록에 없음";
+}
 
 // ---- the chart: J/J0 over iterations ---------------------------------------------------------------------
 // {lo, hi, ticks} of the J/J0 axis. Linear starts at 0; log runs between the 1-2-5 steps around the data.
@@ -111,7 +136,10 @@ function runChart(host, lines, onread) {
     const text = (x, y, anchor, t) => { const n = svg("text", { x, y, "text-anchor": anchor }); n.textContent = t; return n; };
     for (const v of ax.ticks) el.append(svg("path", { d: `M${L} ${Y(v)}H${W - R}`, class: v === ax.lo ? "axis" : "grid" }), text(L - 8, Y(v) + 4, "end", String(v)));
     const xs = curveAxis(0, far, false).ticks.filter(v => v <= far && Number.isInteger(v));
-    for (const v of xs) el.append(text(X(v), H - 8, v === 0 ? "start" : "middle", v === xs[xs.length - 1] ? v + "회" : String(v)));
+    for (const v of xs) {  // a label at the right edge ends there: never cut
+      const edge = X(v) > W - 22;
+      el.append(text(edge ? W : X(v), H - 8, v === 0 ? "start" : edge ? "end" : "middle", v === xs[xs.length - 1] ? v + "회" : String(v)));
+    }
     const ends = data.map(l => l.pts[l.pts.length - 1]);
     data.forEach((l, i) => el.append(svg("path", { d: l.pts.map((p, j) => (j ? "L" : "M") + X(p.iteration).toFixed(1) + " " + Y(p.j_ratio).toFixed(1)).join(""),
       class: `line runs-k${l.slot}${runVerdict(l.r) === "result" ? "" : " no"}` }),
@@ -222,6 +250,11 @@ function runBriefCopy(r) {
 function runFacts(rows) {
   return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))));
 }
+// A confirmed design beside its reference, or null. `gain` is reference / design - 1 of the mean compliance, not of J.
+function runGain(r) {
+  if (runVerdict(r) !== "result" || !isNum(r.gain) || r.gain <= -1) return null;
+  return `같은 질량의 참조 설계는 평균 컴플라이언스가 이 설계의 ${(1 + r.gain).toFixed(1)}배입니다.`;
+}
 // over: one step further in the drawer that shows a comparison; Back returns to it
 function openRun(r, { over = false } = {}) {
   const result = runVerdict(r) === "result", [state, chip] = runMarkPair(r), own = runJ(r), tail = runTail(r.curve), curve = runCurve(r).filter(p => p && isNum(p.j_ratio)), end = curve.length ? curve[curve.length - 1] : null;
@@ -229,7 +262,7 @@ function openRun(r, { over = false } = {}) {
   const read = it => {
     const p = it == null ? null : curvePoint(curve, it);
     fill(fig, (p ? p.j_ratio : own).toFixed(3));
-    fill(where, p ? `J/J0, 반복 ${p.iteration}회` : ofDesign(r) ? "J/J0, 0/1 설계의 FEM 값" : "J/J0, 마지막 반복(설계 값 아님)");
+    fill(where, p ? `J/J0, 반복 ${p.iteration}회` : "J/J0, " + jWhat(r));
   };
   const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
   const record = r.source === "modal" ? runRecord(r) : null;
@@ -246,26 +279,27 @@ function openRun(r, { over = false } = {}) {
     { disabled: !pick()[0] && RUNS_UI.picked.length >= RUNS_PICK_MAX });
   picked();
   // the next step is the job list's own sentence for the same cause; a test run has no h to raise
-  const words = r.kind === "tests" ? null : failureWords(r.refused || r.error_tail, r), todo = failed(r) && words && words.raw != null ? words.next : "";
+  const words = r.kind === "tests" ? null : failureWords(r.refused || r.error_tail, r), todo = (["failed", "refused"].includes(runVerdict(r)) || q4Refused(r)) && words && words.raw != null ? words.next : "";
   runDrawer(runLabel(r), h("div", { class: "runs-detail" },
     h("div", { class: "say" }, h("div", { class: "marks" }, state, r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
       h("p", null, runSay(r), todo ? " " + todo : null),
-      ["failed", "refused", "unconverged"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
+      ["failed", "refused", "unconverged", "aborted"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
       r.refused ? h("pre", { class: "mono" }, r.refused) : null,
       output ? [h("h3", null, "로그 끝부분"), h("pre", { class: "sunken mono out" }, output)] : null,
       h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 ? [picker, next] : null)),
     own != null ? h("div", { class: "fig" }, fig, where) : null,
     own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
       ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,
+    runGain(r) ? h("p", { class: "foot" }, runGain(r)) : null,
     curve.length > 1 ? host : null,
     runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
       ["마지막 10% 구간의 변화", tail == null ? null : fmtPercent(tail, { digits: 1, signed: true })],
-      ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
-      ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", fullTime(r.started_at)]]),
+      ["부피", runVolume(r)], ["J0", isNum(r.J0) ? [r.J0.toPrecision(4), h("small", { class: "muted" }, ` ${J0_BLOCK}`)] : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
+      ["시간", runTook(r)], ["비용", runCost(r)], ["앞 실행", runBefore(r, over)], runAt(r) ? [(r.chain ? "마지막 부분 " : "") + runAt(r).word, fullTime(runAt(r).at)] : ["시작", null]]),
     args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true, "aria-label": "인자 복사" })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "runs-sub" }, h("h3", null, "파일")),
     h("dl", { class: "runs-paths" }, path("실행 기록", record), path("수렴 기록", r.history), path("설계", r.design && r.design.path), path("조건", r.scene && r.scene.path)),
-    r.copies && r.copies.length ? h("p", { class: "foot" }, `다른 작업 폴더에 같은 실행의 사본이 ${r.copies.length}개 있습니다.`) : null),
+    r.copies && r.copies.length ? h("p", { class: "foot" }, `같은 실행의 사본이 ${r.copies.length}개 더 있습니다: `, h("span", { class: "mono" }, r.copies.map(c => c.replace(/\/history\.json$/, "")).join(", "))) : null),
     { address: runsHash("run", [r.id]), over, again: () => openRun((runsKnown() || []).find(x => x.id === r.id) || r, { over }) });
   if (own != null) read(null);
   if (curve.length > 1) runDrawerEnd = runChart(host, [{ r, slot: result ? 0 : 3 }], read);  // grey unless it is a result, as in the list
@@ -276,20 +310,22 @@ function openRun(r, { over = false } = {}) {
 function compareRows(rs) {
   const flags = rs.map(r => runFlags(r.args)), of = (k, f) => [k, rs.map(r => f(r) ?? "—")];
   return [of("문제", runTitle), of("실행 이름", runName), of("J/J0", jWords),
-     of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
+     of("부피", runVolume), of(`J0, ${J0_BLOCK}`, r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
     of("반복", r => r.iterations == null ? null : r.iterations + "회"), of("멈춘 이유", runWhy), of("장치", device), of("장소", r => RUN_PLACES[runTrait(r, "place")]),
-    of("시간", r => fmtSecs(r.seconds)), of("비용", runCost),
+    of("시간", runTook), of("비용", runCost),
     ...[...new Set(flags.flatMap(Object.keys))].map(k => [k, flags.map(f => f[k] ?? "—")])];
 }
 // Why the J/J0 of these runs cannot be ranked against each other, or null.
 function compareCaveat(rs) {
   if (new Set(rs.map(runTitle)).size > 1) return "문제나 h가 달라 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 비교하세요.";
+  const volumes = [...new Set(rs.map(runVolume).filter(Boolean))];
+  if (volumes.length > 1) return `쓸 수 있는 부피가 ${volumes.join(", ")}로 달라 J0도 다릅니다. J/J0로 우열을 가릴 수 없으니 곡선의 모양만 비교하세요.`;
   const j0 = rs.map(r => r.J0).filter(isNum), own = rs.filter(r => isNum(r.j_ratio));
   if (j0.length < rs.length || Math.max(...j0) / Math.min(...j0) > 1.01) return "J0가 다르거나 기록되지 않아 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 비교하세요.";
   return own.some(ofDesign) && !own.every(ofDesign) ? "0/1 설계의 값과 마지막 반복의 값이 섞여 있어 그대로 우열을 가릴 수 없습니다. 곡선끼리 비교하세요." : null;
 }
 // A compared run's state, and 결과 아님 beside every state that does not say so itself.
-const runMarks = (r, small = false, flags = !small) => [runMarkPair(r, small)[0], flags ? flagBadges(r) : null, ["result", "unconverged", "refused"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
+const runMarks = (r, small = false, flags = !small) => [runMarkPair(r, small)[0], runOthers(r, small), flags ? flagBadges(r) : null, ["result", "unconverged", "refused", "aborted", "running"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
 // What differs, a column per run. The letters stay at the drawer's top; on a phone three or four runs leave no room
 // for a column of names, so each name stands over its row. Never wider than the drawer. The roles outlive the grid.
 function compareTable(lines, differs) {

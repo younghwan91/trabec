@@ -141,3 +141,37 @@ def test_a_long_request_folds_and_a_tap_never_hides_two_lines_only():
     css = (WEB / "css" / "inbox.css").read_text()
     lines = re.search(r"SAID_LINES = (\d+)", SRC).group(1)
     assert f"-webkit-line-clamp: {lines};" in css
+
+
+STALE = {"state": "stale", "confirmation_says": {"by": "Kim", "at": "T1"},
+         "written_after": [{"file": "reference.stl", "kind": "shape", "at": "T2"}]}  # fmt: skip
+
+
+@needs_node
+def test_a_mismatch_names_the_file_and_blames_nobody():
+    """R7-11: that the conditions were changed is not known; that a file was written later is."""
+    time = "t => `<${t}>`"
+    text = " ".join(_js(f"sceneNote({json.dumps(STALE)}, {time})"))
+    assert "형상 파일 reference.stl(<T2>)" in text and "다시 확인해야" in text
+    assert "조건" not in text and "바뀌" not in text
+    past = " ".join(_js(f"sceneNote({json.dumps({**STALE, 'of_ended_run': True})}, {time})"))
+    assert "맞지 않습니다" in past and "정할 것으로 세지 않습니다" in past and "다시" not in past
+    assert _js(f"sceneConfirmed({json.dumps(STALE)}, {time})") == (
+        "Kim · <T1> · 더 이상 유효하지 않습니다"
+    )
+    none = " ".join(_js(f"sceneNote({json.dumps({**STALE, 'written_after': []})}, {time})"))
+    assert "알 수 없습니다" in none
+
+
+@needs_node
+def test_inputs_of_ended_runs_stand_last_and_are_not_counted():
+    past = {**SCENES[1], "of_ended_run": True}
+    scenes = [past, *SCENES, {**SCENES[0], "of_ended_run": True}]
+    got = _js(f"inboxParts({json.dumps(scenes)}).map(p => p.map(g => g.id))")
+    assert got == [["hook", "bracket"], ["past:hook", "past:bracket"]]
+    fns = re.search(r"^const openScenes = .*?^const pendingScenes = .*?$", SRC, re.M | re.S)
+    data = json.dumps({"scenes": {"scenes": [{**s, "needs_confirmation": True} for s in scenes]}})
+    code = f"const D = {data};\n{fns.group(0)}\n"
+    code += "console.log(openScenes().length, pendingScenes().length)"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.stdout.split() == ["6", "4"], out.stderr

@@ -28,6 +28,7 @@ from dashboard.editor.jobs import (
     is_job_process,
     log_tail,
     submit_command,
+    usd_from,
 )
 from dashboard.live import live_frame
 from dashboard.prs import PrCache
@@ -211,12 +212,22 @@ def test_spent_is_rounded_up_never_down():
 # ---- the life of a job ------------------------------------------------------------------------
 
 
+def test_an_amount_names_what_it_is():
+    """`estimate` marks the worst case alone, so the view says whose amount `usd` is: the runner's
+    spend line is an estimate too unless the line itself says it was billed."""
+    recs = [{"usd": 0.05, "estimate": True}, {"usd": 0.004, "estimate": False},
+            {"usd": 0.004, "estimate": False, "billed": True}, {"usd": 0.0, "estimate": False},
+            {"usd": None}, {}]  # fmt: skip
+    assert [usd_from(r) for r in recs] == ["worst", "runner", "bill", None, None, None]
+
+
 def test_queued_to_done(jobs_fake):
     v = run(finish(jobs_fake))
     jid = v["id"]
     assert jid == "0001"
     assert states(jobs_fake, jid) == ["queued", "submitting", "running", "done"]
     assert v["usd"] == pytest.approx(FAKE_USD) and v["complete"] is True and v["estimate"] is False
+    assert v["usd_from"] == "runner"
     last = events(jobs_fake, jid)[-1]
     assert last["phase"] == "editor" and last["out_dir"].startswith("editor-0001-")
     first, spawned = [e for e in events(jobs_fake, jid) if e["state"] == "submitting"]
@@ -454,7 +465,7 @@ def test_runner_crash_without_a_spend_line_records_the_worst_case(jobs_fake, tmp
     jobs_fake.modal_command = (sys.executable, str(crash))
     v = run(finish(jobs_fake))
     assert v["state"] == "failed" and "3" in v["reason"]
-    assert v["usd"] == pytest.approx(W) and v["estimate"] is True
+    assert v["usd"] == pytest.approx(W) and v["estimate"] is True and v["usd_from"] == "worst"
     assert jobs_fake.reserved() == []
 
 

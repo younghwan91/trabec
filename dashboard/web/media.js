@@ -114,16 +114,17 @@ function galleryPartner(list, i, older) {
   // The labels of dashboard/media.py's states (run_label); tests/dashboard/test_media_run_state.py
   // keeps VER, VER_TIP and RANK in step with media.RANK.
   const VER = {
-    fem: "FEM 확인", fem_final: "최종 FEM 확인", synthetic: "SYNTHETIC", aborted: "중단됨 — 결과 아님", running: "진행 중",
+    fem: "FEM 확인", fem_final: "최종 FEM 확인", synthetic: "SYNTHETIC", aborted: "중단됨 — 결과 아님", running: "진행 중 — 결과 아님",
     unconverged: "미수렴 — 결과 아님", refused: "0/1 거부 — 결과 아님", check_failed: "검사 실패 — 결과 아님",
     reference_refused: "참조 거부 — 결과 아님", mass_refused: "질량 불일치 — 결과 아님", not_a_result: "결과 아님",
     supplementary: "보조 결과(연결 보정)", unverified: "UNVERIFIED", unknown: "미상",
+    given: "참조",  // no state of media.py's: a shape the run was given (the item's `given`), not what became of it
   };
   const VER_TIP = {
     fem: "수렴한 실행의 0/1 설계를 FEM으로 평가했고 검사를 통과했습니다. 수치는 실행 기록에 있습니다.",
     fem_final: "영상 끝의 최종 설계만 FEM으로 확인했습니다. 중간 프레임은 확인 대상이 아닙니다.",
     synthetic: "합성 데이터입니다. 결과가 아닙니다.",
-    aborted: "실행이 끝나지 않은 채 한 시간 넘게 아무것도 기록하지 않았습니다(중단되었거나 제한 시간을 넘김). 결과가 아닙니다.",
+    aborted: "실행이 끝까지 가지 못하고 멈췄습니다(오류나 제한 시간으로 끝났거나 한 시간 넘게 새 기록이 없음). 결과가 아닙니다.",
     running: "실행이 아직 끝나지 않았습니다(0/1 설계의 FEM 평가 전). 결과가 아닙니다.",
     unconverged: "최적화가 수렴하지 않은 채 멈췄습니다(반복 상한 또는 시간 상한). 결과가 아닙니다.",
     refused: "FEM 확인에서 0/1 설계가 거부되었습니다(하중과 지지가 이어지지 않는 등). 결과가 아닙니다.",
@@ -133,7 +134,14 @@ function galleryPartner(list, i, older) {
     not_a_result: "실행 기록에 결과가 아니라고 적혀 있습니다.",
     supplementary: "0/1 설계를 connect_cut으로 이어 붙인(연결 보정) 보조 결과입니다. 최적화가 낸 결과가 아닙니다.",
     unverified: "FEM 확인을 받지 않았거나 통과하지 못했습니다. 결과가 아닙니다.",
-    unknown: "이 파일을 FEM으로 확인한 기록이 없습니다. 중간 프레임, 입력, 참고 그림도 여기에 듭니다.",
+    unknown: "확인 기록이 없습니다. 중간 프레임, 입력, 참고 그림도 여기에 듭니다.",
+    given: "실행에 주어진 참조 형상입니다. 이 실행이 낸 설계가 아닙니다.",
+  };
+  // 미상 although something was recorded (media.py `gap`)
+  const GAP = {
+    folder: "이 영상의 출처 파일이 가리키는 실행 폴더를 이 페이지에서 볼 수 없어 확인 여부를 알 수 없습니다.",
+    recording: "이 영상의 출처 파일이 가리키는 기록이 이 영상과 맞지 않아 확인 여부를 알 수 없습니다.",
+    unreadable: "확인 기록을 읽지 못했습니다. 파일이 깨졌거나 너무 큽니다.",
   };
   const HIDE = {
     pytest_temp: "pytest 임시 파일", partial: "인코딩 중", empty: "빈 파일", thumbnail_cache: "썸네일 캐시",
@@ -141,11 +149,14 @@ function galleryPartner(list, i, older) {
     unreadable: "읽을 수 없음", truncated: "파일 수 상한에서 멈춘 워크트리",
   };
   const RANK = {  // least verified first
-    synthetic: 0, aborted: 1, running: 2, unconverged: 3, refused: 4, check_failed: 5,
+    synthetic: 0, aborted: 1, running: 2, refused: 3, unconverged: 4, check_failed: 5,
     reference_refused: 6, mass_refused: 7, not_a_result: 8, supplementary: 9, unverified: 10,
     unknown: 11, fem_final: 12, fem: 13,
   };
-  const rank = v => RANK[v] ?? RANK.unknown;  // a state this page does not know counts as 미상
+  const rank = v => v === "given" ? -1 : RANK[v] ?? RANK.unknown;  // a state this page does not know counts as 미상
+  // A file's mark, a key of VER, and the sentence that explains it.
+  const verOf = m => m.given ? "given" : VER[m.verification] ? m.verification : "unknown";
+  const verTipOf = m => verOf(m) === "unknown" && GAP[m.gap] || VER_TIP[verOf(m)];
   const least = items => items.reduce((a, m) => (rank(m.verification) < rank(a) ? m.verification : a), "fem");
   const STEP = 24;  // pictures added each time the reader nears the end of the list
   let F = null;    // the reader's choices {project, kind, ver, place, size, q}; all but q are remembered
@@ -157,6 +168,11 @@ function galleryPartner(list, i, older) {
   function verChip(v, small) {
     const k = VER[v] ? v : "unknown";
     return h("span", { class: "ver " + k + (small ? " sm" : ""), title: VER_TIP[k] }, VER[k]);
+  }
+  function verChipFor(m, small) {
+    const chip = verChip(verOf(m), small);
+    chip.title = verTipOf(m);
+    return chip;
   }
   const stem = m => galleryBase(m.path).replace(/(\.edit)?\.\w+$/, "");
   const figure = e => (e.k === "design" && FIGURE[stem(e.m).toLowerCase()]) || stem(e.m);
@@ -222,7 +238,7 @@ function galleryPartner(list, i, older) {
         "aria-label": galleryName(e, vid ? "재생" : "크게 보기") }, thumb(m)),
       h("div", { class: "g-cap" },
         h("b", { title: `${m.root}/${m.path}` }, name),
-        h("span", { class: "g-meta" }, verChip(m.verification), quietly ? h("span", null, quietly) : null,
+        h("span", { class: "g-meta" }, verChipFor(m), quietly ? h("span", null, quietly) : null,
           m.places > 1 ? h("span", { title: "같은 파일이 있는 곳:\n" + (m.copies || []).map(c => `${c.root}/${c.path}`).join("\n") }, `${m.places}곳에 있음`) : null),
         vid ? null : btn("비교", () => choose(e), { icon: "compare", class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": galleryName(e, "비교에 담기") })));
   }
@@ -259,7 +275,7 @@ function galleryPartner(list, i, older) {
   }
   function entry(m, r) {
     const run = runOfFolder(r.worktree, r.folder), known = (r.items || []).some(x => x.verification !== "unknown");
-    return { m, r, run, v: VER[m.verification] ? m.verification : "unknown", k: galleryClass(m, !!run || known), t: run ? runTitle(run) : "" };
+    return { m, r, run, v: verOf(m), k: galleryClass(m, !!run || known), t: run ? runTitle(run) : "" };
   }
   // the verified picture first, then the design before what it is compared with
   const first = e => e.v === "fem" ? 0 : e.k === "design" && figure(e) === FIGURE.design ? 1 : 2;
@@ -410,11 +426,11 @@ function galleryPartner(list, i, older) {
     const ps = [...D.media.projects].sort((a, b) => !a.count - !b.count);  // empty projects last
     P.tabs.hidden = ps.length < 2;  // a choice of one is no choice
     const faces = ps.map(p => [p, cover(p)]);
-    redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.id, c && c.verification]), () => faces.map(([p, c]) =>
+    redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.id, c && verOf(c), c && c.gap]), () => faces.map(([p, c]) =>
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
-        "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[c.verification] || VER.unknown}` : null].filter(Boolean).join(", "),
+        "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[verOf(c)]}` : null].filter(Boolean).join(", "),
         onclick: () => change({ project: p.id, place: "all" }) },
-        p.count ? h("span", { class: "g-cover pic" }, c ? [thumb(c), verChip(c.verification, true)] : glyph("play")) : null,
+        p.count ? h("span", { class: "g-cover pic" }, c ? [thumb(c), verChipFor(c, true)] : glyph("play")) : null,
         h("span", { class: "g-name" }, p.name), h("span", { class: "n num" }, String(p.count)))));
     for (const t of P.tabs.children) {
       const on = t.dataset.v === F.project;
@@ -544,7 +560,7 @@ function galleryPartner(list, i, older) {
   // since a shape that is no result says so in its name, too. act: what the control does with it.
   window.galleryName = (e, act = "") => {
     const dir = e.run ? runName(e.run) : galleryRunName(e.r.folder).name;
-    return [e.run ? runTitle(e.run) : null, dir, [figure(e), act].filter(Boolean).join(" "), VER[e.m.verification] || VER.unknown].filter(Boolean).join(", ").replace(/\u00a0/g, " ");
+    return [e.run ? runTitle(e.run) : null, dir, [figure(e), act].filter(Boolean).join(" "), VER[verOf(e.m)]].filter(Boolean).join(", ").replace(/\u00a0/g, " ");
   };
   window.galleryThumb = thumb;
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };
@@ -555,5 +571,7 @@ function galleryPartner(list, i, older) {
     word: v => VER[VER[v] ? v : "unknown"],
     tip: v => VER_TIP[VER[v] ? v : "unknown"],
     chip: (v, small) => verChip(v, small),
+    // of a file of the library, which may be a given shape or a record that leads nowhere
+    of: verOf, tipFor: verTipOf, chipFor: verChipFor,
   });
 })();

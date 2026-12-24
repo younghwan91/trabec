@@ -35,8 +35,9 @@ def _js(names: tuple[str, ...], expr: str):
     return json.loads(out.stdout)
 
 
-RUN = ("runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged", "runVerdict",
-       "RUN_ST", "ownLabel", "runChip", "notResult")  # fmt: skip
+RUN = ("runStatus", "LIMIT_STOPS", "unconverged", "NOT_RESULT_FLAGS", "flagged", "NO_DESIGN",
+       "runStates", "runVerdict", "RUN_ST", "ownLabel", "VER_STATES", "runChip",
+       "notResult")  # fmt: skip
 
 
 def _verdicts(runs: list[dict]) -> list[list]:
@@ -192,7 +193,7 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
     """Q4's supplementary result (a connect_cut repair) says how it compares with the criterion as
     a reference only: never the verdict words "통과" / "실패" next to "판정 아님"."""
     rows = [{"example": "wall_bracket", "h_mm": 2.5, "status": "pass"}, {"status": "fail"},
-            {"status": "incomplete"}]  # fmt: skip
+            {"status": "running"}]  # fmt: skip
     got = _js(("VLAB", "SUP_VLAB", "supLine"), f"{json.dumps(rows)}.map(supLine)")
     assert got == ["wall_bracket h\u00a02.5\u00a0mm · 기준 충족(참고) · 판정에 쓰지 않음",
                    "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip
@@ -200,8 +201,11 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
         assert "통과" not in line and "실패" not in line
     src = page_js()
     card = _decl(src, "researchQuestion")
-    assert "supLine(x)" in card and "researchEvidence(main[0])" in card
-    assert "main = rs.filter(x => !x.supplementary)" in card  # the evidence is never one
+    assert "supLine(x)" in card and "researchShown(v)" in card
+    results = [{"status": "pass", "h_mm": 5, "supplementary": x} for x in (True, False, False)]
+    asked = {"results": results, "examples": [{"status": "pass", "record": 1, "records": [1, 2]}]}
+    shown = _js(("researchShown",), f"researchShown({json.dumps(asked)})")
+    assert shown["groups"][0]["rows"] == [1] and shown["rest"] == [2]  # the evidence is never one
     assert "vs.map(researchQuestion)" in _decl(src, "renderVerdicts")
 
 
@@ -223,7 +227,7 @@ def test_the_editor_row_and_the_chip_colours():
 
 PROBLEMS = (
     *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "serverLost", "lostText", "serverAdvice"),
-    *("OV_SOURCE", "problems", "runProblems"),
+    *("OV_SOURCE", "problems", "ovRunAt", "runProblems"),
 )
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
@@ -328,7 +332,7 @@ def test_the_newest_designs_are_the_runs_own_pictures():
         ["build/x/design.png", "rx", ["rx"]],
     ]
     tile = _decl(page_js(), "ovTile")
-    assert "trabecVer.chip(m.verification" in tile and "flagBadges(run)" in tile
+    assert "trabecVer.chipFor(m" in tile and "flagBadges(run)" in tile
     assert _js(names, "ovDesigns(undefined, null)") == []
 
 
@@ -375,3 +379,35 @@ def test_the_live_strip_keeps_its_rows():
     draw = _decl(src, "renderLive")
     assert "LIVE_ROWS.has(r.id)" in draw and "btn(" not in draw and "section(" not in draw
     assert "openLive(row.r)" in _decl(src, "liveRow")
+
+
+def test_a_local_refused_run_is_a_warning_and_the_refusal_comes_first():
+    """A local run has no start on record: its last record's time counts. When it was refused
+    and its process broke, the refusal is the title."""
+    stubs = """const DAY = 864e5, runGroups = rs => ({ research: rs }),
+      runTitle = r => r.id, runWhy = () => null;"""
+    now = "Date.parse('2026-12-25T00:00:00Z')"
+    runs = [
+        {"id": "a", "refused": "cut", "status": "failed", "written_at": "2026-12-24T12:00:00Z"},
+        {"id": "b", "status": "failed", "started_at": "2026-12-24T12:00:00Z"},
+        {"id": "c", "refused": "cut", "ended_at": "2026-12-20T12:00:00Z"},
+    ]
+    src = page_js()
+    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunAt", "runProblems"))])
+    code += f"\nconsole.log(JSON.stringify(runProblems({json.dumps(runs)}, {now})))"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert [(p["run"], p["title"]) for p in json.loads(out.stdout)] == [
+        ("a", "FEM 확인에서 0/1 설계가 거부되었습니다"),
+        ("b", "실행이 실패했습니다"),
+    ]
+
+
+def test_a_running_run_and_a_dead_one_are_two_rows():
+    stubs = """const runTitle = r => r.t, runName = () => 'd', OV_RUNS = 5;"""
+    runs = [{"t": "a", "verification": v} for v in ("running", "aborted", "aborted")]
+    src = page_js()
+    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunRows"))])
+    code += f"\nconsole.log(JSON.stringify(ovRunRows({json.dumps(runs)}).map(x => x.n)))"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and json.loads(out.stdout) == [1, 2], out.stderr

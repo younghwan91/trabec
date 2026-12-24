@@ -127,21 +127,27 @@ function showLive(f) {
     h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 반복에서 밀도가 가장 많이 바뀐 셀의 변화량" }, ` 변화 ${f.change.toFixed(3)}`) : null),
     h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `셀 ${shown.toLocaleString("ko-KR")}개 표시` : null].filter(Boolean).join(" · ")));
 }
-// J against its first value, step by step: is the run still getting better? `steps` = [[step, J]].
-function liveCurvePath(steps, j0, w, hgt) {
-  const pts = (steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])), base = isNum(j0) && j0 !== 0 ? j0 : pts.length ? pts[0][1] : 0;
+// J against the first step of the file, step by step: is the run still getting better? `steps` = [[step, J]].
+function liveCurvePath(steps, w, hgt) {
+  const pts = (steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])), base = pts.length ? pts[0][1] : 0;
   if (pts.length < 2 || !base) return null;
   const ys = pts.map(p => p[1] / base), lo = Math.min(...ys), hi = Math.max(...ys), s0 = pts[0][0], span = pts[pts.length - 1][0] - s0 || 1;
   const xy = pts.map((p, i) => [(p[0] - s0) / span * w, hi > lo ? (hi - ys[i]) / (hi - lo) * hgt : hgt / 2]);
-  return { d: xy.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(""), end: xy[xy.length - 1], now: ys[ys.length - 1], from: s0, to: pts[pts.length - 1][0] };
+  return { d: xy.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(""), end: xy[xy.length - 1], now: ys[ys.length - 1], J: pts[pts.length - 1][1], from: s0, to: pts[pts.length - 1][0] };
+}
+// Where the curve stands: J/J0 as in the run list, where the file holds J0, and the share of the first step,
+// which is another base: the run may have begun from a reference, or go on from an earlier one.
+function liveCurveWords(c, j0) {
+  const part = `${(100 * c.now).toFixed(c.now < 0.1 ? 1 : 0)}%`, of = c.from > 0 ? `반복 ${c.from}회 때의 ${part}` : `첫 반복의 ${part}`;
+  return isNum(j0) && j0 > 0 ? `J/J0 ${(c.J / j0).toFixed(3)} · ${of}` : `J가 ${of}`;
 }
 function drawLiveCurve(body) {
-  const W = 200, H = 40, c = liveCurvePath(body.steps, body.j0, W, H), box = $("v3d-curve");
+  const W = 200, H = 40, c = liveCurvePath(body.steps, W, H), box = $("v3d-curve");
   box.hidden = !c;
   if (!c) return;
-  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 반복 ${c.to}회에서 처음의 ${(100 * c.now).toFixed(0)}%` });
+  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선, 반복 ${c.to}회까지` });
   s.append(svg("path", { d: c.d }), svg("rect", { x: c.end[0] - 3, y: c.end[1] - 3, width: 6, height: 6 }));
-  fill(box, s, h("span", { class: "num" }, `J가 처음의 ${(100 * c.now).toFixed(c.now < 0.1 ? 1 : 0)}%`));
+  fill(box, s, h("span", { class: "num" }, liveCurveWords(c, body.j0)));
 }
 async function readLiveCurve(f, mine) {  // a bonus: a failed read keeps the curve drawn before
   const url = liveUrl(f.steps_url);

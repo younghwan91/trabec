@@ -34,7 +34,8 @@ editor = 0.50   # the problem editor's runs; keep equal to [editor] budget_usd
 # A line's own "phase" field wins; a line no rule matches is shown as unassigned. The rule
 # "*/editor-*" -> editor always comes before these (problem-editor runs). The last rule
 # counts everything else (P0 and P0.5 worktrees, ~/git/trabec) to P0, which holds every run so far;
-# P0.5 has no cap of its own.
+# P0.5 has no cap of its own. A rule that fits everything is an assumption: the list of runs shows
+# such a phase as 미지정 (the sums here still count it).
 [[spend.phase_rule]]
 match = "p1-*/*"
 phase = "P1"

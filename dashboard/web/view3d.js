@@ -221,7 +221,7 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   const nr = notResult(r);
   // what the run's records say about the shape, good or bad (notResult: null for a result or a flagged run)
   const flags = flagBadges(r);
-  v3dBlank(runTitle(r), runName(r), [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
+  v3dBlank(runTitle(r), runName(r), [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...runOthers(r), ...flags].filter(Boolean));
   $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);

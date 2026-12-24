@@ -13,7 +13,9 @@ from tests.dashboard.page_src import page_js
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
-NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio",
+NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio", "KST", "SPEND_DAY",
+         "spendWhen", "spendLost", "spendListed", "spendPhaseOf", "spendTotal", "spendAsOf",
+         "spendRest",
          "PHASE_KO", "SPEND_WARN", "spendLevel",
          "spendAlerts", "spendRoom",
          "spendStep", "spendDate", "spendTimeline", "phaseRows", "SPEND_NONE",
@@ -25,7 +27,7 @@ def _js(expr: str):
     src, decls = page_js(), []
     for n in NAMES:
         m = re.search(rf"^function {n}\(.*?^\}}$", src, re.M | re.S) or re.search(
-            rf"^const {n} = .*;(?:  //.*)?$", src, re.M
+            rf"^const {n} = .*?;(?:  //[^\n]*)?$", src, re.M | re.S
         )
         assert m, n
         decls.append(m.group(0))
@@ -84,18 +86,107 @@ def test_dates_the_runner_and_people_write():
     assert got[3:] == [None, None, None]
 
 
-def test_money_without_a_date_is_the_base_and_never_a_point():
+def test_the_line_holds_dated_money_only_and_starts_at_zero():
+    """R7-06: the sum at a point is that of the runs up to it; the rest is an amount of its own."""
     entries = [
         {"out_dir": "b", "date": "20261221T000000Z", "usd": 0.5, "estimate": True},
         {"out_dir": "a", "date": "20261220T000000Z", "usd": 0.25, "estimate": False},
         {"out_dir": "c", "date": None, "usd": 0.25, "estimate": True},
     ]
     line = _js(f"spendTimeline({json.dumps(entries)}, 5)")
-    assert (line["undated"], line["dateless"], line["sum"]) == (4.25, 0.25, 0.75)
-    assert [(p["e"]["out_dir"], p["total"]) for p in line["points"]] == [("a", 4.5), ("b", 5.0)]
-    assert line["estimate"] and line["undatedEstimate"]
+    assert (line["rest"], line["sum"], line["estimate"]) == (4.0, 0.75, True)
+    assert line["bare"] == {"n": 1, "usd": 0.25, "estimate": True}
+    assert [(p["e"]["out_dir"], p["total"]) for p in line["points"]] == [("a", 0.25), ("b", 0.75)]
     none = _js("spendTimeline([], 2.2)")
-    assert none["points"] == [] and none["undated"] == 2.2 and none["dateless"] == 0
+    assert none["points"] == [] and none["rest"] == 2.2 and none["bare"]["n"] == 0
+    assert _js(f"spendTimeline({json.dumps(entries)}, null)")["rest"] == 0
+
+
+LED = {"usd": 7.0, "as_of": "2026-12-23T03:02:00+09:00", "estimate": True, "error": None,
+       "file_mtime": "2026-12-24T12:33:00+00:00"}  # fmt: skip
+RUN = {"out_dir": "a", "date": "20261222T082504Z", "usd": 0.5, "estimate": True, "phase": "P0"}
+
+
+def test_the_undated_money_says_until_when_the_ledger_is_written():
+    """The reader learns that spending after the last listed run is in the ledger alone. Without
+    the ledger's own time, or with a run after it, the page does not say so."""
+
+    def rest(ledger, runs=(RUN,), phase=""):
+        s = {"ledger": ledger, "entries": list(runs)}
+        used = 7.0
+        line = f"spendTimeline({json.dumps(list(runs))}, {used})"
+        return _js(f"spendRest({json.dumps(s)}, {line}, {json.dumps(phase)}, true)")
+
+    (all_,) = rest(LED)
+    assert (all_["usd"], all_["estimate"], all_["name"]) == (6.5, True, "날짜를 모르는 지출")
+    assert "12월 23일 03:02까지" in all_["text"] and "12월 22일 17:25" in all_["text"]
+    assert "까지" not in rest({**LED, "as_of": None})[0]["text"]
+    assert "까지" not in rest(LED, [{**RUN, "date": "20261223T082504Z"}])[0]["text"]
+    (p1,) = rest(LED, phase="P1")
+    assert "P1" in p1["name"] and "미지정" not in p1["text"]
+    guess = {**RUN, "phase_assumed": True}
+    assert "[미지정]" in rest(LED, [guess], "P1")[0]["text"]
+    bare = rest(LED, [{**RUN, "date": None}])
+    assert [b["name"] for b in bare] == ["날짜를 모르는 지출", "날짜가 적히지 않은 실행 1건"]
+
+
+def test_the_headline_says_as_of_when():
+    def at(**over):
+        return _js(f"spendAsOf({json.dumps({'ledger': {**LED, **over}})})")
+
+    assert at() == "12월 23일 03:02 기준"
+    assert at(as_of="2026-12-23") == "12월 23일 기준"
+    assert at(as_of=None) == "원장 파일 시각 12월 24일 21:33 기준"
+    assert at(usd=None) is None
+
+
+def test_a_total_made_of_estimates_is_one():
+    s = {"ledger": LED, "total": {"spent_usd": 1, "cap_usd": 10},
+         "phases": [{"phase": "P0", "spent_usd": 0.5, "ledger_usd": 5.0, "cap_usd": 3.0}],
+         "floor": {"usd": 7.0, "from": "ledger", "unrecorded": []}}  # fmt: skip
+
+    def of(body):
+        return _js(f"[spendTotal({json.dumps(body)}), phaseRows({json.dumps(body)})[0]]")
+
+    assert [x["estimate"] for x in of(s)] == [True, True]
+    assert [x["estimate"] for x in of({**s, "ledger": {**LED, "estimate": None}})] == [False, False]
+
+
+LOST = {
+    "ledger": {"usd": None, "error": "no 'Modal spend so far' line in the ledger header"},
+    "total": {"spent_usd": 1.0, "cap_usd": 10.0, "estimate": True},
+    "phases": [{"phase": "P0", "spent_usd": 1.0, "cap_usd": 3.0, "runs": 1},
+               {"phase": "P1", "spent_usd": 0, "cap_usd": 5.0, "runs": 0},
+               {"phase": "editor", "spent_usd": 0, "cap_usd": 0.5, "runs": 0}],
+    "unassigned": {"spent_usd": 0},
+    "floor": {"usd": 1.25, "from": "records",
+              "unrecorded": [{"out_dir": "editor-3", "usd": 0.25, "logged": True}]},
+    "entries": [{**RUN, "usd": 1.0, "phase_assumed": True}],
+    "unlisted": [{**RUN, "out_dir": "b", "usd": 2.0, "phase": "P1"}],
+}  # fmt: skip
+
+
+def test_without_the_ledger_every_sum_is_what_the_page_lists():
+    """R7-14: headline, phases and list agree, and the money left is an upper limit. An editor run
+    only its log still knows counts once, too."""
+    total, parts = _js(f"[spendTotal({json.dumps(LOST)}), spendParts({json.dumps(LOST)})]")
+    assert (total["used"], total["least"], total["estimate"]) == (3.25, True, True)
+    assert [(p["phase"], p["used"]) for p in parts] == [
+        ("P0", None), ("P1", 2.0), ("편집기", 0.25), ("미지정", 1.0)]  # fmt: skip
+    listed = {**LOST, "unlisted": [*LOST["unlisted"], {**RUN, "out_dir": "editor-3", "usd": 0.25}]}
+    assert _js(f"spendTotal({json.dumps(listed)}).used") == 3.25
+    nothing = {**LOST, "floor": {"usd": None, "from": None}, "entries": [], "unlisted": []}
+    assert _js(f"spendTotal({json.dumps(nothing)}).used") is None
+    said = _alerts({"used": 8.5, "cap": 10.0, "least": True}, [])[0]["text"]
+    assert "적어도 상한의 85%" in said and "많아야 1.50 USD" in said
+
+
+def test_an_assumed_phase_is_not_given():
+    """R7-12: the column, the filter and the search know it as 미지정."""
+    rows = [{**RUN, "phase_assumed": True}, {**RUN, "out_dir": "b", "phase_assumed": False}]
+    got = _js(f"""['{{phase: "P0"}}', '{{phase: "?"}}', '{{q: "미지정"}}'].map(o =>
+        spendFind({json.dumps(rows)}, eval('(' + o + ')')).map(spendRun))""")
+    assert got == [["b"], ["a"], ["a"]]
 
 
 def test_the_run_list_filters_and_sorts():
