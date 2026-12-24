@@ -76,8 +76,8 @@ function runVerdict(r) {
 }
 const RUN_ST = {  // [ink, icon class, icon, word]
   failed: ["bad-ink", "bad", "✕", "실패"], refused: ["warn-ink", "warn", "!", "주의"],
-  unconverged: ["warn-ink", "warn", "!", "미수렴"], result: ["good-ink", "ok", "✓", "완료"],
-  ended: [null, "unk", "✓", "실행 끝"], unknown: [null, "unk", "?", "기록만"],
+  unconverged: ["warn-ink", "warn", "!", "미수렴"], result: ["good-ink", "ok", "✓", "FEM 확인"],
+  ended: [null, "unk", "–", "실행 끝"], unknown: [null, "unk", "?", "기록만"],
 };
 // The folder's own label as a chip state when it says more than 미상 and is no "fem".
 const ownLabel = r => typeof r.verification === "string" && r.verification !== "fem" ? r.verification : "unknown";
@@ -151,13 +151,12 @@ function fmtSecs(s) {
   const t = Math.round(s), m = Math.floor(t / 60);
   return t < 60 ? `${t}초` : t < 3600 ? `${m}분${t % 60 ? ` ${t % 60}초` : ""}` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
 }
-// The state's icon and word, with the longer words as its tooltip.
-function runState(r) {
-  const v = runVerdict(r), [ink, ico, icon, word] = RUN_ST[v];
-  return h("span", { class: "st" + (ink ? "" : " muted"), style: ink ? `color:var(--${ink})` : null,
-    title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
-      : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null },
-    h("span", { class: "ico sm " + ico }, icon), word);
+// The state's mark, with the longer words as its tooltip.
+const RUN_TONE = { ok: "good", warn: "warn", bad: "bad", unk: "" };
+function runState(r, small = false) {
+  const v = runVerdict(r), [, ico, , word] = RUN_ST[v];
+  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
+      : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null });
 }
 function run3dButton(r) {
   if (!r.design || !mediaUrl(r.design.url)) return null;
@@ -174,10 +173,10 @@ function runRow(r) {
   return h("tr", { class: "run" + (at >= 0 ? " picked" : ""), role: "row", "data-id": r.id,
     onclick: e => { if (!e.target.closest("button, input, label, svg.curve")) openRun(r); } },
     cell("pick", h("label", null, box)),
-    cell("state", runState(r)),
+    cell("state", runState(r, true)),
     cell("what",
       h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", onclick: () => openRun(r) }, title),
-        RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같은 완료 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
+        RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
         r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip, true) : null),
       h("div", { class: "l2" }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null, h("span", { class: "name", title: ids }, runName(r)))),
     cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : spark(r.curve, { result: v === "result" }),
@@ -400,7 +399,7 @@ function renderRunsBest(rs) {
     const counts = Object.keys(RUN_ST).filter(v => n.has(v)).sort((a, b) => (b === "result") - (a === "result")).map(v => `${RUN_ST[v][3]} ${n.get(v)}`).join(" · ");
     const to = g.best[0] || sortRuns(g.runs, { key: "at", dir: -1 })[0];
     return h("button", { type: "button", class: "best", "data-f": "best|" + g.title, onclick: () => openRun(to),
-      title: (g.best.length ? "J/J0가 가장 낮은 실행 열기" : "가장 최근 실행 열기") + (g.otherJ0 ? `. J0가 다른 완료 실행 ${g.otherJ0}건은 견주지 않았습니다.` : "") },
+      title: (g.best.length ? "J/J0가 가장 낮은 실행 열기" : "가장 최근 실행 열기") + (g.otherJ0 ? `. J0가 다른 FEM 확인 실행 ${g.otherJ0}건은 견주지 않았습니다.` : "") },
       h("span", { class: "name" }, g.title),
       g.best.length ? h("span", { class: "fig" }, h("b", null, g.low.toFixed(3)), h("span", null, "최저 J/J0")) : h("span", { class: "fig none" }, n.has("result") ? "설계 값 없음" : "결과 없음"),
       bestCurves(g), h("span", { class: "counts num" }, counts));
