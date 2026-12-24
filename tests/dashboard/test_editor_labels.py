@@ -234,6 +234,7 @@ const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"
   rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
   p.editor.setAttribute("data-group", "editor"); p.table.append(p.head, p.rows, p.editor);
   p.root = [p.quiet, p.table]; return p; };
+const failureWords = t => ({ text: String(t || ""), next: "", raw: null }), innerWidth = 1440;
 const D = {}, FAILED = {}, GOT_AT = {}, runsNear = null, runsHome = null;
 """
 
@@ -261,8 +262,8 @@ def _node(body: str) -> object:
                    "keptRows", "rowSig", "runsTicks", "runsCurveStop",
                    "isTest", "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
-                   "ovRunAt", "runProblems", "q4Refused", "runWhy", "runReason",
-                   "runTimeout")  # fmt: skip
+                   "ovRunAt", "runProblems", "q4Refused", "runWhy", "runFailure",
+                   "testCounts", "runTimeout", "sparkWidth")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr

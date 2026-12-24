@@ -373,7 +373,8 @@ def test_every_dialog_closes_with_the_same_button():
     assert got == ["닫기", "btn quiet-btn icon", "", 1]
 
 
-FAILURE_JS = ("limitAdvice", "refusedAdvice", "q4Refused", "q4Where", "q4Words",
+FAILURE_JS = ("failureError", "failureMemory", "FAILURE_ERROR", "FAILURE_MEMORY",
+              "memoryAdvice", "limitAdvice", "refusedAdvice", "q4Refused", "q4Where", "q4Words",
               "FAILURE_REFUSED", "FAILURES", "failureWords")  # fmt: skip
 
 
@@ -421,6 +422,31 @@ def test_a_failure_reads_the_same_wherever_it_is_shown():
     assert "오류" in of["케이스별 종료 코드 [1] · ValueError: x"]["text"]  # crashed, not refused
     assert got[-2:] == [{"text": "처음 보는 이유", "next": "", "raw": None},
                         {"text": "", "next": "", "raw": None}]  # fmt: skip
+
+
+def test_memory_is_named_only_where_the_last_error_says_so():
+    """R10-23: out of memory has its own words and next step, for the GPU or without one; any other
+    exception is an error of the calculation. An error that was caught before is no cause."""
+    asked = [
+        "Traceback\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.41 GiB.",
+        "RuntimeError: CUDA out of memory",
+        "MemoryError",
+        "numpy._core._exceptions._ArrayMemoryError: Unable to allocate 12.0 GiB",
+        "케이스별 종료 코드 [1] · torch.cuda.OutOfMemoryError: CUDA out of memory",
+        "torch.OutOfMemoryError: CUDA out of memory\nValueError: x",
+        "ValueError: problem: missing keys",
+        "warning: OutOfMemoryError: caught, on the CPU instead",
+        "summary.json을 읽지 못했습니다: JSONDecodeError: x",
+    ]
+    got = _js(
+        FAILURE_JS,
+        f"console.log(JSON.stringify({json.dumps(asked)}.map(t => failureWords(t))))",
+    )
+    assert [g.get("short") for g in got] == [
+        "GPU 메모리 부족", "GPU 메모리 부족", "메모리 부족", "메모리 부족", "GPU 메모리 부족",
+        "계산이 오류로 멈췄습니다", "계산이 오류로 멈췄습니다", None, None]  # fmt: skip
+    assert got[0]["text"] == "GPU 메모리가 모자라 멈췄습니다." and "h를 키우거나" in got[0]["next"]
+    assert got[5]["text"] == "계산이 오류로 멈췄습니다." and "[원문]" in got[5]["next"]
 
 
 def test_the_advice_for_a_run_over_its_limit_fits_what_ran():
@@ -481,4 +507,4 @@ def test_exit_code_3_says_what_was_refused_and_never_sells_the_same_run_again():
     ]
     assert not any("다시 실행" in g["next"] for g in got)
     assert "더 오래" in got[2]["next"] and "더 오래" not in got[3]["next"]  # it had not converged
-    assert got[4]["raw"] is None  # crashed: its own text, no refusal
+    assert got[4]["text"] == "계산이 오류로 멈췄습니다."  # crashed: an error, no refusal
