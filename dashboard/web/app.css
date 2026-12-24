@@ -49,6 +49,7 @@
   --shadow: 0 16px 40px rgba(0, 0, 0, .55); }
 :root[data-theme="light"] { color-scheme: light; }
 @media (pointer: coarse) { :root { --control: 44px; --fs-field: 16px; } }
+@media (max-width: 559px), (max-width: 900px) and (min-height: 481px) { :root { --views-foot: calc(57px + env(safe-area-inset-bottom)); } }  /* shell.css puts the bar there */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

@@ -172,9 +172,8 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .tabs button, .more-tab { min-height: 44px; }
   .top { height: 48px; }
 }
-/* they become a bar at the bottom, in the thumb's reach */
+/* they become a bar at the bottom, in the thumb's reach; app.css has the same widths for --views-foot */
 @media (max-width: 559px), (max-width: 900px) and (min-height: 481px) {
-  :root { --views-foot: calc(57px + env(safe-area-inset-bottom)); }
   .app { grid-template-columns: minmax(0, 1fr); }
   .main { padding: 0 calc(var(--s-3) + env(safe-area-inset-right)) calc(var(--s-5) + var(--views-foot)) calc(var(--s-3) + env(safe-area-inset-left)); }
   .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-top: 1px solid var(--line); }

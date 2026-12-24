@@ -576,6 +576,16 @@ def _leaks(name: str, css: str, elsewhere: set[str]) -> list[str]:
     return [s for s in _selectors(css) if not confined(s)]
 
 
+def test_the_height_of_the_bar_of_views_is_told_where_it_stands():
+    """app.css gives --views-foot (what stands above the bar adds it) at the widths where shell.css
+    puts the bar at the foot, and nothing else guesses those widths: a phone on its side has no bar
+    there, and kept an empty gap for one."""
+    at = re.search(r"@media ([^{]+)\{ :root \{ --views-foot: calc", (WEB / "app.css").read_text())
+    shell = (WEB / "css" / "shell.css").read_text()
+    bar = re.search(r"@media ([^{]+)\{(?:(?!@media).)*?\.rail \{ position: fixed", shell, re.S)
+    assert at and bar and at[1] == bar[1], (at and at[1], bar and bar[1])
+
+
 def test_a_views_stylesheet_stays_in_its_view():
     """All stylesheets are loaded at once, so a bare `.key` of the run list's squeezed the key of
     the spend chart into an 18 px box, and the inbox's `.opts` broke the run list's menus. A view's
