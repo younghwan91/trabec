@@ -184,14 +184,21 @@ new ResizeObserver(overBand).observe(document.querySelector('.main > [role="stat
 addEventListener("resize", overBand);
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);
-// An empty list says why it is empty and what fills it.
+// The title of a section of a view: its words, then how many, quiet, always at the same distance (.sec-title).
+// `count` is text or a node, or null.
+function secTitle(words, count = null, attrs = {}) {
+  return h("h2", { ...attrs, class: ["sec-title", attrs.class].filter(Boolean).join(" ") }, words, count ? " " : null, count ? h("span", { class: "muted num" }, count) : null);
+}
+// An empty list says why it is empty and what fills it. It stands where the first row would be.
 function emptyState(title, body, ...actions) {
   return h("div", { class: "empty" }, h("b", null, title), body ? h("p", null, body) : null, actions);
 }
+// The same for a small part of a view: one quiet sentence.
+const emptySmall = text => h("p", { class: "empty small" }, text);
 // A state in a word, everywhere the same box: tone "good" (verified by FEM only), "warn", "bad" or "" for
-// a neutral one. The words of a run's states live in runs.js (runState), of a file's in media.js (VER).
-function mark(word, tone = "", { small = false, ...attrs } = {}) {
-  return h("span", { ...attrs, class: ["st-mark", tone, small && "sm", attrs.class].filter(Boolean).join(" ") }, word);
+// a neutral one. A tone is a tint; { solid: true } is the full mark of the states app.css lists. The words of a run's states live in runs.js (runState), of a file's in media.js (VER).
+function mark(word, tone = "", { small = false, solid = false, ...attrs } = {}) {
+  return h("span", { ...attrs, class: ["st-mark", tone, solid && "solid", small && "sm", attrs.class].filter(Boolean).join(" ") }, word);
 }
 // The sign of what a press does. chevron(): goes to a view or a thing, at the end of a row or a title.
 // chevron("down"): unfolds or drops; it turns by itself while the <details> or the [aria-expanded] control
@@ -355,6 +362,7 @@ function layer({ dialog, address = null, again = null, over = false, onclose = n
     l.close = () => layerClose(l);
     l.address = hash => { l.hash = hash; histSync(); };
     HIST.open.push(l);
+    pageBar();
     if (!dialog.open) dialog.showModal();
     layerWire(dialog);
     toastsUp();
@@ -424,6 +432,16 @@ function layersDown(n) {  // closes on the screen all but the lowest n; the entr
   }
   if (gone.length) layerRefocus(gone.at(-1));  // the lowest one's: where the reader was before all of them
 }
+
+// How wide the page's scroll bar is, for app.css: while a layer is open the bar is gone and its place is kept as
+// padding, so the page behind does not jump and the scrim reaches the window's edge. With a layer open there is
+// nothing to measure; the last width holds. The box of <html> is measured: clientWidth leaves out a gutter that shows no bar.
+function pageBar() {
+  const root = document.documentElement;
+  if (!document.querySelector("dialog[open]")) root.style.setProperty("--bar-w", Math.max(0, innerWidth - root.getBoundingClientRect().width) + "px");
+}
+addEventListener("resize", pageBar);
+pageBar();
 
 // How an address opens its layer: open(hash) calls layer() before it returns. null: the data is not here
 // yet, asked again after every load (layerFollow). false: it cannot be followed; open() has said so, and

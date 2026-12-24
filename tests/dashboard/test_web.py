@@ -413,66 +413,227 @@ def _rules(css: str) -> dict[str, dict[str, str]]:
     return out
 
 
-def _resolve(value: str, theme: dict[str, str]) -> str:
-    """A colour value with var() resolved: a token of the theme, else the var's own fallback
-    (the host's --accent-color etc. are not set on the dashboard's own page)."""
-    for _ in range(5):
-        m = re.fullmatch(r"var\((--[\w-]+)(?:,\s*(.+))?\)", value.strip())
-        if not m:
-            return value.strip()
-        value = theme.get(m.group(1)) or m.group(2) or ""
-    raise AssertionError(value)
+def _args(s: str) -> list[str]:
+    """What stands between a function's commas, not those of the functions in it."""
+    out, depth = [""], 0
+    for c in s:
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if c == "," and not depth:
+            out.append("")
+        else:
+            out[-1] += c
+    return [x.strip() for x in out]
 
 
-def _ratio(a: str, b: str) -> float:
-    def lum(c: str) -> float:
-        c = c.lstrip("#")
-        if len(c) == 3:
-            c = "".join(x * 2 for x in c)
-        ch = [int(c[i : i + 2], 16) / 255 for i in (0, 2, 4)]
-        f = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in ch]
+def _colour(value: str, tokens: dict[str, str], dark: bool) -> tuple[float, ...]:
+    """(r, g, b, alpha) of a colour as the stylesheets write one: hex, rgb(r g b / a), var(),
+    light-dark() and color-mix(in srgb, a N%, b)."""
+    value = value.strip()
+    if value == "transparent":
+        return (0, 0, 0, 0)
+    if m := re.fullmatch(r"#([0-9a-f]{6})", value):
+        return (*(int(m[1][i : i + 2], 16) for i in (0, 2, 4)), 1)
+    m = re.fullmatch(r"([\w-]+)\((.*)\)", value, re.S)
+    assert m, value
+    name, args = m[1], _args(m[2])
+    if name == "var":
+        return _colour(tokens.get(args[0]) or args[1], tokens, dark)
+    if name == "light-dark":
+        return _colour(args[dark], tokens, dark)
+    if name == "rgb":
+        n = [float(x) for x in re.findall(r"[\d.]+", m[2])]
+        return (*n[:3], n[3] if len(n) > 3 else 1)
+    assert name == "color-mix" and args[0] == "in srgb", value
+    share = float(re.search(r"([\d.]+)%$", args[1])[1]) / 100
+    one = _colour(re.sub(r"\s*[\d.]+%$", "", args[1]), tokens, dark)
+    two = _colour(args[2], tokens, dark)
+    assert one[3] == two[3] == 1, value  # nothing here mixes with a clear colour
+    return (*(x * share + y * (1 - share) for x, y in zip(one[:3], two[:3], strict=True)), 1)
+
+
+def _over(top: tuple[float, ...], ground: tuple[float, ...]) -> tuple[float, ...]:
+    a = top[3]
+    return (*(x * a + y * (1 - a) for x, y in zip(top[:3], ground[:3], strict=True)), 1)
+
+
+def _ratio(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    def lum(c: tuple[float, ...]) -> float:
+        f = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+             for v in (x / 255 for x in c[:3])]  # fmt: skip
         return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]
 
     hi, lo = sorted((lum(a), lum(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
 
 
-def test_text_on_fills_meets_wcag_aa_in_both_themes():
-    """White text on a filled badge, chip or button, and accent-coloured text on a card, is at
-    least 4.5:1 in the light and the dark theme (the review measured 3.03 for .ver.fem, 3.45 for
-    the 편집기 badge, 4.13 and 3.43 for the primary buttons)."""
-    rules = _rules(page_css())
-    light = rules[":root"]
-    dark = {**light, **rules[':root[data-theme="dark"]']}
-    filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",
-              ".ed-run", '.tabs button[aria-current="page"]',
-              '.v3d-tools .tog[aria-pressed="true"]', ".st-mark.good"]  # fmt: skip
-    for theme_name, theme in (("light", light), ("dark", dark)):
-        for sel in filled:
-            r = rules[sel]
-            fg = _resolve(r.get("color") or rules[".vbadge"]["color"], theme)  # they inherit it
-            bg = _resolve(r["background"], theme)
-            assert _ratio(fg, bg) >= 4.5, (theme_name, sel, fg, bg, round(_ratio(fg, bg), 2))
-        for sel in (".ptab", ".ptab.zero", ".g-head"):  # the gallery's words lie on the page itself
-            fg = _resolve(rules[sel]["color"], theme)
-            assert _ratio(fg, theme["--bg"]) >= 4.5, (theme_name, sel, fg)
-        card = _resolve(theme["--card"], theme)
-        for sel in (".inbox-since .go", ".v3d-btn"):
-            fg = _resolve(rules[sel]["color"], theme)
-            assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
+THEMES = {"light": False, "dark": True}
+LAYER = "dialog"  # the rule that makes a layer a ground of its own
+
+
+def _palette(dark: bool, *, layer: bool = False):
+    """name or value -> its colour in one theme, on the page or inside a layer."""
+    rules = _rules((WEB / "app.css").read_text())
+    tokens = {**rules[":root"], **(rules[LAYER] if layer else {})}
+    return lambda v: _colour(f"var({v})" if v.startswith("--") else v, tokens, dark)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_text_on_fills_meets_wcag_aa_in_both_themes(theme):
+    """Whatever fills a mark, a badge or a button with a state's colour writes on it in that
+    colour's own ink, at least 4.5:1; so does text in an accent or a state's colour on every ground
+    it stands on, tints too (3.03 was measured for .ver.fem before)."""
+    page, layer = _palette(THEMES[theme]), _palette(THEMES[theme], layer=True)
+    for x in ("accent", "bad", "warn", "good", "syn", "done"):
+        assert _ratio(page(f"--{x}-fill"), page(f"--{x}-on")) >= 4.5, x
+    texts = ["--fg", "--muted", "--accent", "--good-ink", "--warn-ink", "--bad-ink"]
+    for at, grounds in ((page, ("--sunken", "--bg", "--card")), (layer, ("--card",))):
+        low = {(t, g): round(_ratio(at(t), at(g)), 2) for t in texts for g in grounds}
+        low |= {(t, g): round(_ratio(at(t), at(g)), 2) for t, g in (
+            ("--accent", "--accent-soft"), ("--fg", "--accent-soft"),
+            ("--warn-ink", "--warn-soft"), ("--bad-ink", "--bad-soft"))}  # fmt: skip
+        assert {k: v for k, v in low.items() if v < 4.5} == {}
+
+
+def test_a_fill_is_written_on_in_its_own_ink():
+    """The fills change sides with the theme (white ink in the light, dark ink in the dark), so a
+    rule that fills and writes takes both from the same pair."""
+    wrong = []
+    for name in styles():
+        css = re.sub(r"/\*.*?\*/", "", (WEB / name).read_text(), flags=re.S)
+        for sel, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css):
+            fill = re.search(r"background(?:-color)?:\s*var\(--(\w+)-fill\)", body)
+            ink = re.search(r"(?<![\w-])color:\s*([^;]+)", body)
+            if fill and ink and ink[1].strip() != f"var(--{fill[1]}-on)":
+                wrong.append(f"{name}: {sel.strip()} {ink[1].strip()}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a_fault_is_never_weaker_than_a_caution(theme):
+    """In the dark 고장 was the dimmest solid mark and 주의 the brightest (3.33 and 9.25)."""
+    at = _palette(THEMES[theme])
+    for ground in ("--bg", "--card"):
+        seen = {x: _ratio(at(f"--{x}-fill"), at(ground)) for x in ("bad", "warn", "good", "accent")}
+        assert seen["bad"] >= seen["warn"], (ground, seen)
+        assert not THEMES[theme] or min(seen.values()) >= 6, (ground, seen)
+
+
+def test_the_ladder_of_surfaces_has_steps_one_can_see():
+    """Well, page, panel, layer: in the dark each is lighter than the one below. Black ends the
+    ladder, so the well is one short step under the page. In the light a layer is a panel."""
+    dark, light = _palette(True), _palette(False)
+    ladder = ("--sunken", "--bg", "--card", "--layer")
+    assert [sum(dark(x)[:3]) for x in ladder] == sorted(sum(dark(x)[:3]) for x in ladder)
+    steps = [_ratio(dark(a), dark(b)) for a, b in zip(ladder, ladder[1:], strict=False)]
+    assert steps[0] >= 1.08 and all(1.14 <= x <= 1.25 for x in steps[1:]), steps
+    assert light("--layer") == light("--card") and _ratio(light("--sunken"), light("--bg")) >= 1.08
+    for name, at in (
+        ("dark", dark),
+        ("light", light),
+    ):  # a menu has no scrim: its edge or the page tells
+        assert (
+            max(_ratio(at("--line-layer"), at("--bg")), _ratio(at("--layer"), at("--bg"))) >= 1.12
+        ), name
+    assert _ratio(dark("--line-layer"), dark("--layer")) >= 2
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_hover_is_seen_and_weaker_than_chosen(theme):
+    """A hover was 1.04 in the dark, and darker, like a hole."""
+    for layer in (False, True):
+        at = _palette(THEMES[theme], layer=layer)
+        for ground in ("--card",) if layer else ("--bg", "--card"):
+            under = at(ground)
+            for veil in ("--hover", "--hover-row"):
+                over = _over(at(veil), under)
+                assert _ratio(over, under) >= 1.1, (veil, ground)
+                assert (sum(over) > sum(under)) == THEMES[theme], (veil, ground)
+        row = _over(at("--hover-row"), at("--card"))
+        assert _ratio(at("--accent-soft"), at("--card")) > _ratio(row, at("--card"))
 
 
 def test_what_marks_a_control_is_seen_in_both_themes():
     """The border is the only sign of a field: 3:1 on every ground under it (WCAG 1.4.11); it was
     1.96 in the light theme. A rule may be paler, so a control never takes a rule's colour."""
+    for dark in (False, True):
+        at = _palette(dark)
+        for ground in ("--bg", "--card", "--sunken", "--layer"):
+            assert _ratio(at("--line-control"), at(ground)) >= 3, (dark, ground)
     rules = _rules(page_css())
-    light = rules[":root"]
-    for theme in (light, {**light, **rules[':root[data-theme="dark"]']}):
-        for ground in ("--bg", "--card", "--sunken"):
-            assert _ratio(theme["--line-control"], theme[ground]) >= 3, ground
-    for sel in (".btn", ".seg", ".search", ".toolbar select", ".g-select", ".runs-order select",
-                ".ed-btn", ".en-input", ".v3d-tools button"):  # fmt: skip
-        assert "var(--line-control)" in rules[sel]["border"], sel
+    for sel in (".btn", ".seg", ".search", ".toolbar select", ".en-input"):
+        edge = rules[sel].get("border") or rules[sel]["outline"]
+        assert "var(--line-control)" in edge, sel
+
+
+def test_a_colour_a_script_reads_is_registered():
+    """getComputedStyle gives an unregistered property back as written, "light-dark(...)", which
+    neither three.js nor a canvas understands. --v3d-bg is made of registered ones."""
+    css = (WEB / "app.css").read_text()
+    registered = set(re.findall(r"@property (--[\w-]+)", css))
+    read = set()
+    for p in WEB.glob("*.js"):
+        js = p.read_text()
+        read |= set(re.findall(r"""(?:getPropertyValue|\btoken)\(["'](--[\w-]+)""", js))
+    assert "--bg" in registered and "--line-strong" in read
+    assert read - registered - {"--v3d-bg"} == set()
+    root = _rules(css)[":root"]
+    for name, first in re.findall(r"@property (--[\w-]+) \{[^}]*initial-value: (#\w+)", css):
+        assert root[name].startswith(f"light-dark({first}, "), name
+
+
+def test_the_dark_theme_is_written_once():
+    """Every colour is light-dark(light, dark) at one place; the reader's choice only turns
+    color-scheme. A second block of dark values, in any stylesheet, would drift from the first."""
+    twice = [n for n in styles() if "prefers-color-scheme" in re.sub(
+        r"/\*.*?\*/", "", (WEB / n).read_text(), flags=re.S)]  # fmt: skip
+    assert twice == []
+
+
+# A raw value that is right where it stands: [part of the declaration, why].
+RAW_OK = [
+    ("mask", "a mask's black is no colour"),
+    ("font-size: 0", "hides the words of a box that draws its own"),
+]
+
+
+def _raw(css: str) -> list[str]:
+    """The declarations of a view's stylesheet with a value that has a token: a colour, a text
+    size, a weight, a corner."""
+    css, out = re.sub(r"/\*.*?\*/", "", css, flags=re.S), []
+    for sel, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css):
+        for prop, value in re.findall(r"([\w-]+)\s*:\s*([^;]*[^;\s])", body):
+            raw = (
+                re.search(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(", value)
+                or (
+                    prop == "font-size"
+                    and re.search(r"\d(?:px|rem|pt)?$", value)
+                    and "var(" not in value
+                )
+                or (prop == "font" and re.search(r"^\d|\d(?:px|rem)(?!/)\s", value))
+                or (prop == "font-weight" and re.match(r"\d|bold", value))
+                or (
+                    prop.startswith("border")
+                    and prop.endswith("radius")
+                    and re.search(r"[1-9]\d*px", value)
+                )
+            )
+            if raw and not any(ok in f"{prop}: {value}" for ok, _ in RAW_OK):
+                out.append(f"{sel.strip()} {{ {prop}: {value.strip()} }}")
+    return out
+
+
+def test_a_view_takes_its_values_from_the_tokens():
+    found = [f"{n}: {x}" for n in styles() if n != "app.css" for x in _raw((WEB / n).read_text())]
+    assert not found, f"{len(found)} raw values:\n" + "\n".join(found)
+
+
+def test_the_check_of_raw_values_finds_one():
+    css = """.a { color: #fff; font-size: 12px } .b { font: 650 var(--fs-5)/1 x;
+        border-radius: 0 5px }
+      .c { mask: repeating-linear-gradient(90deg, #000 0 1px); font-size: 0; border-radius: 0 }
+      .d { font-weight: 650; font-size: var(--fs-1); border-radius: var(--r-1); margin: 5px }
+      #fade { font: var(--fw-text) var(--fs-1)/1.6 var(--mono) }"""
+    assert [x.split(" {")[0] for x in _raw(css)] == [".a", ".a", ".b", ".b", ".d"]
 
 
 def test_every_page_names_its_icon():

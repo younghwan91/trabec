@@ -213,7 +213,8 @@ def test_the_editor_row_and_the_chip_colours():
     assert len(tips) == 1 and "why" not in tips[0] and "reason" not in tips[0], tips
     assert editor.count("jobWhy(j, st.why)") == 1
     css = page_css()
-    assert ".ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }" in css
+    tint = re.search(r"[^{}]*\.ver\.unconverged[^{}]*\{([^}]*)\}", css)[1]
+    assert "var(--warn-soft)" in tint and "color: var(--warn-ink)" in tint
     assert not re.search(r"\.ver\.unconverged,", css)
 
 
