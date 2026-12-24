@@ -254,8 +254,8 @@ function galleryPartner(list, i, older) {
       j ? h("span", { class: "num" }, "J/J0 " + j) : null,
       h("span", { class: "g-when num" }, when(r.time)),
       h("span", { class: "g-go" },
-        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runTitle(run)} ${runName(run)} 3D 보기` }) : null,
-        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runTitle(run)} ${runName(run)} 실행 기록`, title: "이 실행의 수치와 기록" }))];
+        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runHeard(run)}, 3D 보기` }) : null,
+        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runHeard(run, true)}, 실행 기록`, title: "이 실행의 수치와 기록" }))];
   }
   function group(g, many, room) {  // room: how many of its pictures are drawn by now
     const { r } = g, key = F.project + "|" + r.run_id, k = "mold:" + key, run = (g.list[0] || g.old[0]).run;
