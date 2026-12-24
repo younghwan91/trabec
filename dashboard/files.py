@@ -50,7 +50,10 @@ class TooLarge(Refused):
 
 
 def too_large(size: int, cap: int) -> TooLarge:
-    return TooLarge(f"파일이 {size / 1e6:.1f} MB로 읽을 수 있는 크기 {cap / 1e6:.0f} MB를 넘습니다")
+    unit, name = (1 << 20, "MB") if cap >= 1 << 20 else (1 << 10, "kB")
+    return TooLarge(
+        f"파일이 너무 큽니다({-(-size // unit)} {name}). {cap // unit} {name}까지 읽습니다"
+    )
 
 
 def inside(path: Path, root: Path) -> Path:

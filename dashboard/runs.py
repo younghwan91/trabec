@@ -717,7 +717,7 @@ def _modal_runs(root: Root, guard: Guard, max_points: int, lines: Lines, warning
     for entry in sorted(batches, key=lambda e: e.name):
         batch, at = modal / entry.name, f"{root.id}/{entry.name}"
         names = {e.name for e in list_folder(batch, lambda err, at=at: lines.closed(at, err))}
-        if "summary.json" not in names or lines.misnamed(at):
+        if "summary.json" not in names or lines.misnamed(at, folder=True):
             continue
 
         def gone(file: str, why: str, case: str | None = None, batch: Path = batch) -> None:
