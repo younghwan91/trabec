@@ -235,6 +235,16 @@ def _run_seconds(j: dict) -> float | None:
     return None
 
 
+def q4_sigmas(j: dict) -> dict | None:
+    """{"sigmas", "invalid"} of a Q4 study's own JSON line, in degrees as it names them: the
+    direction errors it asked about and those it could not judge (the FEM check refused one of
+    their designs: exit code 3); None for any other run or a study that left no line."""
+    sigmas, invalid = j.get("sigmas"), j.get("invalid_sigmas")
+    if j.get("command") != "q4" or not isinstance(sigmas, dict) or not isinstance(invalid, list):
+        return None
+    return {"sigmas": [str(s) for s in sigmas], "invalid": [str(s) for s in invalid]}
+
+
 def _seconds(run: float | None, wall: float | None) -> dict:
     source = "run" if run is not None else "wall" if wall is not None else None
     return {"seconds": run if run is not None else wall, "seconds_from": source,
@@ -439,6 +449,7 @@ def run_from_case(
         "converged": j.get("converged") if isinstance(j.get("converged"), bool) else None,
         "converged_by": _text(j.get("converged_by")),
         "refused": _text(j.get("refused")),
+        "q4": q4_sigmas(j),
         "returncode": _int(case.get("returncode")),
         # a Modal case with no exit code was killed: failed (the page says "종료 코드 없음")
         "status": "ok" if case.get("returncode") == 0 else "failed",
@@ -628,6 +639,7 @@ def _local_runs(
                 "converged": c if isinstance(c := res.get("converged"), bool) else None,
                 "converged_by": _text(res.get("converged_by")),
                 "refused": None,
+                "q4": None,
                 "returncode": None,
                 "status": local_status(meta),
                 **_seconds(None, None),

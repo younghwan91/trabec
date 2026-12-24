@@ -181,6 +181,8 @@ function runTimeout(r) {
 function runReason(r) {
   const t = r.error_tail || "", s = runTimeout(r);
   if (s != null) return `제한 시간 ${s}초 초과`;
+  const q4 = q4Refused(t, r);
+  if (q4) return `${q4.good && !q4.good.length ? "모든 방향 오차" : `방향 오차 ${q4.bad.map(d => d + "°").join(", ")}`}에서 0/1 거부`;
   const tests = [...t.matchAll(/^.*\b\d+ (?:failed|passed)\b.* in [\d.]+s\b.*$/gm)].pop();
   if (tests) return tests[0].match(/\d+ (?:failed|passed|errors?)\b/g).join(", ");
   const error = [...t.matchAll(/\b(\w*(?:Error|Exception|Interrupt)): (.+)$/gm)].pop();

@@ -288,6 +288,17 @@ def test_a_modal_ratio_says_what_it_measures(roots, guard, line, final, ratio, o
     assert r["curve"][-1]["j_ratio"] == pytest.approx(0.05)  # the curve keeps its own values
 
 
+def test_a_q4_study_names_the_direction_errors_it_could_not_judge(roots, guard):
+    """Exit code 3 of `q4`: the row holds what was asked and what was refused, so that the page
+    can tell "all" from "some"; any other run has none."""
+    line = {"command": "q4", "sigmas": {"15": {}, "30": {}}, "invalid_sigmas": ["15"]}
+    _case(roots, "q4-20261222T010000Z", {"json": line, "returncode": 3})
+    _case(roots, "cut-20261222T010000Z", {"json": {"command": "run"}, "returncode": 3})
+    r = _row(roots, guard, "wt-a/q4-20261222T010000Z/case-00")
+    assert r["q4"] == {"sigmas": ["15", "30"], "invalid": ["15"]}
+    assert _row(roots, guard, "wt-a/cut-20261222T010000Z/case-00")["q4"] is None
+
+
 def test_no_ratio_measures_nothing(runs):
     assert runs["wt-a/t8-slow-20261220T140836Z/case-00"]["j_ratio_of"] is None
 

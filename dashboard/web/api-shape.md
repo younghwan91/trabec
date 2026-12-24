@@ -57,6 +57,8 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "stopped_by": "rule | max_iter | …", "converged": true,
     "converged_by": "objective | change | null",                         // NEW, see below
     "refused": "evaluate_binary: design is not connected: … | null",
+    "q4": null,                      // a Q4 study: {"sigmas": ["15", …], "invalid": ["15"]}, the direction errors it
+                                     // asked about and those it could not judge (a design refused: exit code 3)
     "returncode": 0,                 // int | null (null = no exit code, e.g. killed)
     "status": "ok | failed | unknown", // Modal: ok only with exit code 0; local: never failed
                                      // unless its record says so (no exit code exists)
@@ -517,6 +519,11 @@ give each job `label` and `label_from`. A job that ended with a result folder
 result folder (queued, cancelled, refused before starting) has `label: null`. The page shows the
 label with media.js's words (p-badge), so "FEM 확인" appears only for `fem`. The test runner's
 fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
+
+`usd` of an ended job is one of three amounts, and `usd_from` says which: `"runner"` (its spend
+line, the runner's own estimate; the head of the list says "비용은 추정" once), `"worst"` (no spend
+line, so its worst case counts: "최대 비용") or `"bill"` (a line with `estimate: false`: "청구");
+`null` when it spent nothing. `estimate` is true for the worst case alone (the budget reads it).
 
 ## How the page judges 고장 and 주의
 

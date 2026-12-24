@@ -211,6 +211,10 @@ def test_every_dialog_closes_with_the_same_button():
     assert got == ["닫기", "btn quiet-btn icon", "", 1]
 
 
+FAILURE_JS = ("limitAdvice", "refusedAdvice", "Q4_REFUSED", "q4Refused", "q4Words",
+              "FAILURE_REFUSED", "FAILURES", "failureWords")  # fmt: skip
+
+
 def test_a_failure_reads_the_same_wherever_it_is_shown():
     """failureWords: what happened, what to do next and the record's own words, for the reasons the
     job queue writes and for the end of a run's own output. An unknown reason is its own text."""
@@ -236,7 +240,7 @@ def test_a_failure_reads_the_same_wherever_it_is_shown():
     ]  # fmt: skip
     asked = [*known, "처음 보는 이유", None]
     got = _js(
-        ("limitAdvice", "FAILURES", "failureWords"),
+        FAILURE_JS,
         f"console.log(JSON.stringify({json.dumps(asked)}.map(r => failureWords(r))))",
     )
     for raw, g in zip(known, got, strict=False):
@@ -249,8 +253,8 @@ def test_a_failure_reads_the_same_wherever_it_is_shown():
         ("제한 시간을 넘겨 멈췄습니다.", "최대 반복을 줄이거나 h를 키워 다시 실행하세요.")
     ] * 3
     cut = [g for r, g in of.items() if "0/1" in r or "not connected" in r]
-    assert [g["text"] for g in cut] == [
-        "계산은 끝났지만 FEM 확인에서 0/1 설계가 거부되었습니다."
+    assert [(g["text"], g["next"]) for g in cut] == [
+        ("FEM 확인에서 0/1 설계가 거부되었습니다.", "설계를 보고 조건을 고치세요.")
     ] * 3  # both generations and the run's own output
     assert "오류" in of["케이스별 종료 코드 [1] · ValueError: x"]["text"]  # crashed, not refused
     assert got[-2:] == [{"text": "처음 보는 이유", "next": "", "raw": None},
@@ -269,10 +273,40 @@ def test_the_advice_for_a_run_over_its_limit_fits_what_ran():
         {"editor": False, "args": ["--max-iter", "80"]},
     ]
     got = _js(
-        ("limitAdvice", "FAILURES", "failureWords"),
+        FAILURE_JS,
         f"""const say = r => failureWords("timed out after 220.0 s", r);
         console.log(JSON.stringify({json.dumps(runs)}.map(r => [say(r).text, say(r).next])))""",
     )
     assert {t for t, _ in got} == {"제한 시간을 넘겨 멈췄습니다."}
     assert ["최대 반복" in n for _, n in got] == [True, True, True, False, False, False]
     assert got[-1][1] == "제한 시간을 늘리거나 계산을 줄여 다시 실행하세요."
+
+
+def test_exit_code_3_says_what_was_refused_and_never_sells_the_same_run_again():
+    """The CLI ends with 3 when the FEM check refuses a 0/1 design (cli.py): a Q4 study says for
+    which direction errors nothing was measured, all or some of them as its record says, and is
+    not told to run again. A refusal named only in the log of a run that crashed is not its end."""
+    end = "q4 a: refused by evaluate_binary: design is not connected: x\nregrow: q4 sigmas {} are "
+    end += "invalid (a design was refused); see q4.json"
+    three, one = end.format("['15', '30', '45']"), end.format("['15']")
+    q4 = {"returncode": 3, "q4": {"sigmas": ["15", "30", "45"], "invalid": ["15"]}}
+    split = "evaluate_binary: design is not connected: loads and supports lie in 2 components"
+    asked = [
+        [three, q4], [one, q4], [one, {"returncode": 3, "q4": None}],
+        [split, {"returncode": 3, "refused": split, "converged": False}],
+        ["solid cells float", {"returncode": None, "refused": "solid cells float"}],
+        [f"{split}\nValueError: x", {"returncode": 1, "refused": None}],
+    ]  # fmt: skip
+    got = _js(
+        FAILURE_JS, f"console.log(JSON.stringify({json.dumps(asked)}.map(a => failureWords(...a))))"
+    )
+    assert [g["text"] for g in got[:5]] == [
+        "모든 방향 오차에서 0/1 설계가 거부되어 답을 재지 못했습니다.",
+        "방향 오차 15°에서 0/1 설계가 거부되어 답을 재지 못했습니다. 30°, 45°에서는 쟀습니다.",
+        "방향 오차 15°에서 0/1 설계가 거부되어 답을 재지 못했습니다.",
+        "FEM 확인에서 0/1 설계가 거부되었습니다.",
+        "FEM 확인에서 0/1 설계가 거부되었습니다.",
+    ]
+    assert not any("다시 실행" in g["next"] for g in got)
+    assert "더 오래" in got[3]["next"] and "더 오래" not in got[4]["next"]  # it had not converged
+    assert got[5]["raw"] is None  # crashed: its own text, no refusal

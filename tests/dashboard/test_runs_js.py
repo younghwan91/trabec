@@ -14,7 +14,8 @@ from tests.dashboard.test_status_js import RUN, _js
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
-         "runTimeout", "runReason", "runWhy", "runName", "runJ", "ofDesign", "jWords")  # fmt: skip
+         "runTimeout", "Q4_REFUSED", "q4Refused", "runReason", "runWhy", "runName",
+         "runJ", "ofDesign", "jWords")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
         "sortRuns")  # fmt: skip
 
@@ -215,6 +216,26 @@ def test_the_verdict_in_words_never_softens():
     assert "시간 상한" in rest[0] and "종료 코드 2" in rest[2]
     assert "2조각에 나뉘어 있습니다" in rest[3] and "반복 상한" in rest[3]
     assert "남긴 설계는 없습니다" in rest[-1]
+
+
+def test_a_q4_study_without_an_answer_is_no_crash():
+    """Exit code 3 of a study: the row's reason and the drawer's sentence say what was not
+    measured, never an error, an exit code or the engine's own line."""
+    tail = "x\nregrow: q4 sigmas ['15', '30'] are invalid (a design was refused); see q4.json"
+    study = _run("q4", status="failed", returncode=3, converged=None, design=None,
+                 error_tail=tail, verification=None,
+                 q4={"sigmas": ["15", "30"], "invalid": ["15", "30"]})  # fmt: skip
+    some = {**study, "q4": {"sigmas": ["15", "30", "45"], "invalid": ["15", "30"]}}
+    failure = ("limitAdvice", "refusedAdvice", "q4Words", "FAILURE_REFUSED", "FAILURES",
+               "failureWords")  # fmt: skip
+    got = _js((*WORDS, *failure, "runSay"),
+              f"{json.dumps([study, some])}.map(r => [runWhy(r), runSay(r)])")  # fmt: skip
+    assert [why for why, _ in got] == [
+        "모든 방향 오차에서 0/1 거부",
+        "방향 오차 15°, 30°에서 0/1 거부",
+    ]
+    for _, say in got:
+        assert "답을 재지 못했습니다." in say and "오류" not in say and "종료 코드" not in say
 
 
 def test_run_numbers_in_words():
