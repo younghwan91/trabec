@@ -140,7 +140,7 @@ export function capError(maxUsd) {
 export function stopReason(s, worst, maxUsd) {
   if (!(finite(worst) && worst >= 0 && finite(maxUsd) && maxUsd > 0))
     return `비용 값이 올바르지 않습니다 (최대 ${worst}, 상한 ${maxUsd} USD)`;
-  if (!s || !s.ok) return `예산을 확인할 수 없어 실행하지 않습니다: ${(s && s.errors && s.errors[0]) || "예산을 받지 못했습니다"}`;
+  if (!s || !s.ok) return `예산을 확인할 수 없어 실행하지 않습니다: ${(s && s.errors && s.errors[0]) || "예산을 불러오지 못했습니다"}`;
   if (worst > maxUsd) return `최대 비용 ${worst.toFixed(4)} USD가 비용 상한 ${maxUsd.toFixed(4)} USD를 넘습니다`;
   if (s.floor_usd + s.reserved_usd + worst > TOTAL_STOP)
     return `총 정지선 ${TOTAL_STOP.toFixed(2)} USD를 넘습니다: 지출 ${s.floor_usd.toFixed(4)} + ` +
@@ -209,7 +209,7 @@ export function changeName(field) {
   if ((m = /^regions\.(.+)$/.exec(f))) return `${m[1]} 영역`;
   if ((m = /^supports\[(\d+)\](?:\.(.+))?$/.exec(f))) return `지지 ${Number(m[1]) + 1}${m[2] ? " " + (SUPPORT_KO[m[2]] || m[2]) : ""}`;
   if ((m = /^loads\.([^.]+)(?:\.(.+))?$/.exec(f))) return `하중 ${m[1]}${m[2] ? " " + (LOAD_KO[m[2]] || m[2]) : ""}`;
-  if ((m = /^cases\.([^.]+)\.direction\.(plane|sigma_deg)$/.exec(f))) return `${m[1]} ${m[2] === "plane" ? "흔들림 평면" : "방향 σ"}`;
+  if ((m = /^cases\.([^.]+)\.direction\.(plane|sigma_deg)$/.exec(f))) return `하중 경우 ${m[1]} ${m[2] === "plane" ? "흔들림 평면" : "방향 σ"}`;
   if ((m = /^cases\.([^.]+)/.exec(f))) return `하중 경우 ${m[1]}`;
   return f;
 }
@@ -221,7 +221,7 @@ function lastSound(text) {
   if (code >= 0 && code < 11172) return code % 28 === 0 ? "" : code % 28 === 8 ? "l" : "c";
   if (/\d/.test(c)) return /[178]/.test(c) ? "l" : /[036]/.test(c) ? "c" : "";
   if (/(?:^|[\d ])(?:N|g|K)$/.test(t)) return "c";  // 뉴턴, 그램, 켈빈
-  return /[a-z]l$/i.test(t) ? "l" : /[a-z](?:m|n|ng|ck|p|b)$/i.test(t) ? "c" : "";
+  return /[a-z]l$/i.test(t) ? "l" : /[a-z](?:m|n|ng|ck|et|p|b)$/i.test(t) ? "c" : "";
 }
 export const withObject = t => t + (lastSound(t) ? "을" : "를");
 export const withTo = t => t + (lastSound(t) === "c" ? "으로" : "로");
@@ -274,7 +274,7 @@ function conditions(f) {
     put(`loads.${n}.region`, `하중 ${n} 영역`, l.region, regionLabel(l.region));
     if (l.force) {
       put(`loads.${n}.force_N`, `하중 ${n} 힘`, l.force, `${short(l.force.magnitude_N)} N, ${dirText(l.force.azimuth_deg, l.force.elevation_deg)}`, sameForce);
-      put(`loads.${n}.plane`, `하중 ${n} 평면`, l.plane || null, l.plane || "고정 방향");
+      put(`loads.${n}.plane`, `하중 ${n} 흔들림 평면`, l.plane || null, l.plane || "고정 방향");
     } else put(`loads.${n}.power_W`, `하중 ${n} 열량`, l.power_W, `${short(l.power_W)} W`);
   }
   if (loads.some(([, l]) => l.force && l.plane)) put("sigma_deg", "방향 σ", f.sigma_deg, `${short(f.sigma_deg)}°`);
@@ -414,8 +414,8 @@ export function previewLoadText(name, load) {
 // revision unchanged.
 export function lockedSection(h, locked) {
   if (!Array.isArray(locked) || !locked.length) return null;
-  return h("fieldset", { class: "sec", id: "f-locked" }, h("legend", null, "읽기 전용 조건"),
-    h("p", { class: "muted note" }, "폼으로 바꿀 수 없는 출발점의 조건입니다. 판마다 그대로 옮겨 씁니다."),
+  return h("fieldset", { class: "sec", id: "f-locked" }, h("legend", null, "여기서 바꿀 수 없는 조건"),
+    h("p", { class: "muted note" }, "출발점의 조건이 모든 판에 그대로 들어갑니다."),
     h("ul", { class: "locked" }, locked.map(x => h("li", { "data-field": String(x.field) }, String(x.text)))));
 }
 
@@ -530,7 +530,7 @@ export function enrollCode(text) {
 // ---- requests ----------------------------------------------------------------------------------
 // Never rejects: a request that does not reach the dashboard (a restart, the tailnet dropping)
 // answers {status: 0, offline: true}, which every caller shows as an error.
-export const OFFLINE = "대시보드에 닿지 못했습니다.";
+export const OFFLINE = "서버가 응답하지 않습니다.";
 export const RETRY_MS = 3000;  // the editor and the enrolment page ask again after this long
 export const everyText = ms => `${ms / 1000}초마다 다시 시도합니다.`;
 export async function request(url, init) {
@@ -548,7 +548,7 @@ export const postJson = (url, data, init = {}) => request(url, { method: "POST",
 // did not reach the dashboard says what follows: `next`, the caller's interval when it asks again by
 // itself (everyText), else the reader's own turn.
 export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세요.") => res.offline ? `${OFFLINE} ${next}`
-  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `요청이 실패했습니다 (HTTP ${res.status}).`;
+  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
 
 // A failed preview's text: its Korean line, then (an engine refusal) the engine's own words.
 export const previewErrorText = err => {
@@ -563,8 +563,9 @@ export const ACTIVE_JOB = new Set(["submitting", "running"]);
 export function elapsedText(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   if (s < 60) return `${s}초`;
-  if (s < 3600) return `${Math.floor(s / 60)}분 ${s % 60}초`;
-  return `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
+  if (s < 3600) return `${Math.floor(s / 60)}분` + (s % 60 ? ` ${s % 60}초` : "");
+  const m = Math.floor(s % 3600 / 60);
+  return `${Math.floor(s / 3600)}시간` + (m ? ` ${m}분` : "");
 }
 
 const usdText = v => `${Number(v).toFixed(3)} USD`;
@@ -574,7 +575,7 @@ const usdText = v => `${Number(v).toFixed(3)} USD`;
 // null), `nowMs` the clock. An active job: its state text (the server's, "진행 중 — 결과 아님"
 // while running), step, J/J0, elapsed time and reserved money. A done job: its label ("unknown" when
 // it has none), then its spend. Any other end (refused, failed, stopped, ...; `refused` ran to its
-// end but its 0/1 design was refused, "완료 — 0/1 형상 거부 (결과 아님)"): its state text first, so
+// end but its 0/1 design was refused, "0/1 거부 — 결과 아님"): its state text first, so
 // no ended job but a done one opens with a label word, then the label (except a
 // checkpoint-only folder's "running", which an ended job's state text already contradicts, and
 // "unknown", which adds nothing to a state text that says 결과 아님), the spend (an estimate, or
@@ -584,7 +585,7 @@ export function jobStatus(job, word, curve, nowMs) {
   const parts = [], active = ACTIVE_JOB.has(job.state);
   const spend = () => {
     if (!finite(job.usd)) return;
-    parts.push(usdText(job.usd) + (job.estimate ? " (추정: 최대 비용)" : job.complete === false && job.usd > 0 ? " (불완전 기록)" : ""));
+    parts.push(usdText(job.usd) + (job.estimate ? " (추정: 최대 비용)" : job.complete === false && job.usd > 0 ? " (일부만 기록됨)" : ""));
   };
   if (active) {
     parts.push(job.state_text || job.state);
@@ -599,7 +600,8 @@ export function jobStatus(job, word, curve, nowMs) {
     spend();
   } else {
     parts.push(job.state_text || job.state);
-    if (job.label && job.label !== "running" && job.label !== "unknown") parts.push(word(job.label));
+    const w = job.label && job.label !== "running" && job.label !== "unknown" ? word(job.label) : "";
+    if (w && w !== parts[0]) parts.push(w);  // a refused design's label is its state
     spend();
     if (typeof job.reason === "string" && job.reason) return { active, parts, why: job.reason };
   }
@@ -610,6 +612,6 @@ export function jobStatus(job, word, curve, nowMs) {
 // what was asked, so a queued job that started meanwhile reads stopped, not cancelled.
 export function cancelNote(job) {
   if (job.state === "cancelled") return "취소했습니다.";
-  if (job.stopping) return "중지를 요청했습니다(SIGINT, 30초 뒤 SIGTERM).";
+  if (job.stopping) return "중지를 요청했습니다. 30초 안에 멈추지 않으면 강제로 끝냅니다.";
   return `지금 상태: ${job.state_text || job.state}`;
 }

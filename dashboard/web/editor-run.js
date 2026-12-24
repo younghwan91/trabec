@@ -35,15 +35,17 @@ const ADVICE = {
   max_usd: "창을 닫고 비용 상한을 낮추거나, 앞선 작업이 끝난 뒤 다시 시도하세요.",
   max_iter: "창을 닫고 최대 반복을 고치세요.",
   h_mm: REOPEN, digest: REOPEN, rev: REOPEN, draft: REOPEN, run: REOPEN,
-  typed: "확인 요청을 다시 받아 숫자를 새로 적어 주세요.",
-  assertion: "확인 요청을 다시 받아 등록한 패스키로 확인하세요.",
+  typed: "확인 요청을 다시 받아 큰 글자 8개를 새로 적어 주세요.",
+  assertion: "확인 요청을 다시 받으세요.",
 };
 export const adviceFor = field => Object.hasOwn(ADVICE, field) ? ADVICE[field] : "";
+// Whether that is to close the window: the button under the refusal then does it.
+export const adviceCloses = field => adviceFor(field).startsWith("창을 닫고");
 
 // ---- these conditions as a job ------------------------------------------------------------------
 // The job that runs, will run or ran exactly revision `rev` of `draft` with these run settings, or
 // null: one still going before one that is done; one that was cancelled or failed counts for nothing.
-const SAME = { queued: "대기열에 있습니다", submitting: "시작하는 중입니다", running: "실행 중입니다", done: "이미 끝까지 실행했습니다" };
+const SAME = { queued: "대기열에 있습니다", submitting: "준비 중입니다", running: "실행 중입니다", done: "이미 끝까지 실행했습니다" };
 export function sameRun(jobs, draft, rev, run) {
   const same = jobs.filter(j => Object.hasOwn(SAME, j.state) && j.draft === draft && j.rev === rev
     && ["h_mm", "max_iter", "max_usd"].every(k => j.run && j.run[k] === run[k]));

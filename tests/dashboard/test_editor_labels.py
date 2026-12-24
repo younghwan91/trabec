@@ -101,6 +101,12 @@ def test_no_editor_module_names_a_label():
     assert files
     for p in files:
         t = p.read_text()
+        if (
+            p.name == "jobs.py"
+        ):  # who refused a 0/1 design: a sentence, never the green mark's words
+            refusal = "FEM 확인에서 0/1 설계가"
+            assert t.count(refusal) == 1
+            t = t.replace(refusal, "")
         assert "FEM 확인" not in t and "검증됨" not in t, p
         assert "def run_label" not in t and "RANK" not in t, p  # no second rule
 

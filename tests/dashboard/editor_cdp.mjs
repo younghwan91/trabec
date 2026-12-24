@@ -41,7 +41,7 @@
 //   enroll-first, enroll-second, enroll-broken: the enrolment page (url .../editor/enroll at
 //     http://localhost:<port>) on a CDP virtual authenticator as in e2e, with CDP_ENROLL ({code,
 //     name, carry?}). first: no passkey yet; a malformed code is refused on the page (no
-//     request); the code and name register one; reloaded, "기존 패스키로 먼저 확인" comes first,
+//     request); the code and name register one; reloaded, "등록된 패스키로 먼저 확인" comes first,
 //     the confirmation (get()) is answered, and the same code again is refused beside the code
 //     field; the authenticator's credentials are printed (with their private keys: test keys
 //     only) for the next run. second: the first run's credentials carried into this browser's
@@ -261,7 +261,7 @@ try {
     e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); return true; })()`);
   const offline = async () => { failing = true; await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/editor/*" }] }); };
   const back = async () => { failing = false; await send("Fetch.disable"); };
-  const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("대시보드에 닿지 못했습니다"));
+  const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("서버가 응답하지 않습니다"));
 
   // ---- the run path's probes (confirm, e2e) ----
   const shot = async name => {

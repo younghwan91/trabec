@@ -209,7 +209,7 @@ class DraftStore:
             raise FormError("template", "출발점 목록에 없는 이름입니다")
         got = self._read_template(path)
         if got is None:
-            raise FormError("template", "편집기가 쓸 수 있는 출발 장면이 아닙니다")
+            raise FormError("template", "편집기에서 쓸 수 있는 출발점이 아닙니다")
         data, raw = got
         doc, changes = apply_form(raw, form_from_scene(raw))
         with self._lock:

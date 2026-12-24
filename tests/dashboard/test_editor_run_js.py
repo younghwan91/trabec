@@ -54,6 +54,14 @@ def test_the_digest_is_split_and_never_changed():
 
 
 @needs_node
+def test_the_button_does_what_the_refusal_advises():
+    """A refusal that says to close the window stands over [창 닫기]; any other asks again."""
+    close = ("max_usd", "max_iter", "h_mm", "digest", "rev", "draft", "run")
+    got = _js(*[("adviceCloses", [f]) for f in (*close, "typed", "assertion", None, "other")])
+    assert got == [True] * len(close) + [False] * 4
+
+
+@needs_node
 def test_the_run_box_knows_these_conditions_are_a_job():
     """The same draft, revision and run settings; a job still going counts before a finished one, a
     failed or cancelled one never does."""

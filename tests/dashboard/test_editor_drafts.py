@@ -24,7 +24,7 @@ from dashboard.files import Guard, Root
 REPO = Path(__file__).resolve().parents[2]
 SCENES = REPO / "problems" / "scenes"
 REAL = (sys.executable, "-m", "trabec.cli", "scene", "preview", "--json")
-TIMEOUT_KO = "미리보기가 60 초 안에 끝나지 않았습니다"
+TIMEOUT_KO = "미리보기가 60초 안에 끝나지 않았습니다"
 ORIGIN = "https://trabec.tail1234.ts.net"
 LOGIN = "owner@github"
 GOOD = {
@@ -378,7 +378,7 @@ def test_preview_timeout_is_reported_in_korean(repo, fake, monkeypatch):
     out = run(p.preview(s, 2.5))
     assert time.monotonic() - t0 < 10
     assert Previewer(repo).timeout_message == TIMEOUT_KO  # the default 60 s
-    message = "미리보기가 1 초 안에 끝나지 않았습니다"
+    message = "미리보기가 1초 안에 끝나지 않았습니다"
     assert out == {"ok": False, "error": {"field": None, "message": message},
                    "label": LABEL, "is_result": False, "scene_url": None}  # fmt: skip
     lines = fake["log"].read_text().splitlines()

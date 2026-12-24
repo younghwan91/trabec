@@ -26,7 +26,7 @@ const DEVICE = F.thisDevice(navigator.userAgent, navigator.maxTouchPoints);
 const UNLOCK = DEVICE.windows ? DEVICE.unlock : "잠금 해제";  // beside words that already say "이 기기"
 
 const TITLES = { done: "등록했습니다", off: "편집기가 꺼져 있습니다", broken: "등록된 패스키를 읽지 못했습니다",
-  error: "대시보드에 닿지 못했습니다", unsupported: "이 주소에서는 등록할 수 없습니다", nolock: "이 기기는 등록할 수 없습니다" };
+  error: "서버가 응답하지 않습니다", unsupported: "이 주소에서는 등록할 수 없습니다", nolock: "이 기기는 등록할 수 없습니다" };
 // The buttons go off while the device or the server answers. The keyboard waits on the step's own box and
 // comes back to the button, or goes on to what the new state asks for.
 const NEXT = { confirmed: ["en-code", "en-name", "en-go"], done: ["en-done"], confirm: ["en-confirm"], off: ["en-retry"], broken: ["en-retry"],
@@ -110,13 +110,13 @@ async function loadDevices() {
     showDevices(res.body.devices, res.body.banner);
     return true;
   }
-  $("en-devices-note").textContent = "목록을 읽지 못했습니다.";
+  $("en-devices-note").textContent = "목록을 불러오지 못했습니다.";
   if (res.status === 404) {
     setState("off");
-    msg(F.refusal(res) + " 설정 파일의 [editor]에 enabled = true와 origin을 적고 대시보드를 다시 시작하세요.", "err");
+    msg("설정 파일의 [editor]에 enabled = true와 origin을 적고 대시보드를 다시 시작하세요.", "err");
   } else if (res.offline) {
     setState("error");
-    msg(F.refusal(res, F.everyText(F.RETRY_MS)), "err");
+    msg(F.everyText(F.RETRY_MS), "err");  // the heading says what failed
     setTimeout(() => start().catch(fatal), F.RETRY_MS);
   } else {
     setState("broken");  // e.g. 500: a passkey store that cannot be read is never "no passkey yet"
@@ -138,23 +138,23 @@ async function start() {
   if (!(await loadDevices())) return;
   if (!supported()) {
     setState("unsupported");
-    msg("이 주소에서는 패스키를 쓸 수 없습니다. tailscale serve의 HTTPS 주소(설정의 editor.origin)로 여세요.", "err");
+    msg("패스키는 HTTPS 주소에서만 쓸 수 있습니다. tailscale serve의 주소(설정의 editor.origin)로 여세요.", "err");
     return;
   }
   if (!(await canUnlock())) {
     setState("nolock");
-    msg((DEVICE.windows ? "이 기기에서 Windows Hello를" : "이 기기에서 잠금 해제(지문·얼굴·PIN)를")
-      + " 쓸 수 없다고 브라우저가 답했습니다. 기기 설정에서 켠 뒤 다시 시도하거나 다른 기기에서 이 화면을 여세요.", "err");
+    msg("이 브라우저에서는 이 기기의 " + (DEVICE.windows ? "Windows Hello를" : "잠금 해제(지문·얼굴·PIN)를")
+      + " 쓸 수 없습니다. 기기 설정에서 켠 뒤 다시 시도하거나 다른 기기에서 이 화면을 여세요.", "err");
     return;
   }
   setState(resting());
-  if (S.devices.length) msg("먼저 위에서 기존 패스키로 확인하세요.");
+  if (S.devices.length) msg("먼저 위에서 등록된 패스키로 확인하세요.");
 }
 
 // ---- 1. confirm with an existing passkey ---------------------------------------------------------
 function getError(e) {
   if (e && e.name === "NotAllowedError") return "패스키 확인이 취소되었거나 시간이 지났습니다. 다시 누르면 다시 묻습니다.";
-  return `기존 패스키로 확인하지 못했습니다: ${(e && e.message) || e}`;
+  return `등록된 패스키로 확인하지 못했습니다: ${(e && e.message) || e}`;
 }
 
 async function confirmExisting() {
@@ -162,7 +162,7 @@ async function confirmExisting() {
   S.busy = true;
   try {
     setState("confirming");
-    confirmMsg("기존 패스키로 확인해 주세요(지문·얼굴·PIN)…");
+    confirmMsg("등록된 패스키로 확인해 주세요(지문·얼굴·PIN)…");
     const t0 = Date.now();
     const c = await F.postJson(`${API}/enroll/challenge`, {});
     if (!(c.status === 200 && c.body && c.body.publicKey)) {
@@ -176,7 +176,7 @@ async function confirmExisting() {
       const pk = typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function"
         ? PublicKeyCredential.parseRequestOptionsFromJSON(c.body.publicKey) : F.requestOptions(c.body.publicKey);
       cred = await navigator.credentials.get({ publicKey: pk });
-      if (!cred) throw new Error("패스키가 답하지 않았습니다.");
+      if (!cred) throw new Error("패스키가 응답하지 않았습니다.");
     } catch (e) {
       setState(resting());
       confirmMsg(getError(e), "err");
@@ -205,7 +205,7 @@ async function confirmExisting() {
 // ---- 2. register this device ---------------------------------------------------------------------
 function createError(e) {
   if (e && e.name === "NotAllowedError") return "패스키 만들기가 취소되었거나 시간이 지났습니다. 다시 누르면 다시 묻습니다.";
-  if (e && e.name === "InvalidStateError") return "이 기기(인증기)에는 이미 등록된 패스키가 있습니다. 위 목록의 기기 가운데 하나입니다.";
+  if (e && e.name === "InvalidStateError") return "이 기기는 이미 등록되어 있습니다. [등록된 기기]를 확인하세요.";
   if (e && e.name === "SecurityError") return "이 주소에서는 패스키를 만들 수 없습니다. 설정의 editor.origin 주소로 여세요.";
   return `패스키를 만들지 못했습니다: ${(e && e.message) || e}`;
 }
@@ -218,7 +218,7 @@ async function register() {
   if (!code) { errorAt("code", "등록 코드는 터미널에 나온 8자(XXXX-XXXX)입니다. 다시 확인하세요."); return; }
   if (!name || [...name].length > NAME_MAX) { errorAt("name", `기기 이름은 1~${NAME_MAX}자로 적어 주세요.`); return; }
   const second = S.devices.length > 0;
-  if (second && !S.assertion) { setState("confirm"); confirmMsg("기존 패스키로 먼저 확인하세요.", "err"); return; }
+  if (second && !S.assertion) { setState("confirm"); confirmMsg("등록된 패스키로 먼저 확인하세요.", "err"); return; }
   S.busy = true;
   try {
     setState("registering");
@@ -233,7 +233,7 @@ async function register() {
       if (field === "assertion") await loadDevices();  // someone enrolled meanwhile
       setState(resting());
       errorAt(field, F.refusal(begin));
-      if (second && !S.assertion) confirmMsg("기존 패스키로 다시 확인하세요.", "warn");
+      if (second && !S.assertion) confirmMsg("등록된 패스키로 다시 확인하세요.", "warn");
       return;
     }
     dropAssertion();  // spent by the server from here on
@@ -247,7 +247,7 @@ async function register() {
     } catch (e) {
       setState(resting());
       msg(createError(e), "err");
-      if (second) confirmMsg("다시 하려면 기존 패스키로 다시 확인하세요.", "warn");
+      if (second) confirmMsg("다시 하려면 등록된 패스키로 다시 확인하세요.", "warn");
       return;
     }
     msg("등록을 확인하는 중입니다…");
@@ -263,7 +263,7 @@ async function register() {
     if (fin.offline) {
       await loadDevices();
       setState(resting());
-      msg("대시보드에 닿지 못해 등록되었는지 알 수 없습니다. 위 목록을 확인하고, 없으면 처음부터 다시 하세요.", "err");
+      msg("서버가 응답하지 않아 등록되었는지 알 수 없습니다. [등록된 기기]에 없으면 처음부터 다시 하세요.", "err");
       return;
     }
     setState(resting());
@@ -275,7 +275,8 @@ async function register() {
 
 function fatal(e) {
   setState("error");
-  msg(`화면 오류: ${(e && e.message) || e}`, "err");
+  $("en-form-title").textContent = "화면에 오류가 났습니다";
+  msg(String((e && e.message) || e), "err");
 }
 
 $("en-form").addEventListener("submit", e => { e.preventDefault(); register().catch(fatal); });
