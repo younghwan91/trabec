@@ -208,6 +208,16 @@ def flows() -> dict[str, list[list[str]]]:
          "/^#compare=/.test(location.hash) && !!document.querySelector('.runs-legend')"],
         ["and then to the list as it was", "history.back()",
          f"location.hash === '#/runs' && {SHUT} && {kept}"],
+        ["a shape over a compared run", "openCompare(); "
+         f"document.querySelector('.runs-open').click(); {shape}; open3d(r)",
+         "$('v3d').open && HIST.open.length === 3"],
+        ["is there again after a reload", "layersDown(0); HIST.past.clear(); "
+         "histEnter(history.state.trabec, true)",
+         "$('v3d').open && $('drawer').open && HIST.open.length === 3 && "
+         "/^#3d=/.test(location.hash)"],
+        ["with its way back", "history.go(-2)",
+         "/^#compare=/.test(location.hash) && !!document.querySelector('.runs-legend')"],
+        ["to the list", "history.back()", f"location.hash === '#/runs' && {SHUT} && {kept}"],
         ["another search, from another view", "goTo('spend'); runsFind('t8')",
          "RUNS_UI.q === 't8'"],
         ["leaves the first one alone", "history.go(-2)", kept],

@@ -191,7 +191,8 @@ function layer({ dialog, address = null, again = null, over = false, onclose = n
   layersReap();
   const i = HIST.open.findLastIndex(l => l.dialog === dialog);
   if (i >= 0) layersDown(i + 1);  // it lies under others: they make way
-  let l = i >= 0 && !(over && address !== HIST.open[i].hash) ? HIST.open[i] : null;
+  // an entry being drawn again after a reload is a step of its own, whoever opens it
+  let l = i >= 0 && !((over || HIST.adopt) && address !== HIST.open[i].hash) ? HIST.open[i] : null;
   if (l) Object.assign(l, { hash: address, again, onclose, focus: focus || l.focus });
   else {
     l = { k: HIST.adopt && HIST.adopt.k || histKey(), dialog, hash: address, again, onclose, focus, had: from };
