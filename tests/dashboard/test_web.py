@@ -442,8 +442,9 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
     light = rules[":root"]
     dark = {**light, **rules[':root[data-theme="dark"]']}
     filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",
-              ".ed-run", '.tabs button[aria-selected="true"]', ".ptab.on",
-              '.v3d-tools .tog[aria-pressed="true"]', ".ico.ok", ".ico.bad"]  # fmt: skip
+              ".ed-run", '.tabs button[aria-selected="true"]',
+              '.v3d-tools .tog[aria-pressed="true"]', ".ico.ok", ".ico.bad",
+              ".ico.unk"]  # fmt: skip
     for theme_name, theme in (("light", light), ("dark", dark)):
         for sel in filled:
             r = rules[sel]
@@ -451,6 +452,9 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
             fg = _resolve(r.get("color") or rules[base]["color"], theme)
             bg = _resolve(r["background"], theme)
             assert _ratio(fg, bg) >= 4.5, (theme_name, sel, fg, bg, round(_ratio(fg, bg), 2))
+        for sel in (".ptab", ".ptab.zero", ".g-head"):  # the gallery's words lie on the page itself
+            fg = _resolve(rules[sel]["color"], theme)
+            assert _ratio(fg, theme["--bg"]) >= 4.5, (theme_name, sel, fg)
         card = _resolve(theme["--card"], theme)
         for sel in (".dlist .go", ".v3d-btn"):
             fg = _resolve(rules[sel]["color"], theme)

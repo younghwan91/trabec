@@ -1,0 +1,238 @@
+// trabec research dashboard: the command palette (Ctrl+K), the keyboard shortcuts and their list ("?").
+// A classic script of the page, loaded after shell.js; it shares app.js's helpers and state.
+"use strict";
+
+// ---- matching ------------------------------------------------------------------------------------
+// Names are compared as the keys that type them, so a word matches while it is still being typed:
+// "실해" and even "싫" (실 + the ㅎ of 행) are on the way to "실행". A run of consonants alone also
+// matches first letters: "ㅅㅎ" is 실행.
+const PAL_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", PAL_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+const PAL_JONG = ["", ..."ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"];
+const PAL_PAIR = { ㄳ: "ㄱㅅ", ㄵ: "ㄴㅈ", ㄶ: "ㄴㅎ", ㄺ: "ㄹㄱ", ㄻ: "ㄹㅁ", ㄼ: "ㄹㅂ", ㄽ: "ㄹㅅ", ㄾ: "ㄹㅌ", ㄿ: "ㄹㅍ", ㅀ: "ㄹㅎ", ㅄ: "ㅂㅅ",
+  ㅘ: "ㅗㅏ", ㅙ: "ㅗㅐ", ㅚ: "ㅗㅣ", ㅝ: "ㅜㅓ", ㅞ: "ㅜㅔ", ㅟ: "ㅜㅣ", ㅢ: "ㅡㅣ" };
+// -> {keys: the key strokes, at: where each character starts in them, first: each character's first key}
+function palKeys(text) {
+  const out = { keys: "", at: [], first: "" };
+  for (const ch of String(text).normalize("NFC").toLowerCase()) {
+    const c = ch.charCodeAt(0) - 0xac00;
+    const parts = c >= 0 && c < 11172 ? [PAL_CHO[Math.floor(c / 588)], PAL_JUNG[Math.floor(c / 28) % 21], PAL_JONG[c % 28]] : [ch];
+    out.at.push(out.keys.length);
+    out.first += parts[0];
+    out.keys += parts.map(p => PAL_PAIR[p] || p).join("");
+  }
+  return out;
+}
+// How well one typed word fits a text: 0 not at all, more is better. In order: from the start, from
+// a word's start, inside a word, first letters, then letters in order from a word's start (dfr: drone_frame).
+function palScore(word, text) {
+  const q = palKeys(word).keys, t = palKeys(text);
+  if (!q) return 1;
+  const starts = i => i === 0 || /[\s_\-/.·(]/.test(t.first[i - 1]);
+  let best = 0;
+  for (let i = 0; i < t.at.length; i++)
+    if (t.keys.startsWith(q, t.at[i])) best = Math.max(best, i === 0 ? 100 : starts(i) ? 80 : 50);
+  if (best) return best;
+  if (/^[ㄱ-ㅎ]+$/.test(q)) { const i = t.first.indexOf(q); return i < 0 ? 0 : starts(i) ? 60 : 30; }
+  if (!/^[a-z0-9]{2,}$/.test(q)) return 0;
+  for (let s = 0; s < t.first.length; s++) {
+    if (!starts(s) || t.first[s] !== q[0]) continue;
+    let i = s, n = 1;
+    while (n < q.length && ++i < t.first.length) if (t.first[i] === q[n]) n++;
+    if (n === q.length && i - s < q.length * 4) return 20;
+  }
+  return 0;
+}
+// Every word of the query must fit the entry's label, its other names or its detail.
+function palRank(query, entries, recent = []) {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  const scored = entries.map((e, i) => {
+    let sum = 0;
+    for (const w of words) {
+      const s = Math.max(palScore(w, e.label), ...(e.names || []).map(x => palScore(w, x) * 0.8), palScore(w, e.detail || "") * 0.3);
+      if (!s) return null;
+      sum += s;
+    }
+    const r = recent.indexOf(e.id);
+    return { e, i, s: sum / words.length + (e.weight || 0) + (r < 0 ? 0 : 12 - r) };
+  });
+  return scored.filter(Boolean).sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.e);
+}
+
+// ---- what can be found -----------------------------------------------------------------------------
+const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["결정", "확인", "inbox"], runs: ["실험", "runs"],
+  gallery: ["이미지", "사진", "gallery", "media"], spend: ["비용", "돈", "spend", "cost"], research: ["판정", "작업 갈래", "research"], editor: ["editor"] };
+const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
+const PAL_MAX = 40, PAL_RECENT = 5;
+// {id, group, label, names, detail, glyph, marks: () => chips, key, weight, run}
+function palEntries() {
+  const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
+    glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
+  for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || [])
+    out.push({ id: "decide:" + d.id, group: "기다리는 일", label: d.title, detail: "정할 것", glyph: "inbox", weight: 4, run: () => goTo("inbox") });
+  for (const s of pendingScenes())
+    out.push({ id: `scene:${s.root}/${s.path}`, group: "기다리는 일", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
+      marks: () => h("span", { class: "vbadge need" }, "확인 필요"), run: () => palScene(s) });
+  for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
+    if (!r.design || r.design.too_large || !mediaUrl(r.design.url)) continue;
+    const nr = notResult(r);  // the same words as the 3D view itself: no shape looks like a result here either
+    out.push({ id: "run:" + r.id, group: "실행 3D 보기", label: runTitle(r), detail: `${ago(r.started_at)} · ${r.out_dir}`, names: ["3d"], glyph: "cube", weight: 3,
+      marks: () => [nr ? verChip(nr, true) : null, flagBadges(r)], run: () => open3d(r) });
+  }
+  for (const c of COMMANDS) if (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden))
+    out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
+      run: () => { if (c.view && c.view !== VIEW) goTo(c.view); c.run(); } });
+  for (const t of THEMES) out.push({ id: "theme:" + t, group: "테마", label: PAL_THEMES[t], names: ["theme " + t, THEME_LAB[t]], glyph: THEME_GLYPH[t], run: () => setTheme(t) });
+  return out;
+}
+// A waiting scene in 내가 정할 것. The view opens it itself when it offers inboxOpen("<root>/<path>");
+// otherwise its row is found by its command, unfolded and brought into sight.
+function palScene(s) {
+  goTo("inbox");
+  if (typeof inboxOpen === "function") { inboxOpen(`${s.root}/${s.path}`); return; }
+  const code = [...document.querySelectorAll("#decide code")].find(c => c.textContent === s.command);
+  const row = code && code.closest("li");
+  if (!row) return;
+  for (let d = row.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  row.tabIndex = -1;
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "center" });
+}
+
+// ---- the palette ---------------------------------------------------------------------------------
+let palAll = [], palShown = [], palAt = 0;
+function palDraw(keep) {
+  const q = $("pal-q").value, recent = pref("shell.recent", []);
+  let groups;
+  if (q.trim()) groups = [[null, palRank(q, palAll, recent).slice(0, PAL_MAX)]];
+  else {
+    const here = new Set(["view:" + VIEW, "theme:" + themeNow()]);  // where the reader already is
+    const last = recent.map(id => palAll.find(e => e.id === id)).filter(e => e && !here.has(e.id)).slice(0, PAL_RECENT);
+    const rest = g => palAll.filter(e => e.group === g && !last.includes(e) && !here.has(e.id));
+    groups = [["최근", last], ["화면", rest("화면")], ["기다리는 일", rest("기다리는 일").slice(0, 3)], ["실행 3D 보기", rest("실행 3D 보기").slice(0, 3)],
+      ["명령", rest("명령")], ["테마", rest("테마")]];
+  }
+  palShown = groups.flatMap(g => g[1]);
+  const at = keep ? palShown.findIndex(e => e.id === keep) : 0;
+  let n = 0;
+  fill($("pal-list"), groups.filter(g => g[1].length).map(([name, list]) => h("div", { role: "group", "aria-label": name || "찾은 것" },
+    name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))));
+  shellText($("pal-none"), palShown.length ? "" : `“${q.trim()}”에 맞는 것이 없습니다.`);
+  palMove(Math.max(0, at), true);
+}
+function palRow(e, i) {
+  return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: () => { if (palAt !== i) palMove(i); } },
+    glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
+      e.detail ? h("span", { class: "pal-detail" }, e.detail) : null),
+    e.key ? palKbd(e.key) : e.glyph === "cube" ? h("span", { class: "pal-kind" }, "3D") : null);
+}
+const palKbd = key => h("span", { class: "pal-kbd" }, key.split(" ").map(k => h("kbd", null, k)));
+function palMove(i, scroll) {
+  const old = $("pal-" + palAt), el = $("pal-" + i);
+  if (old) old.setAttribute("aria-selected", "false");
+  palAt = i;
+  if (el) { el.setAttribute("aria-selected", "true"); $("pal-q").setAttribute("aria-activedescendant", el.id); }
+  else $("pal-q").removeAttribute("aria-activedescendant");
+  if (scroll) i === 0 ? $("pal-list").scrollTop = 0 : el && el.scrollIntoView({ block: "nearest" });
+}
+async function palGo(i) {
+  const e = palShown[i];
+  if (!e) return;
+  setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
+  const stay = e.group === "테마" || e.group === "실행 3D 보기";  // the 3D view changes its run in place
+  $("palette").close();
+  if (e.group !== "테마") for (const id of ["drawer", "lb"]) $(id).close();
+  const d = $("v3d");
+  if (d.open && !stay) await new Promise(done => { d.addEventListener("close", done, { once: true }); d.close(); });  // its close handler writes the address
+  if (e.group === "화면") $("view-title").focus({ preventScroll: true });
+  e.run();
+}
+// Never over another window that waits for an answer (the run confirmation).
+const PAL_OVER = ["drawer", "lb", "v3d", "keys", "more"];
+function openPalette() {
+  const d = $("palette");
+  if (d.open) { d.close(); return; }
+  if ([...document.querySelectorAll("dialog[open]")].some(x => !PAL_OVER.includes(x.id))) return;
+  for (const id of ["keys", "more"]) $(id).close();
+  palAll = palEntries();
+  $("pal-q").value = "";
+  d.showModal();
+  palDraw();
+  $("pal-q").focus();
+}
+// New data while the window is open (it can open before the first answer): the list is drawn again
+// only when what can be found changed, and the reader's row stays the chosen one.
+function palNews() {
+  if (!$("palette").open) return;
+  const ids = palAll.map(e => e.id).join("\n"), all = palEntries();
+  if (all.map(e => e.id).join("\n") === ids) return;
+  palAll = all;
+  palDraw(palAt > 0 && palShown[palAt] ? palShown[palAt].id : null);
+}
+function setupPalette() {
+  const q = $("pal-q"), d = $("palette");
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) $("palette-key").textContent = "⌘K";
+  $("palette-open").addEventListener("click", openPalette);
+  $("pal-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  q.addEventListener("input", () => palDraw());
+  q.addEventListener("keydown", e => {
+    if (e.isComposing) return;  // the key belongs to the Hangul being typed
+    const n = palShown.length, j = { ArrowDown: palAt + 1, ArrowUp: palAt - 1, PageDown: Math.min(n - 1, palAt + 8), PageUp: Math.max(0, palAt - 8) }[e.key];
+    if (e.key === "Enter") { e.preventDefault(); palGo(palAt); }
+    else if (j != null && n) { e.preventDefault(); palMove((j + n) % n, true); }
+  });
+}
+
+// ---- shortcuts -------------------------------------------------------------------------------------
+const PAL_G_MS = 2000;  // how long "g" waits for its letter
+let palG = 0;
+const palTyping = el => !!el && !!el.closest && !!el.closest('textarea, select, [contenteditable=""], [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])');
+// The key as COMMANDS names it. A Hangul layout or Caps Lock types another character: the letter
+// on the key counts.
+function palKeyName(e) {
+  const m = /^Key([A-Z])$/.exec(e.code || "");
+  if (m && (e.key === "Process" || /^[^\x00-\x7f]$/.test(e.key))) return e.shiftKey ? m[1] : m[1].toLowerCase();
+  return /^[A-Z]$/.test(e.key) && !e.shiftKey ? e.key.toLowerCase() : e.key;
+}
+// The command of a key: the shown view's own first, then one of every view.
+const palCommand = (key, view, list) => list.find(c => c.key === key && c.view === view) || list.find(c => c.key === key && !c.view) || null;
+function palWaitG(on) {
+  clearTimeout(palG);
+  palG = on ? setTimeout(() => palWaitG(false), PAL_G_MS) : 0;
+  document.body.toggleAttribute("data-go", on);  // the rail shows its letters meanwhile
+}
+document.addEventListener("keydown", e => {
+  const key = palKeyName(e);
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "k") { e.preventDefault(); openPalette(); return; }
+  if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || palTyping(e.target) || document.querySelector("dialog[open]")) return;
+  if (palG && key !== "Shift") {
+    palWaitG(false);
+    const v = Object.keys(VIEW_KEYS).find(x => VIEW_KEYS[x] === key);
+    if (v && !$("tab-" + v).hidden) { e.preventDefault(); goTo(v); $("view-title").focus({ preventScroll: true }); }
+    return;
+  }
+  if (key === "g") { palWaitG(true); return; }
+  const c = palCommand(key, VIEW, COMMANDS);
+  if (c) { e.preventDefault(); c.run(); }
+});
+function openKeys() {
+  const mac = $("palette-key").textContent === "⌘K", d = $("keys");
+  const list = (name, rows) => rows.length ? h("section", null, h("h3", null, name), h("dl", null, rows.map(([k, t]) => h("div", null, h("dt", null, t), h("dd", null, palKbd(k)))))) : null;
+  const of = v => COMMANDS.filter(c => c.key && (c.view || null) === v).map(c => [c.key, c.label]);
+  const views = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden);
+  fill($("keys-body"), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
+    list("화면 이동", views.map(v => ["g " + VIEW_KEYS[v], VIEWS[v]])),
+    [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))));
+  if (!d.open) d.showModal();
+  d.focus();
+}
+function setupKeys() {
+  const d = $("keys");
+  $("keys-open").addEventListener("click", openKeys);
+  $("keys-close").addEventListener("click", () => d.close());
+  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+}
+command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshNow() });
+command({ id: "shell.keys", label: "단축키 보기", key: "?", glyph: "keyboard", run: () => openKeys() });
+setupPalette();
+setupKeys();

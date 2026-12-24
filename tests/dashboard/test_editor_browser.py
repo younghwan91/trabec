@@ -507,8 +507,8 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     )
     assert opened["digest"] in opened["summary"]  # the engine's summary, as is
     assert "h2.5 mm" in opened["run"] and "최대 단계150" in opened["run"]
-    assert "시간 제한" in opened["run"] and "최대 비용" in opened["run"]
-    # UX-13: the money and time limit stay in sight in the footer; the title is the start's name
+    # UX-13: the money and time limit stay in sight above the conditions, said once; the
+    # title is the start's name
     assert (
         "시간 제한" in opened["sum"]
         and "최대 비용" in opened["sum"]

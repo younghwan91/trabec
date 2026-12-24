@@ -151,13 +151,13 @@ export function sizes(scene) {
 }
 export const isEnlarged = (f, fmax) => fmax > 0 && norm(f) / fmax < ARROW_MIN;
 
-function arrow(p, f, push, sz, colour, thin, layer, force) {
+function arrow(p, f, push, sz, colour, thin, layer, name) {
   const m = norm(f), frac = sz.fmax > 0 ? m / sz.fmax : 1;
   const length = sz.span * clip(frac, ARROW_MIN, 1), d = unit(f);
   const q = push ? sub(p, mul(d, sz.gap)) : add(p, mul(d, sz.gap));
   const [start, end] = push ? [sub(q, mul(d, length)), q] : [q, add(q, mul(d, length))];
   return { start, end, tipLen: sz.tipLen * Math.min(thin * 1.25, 1), tipR: sz.tipR * thin, shaftR: sz.shaftR * thin,
-           colour, enlarged: isEnlarged(f, sz.fmax), push, layer, force: force ?? m };
+           colour, enlarged: isEnlarged(f, sz.fmax), push, layer, force: m, case: name };
 }
 
 // An enlarged arrow's parts (overlays.dashed): DASHES dashes from the tail with gaps as long as a
@@ -239,28 +239,28 @@ export function sceneItems(scene) {
     const push = g.push !== false;
     if (g.moment != null) {
       items.rings.push({ centre: add(p, mul(unit(g.moment), 2 * sz.shaftR)), axis: unit(g.moment), radius: 0.22 * sz.span,
-                         tubeR: 0.8 * sz.shaftR, colour, layer: "loads", moment: norm(g.moment) });
+                         tubeR: 0.8 * sz.shaftR, colour, layer: "loads", moment: norm(g.moment), case: g.case });
       return;
     }
     if ((g.scenarios || []).length) {
-      for (const s of g.scenarios) if (norm(s) > 0) items.arrows.push(arrow(p, s, push, sz, colour, 0.55, "loads"));
+      for (const s of g.scenarios) if (norm(s) > 0) items.arrows.push(arrow(p, s, push, sz, colour, 0.55, "loads", g.case));
       return;
     }
-    const a = arrow(p, g.force, push, sz, colour, 1, "loads");
+    const a = arrow(p, g.force, push, sz, colour, 1, "loads", g.case);
     items.arrows.push(a);
     const length = norm(sub(a.end, a.start));
     if (g.band_deg != null) {
       const sign = push ? -1 : 1;
       if (g.band_planar !== false) {
         const dirs = fanDirs(g.force, g.band_edges[0], g.band_edges[1], g.band_deg, 33, g.band_normal || null);
-        items.fans.push({ apex: p, dirs: dirs.map(v => mul(v, sign)), length, colour, opacity: FAN_OPACITY, layer: "uncertainty" });
+        items.fans.push({ apex: p, dirs: dirs.map(v => mul(v, sign)), length, colour, opacity: FAN_OPACITY, layer: "uncertainty", case: g.case });
       } else {
         items.cones.push({ apex: p, opening: mul(unit(g.force), sign), height: length, halfDeg: g.band_deg, colour,
-                           opacity: CONE_OPACITY, layer: "uncertainty" });
+                           opacity: CONE_OPACITY, layer: "uncertainty", case: g.case });
       }
       for (const e of g.band_edges) {
         const de = unit(e), oe = push ? mul(de, -1) : de;
-        items.lines.push({ a: p, b: add(p, mul(oe, length)), radius: 0.35 * sz.shaftR, colour, opacity: EDGE_OPACITY, layer: "uncertainty" });
+        items.lines.push({ a: p, b: add(p, mul(oe, length)), radius: 0.35 * sz.shaftR, colour, opacity: EDGE_OPACITY, layer: "uncertainty", case: g.case });
       }
     }
   });
@@ -339,7 +339,7 @@ export function amount(values, unitName) {
   return vals.length === 1 ? `${g3(vals[0])} ${unitName}` : `${g3(vals[0])}–${g3(vals[vals.length - 1])} ${unitName}`;
 }
 
-// rows: {kind: "arrow" | "dashed" | "ring" | "support", text, colour}; notes: strings. `has`
+// rows: {kind: "arrow" | "dashed" | "ring" | "support", text, colour, case?}; notes: strings. `has`
 // (hasLayers of the same scene, when the caller kept it) spares decoding the masks again.
 export function legend(scene, layers, has = null) {
   const rows = [], fmax = maxForce(scene);
@@ -349,7 +349,7 @@ export function legend(scene, layers, has = null) {
       if (!groups.length) continue;
       const g = groups[0], colour = caseColour(scene, name);
       if (g.moment != null) {
-        if (layers.loads) rows.push({ kind: "ring", text: `${name}  짝힘 ${amount(groups.filter(x => x.moment != null).map(x => norm(x.moment)), "N·mm")}`, colour });
+        if (layers.loads) rows.push({ kind: "ring", text: `${name}  짝힘 ${amount(groups.filter(x => x.moment != null).map(x => norm(x.moment)), "N·mm")}`, colour, case: name });
         continue;
       }
       const forces = (g.scenarios || []).length
@@ -360,13 +360,13 @@ export function legend(scene, layers, has = null) {
         ? `  ±${g.band_deg.toFixed(0)}° ${g.band_planar !== false ? "부채꼴" : "원뿔"} (${gShort(g.band_k)}σ${g.sigma_deg != null ? `, σ=${g.sigma_deg.toFixed(0)}°` : ""})`
         : "";
       if (!layers.loads) {  // only the band is drawn
-        if (band) rows.push({ kind: "band", text: `${name}${band}`, colour });
+        if (band) rows.push({ kind: "band", text: `${name}${band}`, colour, case: name });
         continue;
       }
       let text = `${name}  ${amount(forces.map(norm), "N")}${band}`;
       if (g.band_deg == null && (g.scenarios || []).length) text +=`  시나리오 ${(g.probs || []).filter(q => q > 0).length}개`;
       if (enlarged.some(Boolean) && !enlarged.every(Boolean)) text += "  (일부 점선)";
-      rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour });
+      rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour, case: name });
     }
   }
   if (layers.supports && scene.supports.length) rows.push({ kind: "support", text: "고정 지지", colour: SUPPORT });
@@ -378,7 +378,7 @@ export function legend(scene, layers, has = null) {
       const powers = scen ? groups.flatMap(q => (q.scenarios_W || []).filter(w => w !== 0)) : groups.map(q => q.power_W);
       let text = `${name}  열원 ${amount(powers, "W")}`;
       if (scen) text += `  시나리오 ${(groups[0].probs || []).filter(q => q > 0).length}개`;
-      rows.push({ kind: "heat", text, colour: HEAT });
+      rows.push({ kind: "heat", text, colour: HEAT, case: name });
     }
     if ((scene.cooled || []).length) rows.push({ kind: "cooled", text: "냉각면", colour: COOLED });
   }
@@ -413,4 +413,59 @@ export function hasLayers(scene) {
            uncertainty: scene.loads.some(l => l.band_deg != null),
            heat: (scene.heat || []).length > 0 || (scene.cooled || []).length > 0,
            solid: maskAny(scene, "solid"), void: maskAny(scene, "void") };
+}
+
+// ---- the camera, the ground and the section (pure, tests/dashboard/test_viewer_view_js.py) --------
+// The view presets: [azimuth, elevation] in degrees, z up; "iso" is the videos' camera.
+export const PRESETS = { iso: [-60, 28], front: [-90, 0], side: [0, 0], top: [-90, 89.99] };
+export function direction(azimuth, elevation) {  // unit vector from the target to the camera
+  const a = azimuth * Math.PI / 180, e = elevation * Math.PI / 180;
+  return [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
+}
+// Never nearer than this: an arrow aimed at the reader must not touch the lens.
+function clearance(points, target, dir) {
+  const z = points.map(p => dot(sub(p, target), dir)), front = Math.max(...z);
+  return front + 0.25 * (front - Math.min(...z));
+}
+// The smallest camera distance from `target` along `dir` at which every point is inside a frustum
+// with half-angle tangents tanX, tanY (the part of the window that no panel covers).
+export function fitDistance(points, target, dir, tanX, tanY) {
+  const right = Math.hypot(dir[0], dir[1]) < 1e-9 ? [1, 0, 0] : unit(cross([0, 0, 1], dir)), up = cross(dir, right);
+  let d = clearance(points, target, dir);
+  for (const p of points) {
+    const q = sub(p, target);
+    d = Math.max(d, dot(q, dir) + Math.max(Math.abs(dot(q, right)) / tanX, Math.abs(dot(q, up)) / tanY));
+  }
+  return d;
+}
+// The first view: the nearest distance at which the points' outline fits the window when it may
+// slide sideways, and the slide {x, y} (tangents, to the outline's middle). The camera still turns
+// about `target`: only the picture moves, so a long arrow on one side does not shrink the part.
+export function fitFrame(points, target, dir, tanX, tanY) {
+  const right = Math.hypot(dir[0], dir[1]) < 1e-9 ? [1, 0, 0] : unit(cross([0, 0, 1], dir)), up = cross(dir, right);
+  const q = points.map(p => { const v = sub(p, target); return [dot(v, right), dot(v, up), dot(v, dir)]; });
+  const outline = d => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y, z] of q) {
+      const w = d - z;
+      x0 = Math.min(x0, x / w); x1 = Math.max(x1, x / w); y0 = Math.min(y0, y / w); y1 = Math.max(y1, y / w);
+    }
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, fits: x1 - x0 <= 2 * tanX && y1 - y0 <= 2 * tanY };
+  };
+  let hi = fitDistance(points, target, dir, tanX, tanY), lo = clearance(points, target, dir);
+  if (outline(lo).fits) hi = lo;
+  for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (outline(mid).fits) hi = mid; else lo = mid; }
+  const o = outline(hi);
+  return { dist: hi, x: o.x, y: o.y };
+}
+// The largest of 1, 2, 5 x 10^n that is no more than x: a length worth writing on a scale mark.
+export function niceLength(x) {
+  if (!(x > 0) || !Number.isFinite(x)) return 0;
+  const p = 10 ** Math.floor(Math.log10(x)), m = x / p;
+  return Number(((m >= 5 ? 5 : m >= 2 ? 2 : 1) * p).toPrecision(1));
+}
+// Which cells [from, to) along the axis a section at `at` mm leaves; keep: +1 the high side, -1 the low.
+export function cutCells(n, origin, h, at, keep) {
+  const i = clip(Math.round((at - origin) / h), 0, n);
+  return keep > 0 ? [Math.min(i, n - 1), n] : [0, Math.max(i, 1)];
 }
