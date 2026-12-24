@@ -219,10 +219,15 @@ function way3d(r, { main = false, onclick = () => open3d(r), ...attrs } = {}) {
 // ---- a run's name and the run of a file --------------------------------------------------------------
 // The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
 // cut, not the h or the folder (.run-id in app.css). runTitle and runName (runs.js) are its words.
+// What tells two runs of one problem apart and is never cut: h, and the volume where the runs differ in it.
+function runHeight(r) {
+  const h_mm = runTitle(r).slice(r.example.length), vol = runVolumeTold(r);
+  return h_mm || vol ? h("b", { class: "h" }, h_mm, vol ? [" ", h("span", { class: "vol num" }, vol)] : null) : null;
+}
 function runLabel(r) {
-  const h_mm = r.example ? runTitle(r).slice(r.example.length) : "", dir = runName(r);
+  const dir = runName(r);
   return h("span", { class: "run-id", title: `${runTitle(r)}\n${r.root}/${r.out_dir || ""}` },
-    h("b", null, r.example || runTitle(r)), h_mm ? h("b", { class: "h" }, h_mm) : null, dir ? h("span", { class: "dir" }, dir) : null);
+    h("b", null, r.example || runTitle(r)), r.example ? runHeight(r) : null, dir ? h("span", { class: "dir" }, dir) : null);
 }
 const dirOf = p => String(p || "").split("/").slice(0, -1).join("/");
 // The run a file or a folder belongs to, or null: of /api/runs (or `runs`). A Modal case owns all of its

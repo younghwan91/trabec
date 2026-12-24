@@ -18,6 +18,7 @@ WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refus
          "runJ", "ofDesign", "jWords")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
         "sortRuns")  # fmt: skip
+BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 
 
 def _run(rid: str, end: float | None = None, **over) -> dict:
@@ -33,9 +34,11 @@ def _run(rid: str, end: float | None = None, **over) -> dict:
 
 
 def _best(runs: list[dict]) -> list[dict]:
-    expr = (f"runsBest({json.dumps(runs)}).map(g => ({{title: g.title, low: g.low, "
-            "best: g.best.map(r => r.id), otherJ0: g.otherJ0}))")  # fmt: skip
-    return _js((*LIST, "runsBest"), expr)
+    expr = (
+        f"runsBest({json.dumps(runs)}).map(g => ({{title: g.title, low: g.low, "
+        "best: g.best.map(r => r.id), drawn: g.drawn.map(r => r.id), otherJ0: g.otherJ0}))"
+    )
+    return _js(BEST, expr)  # fmt: skip
 
 
 def test_only_a_result_can_be_the_best_run():
@@ -61,8 +64,41 @@ def test_the_best_compares_one_problem_one_h_one_j0():
     drone3, drone6 = _best(runs)
     title = "drone_frame ·\u00a0h\u00a03\u00a0mm"  # never parted
     assert drone3 == {"title": title, "low": 0.05, "best": ["a", "tie"],
-                      "otherJ0": 1}  # fmt: skip
+                      "drawn": ["a", "tie"], "otherJ0": 1}  # fmt: skip
     assert drone6["best"] == ["h6"]
+
+
+def test_a_figure_holds_one_volume_and_one_j0():
+    """Two wrenches of one name, one allowed almost twice the material, are two groups; a figure
+    draws the runs of its result's J0 and counts the others, whatever their state. A run whose
+    volume is not on record stands with the runs of its J0."""
+    lost = {"converged": False, "stopped_by": "max_iter"}
+    runs = [_run("thin", 0.010, volume_fraction=0.0873, J0=2.611),
+            _run("thick", 0.029, volume_fraction=0.1642, J0=2.407, **lost),
+            _run("unsaid", 0.03, J0=2.611, **lost), _run("alone", 0.03, J0=9.0, **lost),
+            _run("j0", 0.2, volume_fraction=0.0873, J0=7.2, **lost)]  # fmt: skip
+    got = [(g["low"], g["drawn"], g["otherJ0"]) for g in _best(runs)]
+    assert got == [(0.010, ["thin", "unsaid"], 1), (None, ["thick"], 0), (None, ["alone"], 0)]
+
+
+def test_the_volume_stands_with_the_name_only_where_it_differs():
+    runs = [_run("a", volume_fraction=0.0873), _run("b", volume_fraction=0.1642), _run("c"),
+            _run("d", volume_fraction=0.3, h_mm=6),
+            _run("e", volume_fraction=0.30001, h_mm=6)]  # fmt: skip
+    names = ("isNum", "fmtPercent", "runTitle", "runVolume", "VOLUMES", "runVolumeTold")
+    expr = "((rs) => { globalThis.D = { runs: { runs: rs } }; return rs.map(runVolumeTold); })"
+    assert _js(names, f"{expr}({json.dumps(runs)})") == [
+        "부피\u00a08.7%", "부피\u00a016.4%", None, None, None]  # fmt: skip
+
+
+def test_the_small_curves_say_their_scale_without_a_pointer():
+    """Log scale, its lines and the length of a curve are visible words; no line marks the lower
+    edge, which is 0.005 and would read as zero."""
+    src = page_js()
+    assert "로그 곡선" in src and "로그 눈금, 가로줄" in src and 'class: "len num"' in src
+    assert 'class: "base"' not in src
+    names = ("CURVE_FLOOR", "curveHeight", "CURVE_DECADES")
+    assert _js(names, "CURVE_DECADES.every(v => curveHeight(v) > 0.1)") is True
 
 
 def test_filters_count_under_the_other_filters():
@@ -107,7 +143,7 @@ def test_a_step_value_never_ranks_against_a_design_value():
     assert group["best"] == ["lo"] and group["low"] == 0.1
     (group,) = _best([runs[0]])
     assert group["best"] == [] and group["low"] is None
-    pair = _js(("isNum", "runTitle", "ofDesign", "compareCaveat"),
+    pair = _js(("isNum", "fmtPercent", "runTitle", "runVolume", "ofDesign", "compareCaveat"),
                f"compareCaveat({json.dumps(runs[:2])})")  # fmt: skip
     assert "마지막 반복" in pair and "우열을 가릴 수 없습니다" in pair
 
@@ -255,12 +291,15 @@ def test_command_flags_are_read_for_the_comparison():
 def test_a_comparison_says_when_j_over_j0_cannot_rank():
     runs = [_run("a", 0.05), _run("b", 0.06)]
     pairs = [runs, [runs[0], _run("h", 0.1, h_mm=6)], [runs[0], _run("j", 0.1, J0=5.8)],
-             [runs[0], _run("n", 0.1, J0=None)]]  # fmt: skip
+             [runs[0], _run("n", 0.1, J0=None)],
+             [_run("v", 0.1, volume_fraction=0.0873),
+              _run("w", 0.1, volume_fraction=0.1642)]]  # fmt: skip
     got = _js(
-        ("isNum", "runTitle", "ofDesign", "compareCaveat"),
+        ("isNum", "fmtPercent", "runTitle", "runVolume", "ofDesign", "compareCaveat"),
         f"{json.dumps(pairs)}.map(compareCaveat)",
     )
-    assert got[0] is None and all("우열을 가릴 수 없습니다" in t for t in got[1:])
+    assert got[0] is None and all("우열을 가릴 수 없" in t for t in got[1:])
+    assert "8.7%, 16.4%" in got[-1]  # the reason, not only that J0 differs
 
 
 def test_the_chart_axis_holds_the_data_and_reads_round():
@@ -409,7 +448,8 @@ def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger(
         assert chart in src  # the small curves, a run's chart and the spend over time
 
 
-HEARD = (*WORDS, "FLAG_WORD", "runCalled", "runStateWords", "runHeard")
+TOLD = ("fmtPercent", "runVolume", "VOLUMES", "runVolumeTold")
+HEARD = (*WORDS, *TOLD, "FLAG_WORD", "runCalled", "runStateWords", "runHeard")
 
 
 def test_a_run_is_heard_with_its_folder_and_never_as_a_result_it_is_not():
@@ -424,7 +464,9 @@ def test_a_run_is_heard_with_its_folder_and_never_as_a_result_it_is_not():
         _run("late", 0.2, out_dir="c", status="failed", returncode=1, design=None),
     ]
     heard, opens = _js(
-        HEARD, f"[false, true].map(all => {json.dumps(runs)}.map(r => runHeard(r, all)))"
+        HEARD,
+        "(globalThis.D = {}, "
+        f"[false, true].map(all => {json.dumps(runs)}.map(r => runHeard(r, all))))",
     )
     name = "drone_frame ·\u00a0h\u00a03\u00a0mm "
     assert heard[0] == name + "rec-c2" and opens[0] == name + "rec-c2, FEM 확인"

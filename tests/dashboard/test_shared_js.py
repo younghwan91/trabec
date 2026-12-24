@@ -119,7 +119,8 @@ def test_the_run_a_file_belongs_to():
 
 def test_a_runs_name_is_its_problem_h_and_folder():
     """The folder is second and quiet; the h is a part of its own, which app.css never cuts."""
-    names = ("runTitle", "runName", "runLabel")
+    names = ("runTitle", "runName", "runVolume", "VOLUMES", "runVolumeTold", "runHeight",
+             "runLabel")  # fmt: skip
     got = _js(
         names,
         f"""const el = runLabel({json.dumps(MODAL)});
