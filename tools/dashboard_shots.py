@@ -60,7 +60,7 @@ PAGE_FACTS = ("key", "ms", "loaded_ms", "height", "full_cut_at", "timers")
 # check -> what it means, the most serious first
 CHECKS = {
     "broken": "the page could not be checked",
-    "unsettled": "still loading after 15 s",
+    "unsettled": "never stopped loading",
     "console": "console error",
     "request": "failed request",
     "sideways": "the page scrolls sideways",

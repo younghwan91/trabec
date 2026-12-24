@@ -241,7 +241,8 @@ def _node(body: str) -> object:
     deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "fill", "isNum", "more", "section",
                    "runStatus", "failed", "isEditorRun", "runGroups", "lastDay", "dayCounts",
                    "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR", "runsHead", "RUN_DIMS", "RUN_KEYS",
-                   "runEnd", "runMatches", "sortRuns", "renderRuns", "runProblems")  # fmt: skip
+                   "runJ", "ofDesign", "runMatches", "sortRuns", "renderRuns",
+                   "runProblems")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr

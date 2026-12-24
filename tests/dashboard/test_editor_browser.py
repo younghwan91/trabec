@@ -381,6 +381,7 @@ def test_editor_usability_and_access(repo, tmp_path):
     assert m["n"] > 0 and set(m["controls"]) == {"media-panel"} and m["panelRole"] == "tabpanel", m
     assert m["labelledBy"] == m["selected"], m
     assert m["n"] >= 2, m  # the two seeded projects
+    assert s["mediaFocused"]["focus"] == m["selected"], s["mediaFocused"]  # the keys go there
     moved = s["mediaMoved"]
     assert moved["selected"] != m["selected"] and moved["focus"] == moved["selected"], moved
 

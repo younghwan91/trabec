@@ -10,6 +10,8 @@ function runSay(r) {
   const limit = { max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한" }[r.stopped_by];
   if (v === "failed") {
     if (refused) return refused + (limit && unconverged(r) ? ` ${limit}에 걸려 수렴하지도 않았습니다.` : "") + " 결과가 아닙니다.";
+    const cap = runTimeout(r);
+    if (cap != null) return `제한 시간 ${cap}초를 넘겨 중단됐습니다. 결과가 아닙니다.`;
     return r.returncode == null ? "종료 코드를 남기지 못하고 끊겼습니다. 제한 시간을 넘겼거나 강제로 종료된 실행입니다. 결과가 아닙니다."
       : `오류로 끝났습니다. 종료 코드는 ${r.returncode}입니다. 결과가 아닙니다.`;
   }
@@ -168,37 +170,41 @@ function runFacts(rows) {
 }
 function openRun(r) {
   const back = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
-  const result = runVerdict(r) === "result", chip = runChip(r), end = runEnd(r), tail = runTail(r.curve), curve = (r.curve || []).filter(p => p && isNum(p.j_ratio));
+  const result = runVerdict(r) === "result", chip = runChip(r), own = runJ(r), tail = runTail(r.curve), curve = (r.curve || []).filter(p => p && isNum(p.j_ratio)), end = curve.length ? curve[curve.length - 1] : null;
   const fig = h("b", { class: result ? null : "no" }), where = h("span", { class: "muted num" }), host = h("div");
   const read = it => {
     const p = it == null ? null : curvePoint(curve, it);
-    fill(fig, (p ? p.j_ratio : end).toFixed(3));
-    fill(where, p ? `J/J0, ${p.iteration}회` : curve.length ? `J/J0, 마지막 ${curve[curve.length - 1].iteration}회` : "J/J0, 최종 기록");
+    fill(fig, (p ? p.j_ratio : own).toFixed(3));
+    fill(where, p ? `J/J0, 곡선의 ${p.iteration}회` : ofDesign(r) ? "J/J0, 0/1 설계의 FEM 값" : "J/J0, 마지막 단계의 값이며 설계의 값이 아님");
   };
   const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
   const record = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : null;
   const path = (k, v) => { if (!v) return null; const el = h("code", { class: "mono" }, v); return h("div", null, h("dt", null, k), h("dd", null, el, btn(`${k} 경로 복사`, () => copyRunText(v, el), { icon: "copy", iconOnly: true, quiet: true }))); };
   const d3 = r.design && mediaUrl(r.design.url);
+  // the sentence above already says a time limit, and the refusal is the reason when there is one
+  const output = r.error_tail && runTimeout(r) == null && !(r.refused && r.error_tail.includes(r.refused)) ? r.error_tail : null;
   const pick = () => { const on = RUNS_UI.picked.some(p => p.id === r.id); return [on, on ? "비교에서 빼기" : "비교에 담기"]; };
   const picker = btn(pick()[1], () => { runsPick(r.id); const [on, word] = pick(); picker.textContent = word; toast(on ? `비교에 담았습니다 (${RUNS_UI.picked.length}건)` : "비교에서 뺐습니다"); },
     { disabled: !pick()[0] && RUNS_UI.picked.length >= RUNS_PICK_MAX });
   runDrawer(runTitle(r), h("div", { class: "runs-detail" },
     h("div", { class: "say" }, h("div", { class: "marks" }, runState(r), r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip) : null),
       h("p", null, runSay(r)),
-      r.refused || r.error_tail ? h("pre", { class: "mono" }, [r.refused, r.error_tail].filter(Boolean).join("\n")) : null,
+      r.refused ? h("pre", { class: "mono" }, r.refused) : null,
+      output ? [h("h3", null, "마지막 출력"), h("pre", { class: "sunken mono out" }, output)] : null,
       h("div", { class: "acts" }, d3 ? btn(r.design.too_large ? "3D 보기 (50 MB 초과)" : "3D 보기", () => open3d(r), { icon: "cube", primary: true, disabled: r.design.too_large }) : null, curve.length > 1 ? picker : null)),
-    isNum(end) ? h("div", { class: "fig" }, fig, where) : null,
+    own != null ? h("div", { class: "fig" }, fig, where) : null,
+    own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
+      ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,
     curve.length > 1 ? host : null,
     runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
       ["마지막 10% 구간의 변화", tail == null ? null : `${tail > 0 ? "+" : "−"}${Math.abs(tail).toFixed(1)}%`],
-      ["최종 기록 J/J0", isNum(r.j_ratio) && curve.length && r.j_ratio.toFixed(3) !== end.toFixed(3) ? r.j_ratio.toFixed(3) : null],
       ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
       ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", when(r.started_at)]]),
     args ? [h("div", { class: "sub-h" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "sub-h" }, h("h3", null, "파일")),
     h("dl", { class: "runs-paths" }, path("실행 기록", record), path("수렴 기록", r.history), path("설계", r.design && r.design.path), path("조건", r.scene && r.scene.path)),
     r.copies && r.copies.length ? h("p", { class: "foot" }, `다른 작업 폴더에 같은 실행의 사본이 ${r.copies.length}건 있습니다.`) : null), back);
-  if (isNum(end)) read(null);
+  if (own != null) read(null);
   if (curve.length > 1) runDrawerEnd = runChart(host, [{ r, slot: result ? 0 : 3 }], read);  // grey unless it is a result, as in the list
 }
 
@@ -206,8 +212,8 @@ function openRun(r) {
 // [label, [text per run]] of every property; the flags of the commands follow the properties.
 function compareRows(rs) {
   const flags = rs.map(r => runFlags(r.args)), of = (k, f) => [k, rs.map(r => f(r) ?? "—")];
-  return [of("문제", runTitle), of("실행 이름", runName), of("J/J0, 곡선 끝", r => isNum(runEnd(r)) ? runEnd(r).toFixed(3) : null),
-    of("J/J0, 최종 기록", r => isNum(r.j_ratio) ? r.j_ratio.toFixed(3) : null), of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
+  return [of("문제", runTitle), of("실행 이름", runName), of("J/J0", jWords),
+     of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
     of("반복", r => r.iterations == null ? null : r.iterations + "회"), of("멈춘 이유", runWhy), of("장치", device), of("장소", r => RUN_PLACES[runTrait(r, "place")]),
     of("시간", r => fmtSecs(r.seconds)), of("비용", runCost),
     ...[...new Set(flags.flatMap(Object.keys))].map(k => [k, flags.map(f => f[k] ?? "—")])];
@@ -215,16 +221,20 @@ function compareRows(rs) {
 // Why the J/J0 of these runs cannot be ranked against each other, or null.
 function compareCaveat(rs) {
   if (new Set(rs.map(runTitle)).size > 1) return "문제나 h가 달라 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주십시오.";
-  const j0 = rs.map(r => r.J0).filter(isNum);
-  return j0.length < rs.length || Math.max(...j0) / Math.min(...j0) > 1.01 ? "J0가 다르거나 기록되지 않아 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주십시오." : null;
+  const j0 = rs.map(r => r.J0).filter(isNum), own = rs.filter(r => isNum(r.j_ratio));
+  if (j0.length < rs.length || Math.max(...j0) / Math.min(...j0) > 1.01) return "J0가 다르거나 기록되지 않아 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주십시오.";
+  return own.some(ofDesign) && !own.every(ofDesign) ? "0/1 설계의 값과 마지막 단계의 값이 섞여 있어 그대로 우열을 가릴 수 없습니다. 곡선끼리 견주십시오." : null;
 }
 function openCompare() {
   const lines = RUNS_UI.picked.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
   const drawn = lines.filter(l => (l.r.curve || []).length > 1), host = h("div"), at = h("span", { class: "muted num" });
   const vals = lines.map(l => h("td", { class: "num val" + (runVerdict(l.r) === "result" ? "" : " no") }));
   const read = it => {
-    fill(at, it == null ? "J/J0, 곡선 끝" : `J/J0, ${it}회`);
-    lines.forEach((l, i) => { const c = l.r.curve || [], p = c.length > 1 ? it == null ? c[c.length - 1] : curvePoint(c, it) : null; fill(vals[i], p ? p.j_ratio.toFixed(3) : "—"); });
+    fill(at, it == null ? "J/J0" : `J/J0, 곡선의 ${it}회`);
+    lines.forEach((l, i) => {
+      const c = l.r.curve || [], p = it != null && c.length > 1 ? curvePoint(c, it) : null, j = it == null ? runJ(l.r) : p && p.j_ratio;
+      fill(vals[i], isNum(j) ? j.toFixed(3) : "—", it == null && j != null ? h("span", { class: "of" }, ofDesign(l.r) ? "0/1 설계" : "마지막 단계") : null);
+    });
   };
   const rows = compareRows(rs), differs = rows.filter(([, v]) => new Set(v).size > 1), same = rows.filter(([, v]) => new Set(v).size === 1 && v[0] !== "—");
   const caveat = compareCaveat(rs);
@@ -236,6 +246,7 @@ function openCompare() {
         h("td", null, h("b", null, runTitle(l.r)), " ", h("span", { class: "muted" }, runName(l.r)), h("div", { class: "marks" }, runState(l.r), flagBadges(l.r), no ? h("span", { class: "muted" }, "결과 아님") : null)), vals[i]); }))),
     drawn.length ? host : h("p", { class: "muted" }, "고른 실행에는 수렴 곡선이 없습니다."),
     drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
+    drawn.some(l => ofDesign(l.r)) ? h("p", { class: "foot" }, "곡선은 0/1로 자르기 전 중간 밀도의 값이라 끝이 0/1 설계의 값과 다릅니다.") : null,
     h("div", { class: "sub-h" }, h("h3", null, "다른 점")),
     h("div", { class: "scroll", tabindex: 0, role: "group", "aria-label": "다른 점 표" }, h("table", { class: "runs-diff", style: `--n:${lines.length}` }, h("thead", null, h("tr", null, h("td"), lines.map(l => h("th", { scope: "col" }, runKey(l.slot))))),
       h("tbody", null, h("tr", null, h("th", { scope: "row" }, "상태"), rs.map(r => h("td", null, runState(r), runVerdict(r) === "result" ? null : h("div", { class: "muted" }, "결과 아님")))),

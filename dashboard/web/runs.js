@@ -37,8 +37,15 @@ function spark(curve, { result = true } = {}) {
     svg("rect", { x: W - 2.5, y: y(last.j_ratio) - 2.5, width: 5, height: 5, class: "end" }),
     svg("rect", { width: W, height: H, fill: "transparent" }));
   s._curve = pts;
-  return [s, h("span", { class: "v num" }, last.j_ratio.toFixed(3))];
+  return s;
 }
+// A run's own J/J0: the FEM value of its 0/1 design when it has one (`j_ratio_of` "design"), else J of
+// its last step, a grey density. The two never rank against each other, and a step's value always says
+// what it is. The curve's points are steps, so its end is not the design's value.
+const runJ = r => isNum(r.j_ratio) ? r.j_ratio : null;
+const ofDesign = r => r.j_ratio_of === "design";
+const STEP_TITLE = "0/1 설계의 값이 없어 마지막 최적화 단계의 값을 보입니다. 설계의 값이 아닙니다.";
+const jWords = r => runJ(r) == null ? null : r.j_ratio.toFixed(3) + (ofDesign(r) ? "" : " (마지막 단계, 설계 값 아님)");
 const curveWords = p => `${p.iteration ?? "—"}회 · J/J0 ${p.j_ratio.toFixed(3)}`;
 // "ok" | "failed" | "unknown" from the API; an older body without `status` falls back to the
 // exit code, and a local run (no exit code by nature) is never called failed.
@@ -115,10 +122,27 @@ function refusedText(text) {
   const m = /not connected.*?(\d+) different components/.exec(text);
   return m ? `하중과 지지가 ${m[1]}개 덩어리로 끊어져 있음` : text;
 }
+const runCut = (t, n = 80) => t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+// The seconds a run was allowed when it was stopped for passing them, else null.
+function runTimeout(r) {
+  const m = /^timed out after ([\d.]+) s$/m.exec(r.error_tail || "");
+  return m ? Math.round(Number(m[1])) : null;
+}
+// A failed run's reason from the end of its output: the time limit, the tests' own count, the last
+// exception, else the last line; null without any.
+function runReason(r) {
+  const t = r.error_tail || "", s = runTimeout(r);
+  if (s != null) return `시간 초과 ${s}초`;
+  const tests = [...t.matchAll(/^.*\b\d+ (?:failed|passed)\b.* in [\d.]+s\b.*$/gm)].pop();
+  if (tests) return tests[0].match(/\d+ (?:failed|passed|errors?)\b/g).join(", ");
+  const error = [...t.matchAll(/\b(\w*(?:Error|Exception|Interrupt)): (.+)$/gm)].pop();
+  const last = t.split("\n").filter(x => /[\p{L}\d]/u.test(x)).pop();
+  return error ? runCut(error[0]) : last ? runCut(last.trim()) : null;
+}
 // Why the run ended, in a few words, or null when no record says so.
 function runWhy(r) {
   if (r.refused) return refusedText(r.refused);
-  if (failed(r) && r.source !== "local") return r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode;
+  if (failed(r) && r.source !== "local") return runReason(r) || (r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode);
   const by = r.converged_by || r.stopped_by;
   return by ? STOP[by] || by : null;
 }
@@ -142,7 +166,7 @@ function run3dButton(r) {
     title: r.scene ? "설계 형상과 하중·지지 조건" : "설계 형상 (조건 기록 없음)" }, "3D");
 }
 function runRow(r) {
-  const v = runVerdict(r), chip = runChip(r), why = runWhy(r), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id);
+  const v = runVerdict(r), chip = runChip(r), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id);
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${title} ${runName(r)} 비교에 담기`,
@@ -155,8 +179,10 @@ function runRow(r) {
       h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", onclick: () => openRun(r) }, title),
         RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같은 완료 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
         r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip, true) : null),
-      h("div", { class: "l2" }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || null }, why) : null, h("span", { class: "name", title: ids }, runName(r)))),
-    cell("spark" + (v === "result" ? "" : " no"), spark(r.curve, { result: v === "result" })),
+      h("div", { class: "l2" }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null, h("span", { class: "name", title: ids }, runName(r)))),
+    cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : spark(r.curve, { result: v === "result" }),
+      j == null ? null : h("span", { class: "v num", title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
+      j == null || ofDesign(r) ? null : h("span", { class: "step" }, "마지막 단계")),
     cell("dev", r.source === "local" ? "로컬 · " : null, device(r)),
     cell("r num at", when(r.started_at)),
     cell("r num secs", fmtSecs(r.seconds)),
@@ -177,13 +203,9 @@ const dayCounts = rs => { const d = lastDay(rs); return ` 24시간 ${d.length}�
 const RUNS_PAGE = 30, RUNS_PICK_MAX = 4;
 const RUN_DIMS = { state: "상태", problem: "문제", place: "장소" };
 const RUN_PLACES = { local: "로컬", modal: "Modal" };
-// What the list can be ordered by -> [value, the direction a first click gives].
-const RUN_KEYS = { at: [r => Date.parse(r.started_at) || null, -1], j: [r => runEnd(r), 1], secs: [r => r.seconds, -1], usd: [r => r.batch_usd, -1] };
-// The J/J0 where the drawn curve ends (one meaning for every run), else the recorded last value.
-function runEnd(r) {
-  const c = (r.curve || []).filter(p => p && isNum(p.j_ratio));
-  return c.length ? c[c.length - 1].j_ratio : isNum(r.j_ratio) ? r.j_ratio : null;
-}
+// What the list can be ordered by -> [value, the direction a first click gives, the group that comes
+// first either way]: the last step's J/J0 stays below every design's.
+const RUN_KEYS = { at: [r => Date.parse(r.started_at) || null, -1], j: [r => runJ(r), 1, r => ofDesign(r) ? 0 : 1], secs: [r => r.seconds, -1], usd: [r => r.batch_usd, -1] };
 function runTrait(r, dim) {
   if (dim === "state") return runVerdict(r);
   if (dim === "place") return r.source === "local" ? "local" : "modal";
@@ -194,7 +216,7 @@ const runTraitWord = (dim, v) => dim === "state" ? RUN_ST[v][3] : dim === "place
 function runMatches(r, f, skip = null) {
   for (const dim of Object.keys(RUN_DIMS)) if (dim !== skip && f[dim].length && !f[dim].includes(runTrait(r, dim))) return false;
   if (!f.q) return true;
-  const text = [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), RUN_ST[runVerdict(r)][3], ...(r.args || [])].join(" ").toLowerCase();
+  const text = [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), r.error_tail, RUN_ST[runVerdict(r)][3], ...(r.args || [])].join(" ").toLowerCase();
   return f.q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 }
 // [[value, count]] of one filter under the others, most first; a chosen value stays listed at 0.
@@ -204,21 +226,21 @@ function runCounts(rs, f, dim) {
   return [...n].sort((a, b) => b[1] - a[1]);
 }
 function sortRuns(rs, { key, dir }) {  // runs without the value come last either way
-  const get = RUN_KEYS[key][0];
-  return rs.map(r => [get(r), r]).sort(([a], [b]) => isNum(a) && isNum(b) ? (a - b) * dir : isNum(b) - isNum(a)).map(x => x[1]);
+  const [get, , group = () => 0] = RUN_KEYS[key];
+  return rs.map(r => [get(r), r]).sort(([a, r], [b, q]) => isNum(a) && isNum(b) ? group(r) - group(q) || (a - b) * dir : isNum(b) - isNum(a)).map(x => x[1]);
 }
 // One entry per problem and h that has convergence curves, newest first: its runs, and the lowest
-// J/J0 among its results alone (runVerdict "result"). J/J0 compares only under one J0, so results
+// J/J0 of a 0/1 design among its results alone (runVerdict "result"). J/J0 compares only under one J0, so results
 // with another J0 than the newest result's are left out and counted. `best` holds every run that
 // reads the same at three decimals.
 function runsBest(rs) {
   const by = new Map();
   for (const r of rs) if (r.example && (r.curve || []).length > 1) by.set(runTitle(r), [...(by.get(runTitle(r)) || []), r]);
   return [...by].map(([title, runs]) => {
-    const done = sortRuns(runs.filter(r => runVerdict(r) === "result" && isNum(runEnd(r))), { key: "at", dir: -1 });
+    const done = sortRuns(runs.filter(r => runVerdict(r) === "result" && ofDesign(r) && isNum(runJ(r))), { key: "at", dir: -1 });
     const same = done.filter(r => r.J0 === done[0].J0 || Math.abs(r.J0 / done[0].J0 - 1) < 0.01);
-    const low = same.length ? Math.min(...same.map(runEnd)) : null;
-    return { title, runs, results: same, low, best: same.filter(r => runEnd(r).toFixed(3) === low.toFixed(3)), otherJ0: done.length - same.length };
+    const low = same.length ? Math.min(...same.map(runJ)) : null;
+    return { title, runs, results: same, low, best: same.filter(r => runJ(r).toFixed(3) === low.toFixed(3)), otherJ0: done.length - same.length };
   });
 }
 function savedChoice() {  // what the browser remembers, checked: storage may hold anything
@@ -263,7 +285,7 @@ function runsHead() {
     const on = key && RUNS_UI.sort.key === key, up = RUNS_UI.sort.dir === 1;
     return h("th", { class: cls, role: "columnheader", scope: "col", "aria-sort": on ? (up ? "ascending" : "descending") : null,
       "aria-label": cls === "pick" ? "비교에 담기" : cls === "d3" ? "3D 보기" : null,
-      title: cls === "spark" ? `곡선은 모두 같은 로그 눈금(${CURVE_FLOOR}~1)입니다.` : null },
+      title: cls === "spark" ? `숫자는 0/1 설계의 FEM 값입니다. 설계 값이 없는 실행은 마지막 단계의 값을 따로 표시하고, 정렬할 때 뒤에 둡니다. 곡선은 모두 같은 로그 눈금(${CURVE_FLOOR}~1)입니다.` : null },
       key ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, on ? glyph(up ? "up" : "down") : null) : word);
   }));
 }
@@ -380,7 +402,7 @@ function renderRunsBest(rs) {
     return h("button", { type: "button", class: "best", "data-f": "best|" + g.title, onclick: () => openRun(to),
       title: (g.best.length ? "J/J0가 가장 낮은 실행 열기" : "가장 최근 실행 열기") + (g.otherJ0 ? `. J0가 다른 완료 실행 ${g.otherJ0}건은 견주지 않았습니다.` : "") },
       h("span", { class: "name" }, g.title),
-      g.best.length ? h("span", { class: "fig" }, h("b", null, g.low.toFixed(3)), h("span", null, "최저 J/J0")) : h("span", { class: "fig none" }, "결과 없음"),
+      g.best.length ? h("span", { class: "fig" }, h("b", null, g.low.toFixed(3)), h("span", null, "최저 J/J0")) : h("span", { class: "fig none" }, n.has("result") ? "설계 값 없음" : "결과 없음"),
       bestCurves(g), h("span", { class: "counts num" }, counts));
   })));
 }

@@ -26,12 +26,20 @@ worktrees, else the first in root order; `copies` lists the ids of the others (e
 other row). A local run's path names no
 run (two worktrees may each have build/local/run1), so local runs are never merged.
 
+`j_ratio` is J_final / J0, and `j_ratio_of` says which J that is: "design", the FEM evaluation of
+the finished 0/1 design (the CLI's `J_final`, else `overall.J` of the run folder's own
+final.json), or "step", J of the last optimisation step, a grey density (a refused, killed or
+older run has no other). The two never compare. The curve always holds the steps' values.
+
+`error_tail` is the end of what a failed Modal case printed (`error_text`), else null.
+
 `editor` is true for a run the problem editor started (`walk.is_editor_path`: a segment of its
 path starts with `editor-`, as `build/modal/editor-<job>-<stamp>/` does), else false.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from datetime import UTC, datetime
@@ -87,6 +95,83 @@ def curve(rows: list[dict], max_points: int) -> list[dict]:
         step = (len(pts) - 1) / (max_points - 1)
         pts = [pts[round(i * step)] for i in range(max_points)]
     return pts
+
+
+def _finite(v) -> float | None:
+    v = _float(v)
+    return v if v is not None and math.isfinite(v) else None
+
+
+def _last_step(rows: list[dict]) -> float | None:
+    """J of the last history row that has one."""
+    return next((j for r in reversed(rows) if (j := _finite(r.get("J"))) is not None), None)
+
+
+def _design_j(run_dir: Path | None, root: Path, guard: Guard) -> float | None:
+    """`overall.J` of the 0/1 design in the run folder's own final.json, or None: no such file, one
+    reached through a link (another run's), a refused or disconnected design, or no FEM numbers."""
+    path = run_dir / "final.json" if run_dir is not None else None
+    if path is None or not _unlinked(path, root):
+        return None
+    try:
+        doc = guard.read_json(path, within=root)
+    except (OSError, ValueError, Refused):
+        return None
+    if not isinstance(doc, dict) or not isinstance(doc.get("overall"), dict) or doc.get("refused"):
+        return None
+    if doc.get("evaluator") not in (None, "fem") or not media._fem_numbers(doc):
+        return None
+    return _finite(doc["overall"].get("J"))
+
+
+def _ratio(design: float | None, step: float | None, j0: float | None) -> dict:
+    """J0, J_final, j_ratio and what they measure: the 0/1 design's value when there is one, else
+    the last step's (module docstring)."""
+    j = design if design is not None else step
+    ratio = j / j0 if j0 and j is not None else None
+    of = None if ratio is None else "design" if design is not None else "step"
+    return {"J0": j0, "J_final": j, "j_ratio": ratio, "j_ratio_of": of}
+
+
+ERROR_LINES, ERROR_CHARS = 6, 600
+TAIL_CUT = 4000  # the runner keeps this much of stderr: a tail this long starts inside a line
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_KEY_BLOCK = re.compile(
+    r"\A(?:(?!-----BEGIN).)*?-----END[^\n]*|-----BEGIN.*?(?:-----END[^\n]*|\Z)", re.S
+)
+_SECRET = re.compile(
+    r"token|secret|passw|passphrase|\bpwd\b|credential|authorization|bearer|cookie|signature"
+    r"|(?:api|access|private)[ _-]?key|key[\"']?\s*[=:]"  # not "missing keys [...]" or "KeyError:"
+    r"|://[^\s/@]+@"  # a URL with credentials
+    r"|\b(?:sk|ak|as|gh[a-z]|github_pat|xox[a-z]|hf|glpat)[-_][a-z0-9_-]{8,}|\bAKIA|\beyJ",
+    re.I,
+)
+# a long run of letters and digits: a bare key, or a hash nobody reads
+_OPAQUE = re.compile(r"(?=[A-Za-z+/=]*\d)(?=[\d+/=]*[A-Za-z])[A-Za-z0-9+/=]{32,}")
+
+
+def error_text(text) -> str | None:
+    """The last few lines a program printed, short enough for the page, or None. The text is
+    whatever the program wrote, so a line that looks like it carries a secret is dropped whole
+    (and the next one when it ends in ":" or "=", its value being there), before any shortening
+    could hide what gave it away."""
+    if not isinstance(text, str):
+        return None
+    cut = len(text) >= TAIL_CUT
+    lines = _KEY_BLOCK.sub("", _ANSI.sub("", text)).splitlines()[1 if cut else 0 :]
+    kept, hidden = [], False
+    for line in lines:
+        value_of_hidden, hidden = hidden, False
+        if _SECRET.search(line) or _OPAQUE.search(line):
+            hidden = line.rstrip().endswith((":", "="))
+        elif line.strip() and not value_of_hidden:
+            kept.append(line.rstrip())
+    out: list[str] = []
+    for line in reversed(kept[-ERROR_LINES:]):
+        if out and len("\n".join([line, *out])) > ERROR_CHARS:
+            break
+        out.insert(0, line if len(line) <= ERROR_CHARS else line[: ERROR_CHARS - 1] + "…")
+    return "\n".join(out) or None
 
 
 def _kind(args: list[str]) -> str:
@@ -314,8 +399,15 @@ def run_from_case(
     iterations = _int(j.get("steps", j.get("iterations")))
     if iterations is None and rows:
         iterations = len(rows)
-    j0 = _float(j.get("J0"))
-    j_final = _float(j.get("J_final", j.get("J_run_last")))
+    j0 = _finite(j.get("J0"))
+    if j0 is None and rows:
+        j0 = _finite(rows[-1].get("J0"))
+    # a refused cut is no design: its run has the last step's value only
+    design = None if j.get("refused") else _finite(j.get("J_final"))
+    if design is None and not j.get("refused"):
+        design = _design_j(run_dir, root, guard)
+    step = next((v for k in ("J_run_last", "J_opt_last") if (v := _finite(j.get(k))) is not None),
+                _last_step(rows))  # fmt: skip
     return {
         "kind": _kind(args),
         "example": _example(args, j),
@@ -331,10 +423,11 @@ def run_from_case(
         "returncode": _int(case.get("returncode")),
         # a Modal case with no exit code was killed: failed (the page says "종료 코드 없음")
         "status": "ok" if case.get("returncode") == 0 else "failed",
+        "error_tail": None
+        if case.get("returncode") == 0
+        else error_text(case.get("stderr_tail")) or error_text(case.get("stdout")),
         **_seconds(_run_seconds(j), _float(case.get("wall_seconds"))),
-        "J0": j0,
-        "J_final": j_final,
-        "j_ratio": j_final / j0 if j0 and j_final is not None else None,
+        **_ratio(design, step, j0),
         "history_path": hist_path,
         "run_dir": run_dir,
         **provenance([case, j, hist], f"{case_path.parent.name}/{case_path.name}", rows),
@@ -490,7 +583,9 @@ def _local_runs(
         opts = meta.get("options") if isinstance(meta.get("options"), dict) else {}
         res = meta.get("result") if isinstance(meta.get("result"), dict) else {}
         last = rows[-1] if rows else {}
-        j0, j_last = _float(last.get("J0")), _float(last.get("J"))
+        # while a run writes, a final.json beside it is an earlier run's
+        design = None if res.get("stopped_by") == "running" else _design_j(
+            path.parent, root.path, guard)  # fmt: skip
         out.append(
             {
                 "id": f"{root.id}/{rel}",
@@ -513,9 +608,8 @@ def _local_runs(
                 "returncode": None,
                 "status": local_status(meta),
                 **_seconds(None, None),
-                "J0": j0,
-                "J_final": j_last,
-                "j_ratio": j_last / j0 if j0 and j_last is not None else None,
+                "error_tail": None,
+                **_ratio(design, _last_step(rows), _finite(last.get("J0"))),
                 "history": rel,
                 **viewer_files(path.parent, root, guard),
                 **provenance([meta], rel, rows),

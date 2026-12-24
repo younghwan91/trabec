@@ -16,7 +16,12 @@ jobs:
         with:
           version: "0.12.12"
           python-version: "3.12"
-      - run: uv sync --locked
+      - run: uv sync --locked --extra dashboard
+      # The dashboard tests skip without the extra, node or Chromium; fail here instead.
+      - run: |
+          uv run python -c "import cbor2, cryptography, httpx2, starlette, uvicorn, webauthn"
+          node --version
+          PYTHONPATH=tools uv run python -c "import viewer_shot as v; p = v.find_chrome(); print(p); assert p"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # One xdist worker per vCPU; tests/conftest.py pins each to one

@@ -58,8 +58,10 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "returncode": 0,                 // int | null (null = no exit code, e.g. killed)
     "status": "ok | failed | unknown", // Modal: ok only with exit code 0; local: never failed
                                      // unless its record says so (no exit code exists)
+    "error_tail": null,              // a failed Modal case: the last lines it printed, see below
     "seconds": 226.58,
     "J0": 5.4567, "J_final": 2.3135, "j_ratio": 0.424,
+    "j_ratio_of": "design | step | null", // what J_final and j_ratio measure, see below
     "history": "build/…/history.json | null",
     "design": {"path": "build/…/design.stl", "url": "/files/<root>/build/…/design.stl",
                "bytes": 336084, "too_large": false} ,                    // null: no design.stl in the root
@@ -80,6 +82,20 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
   "warnings": []                     // e.g. an output path outside the root, skipped unread
 }
 ```
+
+`j_ratio` is `J_final / J0`. `j_ratio_of: "design"`: `J_final` is the FEM evaluation of the finished
+0/1 design (the CLI's own `J_final`, else `overall.J` of the run folder's final.json when it holds
+FEM numbers and is neither refused, disconnected nor reached through a link; a run still writing has
+none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
+(tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
+shows a "design" value as the run's J/J0 and marks a "step" value "마지막 단계"; it never ranks one
+against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
+so its end differs from a "design" value.
+
+`error_tail` is the end of `stderr_tail`, else of `stdout`, of a Modal case that failed: at most 6
+lines and 600 characters, null for any other run. Programs wrote it, so a line that looks like it
+carries a secret (token, key, password, a URL with credentials, a long opaque string) is dropped
+whole. The list shortens it to a reason ("시간 초과 520초", "19 failed, 1054 passed").
 
 `verification` is `media.folder_label` of the run's own folder: its records alone, never those
 of a byte-identical copy elsewhere (the gallery labels a deduplicated file from its oldest copy's
