@@ -37,9 +37,9 @@ const LATE_MS = 4000;  // a wait longer than this names what it waits for
 const SLOW_RETRY_MS = 30000, MOST_STARTS = 5;  // retries that cost the server a run or a folder (startFrom, previewOnce)
 const DEFAULT_ITER = 150;
 const JOBS_MS = 5000, LIVE_FRAME_MS = 500;
-// Every request of the confirm window and of the jobs ends: past its limit it reads like a server that does not answer.
-const ASK_LIMIT_MS = 20000, LIST_LIMIT_MS = 10000, SLOW_MS = 4000;
-const within = ms => ({ signal: AbortSignal.timeout(ms) });
+// Every request ends by ask.js's limit (ASK_LIMIT_MS, said in the confirm window) and then reads like a server that
+// does not answer; what the job list and the stage ask over and over ends sooner.
+const LIST_LIMIT_MS = 10000, SLOW_MS = 4000;
 const LIVE_LABEL = "진행 중 — 결과 아님";
 const NOT_EVIDENCE = "편집기 실행은 연구 판정의 근거가 아닙니다";
 const JOB_ID = /^\d{4,}$/;
@@ -1841,7 +1841,7 @@ async function requestChallenge(c, quiet = false) {
   }
   cfGoOk();
   const url = `/api/editor/drafts/${encodeURIComponent(c.draft)}/revisions/${c.rev}/challenge`;
-  const res = await postJson(url, { run: c.run }, within(ASK_LIMIT_MS));
+  const res = await postJson(url, { run: c.run });
   if (gen !== S.cfGen || S.cf !== c) return;  // closed, reopened or asked again meanwhile
   if (!res.ok || !res.body || !res.body.publicKey || typeof res.body.digest !== "string") {
     cfRefused(res, quiet);
@@ -1952,7 +1952,7 @@ async function signAndSubmit() {
   c.asked = { draft: c.draft, rev: c.rev, digest: c.body.digest, run: c.body.run || c.run,
     known: S.jobsAt && !S.jobsLost ? S.jobs.map(j => j.id) : null };
   const res = await postJson("/api/editor/jobs", { draft: c.draft, rev: c.rev, file_sha256: c.body.file_sha256,
-    digest: c.body.digest, typed, run: c.body.run || c.run, assertion }, within(ASK_LIMIT_MS));
+    digest: c.body.digest, typed, run: c.body.run || c.run, assertion });
   const open = R.outcomeUnknown(res) && !(res.status === 201 && res.body && res.body.job);
   if (open) { cfLook(c, gen, res); return; }
   loadJobs();  // whatever the window does now, the list shows what the server has
@@ -2023,7 +2023,7 @@ const lost = (title, next, res, ...actions) => h("div", { class: "empty lost" },
 async function loadJobs() {
   const seq = ++S.jobsSeq;
   S.jobsBusy++;
-  const res = await F.request("/api/editor/jobs", within(LIST_LIMIT_MS)).finally(() => { S.jobsBusy--; });
+  const res = await F.request("/api/editor/jobs", { limit: LIST_LIMIT_MS }).finally(() => { S.jobsBusy--; });
   if (seq !== S.jobsSeq) return;  // a newer poll was sent: its answer is the one shown
   const box = $("ed-jobs-err");
   if (!res.ok || !res.body || !Array.isArray(res.body.jobs)) {
@@ -2095,7 +2095,7 @@ function askTemplate(draft) {
 async function loadCurve(j) {
   const seq = (S.curveSeq.get(j.id) || 0) + 1;
   S.curveSeq.set(j.id, seq);
-  const res = await F.request("/api/live/steps" + liveQuery(j.live), within(LIST_LIMIT_MS));
+  const res = await F.request("/api/live/steps" + liveQuery(j.live), { limit: LIST_LIMIT_MS });
   if (S.curveSeq.get(j.id) !== seq) return;  // a newer read of this job's curve was sent
   if (!res.ok || !res.body || !Array.isArray(res.body.steps)) {  // what is drawn is kept: the next poll reads it again
     if (S.job && S.job.id === j.id && !S.curves.has(j.id)) curveSays(res.status === 404 ? NO_CURVE : `수렴 기록을 불러오지 못했습니다. ${everyText(JOBS_MS)}`);
@@ -2159,7 +2159,7 @@ function jobSpark(j) {
 }
 function jobWhy(j, why) {
   const { limit, bare } = R.whyEnded(j), w = { ...failureWords(limit ? `제한 시간 ${limit}초를 넘겨 멈췄습니다` : why) };  // ui.js: the run drawer says the same
-  if (limit) Object.assign(w, { text: `제한 시간 ${limit}초를 넘겨 멈췄습니다.`, raw: why });
+  if (limit) w.raw = why;
   if (bare) w.next = "오류 내용은 기록되지 않았습니다. 이 작업의 로그에서 이유를 확인하세요.";
   if (!w.raw) return h("p", { class: "job-why" }, w.text);
   const raw = h("details", { ontoggle: e => { e.target.open ? openWhy.add(j.id) : openWhy.delete(j.id); } },
@@ -2231,7 +2231,7 @@ async function cancelJob(j) {
   S.rowMsg.set(j.id, { text: j.state === "queued" ? "취소를 요청하는 중…" : "중지를 요청하는 중…", state: j.state });
   renderJobs();
   let res;
-  try { res = await postJson(`/api/editor/jobs/${encodeURIComponent(j.id)}/cancel`, {}, within(ASK_LIMIT_MS)); }
+  try { res = await postJson(`/api/editor/jobs/${encodeURIComponent(j.id)}/cancel`, {}); }
   finally { S.cancelling.delete(j.id); }
   const job = res.ok && res.body && res.body.job && typeof res.body.job.state === "string" ? res.body.job : null;
   S.rowMsg.set(j.id, job ? { text: F.cancelNote(job), state: job.state } : { text: refusal(res), state: j.state });
@@ -2305,7 +2305,7 @@ async function showJob(id) {
       if (!mine() || !info) return;
       setLayerButtons(info);
     } else {
-      const res = await F.request("/api/live/frame" + liveQuery(j.live), within(LIST_LIMIT_MS));
+      const res = await F.request("/api/live/frame" + liveQuery(j.live), { limit: LIST_LIMIT_MS });
       if (!mine()) return;
       const scene = res.ok && res.body && res.body.scene && fileUrl(res.body.scene.url) ? { url: res.body.scene.url } : null;
       const info = await S.viewer.loadLive({ scene });
@@ -2332,7 +2332,7 @@ function stageLost(j, token, design, err) {
   if (!again) return;
   const probe = async () => {  // the file is asked for by its head: the stage stands still until it is there
     let r = null;
-    try { r = await fetch(design, { method: "HEAD", cache: "no-store", ...within(LIST_LIMIT_MS) }); } catch (e) { /* no answer yet */ }
+    try { r = await fetch(design, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(LIST_LIMIT_MS) }); } catch (e) { /* no answer yet */ }
     if (!S.job || S.job.token !== token) return;
     if (r && (r.ok || r.status === 404)) showJob(j.id); else S.liveTimer = setTimeout(probe, JOBS_MS);
   };
@@ -2345,7 +2345,7 @@ async function liveTick(j, token) {
   if (!mine()) return;
   const next = () => { if (mine()) S.liveTimer = setTimeout(() => liveTick(j, token), LIVE_FRAME_MS); };
   if (S.root.hidden) return next();
-  const res = await F.request("/api/live/frame" + liveQuery(j.live), within(LIST_LIMIT_MS));
+  const res = await F.request("/api/live/frame" + liveQuery(j.live), { limit: LIST_LIMIT_MS });
   if (!mine()) return;
   const f = res.body;
   if (!res.ok || !f || !f.grid) {
@@ -2355,7 +2355,7 @@ async function liveTick(j, token) {
   if (f.rho_file !== S.liveRho && typeof f.rho_url === "string" && f.rho_url.startsWith("/api/live/rho?")) {
     let bytes = null;
     try {
-      const r = await fetch(f.rho_url, { cache: "no-store", ...within(LIST_LIMIT_MS) });
+      const r = await fetch(f.rho_url, { cache: "no-store", signal: AbortSignal.timeout(LIST_LIMIT_MS) });
       if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
     } catch (e) { bytes = null; }  // unreachable: the next tick tries again
     if (!mine()) return;

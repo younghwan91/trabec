@@ -382,6 +382,19 @@ def test_the_advice_for_a_run_over_its_limit_fits_what_ran():
     assert got[-1][1] == "제한 시간을 늘리거나 계산을 줄여 다시 실행하세요."
 
 
+def test_a_time_limit_is_said_with_its_seconds_and_ends_as_no_answer():
+    said = _js(
+        FAILURE_JS,
+        'console.log(JSON.stringify(failureWords("제한 시간 214초를 넘겨 멈췄습니다").text))',
+    )
+    assert said == "제한 시간 214초를 넘겨 멈췄습니다."
+    # a signal of the caller's ends a request as "stopped", which no caller of the editor tells
+    # apart from an error of the server: a time limit goes in as {limit: ms}
+    for line in (WEB / "editor.js").read_text(encoding="utf-8").splitlines():
+        if "F.request(" in line or "postJson(" in line or "getJson(" in line:
+            assert "signal" not in line, line
+
+
 def test_exit_code_3_says_what_was_refused_and_never_sells_the_same_run_again():
     """The CLI ends with 3 when the FEM check refuses a 0/1 design (cli.py): a Q4 study says for
     which direction errors nothing was measured, all or some of them as its record says, and is
