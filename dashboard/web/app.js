@@ -57,7 +57,6 @@ function bar(percent, extraClass, thin) {
 // ---- formatting --------------------------------------------------------------------------------
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 const fmtUsd = (v, d = 2) => isNum(v) ? v.toFixed(d) : "—";
-const fmtSpend = v => fmtUsd(v, isNum(v) && v > 0 && v < 0.01 ? 4 : 2);  // 0.0044 is not "0.00"
 const fmtPct = v => isNum(v) ? String(Math.round(v)) : "—";
 // Money without its unit: one run or job to 3 decimals, a total ({ total: true }) to 2. An amount that
 // would round to zero says it is under the last digit, never "0.000".

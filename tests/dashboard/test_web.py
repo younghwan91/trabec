@@ -191,11 +191,12 @@ def test_a_stale_state_file_is_flagged():
 def test_phase_rows_take_the_ledger_figure_with_its_source():
     """app.js `phaseRows`: a phase whose records fall short of the ledger header (or are empty,
     their worktrees removed) shows the ledger's figure and says so; the editor phase is named in
-    Korean and a figure under 0.01 keeps 4 decimals."""
+    Korean and a figure under 0.01 never reads as nothing."""
     src = page_js()
     consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0)
-              for n in ("isNum", "fmtUsd", "fmtSpend", "PHASE_KO")]  # fmt: skip
-    fn = re.search(r"^function phaseRows\(.*?^\}", src, re.M | re.S).group(0)
+              for n in ("isNum", "PHASE_KO")]  # fmt: skip
+    fn = "\n".join(re.search(rf"^function {n}\(.*?^\}}", src, re.M | re.S).group(0)
+                   for n in ("fmtMoney", "phaseRows"))  # fmt: skip
     spend = {"phases": [
         {"phase": "P0", "spent_usd": 1.27, "cap_usd": 3.3, "estimate": True, "runs": 17,
          "ledger_usd": 3.2375, "ledger_cap_usd": 3.3},
@@ -210,7 +211,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
         {"phase": "P3", "spent_usd": 0, "cap_usd": None, "estimate": False, "runs": 0,
          "ledger_usd": 0.01, "ledger_cap_usd": 1.0}]}  # fmt: skip
     js = "\n".join(consts) + f"\n{fn}\nconsole.log(JSON.stringify([phaseRows({json.dumps(spend)}),"
-    js += " [0.0044, 1.1311, 0, null].map(fmtSpend)]))"
+    js += " [0.0044, 1.1311, 0, null].map(v => fmtMoney(v, { total: true }))]))"
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     rows, texts = json.loads(out)
     keep = ("phase", "used", "cap", "estimate", "from")
@@ -222,8 +223,8 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
         {"phase": "편집기", "used": 0.0044, "cap": 0.5, "estimate": True, "from": "실행 기록"},
         {"phase": "P3", "used": 0.01, "cap": 1.0, "estimate": False, "from": "원장"},
     ]
-    assert texts == ["0.0044", "1.13", "0.00", "—"]
-    assert "fmtSpend(p.used)" in src  # the rows print with it
+    assert texts == ["<0.01", "1.13", "0.00", "—"]
+    assert "fmtMoney(p.used, { total: true })" in src and "spendSum(p.used)" in src  # the rows
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -443,13 +444,11 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
     dark = {**light, **rules[':root[data-theme="dark"]']}
     filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",
               ".ed-run", '.tabs button[aria-selected="true"]',
-              '.v3d-tools .tog[aria-pressed="true"]', ".ico.ok", ".ico.bad",
-              ".ico.unk"]  # fmt: skip
+              '.v3d-tools .tog[aria-pressed="true"]', ".st-mark.good"]  # fmt: skip
     for theme_name, theme in (("light", light), ("dark", dark)):
         for sel in filled:
             r = rules[sel]
-            base = ".ico" if sel.startswith(".ico") else ".vbadge"  # the white text they inherit
-            fg = _resolve(r.get("color") or rules[base]["color"], theme)
+            fg = _resolve(r.get("color") or rules[".vbadge"]["color"], theme)  # they inherit it
             bg = _resolve(r["background"], theme)
             assert _ratio(fg, bg) >= 4.5, (theme_name, sel, fg, bg, round(_ratio(fg, bg), 2))
         for sel in (".ptab", ".ptab.zero", ".g-head"):  # the gallery's words lie on the page itself
@@ -459,3 +458,163 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
         for sel in (".inbox-since .go", ".v3d-btn"):
             fg = _resolve(rules[sel]["color"], theme)
             assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
+
+
+# ---- a view's stylesheet stays in its view -------------------------------------------------------
+
+# css/<name>.css -> [the scripts that draw what it styles, the parts of index.html it styles, the
+# prefixes of its class names]. live.js draws the overview's strip as well as its own dialog.
+STYLED = {
+    "shell": (["shell.js", "palette.js", "main.js"], [None, "palette", "keys", "more"], ["pal-"]),
+    "overview": (["overview.js", "live.js"], ["view-overview"], ["ov-"]),
+    "inbox": (["inbox.js"], ["view-inbox"], ["inbox-"]),
+    "runs": (["runs.js", "run-detail.js"], ["view-runs"], ["runs-"]),
+    "gallery": (["media.js", "lightbox.js"], ["view-gallery", "lb"], ["g-", "lb-"]),
+    "spend": (["spend.js"], ["view-spend"], ["spend-"]),
+    "research": (["research.js"], ["view-research"], ["rs-"]),
+    "view3d": (["view3d.js", "viewer3d.js", "live.js"], ["v3d"], ["v3d-"]),
+    "editor": (["editor.js", "editor-form.js", "editor-run.js", "enroll.js"],
+               ["editor", "enroll"], ["ed-"]),
+    "confirm": (["editor.js", "editor-form.js", "editor-run.js", "enroll.js"],
+                ["confirm", "enroll"], ["cf-", "en-"]),
+}  # fmt: skip
+
+
+def _drawn_by(js: str) -> set[str]:
+    """The class names a script gives to what it draws: the strings of its `class:`, `className =`,
+    `classList` and table `cell(` expressions, up to the end of each expression."""
+    js = re.sub(r"^\s*//.*$", "", js, flags=re.M)
+    out: set[str] = set()
+    for m in re.finditer(r"\bclass:\s*|\bclassName\s*=\s*|\bclassList\.\w+\(|\bcell\(", js):
+        depth, i, start = 0, m.end(), m.end()
+        while i < len(js) and not (depth == 0 and js[i] in ",;})\n"):
+            if js[i] in "\"'`":  # a string: skip to its end (a template may hold strings itself)
+                q, i = js[i], i + 1
+                while js[i] != q:
+                    i += 2 if js[i] == "\\" else 1
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(js[i], 0)
+            i += 1
+        for text in re.findall(r"\"([^\"]*)\"|'([^']*)'|`([^`]*)`", js[start:i]):
+            out |= set(re.findall(r"[A-Za-z][\w-]*", " ".join(text)))
+    return out
+
+
+def _classes_in(page: str, part_ids: set[str]) -> dict[str | None, set[str]]:
+    """{the part's id, None for the frame around them: the class names in it} of an HTML page."""
+    from html.parser import HTMLParser
+
+    out: dict[str | None, set[str]] = {}
+
+    class Read(HTMLParser):
+        stack: list[tuple[str, str | None]] = []
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            part = self.stack[-1][1] if self.stack else None
+            part = a["id"] if a.get("id") in part_ids else part
+            out.setdefault(part, set()).update((a.get("class") or "").split())
+            if tag not in ("meta", "link", "input", "path", "img", "br"):
+                self.stack.append((tag, part))
+
+        def handle_endtag(self, tag):
+            while self.stack and self.stack.pop()[0] != tag:
+                pass
+
+    reader = Read()
+    reader.stack = []
+    reader.feed(page)
+    return out
+
+
+def _split(selectors: str) -> list[str]:
+    """A selector list split at its own commas, not at those inside `:is()`."""
+    depth, out = 0, [""]
+    for ch in selectors:
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if ch == "," and not depth:
+            out.append("")
+        else:
+            out[-1] += ch
+    return [s.strip() for s in out]
+
+
+def _selectors(css: str) -> list[str]:
+    """Every selector of a stylesheet, one by one."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+    out = []
+    for block in re.findall(r"([^{};]+)\{", css):
+        if not block.strip().startswith("@"):
+            out += _split(block)
+    return out
+
+
+def _leaks(name: str, css: str, elsewhere: set[str]) -> list[str]:
+    """The selectors that can match outside the view: no id, no class with the view's prefix and no
+    class that only this view draws. A `:not()` and one arm of an `:is()` confine nothing."""
+    prefixes = tuple(STYLED[name][2])
+
+    def confined(sel: str) -> bool:
+        plain, nested = re.sub(r"\[[^\]]*\]", "", sel), r"\((?:[^()]|\([^()]*\))*\)"
+        found = re.findall(rf":(?:is|where){nested}", plain)
+        arms = [_split(m[m.index("(") + 1 : -1]) for m in found]
+        plain = re.sub(rf":[\w-]+{nested}", "", plain)
+        own = re.findall(r"\.([A-Za-z][\w-]*)", plain)
+        return (
+            "#" in plain
+            or any(c.startswith(prefixes) or c not in elsewhere for c in own)
+            or any(all(confined(a) for a in arm) for arm in arms)
+        )
+
+    return [s for s in _selectors(css) if not confined(s)]
+
+
+def test_a_views_stylesheet_stays_in_its_view():
+    """All stylesheets are loaded at once, so a bare `.key` of the run list's squeezed the key of
+    the spend chart into an 18 px box, and the inbox's `.opts` broke the run list's menus. A view's
+    css names its own things: a class with its prefix, one that no other view draws, or what is in
+    one; a part that two views share belongs in app.css."""
+    ids = {i for _, parts, _ in STYLED.values() for i in parts if i}
+    page = _classes_in(INDEX.read_text(), ids)
+    page["enroll"] = set().union(*_classes_in((WEB / "enroll.html").read_text(), set()).values())
+    scripts_of = {n: _drawn_by((WEB / n).read_text()) for n in {p.name for p in WEB.glob("*.js")}}
+    app = " ".join(_selectors((WEB / "app.css").read_text()))
+    shared = set(re.findall(r"\.([A-Za-z][\w-]*)", app))
+    assert {f"css/{n}.css" for n in STYLED} == {s for s in styles() if s != "app.css"}
+    leaks = {}
+    for name, (js, parts, _) in STYLED.items():
+        others = [c for n, c in scripts_of.items() if n not in js]
+        others += [c for part, c in page.items() if part not in parts]
+        css = (WEB / "css" / f"{name}.css").read_text()
+        leaks[name] = _leaks(name, css, shared.union(*others))
+    found = [f"css/{n}.css: {sel}" for n, x in leaks.items() for sel in x]
+    assert not found, "these can match in another view:\n" + "\n".join(found)
+
+
+def test_the_leak_check_finds_a_leak():
+    """The rule on made-up sheets: what confines a selector and what does not."""
+    css = """/* .x { } */ .key { a: b }
+      .runs-table .key, .key:not(.runs-x) { a: b }
+      @media (max-width: 9px) { .token { a: b } h2 { a: b } #runs .key { a: b } }
+      .key:is(.runs-a, .btn) { a: b }
+      .runs-a :is(th, td:nth-child(2)), .key:is(.runs-a, .runs-b) { a: b }
+      [data-v=".runs-a"] { a: b }"""
+    assert _leaks("runs", css, {"key", "btn"}) == [
+        ".key", ".key:not(.runs-x)", "h2", ".key:is(.runs-a, .btn)",
+        '[data-v=".runs-a"]']  # fmt: skip
+    js = 'h("i", { class: "a b" + (on ? " c" : `d-${x}`), title: "no" }, "word")'
+    assert _drawn_by(js) == {"a", "b", "c", "d-", "x"}
+
+
+def test_no_text_is_smaller_than_the_type_scale():
+    """10 px Hangul is hard to read on a Windows screen (R1-04: "not a result" was the smallest text
+    of the page). The scale starts at --fs-1, 12 px."""
+    small = [
+        f"{name}: {size}px"
+        for name in styles()
+        for size in re.findall(
+            r"\bfont(?:-size)?:[^;}]*?\b(\d+(?:\.\d+)?)px", (WEB / name).read_text()
+        )
+        if float(size) < 12
+    ]
+    assert small == []
