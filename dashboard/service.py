@@ -18,7 +18,7 @@ from .media import HashCache, collect_media
 from .prs import PrCache
 from .runs import collect_runs
 from .scenes import collect_scenes
-from .spend import collect_spend
+from .spend import collect_spend, editor_log_path
 from .state import collect_state
 from .verdicts import collect_verdicts
 
@@ -77,6 +77,7 @@ class Service:
                 c.budget_phases,
                 c.phase_rules,
                 c.ledger_paths(),
+                editor_log_path(c.editor.passkey_dir),  # also with the editor off: money spent
             ),
         )
 

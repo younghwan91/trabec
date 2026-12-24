@@ -667,3 +667,57 @@ def test_a_gone_logged_estimate_counts_once_in_the_floor(budget_with, tmp_path):
     assert b.snapshot()["floor_usd"] == pytest.approx(1.05)
     b = budget_with(ledger_usd=1.05, ledger_body="editor-0009 crashed (0.05).", spend_log=log)
     assert b.snapshot()["floor_usd"] == pytest.approx(1.05)  # named by the ledger: in its total
+
+
+# --- the research page's headline reads the same log ---------------------------------------------
+
+GONE_EST = "editor-0005-20261222T050607Z"
+
+
+@pytest.mark.parametrize("ledger_usd, body, files", [
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 1.0}]),  # the ledger side wins
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 2.0}]),  # the files side wins
+    (1.0, "", []),  # no spend file is left at all
+    (1.35, f"| {ED} | 0.30 |\n| {GONE_EST} | 0.05 |", []),  # the ledger names both
+    (1.0, "", [{"out_dir": ED, "usd": 0.30}]),  # ED's line is still there: once
+    (1.0, "", [{"out_dir": GONE_EST, "usd": 0.02}]),  # an estimate gives way to its line
+])  # fmt: skip
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_headline_counts_the_editor_log_as_the_budget_does(budget_with, tmp_path, ledger_usd,
+                                                               body, files, enabled):  # fmt: skip
+    """`Service.spend` (the page's headline) and the budget give the same total, whichever runs
+    are only in the log; the log lies in passkey_dir, and money stays spent with the editor off."""
+    import dataclasses
+
+    log = tmp_path / "state" / "editor-spend.jsonl"
+    b = budget_with(spend=files, ledger_usd=ledger_usd, ledger_body=body, spend_log=log)
+    b.log_spend(_logged())
+    b.log_spend(_logged())  # logged twice: once
+    b.log_spend(_logged(job="0005", out_dir=GONE_EST, usd=0.05, estimate=True))
+    cfg = b.service.config
+    cfg = dataclasses.replace(cfg, editor=dataclasses.replace(
+        cfg.editor, passkey_dir=str(log.parent), enabled=enabled))  # fmt: skip
+    page = Service(cfg, prs=PrCache(None, runner=lambda a: "[]")).spend()
+    s = b.snapshot()
+    assert s["ok"] and page["errors"] == [], (s["errors"], page["errors"])
+    assert page["floor"]["usd"] == pytest.approx(s["floor_usd"])
+    gone = sum(u for d, u in ((ED, 0.30), (GONE_EST, 0.05))
+               if d not in body and d not in [f["out_dir"] for f in files])  # fmt: skip
+    side = ledger_usd + gone + sum(f["usd"] for f in files if f["out_dir"].startswith("editor-"))
+    records = sum(f["usd"] for f in files) + gone
+    assert page["floor"]["usd"] == pytest.approx(max(side, records))
+    # the records' own total stays the spend files'
+    assert (page["total"]["spent_usd"] or 0.0) == pytest.approx(sum(f["usd"] for f in files))
+
+
+def test_a_broken_log_is_named_on_the_page(budget_with, tmp_path):
+    import dataclasses
+
+    b = budget_with(ledger_usd=1.0)
+    (tmp_path / "editor-spend.jsonl").write_text("not json\n")
+    cfg = b.service.config
+    editor = dataclasses.replace(cfg.editor, passkey_dir=str(tmp_path))
+    cfg = dataclasses.replace(cfg, editor=editor)
+    page = Service(cfg, prs=PrCache(None, runner=lambda a: "[]")).spend()
+    assert page["floor"]["usd"] == pytest.approx(1.0)
+    assert len(page["errors"]) == 1 and "편집기 지출 기록" in page["errors"][0]

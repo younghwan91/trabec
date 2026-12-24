@@ -48,25 +48,28 @@ from typing import Protocol
 from ..config import EditorConfig
 from ..files import Refused
 from ..service import Service
-from ..spend import EDITOR_PREFIX, collect_spend, recorded
+from ..spend import (
+    EDITOR_PREFIX,
+    collect_spend,
+    editor_log_path,
+    gone_runs,
+    gone_sides,
+    read_editor_log,
+    recorded,
+    spend_log_key,
+)
 from ..spend import floor as spend_floor
 
 TOTAL_STOP_USD = 10.0  # the project's Modal stop line (CLAUDE.md); a constant, not configurable
 JOB_MAX_USD = 0.25  # the largest cap one job may have
-SPEND_LOG = "editor-spend.jsonl"  # in the editor's state folder (editor.passkey_dir)
-__all__ = ["EDITOR_PREFIX", "TOTAL_STOP_USD", "Budget", "recorded"]  # recorded: moved to spend
+# recorded, spend_log_key: moved to spend
+__all__ = ["EDITOR_PREFIX", "TOTAL_STOP_USD", "Budget", "recorded", "spend_log_key"]
 _LOG_LOCK = threading.Lock()
 
 
 def default_spend_log(cfg: EditorConfig) -> Path | None:
     """The editor's spend log: in its state folder when the editor is on, else None."""
-    return Path(cfg.passkey_dir).expanduser() / SPEND_LOG if cfg.enabled else None
-
-
-def spend_log_key(repo: str, job: str, out_dir: str | None) -> str:
-    """One log entry per run: its `out_dir` (unique across repos by its stamp), else the job in
-    its repo (job ids are per repo)."""
-    return out_dir if out_dir else f"{repo}#{EDITOR_PREFIX}{job}"
+    return editor_log_path(cfg.passkey_dir) if cfg.enabled else None
 
 
 class JobsView(Protocol):
@@ -159,36 +162,7 @@ class Budget:
         """({key: entry} of the log, the larger `usd` where a key repeats; Korean errors)."""
         if self.spend_log is None:
             return {}, []
-        try:
-            text = self.spend_log.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return {}, []
-        except (OSError, UnicodeDecodeError) as err:
-            return {}, [f"편집기 지출 기록 {self.spend_log}: 읽지 못했습니다: {err}"]
-        out: dict[str, dict] = {}
-        errors = []
-        for k, raw in enumerate(text.splitlines(), 1):
-            if not raw.strip():
-                continue
-            try:
-                e = json.loads(raw)
-            except ValueError:
-                errors.append(f"편집기 지출 기록 {self.spend_log} {k}번째 줄: JSON이 아닙니다")
-                continue
-            ok = (isinstance(e, dict) and isinstance(e.get("job"), str)
-                  and isinstance(e.get("repo"), str)
-                  and (e.get("out_dir") is None or isinstance(e.get("out_dir"), str))
-                  and _finite(e.get("usd")) and e["usd"] >= 0
-                  and isinstance(e.get("estimate"), bool))  # fmt: skip
-            if not ok:
-                errors.append(
-                    f"편집기 지출 기록 {self.spend_log} {k}번째 줄: 항목이 올바르지 않습니다"
-                )
-                continue
-            key = spend_log_key(e["repo"], e["job"], e["out_dir"])
-            if key not in out or e["usd"] > out[key]["usd"]:
-                out[key] = e
-        return out, errors
+        return read_editor_log(self.spend_log)
 
     def _spend(self) -> dict:
         c = self.service.config
@@ -264,8 +238,7 @@ class Budget:
         def live_estimate(e: dict) -> bool:  # the queue still reports this job's estimate
             return any(same_run(c, e) for c in candidates)
 
-        gone = [e for e in log.values() if e["out_dir"] not in lines and e["usd"] > 0
-                and not (e["estimate"] and live_estimate(e))]  # fmt: skip
+        gone = [e for e in gone_runs(log, lines) if not (e["estimate"] and live_estimate(e))]
 
         estimates, body = [], None
         if (candidates or gone) and ledger["source"]:
@@ -279,18 +252,9 @@ class Budget:
                                          body)]  # fmt: skip
         estimated = sum((c["usd"] for c in estimates), 0.0)
 
-        def named(e: dict) -> bool:
-            return body is not None and recorded(e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}", body)
-
-        # a gone line: in the files side always, and on the ledger side while the ledger does not
-        # name it (as `unrecorded` does for a live line); a gone estimate: on both sides until the
-        # ledger names it (as a live estimate)
-        gone_lines = [e for e in gone if not e["estimate"]]
-        gone_files_usd = sum((e["usd"] for e in gone_lines), 0.0)
-        gone_unrecorded = [{"out_dir": e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}",
-                            "usd": e["usd"], "logged": True}
-                           for e in gone_lines if not named(e)]  # fmt: skip
-        gone_estimated = sum((e["usd"] for e in gone if e["estimate"] and not named(e)), 0.0)
+        # the same rule as the research page's headline (spend.gone_sides)
+        gone_unrecorded, gone_files_usd, gone_estimates = gone_sides(gone, body)
+        gone_estimated = sum((e["usd"] for e in gone_estimates), 0.0)
 
         live_lines = {e["out_dir"]: e["usd"] for e in editor}
         logged_usd = sum((live_lines[e["out_dir"]] if e["estimate"] and e["out_dir"] in live_lines
