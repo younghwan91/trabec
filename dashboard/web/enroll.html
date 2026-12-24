@@ -19,7 +19,7 @@
 <body>
 <div class="wrap enroll-wrap">
   <header class="en-header">
-    <div><h1>패스키 등록</h1><p>편집기에서 실행을 확인할 때 이 기기의 Windows Hello를 씁니다.</p></div>
+    <div><h1>패스키 등록</h1><p id="en-lead">편집기에서 실행을 확인할 때 쓸 기기를 등록합니다.</p></div>
     <a class="btn" href="/#editor">편집기로 돌아가기</a>
   </header>
   <main class="enroll" id="enroll" data-state="loading">
@@ -44,10 +44,10 @@
               spellcheck="false" maxlength="11" placeholder="XXXX-XXXX" aria-describedby="en-code-err">
             <span class="ferr" id="en-code-err" role="alert" hidden></span></label>
           <label>기기 이름
-            <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" placeholder="예: 집 Windows PC" aria-describedby="en-name-err">
+            <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" aria-describedby="en-name-err">
             <span class="ferr" id="en-name-err" role="alert" hidden></span></label>
         </div>
-        <button type="submit" class="btn primary" id="en-go">Windows Hello로 등록</button>
+        <button type="submit" class="btn primary" id="en-go">이 기기 등록</button>
         <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>
         <a class="btn primary" id="en-done" href="/#editor">편집기로 가기</a>
         <button type="button" class="btn" id="en-retry">다시 시도</button>

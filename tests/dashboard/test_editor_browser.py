@@ -303,7 +303,8 @@ def test_editor_usability_and_access(repo, tmp_path):
       last; no new draft is written by a visit.
     - UX-08: with the form at its top, the cost line and the run button are in sight (not under
       the fold of a nested scroll box), and stay in sight as the form scrolls; on a phone they
-      come after the preview.
+      come after the preview, and a swipe that begins on a dial, a slider or the preview scrolls
+      the page and changes no value.
     - UX-19, UX-20: a start an agent wrote is marked in the start list; the volume fraction, step
       and σ fields carry the server's bounds and say them, and a value outside stays local.
     - UX-18 (3D) and UX-14: the canvas is focusable, has a text alternative and turns with the
@@ -332,6 +333,8 @@ def test_editor_usability_and_access(repo, tmp_path):
     # a phone shows the preview over the fields it answers, then the run button
     assert order["stage"] < order["form"] < order["run"], order
     assert order["domOrder"], order  # the keyboard's order: the fields, the view, the run button
+    swipes = s["swipes"]  # the preview, two dials and four sliders: scrolled over, never changed
+    assert len(swipes) == 7 and all(w["same"] and abs(w["moved"]) > 60 for w in swipes), swipes
     end = s["viewEnd"]  # 900 px high, summary open: the view's last line can be reached
     assert end["open"] and end["overflow"] == "auto" and end["hit"], end.get("debug")
     assert "형상도, 계산 결과도 아닙니다" in end["text"], end
