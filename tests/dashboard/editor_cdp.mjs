@@ -637,6 +637,26 @@ try {
     out.steps.phoneOrder = await evaluate(`(() => { const y = id => document.getElementById(id).getBoundingClientRect().top + scrollY;
       const before = (a, b) => !!(document.getElementById(a).compareDocumentPosition(document.getElementById(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
       return { form: y("ed-form"), stage: y("ed-stage"), run: y("ed-run"), domOrder: before("ed-form", "ed-stage") && before("ed-stage", "ed-run") }; })()`);
+    // a page scroll that begins on a dial, a slider or the preview changes no value and moves the page
+    await must("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const folds = await evaluate(`[...document.querySelectorAll("#ed-form details")].map(d => d.open)`);
+    const values = () => evaluate(`JSON.stringify([...document.querySelectorAll("#ed-form input, #ed-form select")].map(e => [e.id, e.type === "checkbox" ? e.checked : e.value]))`);
+    await evaluate(`document.querySelectorAll("#ed-form details").forEach(d => { d.open = true; })`);
+    out.steps.swipes = [];
+    for (let i = 0; ; i++) {
+      const at = await evaluate(`(() => { const e = [document.getElementById("ed-stage"), ...document.querySelectorAll("#ed-form .dial, #ed-form .rng")][${i}];
+        if (!e) return null; e.scrollIntoView({ block: "center" }); if (e.id !== "ed-stage") scrollBy(0, -60);
+        const b = e.getBoundingClientRect(); return { what: e.id || e.getAttribute("aria-label") || "dial", x: b.x + b.width / 2, y: b.y + b.height / 2, top: scrollY }; })()`);
+      if (!at) break;
+      const was = await values();
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+      for (let k = 1; k <= 10; k++) { await sleep(16); await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + k / 2, y: at.y - 18 * k }] }); }
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(250);
+      out.steps.swipes.push({ what: at.what, moved: (await evaluate("scrollY")) - at.top, same: was === await values() });
+    }
+    await evaluate(`(o => document.querySelectorAll("#ed-form details").forEach((d, i) => { d.open = o[i]; }))(${JSON.stringify(folds)}); scrollTo(0, 0)`);
+    await must("Emulation.setTouchEmulationEnabled", { enabled: false });
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
     // UX-19 and UX-20: an agent's start says so; the number fields carry the server's bounds

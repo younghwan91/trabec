@@ -48,7 +48,7 @@ const VWHY = {  // why a question with a record still has no answer
 // A supplementary result is never a verdict: how it compares with the criterion, as a reference.
 const SUP_VLAB = { pass: "기준 충족(참고)", fail: "기준 미달(참고)" };
 function supLine(x) {
-  return [x.example && `${x.example}${x.h_mm != null ? " h " + x.h_mm + " mm" : ""}`,
+  return [x.example && `${x.example}${x.h_mm != null ? " h\u00a0" + x.h_mm + "\u00a0mm" : ""}`,
     SUP_VLAB[x.status] || VLAB[x.status] || x.status, "판정에 쓰지 않음"].filter(Boolean).join(" · ");
 }
 // The evidence numbers of a q4-style result, one entry per sigma: "σ 30° IoU 0.62 · 이득 0.18 ·
@@ -78,7 +78,7 @@ function researchMeter(at, limitAt) {
   if (limitAt != null) m.append(h("i", { class: "rs-limit", style: `left:${Math.min(100, limitAt)}%` }));
   return m;
 }
-const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h ${r.h_mm} mm` : null].filter(Boolean).join(" · ");
+const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h\u00a0${r.h_mm}\u00a0mm` : null].filter(Boolean).join(" · ");
 const researchFile = r => r.root && r.path ? r.root + "/" + r.path : null;
 
 function researchEvidence(r) {
@@ -221,7 +221,7 @@ function renderLanes() {
     quiet("state"),
     !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.")) : [
       dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
-      noPrs && lanes.length ? h("p", { class: "quiet" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
+      noPrs && lanes.length ? h("p", { class: "quiet", id: "rs-noprs" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
         : emptyState("작업 갈래가 없습니다", "에이전트가 일을 시작하면 갈래마다 상태와 다음 할 일을 보여 줍니다.")]]);
 }

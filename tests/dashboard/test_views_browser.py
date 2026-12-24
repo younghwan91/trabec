@@ -8,6 +8,7 @@ import contextlib
 import functools
 import http.server
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -31,9 +32,11 @@ pytestmark = [
 ]
 # What fails here; the tool's other checks are for the design review.
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
+HARD |= {"touch", "field"}  # measured on the phone only
 
 
-# Opens every run's drawer in turn: what lies outside the window, and a J/J0 on two lines.
+# Opens every run's drawer in turn: what lies outside the window, a J/J0 on two lines, and what
+# is too small for a finger.
 EVERY_RUN = """(() => {
   const found = [], drawer = document.getElementById("drawer");
   const boxes = [drawer, document.getElementById("drawer-body")];
@@ -52,9 +55,35 @@ EVERY_RUN = """(() => {
     const range = document.createRange(), fig = drawer.querySelector(".fig b");
     if (fig) range.selectNodeContents(fig);
     if (fig && range.getClientRects().length !== 1) say("broken-figure", r, fig, fig.textContent);
+    for (const f of __t.touch()) found.push({ ...f, text: `${r.id}: ${f.element} "${f.text}"` });
   }
   closeDrawer();
   return [...found, { check: "opened", element: "", value: D.runs.runs.length, count: 1 }];
+})()"""
+
+
+# A phone on its side, with a notch at the left or the right and a home bar: what lies under them,
+# on every view and with each layer open.
+INSETS = {"top": 0, "right": 47, "bottom": 21, "left": 47}
+UNDER_THE_NOTCH = """(async () => {
+  const box = INSETS, all = [], frame = () => new Promise(r => requestAnimationFrame(() => r()));
+  const look = async what => {
+    await frame(); await frame();
+    all.push(...__t.insets(box).map(f => ({ ...f, text: `${what}: ${f.element} "${f.text}"` })));
+  };
+  for (const v of ["overview", "inbox", "runs", "gallery", "spend", "research"]) {
+    goTo(v); toast("word"); await look(v);
+  }
+  goTo("runs");
+  const open = OPEN;
+  for (const [name, act] of open) {
+    await act();
+    const shut = !document.querySelector("dialog[open]");
+    if (shut) all.push({ check: "closed", text: name, detail: "did not open" });
+    await look(name);
+    layersDown(0); histSync();
+  }
+  return [...all, { check: "looked", element: "", value: 6 + open.length, count: 1 }];
 })()"""
 
 
@@ -185,6 +214,13 @@ def flows() -> dict[str, list[list[str]]]:
          "!$('drawer').open && $('lb').open && location.hash === was"],
         ["X leads there too", "open3d(r); setTimeout(() => $('v3d-close').click(), 50)",
          "!$('v3d').open && $('lb').open && location.hash === was"],
+        ["the picture's 더보기", "document.querySelector('.lb-more').click()",
+         "$('tools').open && HIST.open.length === 2"],
+        ["Back closes only that", "history.back()",
+         "!$('tools').open && $('lb').open && location.hash === was"],
+        ["자세히 from it", "document.querySelector('.lb-more').click(); "
+         "[...$('tools').querySelectorAll('.lb-more-list button')].at(-1).click()",
+         "!$('tools').open && $('lb').open && location.hash === was && HIST.open.length === 1"],
         ["a closed shape is freed", "", freed],
         ["a link", "location.hash = '#3d=' + encodeURIComponent(r.id)", "$('v3d').open"],
         ["leads to its run", "history.back()",
@@ -248,14 +284,90 @@ def flows() -> dict[str, list[list[str]]]:
     return out
 
 
+# The names of the runs that are cut, whatever columns the width leaves.
+NAMES_WHOLE = (
+    "document.querySelectorAll('.runs-row .ttl').length > 3 && "
+    "![...document.querySelectorAll('.runs-row .run-id b')]"
+    ".some(b => b.scrollWidth > b.clientWidth + 1)"
+)
+NAME_WIDTHS = (720, 768, 844, 901, 1024, 1181, 1301, 1440)
+
+
+def phone_flows() -> dict[str, list[list[str]]]:
+    """Like flows(), on a phone. `press` is what a tap does: a click on whatever lies on top."""
+    press = (
+        "window.press = (el, dx = .5) => { el.scrollIntoView({ block: 'center' }); "
+        "const b = el.getBoundingClientRect(), x = b.x + b.width * dx, y = b.y + b.height / 2; "
+        "document.elementFromPoint(x, y).dispatchEvent("
+        "new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })) }; "
+        "window.row = n => document.querySelectorAll('.runs-row:not(.fold)')[n]; "
+    )
+    many = "document.querySelector('.runs-diff.many')"
+    letter = f"{many}.querySelector('.runs-key').getBoundingClientRect()"
+    return {
+        "choosing runs": [
+            ["the view", f"{press} goTo('runs')", "!!row(0)"],
+            ["a name opens its run", "press(row(0).querySelector('.ttl'))", "$('drawer').open"],
+            ["choosing", "closeDrawer(); runsChoosing(true)",
+             f"{SHUT} && !!document.querySelector('.runs-table.choosing')"],
+            ["the name picks", "press(row(0).querySelector('.ttl'))",
+             f"RUNS_UI.picked.length === 1 && {SHUT}"],
+            ["so does the state", "press(row(1).querySelector('.state'))",
+             f"RUNS_UI.picked.length === 2 && {SHUT}"],
+            ["and the tick", "press(row(2).querySelector('.pick input'))",
+             f"RUNS_UI.picked.length === 3 && {SHUT}"],
+            ["nothing in the row is a button", "",
+             "!document.querySelector('.choosing .runs-row:not(.fold) button')"],
+            ["three compared fit the drawer", "openCompare()",
+             f"{many} && {many}.scrollWidth <= $('drawer-body').clientWidth && "
+             "$('drawer-body').scrollWidth <= $('drawer-body').clientWidth"],
+            ["the letters stay in sight", "$('drawer-body').scrollTop = 1e6",
+             f"{letter}.top >= $('drawer-body').getBoundingClientRect().top - 1 && "
+             f"{letter}.bottom < innerHeight"],
+        ],
+        "a menu of the run list": [
+            ["the view", f"{press} goTo('runs')", "!!row(3)"],
+            ["the filters unfold", "press(document.querySelector('.runs-more'))",
+             "!!document.querySelector('.runs-filters.open')"],
+            ["a menu", "press(document.querySelector('.runs-menu > summary')); "
+             "document.querySelector('.runs-menu').open = true",
+             "!!document.querySelector('.runs-menu[open]')"],
+            ["a press beside it closes it, no more", "press(row(3), .9)",
+             f"!document.querySelector('.runs-menu[open]') && {SHUT}"],
+            ["the next one opens the run", "press(row(3), .9)", "$('drawer').open"],
+        ],
+        "the order's value": [
+            ["by cost", "goTo('runs'); runsSortBy('usd')",
+             "/^\\d+\\.\\d{3} USD/.test(document.querySelector('.runs-row .by').innerText)"],
+            ["the J/J0 has its name", "runsSortBy('j')",
+             "/^J\\/J0 0\\.\\d{3}/.test(document.querySelector('.runs-row .by').innerText)"],
+        ],
+    }  # fmt: skip
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
     page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
     page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
     jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    small = {**page, "width": 390, "height": 844, "phone": True}
+    jobs += [{"key": name, "steps": steps, **small} for name, steps in phone_flows().items()]
+    names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
+    jobs += [{**page, "key": f"names at {w}", "steps": names, "width": w, "phone": w < 1100}
+             for w in NAME_WIDTHS]  # fmt: skip
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
+    acts = ["run", "compare", "cut", "palette", "more", "picture"]
+    design = shots.pick_design(shots.record(base)["/api/runs"]["runs"])
+    acts = [(n, shots.LAYERS[n][1].replace("DESIGN", json.dumps(design))) for n in acts]
+    acts = "[" + ", ".join(f"[{json.dumps(n)}, async () => {{ {a} }}]" for n, a in acts) + "]"
+    acts = acts.replace(
+        "document.querySelector('#media", "goTo('gallery'); document.querySelector('#media"
+    )
+    probe = UNDER_THE_NOTCH.replace("INSETS", json.dumps(INSETS)).replace("OPEN", acts)
+    side = {"width": 844, "height": 390, "phone": True, "insets": INSETS, "probe": probe}
+    jobs.append({"key": "under the notch", **page, **side})
     # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
     limit = 480.0 if os.environ.get("CI") else 170.0
     pages = shots.visit(base, jobs, feeds, None, browsers=1, timeout=limit)
@@ -269,6 +381,11 @@ OTHERS = (
     "toast",
     "addresses of runs",
 )
+
+
+@pytest.mark.parametrize("name", [*phone_flows(), *(f"names at {w}" for w in NAME_WIDTHS)])
+def test_the_run_list_under_a_finger_and_at_every_width(report, name):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
 @pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
@@ -294,10 +411,11 @@ def report(tmp_path_factory):
     }
 
 
-@pytest.mark.parametrize("view", shots.VIEWS)
+@pytest.mark.parametrize("view", [*shots.VIEWS, *shots.LAYERS])
 def test_view_is_sound(report, view):
     pages = [p for p in report["pages"] if p["key"].startswith(view + "-")]
-    assert len(pages) == (4 if view == "3d" else 5)  # without a run there is no 3D view
+    # without a run there is no 3D view; a layer is opened once, on the phone
+    assert len(pages) == (1 if view in shots.LAYERS else 4 if view == "3d" else 5)
     assert all(p["timers"] for p in pages), "the page's refresh was not found, so not checked"
     hard = [f for f in report["findings"] if f["view"] == view and f["check"] in HARD]
     assert not hard, "\n".join(shots.lines(hard))
@@ -310,6 +428,14 @@ def test_every_run_reads_whole_on_a_phone(report):
         *bad, opened = page["findings"]
         assert opened["check"] == "opened" and opened["value"] > 3, page["key"]
         assert not bad, "\n".join(f"{f['text']}: {f['check']} {f['detail']}" for f in bad)
+
+
+def test_nothing_lies_under_the_notch_or_the_home_bar(report):
+    """The page is drawn to the phone's edges (viewport-fit=cover), so whatever is fixed there adds
+    the inset itself."""
+    *bad, looked = report["flows"]["under the notch"]["findings"]
+    assert looked["check"] == "looked" and looked["value"] == 12
+    assert not bad, "\n".join(f"{f['text']}: {f['detail']}" for f in bad)
 
 
 # ---- the checks themselves -----------------------------------------------------------------------
@@ -326,6 +452,9 @@ BAD = (
 <button id="nameless"><svg width="10" height="10"></svg></button>
 <button id="unseen" class="none">focus</button>
 <button id="small" style="min-width:0;min-height:0;width:30px;height:20px;padding:0">x</button>
+<div style="display:flex;width:200px"><span style="flex:none;width:180px">a path</span>
+<button id="squeezed" style="min-width:0;width:44px;padding:0">c</button></div>
+<input id="tiny" aria-label="tiny" style="height:44px;font-size:13px">
 <p id="pale" style="color:#999">pale words</p>
 <p id="faded" style="opacity:.5">faded words</p>
 <p id="mixed" style="background:color-mix(in srgb, #000 60%, transparent);color:#333">mixed</p>
@@ -347,7 +476,8 @@ GOOD = (
     STYLE
     + """<body>
 <button aria-label="close"><svg width="10" height="10"></svg></button>
-<label>name <input style="height:44px"></label>
+<label>name <input style="height:44px;font-size:16px"></label>
+<label style="display:inline-block;min-width:44px;min-height:44px"><input type="checkbox">t</label>
 <button class="none" onfocus="this.style.background='#cde'"
   onblur="this.style.background=''">fill</button>
 <p>a sentence with <a href="#x">a link</a> in it</p>
@@ -410,6 +540,7 @@ def test_planted_defects_are_found(planted):
     found = {(f["check"], f["element"]) for f in planted["bad"]}
     want = {
         ("nameless", "button#nameless"), ("focus", "button#unseen"), ("touch", "button#small"),
+        ("touch", "button#squeezed"), ("field", "input#tiny"),
         ("contrast", "p#pale"), ("contrast", "p#faded"), ("contrast", "p#mixed"),
         ("cut", "div#cutoff"), ("duplicate-id", "p#twice"), ("overlap", "span#under"),
         ("sideways", "div#wide"), ("shift", "div#grows"), ("request", "/missing.json"),

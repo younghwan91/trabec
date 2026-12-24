@@ -2,7 +2,7 @@
 // Loaded by shell.js (dynamic import) only when GET /api/editor/whoami answers 200. A form change
 // waits DEBOUNCE_MS, then becomes a new revision (POST revisions, always applied to the start) and
 // a condition preview at the run's h (POST preview, the engine's `trabec scene preview`); the 3D
-// view dims and says "갱신 중" meanwhile. Every preview is "조건 미리보기 — 계산 전": conditions,
+// view says "갱신 중" on itself meanwhile. Every preview is "조건 미리보기 — 계산 전": conditions,
 // never a result. A refusal's `field` (the form's or the engine's) is shown beside that field.
 // The client sends template ids, form fields and h only: never a path, a CLI argument or YAML.
 // Every text reaches the page as textContent or a text node; nothing is parsed as HTML.
@@ -39,6 +39,7 @@ const LIVE_LABEL = "진행 중 — 결과 아님";
 const NOT_EVIDENCE = "편집기 실행은 연구 판정의 근거가 아닙니다";
 const JOB_ID = /^\d{4,}$/;
 const LAST_DRAFT = "trabec-editor-draft";  // localStorage: the draft shown last, reopened by a bare #editor
+const RUN_KEPT = "trabec-editor-run.";  // localStorage, + a draft's id: its run settings that are not the defaults (keepRun)
 const KEPT = "trabec-editor-kept.";  // localStorage, + a draft's id: its edit that is not saved yet (keepEdit)
 
 // ---- DOM helpers: text only ------------------------------------------------------------------
@@ -71,7 +72,7 @@ const S = {
   locked: [],  // the draft's read-only conditions (form.locked_conditions): shown, never sent
   run: { h_mm: null, max_iter: DEFAULT_ITER, max_usd: null },
   bounds: null, preview: null, previewKey: null, sentForms: {}, shown: null,
-  version: 0, committed: 0, cfLayer: null, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
+  asking: 0, old: null, version: 0, committed: 0, cfLayer: null, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
   // the preview drawn last (its scene.json) and its `<draft id>:<rev>@<h>`, the request's own;
   // cleared whenever the draft is left, so the confirm window never shows another draft's
   sceneDoc: null, sceneKey: null,
@@ -83,7 +84,18 @@ const S = {
   job: null, viewToken: 0, liveTimer: null, liveRho: null, rowMsg: new Map(), cancelling: new Set(),
 };
 
-function setState(state) { S.root.dataset.state = state; }
+function setState(state) { S.root.dataset.state = state; paintOld(); }
+// A line on the picture whenever it is not that of the conditions in the form; the picture itself stays
+// opaque. A start being switched is said by the view's own message.
+function paintOld() {
+  const st = S.root.dataset.state, box = S.old;
+  if (!box) return;
+  const text = S.job || S.root.dataset.stale ? "" : st === "updating" ? (S.sceneDoc ? "바뀐 조건으로 갱신 중입니다" : "")
+    : st === "error" && S.sceneDoc ? "지금 조건의 그림이 아닙니다" : "";
+  box.hidden = !text;
+  if (box.textContent !== text) box.textContent = text;
+  box.classList.toggle("bad", st === "error");
+}
 
 // ---- requests ----------------------------------------------------------------------------------
 // editor-form.js's: never rejects; a request that does not reach the dashboard answers
@@ -187,6 +199,57 @@ function put(id, value) {
   el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
 }
 const withUnit = (input, unit) => h("span", { class: "inp" }, input, unit ? h("span", { class: "unit" }, unit) : null);
+// ---- under a finger ------------------------------------------------------------------------------
+// Moving the page never changes a value. What a finger turns (a dial, the 3D view) lets the scroll
+// through until a tap takes hold of it, and is let go by a touch anywhere else. The mouse needs none
+// of this. One thing is held at a time; tell(on) words it.
+let HELD = null;
+const holds = el => !!HELD && HELD.el === el;
+function takeHold(el, tell) {
+  letGo();
+  HELD = { el, tell };
+  el.classList.add("held");
+  tell(true);
+}
+function letGo() {
+  const x = HELD;
+  HELD = null;
+  if (x) { x.el.classList.remove("held"); x.tell(false); }
+}
+// A slider under a finger: its knob, dragged sideways, and nothing else. The browser's own touch would
+// set it at the first contact, before a scroll can be told from a drag, so what it sets is taken back:
+// the answer says whether an "input" event was that. now(): what a scroll puts back; set(v): a new value.
+function fingerSlide(r, now, set) {
+  const KNOB = 22, min = Number(r.min), max = Number(r.max), step = Number(r.step);  // editor.css draws the knob this wide
+  let t = null, kept = r.value, until = 0;
+  r.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse") { until = 0; return; }
+    const b = r.getBoundingClientRect(), span = b.width - KNOB, v = Number(r.value);
+    kept = r.value;
+    until = Infinity;
+    t = { id: e.pointerId, x: e.clientX, y: e.clientY, v, span, was: now(), off: e.clientX - (b.x + KNOB / 2 + (v - min) / (max - min) * span), on: false };
+  });
+  const put1 = v => { set(v); kept = r.value; };
+  r.addEventListener("pointermove", e => {
+    if (!t || e.pointerId !== t.id) return;
+    const dx = e.clientX - t.x;
+    if (!t.on && !(t.on = F.slidesKnob(t.off, dx, e.clientY - t.y))) return;
+    put1(F.slideValue(t.v, dx, t.span, min, max, step));
+  });
+  const end = e => {
+    if (!t || e.pointerId !== t.id) return;
+    if (e.type === "pointercancel" && t.on) put1(t.was);  // it became a scroll after all
+    t = null;
+    until = performance.now() + 500;  // the click a tap ends in comes a moment later
+  };
+  r.addEventListener("pointerup", end);
+  r.addEventListener("pointercancel", end);
+  return () => {
+    if (performance.now() > until) return false;
+    r.value = kept;
+    return true;
+  };
+}
 // A slider beside a number whose range is known; the number keeps the exact value.
 function slider(id, label, input, min, max, step) {
   const r = h("input", { type: "range", class: "rng", min, max, step, "aria-label": `${label} 조절` });
@@ -195,7 +258,8 @@ function slider(id, label, input, min, max, step) {
     r.style.setProperty("--at", `${(Number(r.value) - min) / (max - min) * 100}%`);
   };
   input.addEventListener("input", follow);
-  r.addEventListener("input", () => put(id, r.value));
+  const finger = fingerSlide(r, () => input.value, v => put(id, v));
+  r.addEventListener("input", () => { if (!finger()) put(id, r.value); });
   follow();
   return r;
 }
@@ -250,7 +314,7 @@ function regionOptions(current) {
 // ---- the direction picker ------------------------------------------------------------------------
 // Two dials (the azimuth seen from above, the elevation from the side) and the six axes. The dials
 // are for the pointer; the number under each is the same value for the keyboard.
-function dial(kind, load) {
+function dial(kind, load, tell) {
   const top = kind === "az", R = 40;
   const s = svg("svg", { class: "dial", viewBox: "-60 -60 120 120", "aria-hidden": "true" });
   const ring = top ? `M ${R} 0 A ${R} ${R} 0 1 1 ${-R} 0 A ${R} ${R} 0 1 1 ${R} 0` : `M 0 ${-R} A ${R} ${R} 0 0 1 0 ${R} Z`;
@@ -275,7 +339,15 @@ function dial(kind, load) {
     if (top) setDirection(load, F.dialAzimuth(dx, dy, step), Math.abs(f.elevation_deg) === 90 ? 0 : f.elevation_deg);
     else setDirection(load, f.azimuth_deg, F.dialElevation(dx, dy, step));
   };
-  s.addEventListener("pointerdown", e => { if (e.button) return; e.preventDefault(); s.setPointerCapture(e.pointerId); pick(e); });
+  let finger = false;
+  s.addEventListener("pointerdown", e => {
+    finger = e.pointerType !== "mouse";
+    if (e.button || (finger && !holds(s))) return;  // not held: the page may scroll from here
+    e.preventDefault();
+    s.setPointerCapture(e.pointerId);
+    pick(e);
+  });
+  s.addEventListener("click", () => { if (finger && !holds(s)) takeHold(s, tell); });
   s.addEventListener("pointermove", e => { if (s.hasPointerCapture(e.pointerId)) pick(e); });
   return s;
 }
@@ -289,7 +361,13 @@ function setDirection(load, az, el) {
 }
 function directionPicker(id, name, load, first) {
   const f = load.force, was0 = first && first.force;
-  const angle = (part, key, label, min, max) => h("div", { class: "turn" }, dial(part, load),
+  const hold = h("p", { class: "hold muted", role: "status" });
+  const tell = label => on => {
+    hold.textContent = on ? `${label} 잡았습니다. 끌어서 돌리고 밖을 누르면 놓습니다.` : "원을 눌러 잡으면 돌릴 수 있습니다.";
+    hold.classList.toggle("on", on);
+  };
+  tell("")(false);
+  const angle = (part, key, label, min, max) => h("div", { class: "turn" }, dial(part, load, tell(part === "az" ? "방위를" : "고도를")),
     h("label", { class: "lab", for: `${id}-${part}` }, label),
     withUnit(numberInput(`${id}-${part}`, f[key], v => { f[key] = v; }, { min, max, signed: true }), "°"), errBox(`${id}-${part}`));
   const axes = h("div", { class: "axes6", role: "group", "aria-label": `${name} 방향을 축에 맞추기` }, Object.entries(F.AXIS_DIRS).map(([axis, [az, el]]) => {
@@ -302,7 +380,7 @@ function directionPicker(id, name, load, first) {
   const dirs = x => [x.azimuth_deg, x.elevation_deg];
   const back = was0 ? was(`${id}-az`, `${name} 방향`, () => dirs(f), () => dirs(was0), v => F.dirText(...v), () => setDirection(load, ...dirs(was0))) : null;
   const row = h("div", { class: "fld dir" }, h("span", { class: "lab" }, "방향"), h("div", { class: "ctl" }, axes,
-    h("div", { class: "turns" }, angle("az", "azimuth_deg", "방위", -360, 360), angle("el", "elevation_deg", "고도", -90, 90)), vec), back);
+    h("div", { class: "turns" }, angle("az", "azimuth_deg", "방위", -360, 360), angle("el", "elevation_deg", "고도", -90, 90)), hold, vec), back);
   if (back) back.row = row;
   return row;
 }
@@ -481,7 +559,7 @@ function renderForm() {
   const goneSupports = start.supports.length > form.supports.length
     ? goneRow(`지지 ${form.supports.length + 1}`, () => form.supports.push(clone(start.supports[form.supports.length]))) : null;
   el.replaceChildren(...[
-    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 ${g(amount())}` : `${g(amount())} g`, `h ${g(S.run.h_mm)} mm`].join(" · "),
+    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 ${g(amount())}` : `${g(amount())} g`, `h\u00a0${g(S.run.h_mm)}\u00a0mm`].join(" · "),
       physics,
       h("div", { id: "f-constraint" }, errBox("f-constraint"), vf
         ? field("부피 분율", withUnit(vf, `${g(F.VF_RANGE[0])}–${g(F.VF_RANGE[1])}`), "f-vf", wasValue("f-vf", "부피 분율", amount, amount0), slider("f-vf", "부피 분율", vf, F.VF_RANGE[0], F.VF_RANGE[1], 0.01))
@@ -704,8 +782,9 @@ function wirePointing() {
   stage.append(S.spots);
   S.viewer.controls.addEventListener("change", drawPointed);
   new ResizeObserver(() => requestAnimationFrame(drawPointed)).observe(stage);
-  let down = null;
-  stage.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; }, true);
+  const tell = holdStage();
+  let down = null, finger = false;
+  stage.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; finger = e.pointerType !== "mouse"; }, true);
   stage.addEventListener("pointermove", e => {
     if (e.pointerType !== "mouse" || e.buttons) return;
     const t = hitAt(e);
@@ -715,9 +794,30 @@ function wirePointing() {
   stage.addEventListener("pointerleave", () => { stage.classList.remove("over"); set("hover", null); });
   stage.addEventListener("click", e => {  // a press, not the end of a turn
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || (e.target.closest && e.target.closest("button"))) return;
+    if (finger && !holds(stage)) { takeHold(stage, tell); return; }
     const t = hitAt(e);
     if (t) goField(t.load != null ? `f-load-${t.load}` : `f-sup-${t.support}`);
   });
+}
+
+// The 3D view under fingers: one scrolls the page, two turn and enlarge; held, one turns and two move
+// and enlarge, as in the full window. What to do is said until the reader has done it once.
+const HELD_ONCE = "editor.held";
+function holdStage() {
+  const c = S.viewer.controls, canvas = S.viewer.renderer.domElement, { ONE, TWO } = c.touches, DOLLY_ROTATE = 3;  // three.js TOUCH
+  const line = h("p", { class: "ed-hold", role: "status" });
+  S.stage.append(line);
+  const tell = on => {
+    canvas.style.touchAction = on ? "none" : "pan-y";
+    c.touches = on ? { ONE, TWO } : { ONE: null, TWO: DOLLY_ROTATE };
+    if (on) setPref(HELD_ONCE, true);
+    line.textContent = on ? "잡았습니다. 밖을 누르면 놓습니다." : pref(HELD_ONCE, false) ? "" : "눌러서 잡거나 두 손가락으로 돌리세요.";
+    line.classList.toggle("on", on);
+  };
+  // two fingers never scroll the page: the browser may take them for its own until told otherwise
+  for (const ev of ["touchstart", "touchmove"]) canvas.addEventListener(ev, e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+  tell(false);
+  return tell;
 }
 
 // ---- the 3D view ---------------------------------------------------------------------------------
@@ -767,7 +867,7 @@ function renderSummary(body, sent) {
     const loads = Object.entries(body.loads || {}).filter(([, l]) => l && l.kind !== "uniform").map(([n, l]) => F.previewLoadText(n, l));
     const sups = (body.supports || []).map(s => `${s.region} ${s.nodes}`);
     lines.push(h("div", { class: "facts num", id: "ed-grid" }, h("span", null, `격자 ${grid.shape.join("×")} = ${Number(grid.cells).toLocaleString("ko-KR")} 셀`),
-      h("span", null, `h ${g(grid.h_mm)} mm`), loads.length ? h("span", null, `하중 절점 ${loads.join(" · ")}`) : null, sups.length ? h("span", null, `지지 절점 ${sups.join(" · ")}`) : null));
+      h("span", null, `h\u00a0${g(grid.h_mm)}\u00a0mm`), loads.length ? h("span", null, `하중 절점 ${loads.join(" · ")}`) : null, sups.length ? h("span", null, `지지 절점 ${sups.join(" · ")}`) : null));
   }
   const err = body.ok ? null : body.error || {};
   lines.push(h("div", { id: "ed-check", class: body.ok ? "ok" : "bad" },
@@ -896,7 +996,7 @@ const schedule = F.debounce(() => commit(), F.DEBOUNCE_MS);
 // kind "form": a new revision then a preview; "h": a preview at another h; "run": money only.
 function changed(kind) {
   if (!S.draft) return;  // between starts: there is no form to save
-  if (kind === "form") { S.version++; outdateKept(); keepEdit(); }
+  if (kind === "form") { S.version++; outdateKept(); keepEdit(); } else keepRun();
   if (kind === "form" || kind === "h") {
     clearTimeout(S.commitRetry);  // the commit this schedules is the retry
     setState("updating");
@@ -973,6 +1073,23 @@ function readKept(d) {
   try { kept = F.keptEdit(JSON.parse(localStorage.getItem(KEPT + d.id)), d); } catch (e) { kept = null; }
   if (!kept) dropKept(d.id);
   return kept;
+}
+// The run settings of a draft are no part of its revisions: kept in this browser, what differs from the defaults.
+const defaultUsd = () => S.budget && isNum(S.budget.job_default_usd) ? S.budget.job_default_usd : null;
+function keepRun() {
+  const r = S.run, own = {};
+  if (r.h_mm !== S.startH) own.h_mm = r.h_mm;
+  if (r.max_iter !== DEFAULT_ITER) own.max_iter = r.max_iter;
+  if (r.max_usd !== defaultUsd()) own.max_usd = r.max_usd;
+  try {
+    if (Object.keys(own).length) localStorage.setItem(RUN_KEPT + S.draft.id, JSON.stringify(own));
+    else localStorage.removeItem(RUN_KEPT + S.draft.id);
+  } catch (e) { /* private mode */ }
+}
+function readRun(draft) {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(RUN_KEPT + draft)); } catch (e) { r = null; }
+  return F.keptRun(r, S.budget ? S.budget.job_max_usd : undefined);
 }
 // Leaving, or the tab put away: what waits for the debounce, the retry or a preview goes out now.
 function sendNow() {
@@ -1063,7 +1180,8 @@ async function previewOnce(gen) {
 function showAddress() {
   if (S.draft && VIEW === "editor") viewAddress("#editor=" + encodeURIComponent(S.draft.id));
 }
-function useDraft(d) {
+// `opened`: a draft made before, with settings of its own; a new start goes on with those in the form.
+function useDraft(d, opened = false) {
   S.gen++;
   S.draft = d;
   const revs = (d.revisions || []).map(r => r.rev);
@@ -1083,6 +1201,11 @@ function useDraft(d) {
   dropScene();
   const t = S.templates.find(x => x.id === d.template);
   S.run.h_mm = S.startH = t && isNum(t.h_mm) ? t.h_mm : null;
+  const own = readRun(d.id);
+  if (own.h_mm != null && S.startH != null) S.run.h_mm = own.h_mm;
+  S.run.max_iter = own.max_iter ?? (opened ? DEFAULT_ITER : S.run.max_iter);
+  S.run.max_usd = own.max_usd ?? (opened ? defaultUsd() : S.run.max_usd);
+  keepRun();
   $("f-template").value = d.template;
   renderStart();
   showAddress();
@@ -1095,11 +1218,38 @@ function useDraft(d) {
   commit();  // r<n> is already written: just its preview
 }
 
+// An address of a draft, typed or followed while the editor is open (or Back to one): that draft. The one
+// on screen stays until the other is here; its unsaved edit goes out and is kept, as on leaving the page.
+function followAddress() {
+  if (VIEW !== "editor" || !S.templates.length) return;  // begin() reads the address itself
+  let id = "";
+  try { id = decodeURIComponent(location.hash.replace(/^#editor=?/, "")); } catch (e) { /* no address */ }
+  if (DRAFT_ID.test(id) && !(S.draft && S.draft.id === id) && S.who.allowed !== false) openDraft(id); else showAddress();
+}
+async function openDraft(id) {
+  const ask = ++S.asking, res = await getJson("/api/editor/drafts/" + encodeURIComponent(id));
+  if (ask !== S.asking) return;
+  if (!(res.ok && res.body && res.body.form)) {
+    toast(res.status === 404 ? "주소의 초안을 찾지 못해 열지 않았습니다." : "주소의 초안을 열지 못했습니다. " + refusal(res));
+    showAddress();
+    return;
+  }
+  sendNow();
+  schedule.cancel();
+  clearTimeout(S.commitRetry);
+  clearTimeout(S.startRetry);
+  S.startError = null;
+  delete S.root.dataset.stale;
+  useDraft(res.body, true);
+  showDraft();  // the picture and the job of the draft left go with it
+}
+
 // A new draft from `template`. The draft on screen is left at once: its pending edit and commit
 // retry are dropped and its form is taken away, so nothing more is saved to it, even while the
 // new draft cannot be made yet.
 async function startFrom(template) {
   S.gen++;
+  S.asking++;
   S.startError = null;
   const gen = S.gen;
   schedule.cancel();
@@ -1697,6 +1847,7 @@ async function showJob(id) {
   S.job = { id, token, mode };
   S.root.dataset.view = "job";
   S.root.dataset.mode = mode;  // what the view draws: "live" frames or the "result"
+  paintOld();
   delete S.root.dataset.step;
   viewHead(j, mode);
   renderJobs();
@@ -1774,6 +1925,7 @@ function showDraft() {
   S.viewToken++;
   S.job = null;
   S.root.dataset.view = "draft";
+  paintOld();
   delete S.root.dataset.mode;
   delete S.root.dataset.step;
   viewHead(null, "pre");
@@ -1834,7 +1986,8 @@ function skeleton() {
     button("모두 되돌리기", revert, { id: "ed-revert", title: "출발점의 조건을 새 판으로 씁니다" }));
   const show = h("button", { type: "button", class: "ed-diffs", id: "ed-show-changes", "aria-controls": "ed-change-box", onclick: () => { box.hidden = !box.hidden; renderHead(); } },
     h("span", { id: "ed-changes", class: "num" }), glyph("down"));
-  S.stage = h("div", { class: "v3d-stage ed-stage", id: "ed-stage" });
+  S.old = h("p", { class: "ed-old", id: "ed-old", role: "status", hidden: true });
+  S.stage = h("div", { class: "v3d-stage ed-stage", id: "ed-stage" }, S.old);
   return [
     h("p", { class: "ed-banner", id: "ed-banner", role: "status", hidden: true }),
     h("div", { class: "ed-head" },
@@ -1860,11 +2013,9 @@ function skeleton() {
         h("div", { class: "ed-view-head" },
           h("span", { class: "vbadge pre", id: "ed-label" }, PREVIEW_LABEL),
           h("span", { class: "ed-job-title", id: "ed-job-title" }),
-          h("span", { class: "ed-updating", "aria-live": "polite" }, "갱신 중"),
-          h("span", { class: "ed-stale-note" }, "이전 출발점"),
           button("편집 중인 판 보기", () => showDraft(), { id: "ed-back", hidden: true }),
           h("label", { class: "v3d-thr", id: "ed-thr-box", hidden: true }, "밀도 기준 ",
-            h("input", { type: "range", id: "ed-thr", min: "0.05", max: "0.95", step: "0.05", value: "0.5", oninput: setThreshold }),
+            h("input", { type: "range", id: "ed-thr", min: "0.05", max: "0.95", step: "0.05", value: "0.5" }),
             " ", h("output", { class: "num", id: "ed-thr-v", for: "ed-thr" }, "0.50")),
           h("div", { class: "v3d-tools", role: "toolbar", "aria-label": "표시" }, tools,
             btn("시점 초기화", () => S.viewer && S.viewer.reset(), { icon: "reset", iconOnly: true, quiet: true, id: "ed-reset" }))),
@@ -1911,8 +2062,11 @@ export async function mount(root, who) {
   const sel = $("f-template");
   sel.addEventListener("change", () => startFrom(sel.value));
   wirePointing();
+  const thr = $("ed-thr"), finger = fingerSlide(thr, () => thr.value, v => { thr.value = v; setThreshold(); });
+  thr.addEventListener("input", () => { if (!finger()) setThreshold(); });
+  document.addEventListener("pointerdown", e => { if (HELD && !HELD.el.contains(e.target)) letGo(); }, true);
   document.addEventListener("keydown", undoKeys);
-  addEventListener("viewentry", showAddress);  // Back to an entry made with an earlier draft
+  addEventListener("viewentry", followAddress);
   addEventListener("pagehide", sendNow);
   document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); });
   command({ id: "editor.undo", label: "편집 한 단계 뒤로", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
@@ -1961,8 +2115,9 @@ async function begin() {
   try { last = want ? null : localStorage.getItem(LAST_DRAFT); } catch (e) { last = null; }
   const reopen = want && DRAFT_ID.test(want) ? want : last && DRAFT_ID.test(last) ? last : null;
   if (reopen) {
-    const res = await getJson("/api/editor/drafts/" + encodeURIComponent(reopen));
-    if (res.ok && res.body && res.body.form) { useDraft(res.body); return; }
+    const ask = ++S.asking, res = await getJson("/api/editor/drafts/" + encodeURIComponent(reopen));
+    if (ask !== S.asking) return;  // another address was followed meanwhile
+    if (res.ok && res.body && res.body.form) { useDraft(res.body, true); return; }
     if (res.offline) { failed(res, null); retryStart(begin); return; }  // not gone: unreachable
     if (res.status === 404) dropKept(reopen);
   }

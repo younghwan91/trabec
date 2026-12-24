@@ -18,7 +18,7 @@ HELPERS = SRC[SRC.index("// ---- scenes: pure helpers") : SRC.index("// ---- cop
 
 
 def _js(expr: str):
-    code = f"const SAID_MAX = 200;\n{HELPERS}\nconsole.log(JSON.stringify({expr}));"
+    code = f"{HELPERS}\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -76,11 +76,13 @@ def test_search_and_filters(chosen, want):
 
 @needs_node
 def test_the_request_is_the_recorded_text():
-    said = ["edit: 더 가볍게", "벽 선반", None, "x" * 200]
-    got = _js(f"{json.dumps(said)}.map(said => inboxSaid({{ said }}))")
-    assert [g["label"] for g in got] == ["수정 요청", "요청", "요청", "요청"]
+    said = [{"said": x} for x in ("edit: 더 가볍게", "벽 선반", None, "x" * 900)]
+    said.append({"said": "x" * 4000, "said_cut": True})
+    got = _js(f"{json.dumps(said)}.map(inboxSaid)")
+    assert [g["label"] for g in got] == ["수정 요청", *["요청"] * 4]
     assert [g["text"] for g in got[:3]] == ["더 가볍게", "벽 선반", None]
-    assert got[3]["text"] == "x" * 200 + "…"  # cut by the server: the page says so
+    assert got[3]["text"] == "x" * 900  # a long request is not a cut one
+    assert got[4]["text"] == "x" * 4000 + "… (뒤는 파일에 있습니다)"  # cut by the server
 
 
 @needs_node
@@ -128,3 +130,14 @@ def test_an_answer_is_text_and_its_button_says_it_copies():
 def test_the_page_never_fills_in_who_confirms_or_posts():
     assert not re.search(r"\.replace\([^)]*이름", SRC)
     assert "fetch(" not in SRC and "copyButton(s.command)" in SRC
+
+
+@needs_node
+def test_a_long_request_folds_and_a_tap_never_hides_two_lines_only():
+    fn = re.search(r"^const SAID_LINES = .*?^const inboxLong = .*?$", SRC, re.M | re.S).group(0)
+    code = f"{fn}\nconsole.log(JSON.stringify([1, 6, 8, 9, 30].map(n => inboxLong(n * 22, 22))));"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout) == [False, False, False, True, True]
+    css = (WEB / "css" / "inbox.css").read_text()
+    lines = re.search(r"SAID_LINES = (\d+)", SRC).group(1)
+    assert f"-webkit-line-clamp: {lines};" in css

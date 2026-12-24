@@ -205,9 +205,9 @@ function spendControls(s) {
     SPEND.ui = { search, head, sum, gaps, rows, none, table, plot, legend, read, time, pick };
     fill($("spend-detail"), h("div", { class: "spend-title" }, h("h2", null, "실행별 지출"), sum), gaps,
       h("div", { class: "toolbar" }, search, pick), h("div", { class: "card" }, time, table, none));
-    plot.addEventListener("pointermove", e => spendPoint(e.clientX - plot.getBoundingClientRect().left));
-    plot.addEventListener("pointerdown", e => spendPoint(e.clientX - plot.getBoundingClientRect().left));
-    plot.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") spendRead(null); });
+    const newest = () => { if (SPEND.line && SPEND.line.points.length && SPEND.x) spendRead(null); };
+    readCurve(plot, px => spendPoint(px - plot.getBoundingClientRect().left), newest);  // runs.js
+    plot.addEventListener("blur", newest);
     plot.addEventListener("keydown", e => {
       const n = SPEND.line ? SPEND.line.points.length : 0, i = SPEND.at ?? n - 1;
       const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: n - 1 }[e.key];

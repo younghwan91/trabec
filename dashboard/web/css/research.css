@@ -47,7 +47,7 @@
 .rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-2); font-size: var(--fs-1); }
 .rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-1); background: var(--card); cursor: pointer; }
 .rs-cells button::before { content: ""; width: 8px; height: 8px; background: var(--c); }
-.rs-cells button:hover { border-color: var(--accent); }
+@media (hover: hover) { .rs-cells button:hover { border-color: var(--accent); } }
 
 /* ---- the lanes ---- */
 .rs-group { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0 var(--s-4); border-top: 1px solid var(--line); }

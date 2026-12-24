@@ -99,6 +99,39 @@ def test_a_copied_link_opens_the_same_view():
     assert _js(names, 'parseViewHash("#/runs")') is None
 
 
+def test_the_section_moves_one_cell_at_a_time():
+    """A finger covers a tenth of the part (R3-13): the buttons land on the cells' own faces, stop
+    at the part's edges, and still move when the cell size is not known."""
+    step = "[[139, 1], [139, -1], [138, 1], [138, -1], [277, 1], [278, 1], [0.5, -1], [0, -1]]"
+    names = ("v3dCutStep",)
+    got = _js(names, f"{step}.map(([at, d]) => v3dCutStep(at, 0, 278, 2, d))")
+    assert got == [140, 138, 140, 136, 278, 278, 0, 0]
+    assert _js(names, "v3dCutStep(-5, -10, 10, 3, 1)") == -4  # counted from the part's own edge
+    assert _js(names, "v3dCutStep(50, 0, 100, 0, 1)") == 51
+
+
+def test_the_phone_layout_begins_at_one_width():
+    """The script fits the part beside panels that the stylesheet places: both ask for one width."""
+    css = (WEB / "css" / "view3d.css").read_text()
+    for name in ("V3D_SMALL", "V3D_SIDE"):
+        query = re.search(rf'{name} = matchMedia\("([^"]+)"\)', page_js()).group(1)
+        assert f"@media {query} {{" in css, name
+
+
+def test_no_mark_of_a_shape_is_folded_away():
+    """What a phone folds (표시, 더보기) never holds a badge: both stand in the head, and the head
+    is hidden at no width."""
+    page = (WEB / "index.html").read_text()
+    head = page[page.index('id="v3d-head"') : page.index('id="v3d-layers"')]
+    assert 'id="v3d-badges"' in head and 'id="v3d-live-badge"' in head
+    css = (WEB / "css" / "view3d.css").read_text()
+    hidden = [s for s in re.findall(r"([^{}]+)\{[^{}]*display: none", css)
+              if re.search(r"v3d-(?:head|title|badges|live-badge|live)(?![\w-])", s)]  # fmt: skip
+    assert [s.strip() for s in hidden if "#v3d-badges" not in s] == [
+        '.v3d-live .hint span', '.v3d-live :is(.hint, .v3d-curve)']  # fmt: skip
+    assert len(hidden) == 3 and '[data-mode="live"] #v3d-badges' in "".join(hidden)
+
+
 def test_the_running_curve():
     names = ("isNum", "liveCurvePath")
     got = _js(names, "liveCurvePath([[0, 2], [5, 1.5], [10, 1]], 2, 100, 40)")

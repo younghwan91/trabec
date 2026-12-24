@@ -22,6 +22,11 @@ function lbIds(hash) {
   return m ? [m[1], m[2]].filter(Boolean) : null;
 }
 
+// Whether a swipe that starts at y may turn the page: not on the strip along a film's lower edge (box:
+// its top and bottom), where the browser draws the film's own controls and a finger seeks.
+const LB_SEEK = 72;
+const lbSwipes = (film, y, box) => !film || y < box.bottom - LB_SEEK;
+
 const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null };
 // LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
 
@@ -91,7 +96,9 @@ const LB_FROM = { path: "폴더나 파일 이름", recording: "영상의 기록 
 const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${runTitle(e.run)} ${w.figure}` : w.figure; };
 function lbWho(e) {
   const w = galleryWhat(e);
-  return [w.label, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification)];
+  const dir = w.label.querySelector && w.label.querySelector(".dir");  // with the mark, so that a narrow head has two lines, not three
+  if (dir) dir.title = dir.textContent;
+  return [w.label, h("span", { class: "lb-sub" }, dir, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification))];
 }
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
@@ -189,18 +196,21 @@ function setupZoom(stage) {
     lbZoomBy(Math.exp(-Math.max(-240, Math.min(240, px)) * (e.ctrlKey ? 0.01 : 0.0022)), ...from(el, e.clientX, e.clientY));
   }, { passive: false });
   stage.addEventListener("pointerdown", e => {
-    const el = view(e);
-    if (!picture(el) || e.button > 0) return;
+    const el = view(e), pic = picture(el);
+    if (!el || e.button > 0) return;
+    // a film or a lost file only takes the swipe; its taps are the browser's controls'
+    if (!pic && (e.pointerType === "mouse" || !lbSwipes(el.querySelector("video"), e.clientY, el.getBoundingClientRect()))) return;
+    if (e.isPrimary) down.clear();
     if (!down.size) { start = { el, x: e.clientX, y: e.clientY, t: e.timeStamp }; pinched = false; }
     else pinched = true;
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+    if (pic) try { stage.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
   });
   stage.addEventListener("pointermove", e => {
     const was = down.get(e.pointerId);
     if (!was) return;
     const now = { x: e.clientX, y: e.clientY };
-    if (down.size === 2) {
+    if (!start || !picture(start.el)) { /* nothing to zoom or move */ } else if (down.size === 2) {
       const o = [...down].find(([id]) => id !== e.pointerId)[1];
       const k = Math.hypot(now.x - o.x, now.y - o.y) / Math.max(1, Math.hypot(was.x - o.x, was.y - o.y));
       LB.view = lbZoom(LB.view, k, ...from(start.el, (now.x + o.x) / 2, (now.y + o.y) / 2));
@@ -218,6 +228,7 @@ function setupZoom(stage) {
     start = null;
     if (pinched || e.type === "pointercancel") return;
     if (Math.hypot(dx, dy) < 8) {
+      if (!picture(s.el)) return;
       if (LB.on.length > 1) lbActive([...stage.querySelectorAll(".lb-view")].indexOf(s.el));
       if (tap && e.timeStamp - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30) {  // twice: real pixels, or back
         tap = null;
@@ -255,7 +266,7 @@ function lbInfo() {
   const open = LB.on.length > 1 ? LB.infoTwo : LB.info;  // two pictures need the width: folded at first
   $("lb-info").hidden = !open;
   LB.tools.info.setAttribute("aria-expanded", String(open));
-  if (open) fill($("lb-info"), LB.on.map(lbDetails));
+  if (open) fill($("lb-info"), closeButton(() => LB.tools.info.click(), { class: "lb-hide", title: "자세히 닫기", "aria-label": "자세히 닫기" }), LB.on.map(lbDetails));
 }
 function lbStrip() {
   const strip = $("lb-strip"), at = lbIndex(LB.on[LB.at]);
@@ -279,7 +290,7 @@ function lbStrip() {
   }
   if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
 }
-async function lbCopy(b) {
+async function lbCopy(b = null) {  // b: the desk's button, which answers in place
   const text = location.href;
   let ok = false;
   try { if (navigator.clipboard) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { /* below */ }
@@ -290,10 +301,30 @@ async function lbCopy(b) {
     t.select();
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     t.remove();
-    b.focus();
+    if (b) b.focus();
   }
+  if (!b) { toast(ok ? "링크를 복사했습니다" : "복사하지 못했습니다. 주소창의 주소를 쓰세요."); return; }
   fill(b, glyph(ok ? "check" : "link"), h("span", { class: "lab" }, ok ? "복사했습니다" : "주소창에서 복사하세요"));
   setTimeout(() => fill(b, glyph("link"), h("span", { class: "lab" }, "링크")), 2200);
+}
+
+// A phone's 더보기: the tools it seldom needs, as words. items [[icon, word, act]]; foot: what stands below.
+function toolSheet(items, foot = null) {
+  const d = $("tools"), shut = () => layerShut(d);
+  fill($("tools-body"), h("div", { class: "lb-more-head" }, h("h2", null, "더보기"), closeButton(shut)),
+    h("div", { class: "lb-more-list" }, items.filter(Boolean).map(([icon, word, act]) =>
+      h("button", { type: "button", onclick: () => { shut(); act(); } }, glyph(icon), word))), foot);
+  layer({ dialog: d });
+  d.focus();
+}
+function lbMore() {
+  const t = LB.tools, two = LB.on.length > 1, open = !$("lb-info").hidden;
+  toolSheet([
+    t.compare.hidden ? null : ["compare", two ? "비교 끝내기" : "다른 그림과 비교", () => lbCompare()],
+    ["link", "링크 복사", () => lbCopy()],
+    t.download.hidden ? null : ["download", "파일 내려받기", () => t.download.click()],
+    ["info", open ? "자세히 닫기" : "자세히", () => t.info.click()],
+  ]);
 }
 
 function setupLightbox() {
@@ -317,9 +348,12 @@ function setupLightbox() {
       lbInfo();
       lbApply();
     }, { "aria-controls": "lb-info" }),
-    close: closeButton(() => LB.layer.close()),
   };
-  fill($("lb-tools"), Object.values(LB.tools));
+  const { d3, run, ...rest } = LB.tools;
+  fill($("lb-tools"), d3, run, h("div", { class: "lb-rest" }, Object.values(rest)),
+    btn("더보기", lbMore, { quiet: true, class: "lb-more", "aria-haspopup": "dialog" }));
+  $("lb-tools").after(closeButton(() => LB.layer.close(), { class: "lb-close" }));
+  $("tools").addEventListener("click", e => { if (e.target === $("tools")) layerShut($("tools")); });
   LB.count = h("span", { class: "num lb-count" });
   LB.walk = h("div", { class: "lb-walk" }, btn("이전 (←)", () => lbStep(-1), { icon: "left", iconOnly: true }), LB.count, btn("다음 (→)", () => lbStep(1), { icon: "right", iconOnly: true }));
   LB.zoom = h("div", { class: "lb-zoom" });

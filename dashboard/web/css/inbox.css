@@ -26,7 +26,7 @@
 .inbox-copied .muted { padding-left: 26px; }
 .inbox-since { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-2); }
 .inbox-since .go { color: var(--accent); font-weight: 600; text-decoration: none; }
-.inbox-since .go:hover { text-decoration: underline; }
+@media (hover: hover) { .inbox-since .go:hover { text-decoration: underline; } }
 .inbox-noask { margin: 0; }
 .inbox-none { display: flex; align-items: center; gap: var(--s-5); }
 .inbox-none .word { font-size: var(--fs-7); font-weight: 750; line-height: 1.1; letter-spacing: -.03em; }
@@ -43,7 +43,7 @@
 .inbox-list > li > .empty { padding: var(--s-5) var(--s-4); }
 .inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-3);
   border: 0; background: transparent; text-align: left; cursor: pointer; }
-.inbox-row:hover { background: var(--sunken); }
+@media (hover: hover) { .inbox-row:hover { background: var(--sunken); } }
 .inbox-row:focus-visible { outline-offset: -2px; }
 .inbox-row .t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: 650; }
 .inbox-row.member .t { font-weight: 400; }
@@ -66,6 +66,9 @@
 .inbox-said > span { font-size: var(--fs-2); }
 .inbox-said p { margin: 2px 0 0; font-size: var(--fs-5); font-weight: 550; line-height: 1.4; letter-spacing: -.015em; }
 .inbox-said p.long { font-size: var(--fs-4); font-weight: 500; letter-spacing: 0; }
+.inbox-said p:not(.unsaid) { white-space: pre-line; }  /* its own paragraphs */
+.inbox-said .fold { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }  /* inbox.js SAID_LINES */
+.inbox-rest { margin: var(--s-1) 0 0 calc(-1 * var(--s-3)); color: var(--accent); }
 .inbox-said p.unsaid { font-size: var(--fs-3); font-weight: 400; letter-spacing: 0; }
 .inbox-facts { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; font-size: var(--fs-2); }
 .inbox-facts dt { color: var(--muted); }
@@ -88,22 +91,30 @@
   .inbox-qs > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 0 var(--s-6); }
   .inbox-ans { grid-area: 1 / 2 / 3 / 3; margin: 0; align-self: start; }
 }
-@container (min-width: 660px) {
+/* not on a phone on its side: a second scroll in 390 px of height; the scene opens in the drawer there */
+@media (min-height: 481px) { @container (min-width: 660px) {
   .inbox-row[aria-current] { background: var(--accent-soft); }
   .inbox-split:not(.no-rows) { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); }
   .inbox-split:not(.no-rows) > div:first-child { border-right: 1px solid var(--line); }
   .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: 0; align-self: start; max-height: 100dvh; overflow: auto; padding: var(--s-5); }
+} }
+@container (min-width: 660px) and (max-width: 900px) {
+  /* a tablet upright: search, states and folder on one line */
+  .inbox-scenes .search { flex: 1 1 180px; }
+  .inbox-scenes .inbox-folder { flex: 0 1 200px; }
 }
 @media (pointer: coarse) {
   .inbox-keys { display: none; }
   .inbox-since { align-items: center; }
   .inbox-since .go, .inbox-facts summary { display: inline-flex; align-items: center; min-height: var(--control); }
 }
+@media (hover: none) { .inbox-row:active { background: var(--sunken); } }
 @media (max-width: 560px) {
   .inbox-qs > li { scroll-margin-top: 56px; }  /* the line above takes two */
   .inbox-qs h3 { font-size: var(--fs-5); }
   .inbox-qs .d { font-size: var(--fs-3); }
   .inbox-folder, .inbox-states { flex: 1 1 100%; }
+  .inbox-scenes .inbox-folder { max-width: none; }
   .inbox-states .seg { display: flex; }
   .inbox-states .seg button { flex: 1 1 auto; padding: 0 var(--s-1); }
   .inbox-states .num { display: none; }

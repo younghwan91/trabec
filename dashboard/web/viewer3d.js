@@ -229,10 +229,12 @@ const corners = b => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? b.max.x : b.min.
 export class Viewer {
   // hud: the scale mark and the axes (the full-window view); insets(): the px that panels cover on
   // each side, so the part is fitted into what is left; covers(): the elements over the stage besides
-  // its own legend, which no force label may lie under; onview(name | null): the preset shown, null
+  // its own legend, which no force label may lie under; narrow(): whether the legend starts folded (by
+  // default on a stage of NARROW px or less, like the css); onview(name | null): the preset shown, null
   // once the reader turned the view; onspin(on): the turntable started or stopped.
-  constructor(stage, { hud = false, insets = null, covers = null, onview = null, onspin = null } = {}) {
+  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null } = {}) {
     this.stage = stage;
+    this.narrow = narrow || (() => stage.clientWidth <= NARROW);
     this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -657,7 +659,7 @@ export class Viewer {
   // Whether the legend's list shows: folded by hand, or by default on a narrow stage.
   legendOpen() {
     const c = this.legendEl.classList;
-    return this.stage.clientWidth <= NARROW ? c.contains("open") : !c.contains("shut");
+    return this.narrow() ? c.contains("open") : !c.contains("shut");
   }
   legendState() { if (this.legendTog) this.legendTog.setAttribute("aria-expanded", String(this.legendOpen())); }
 
