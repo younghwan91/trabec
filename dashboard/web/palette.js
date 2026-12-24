@@ -62,8 +62,8 @@ function palRank(query, entries, recent = []) {
 const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["질문", "결정", "확인", "inbox"], runs: ["실험", "runs"],
   gallery: ["이미지", "사진", "gallery", "media"], spend: ["비용", "돈", "spend", "cost"], research: ["판정", "작업 갈래", "research"], editor: ["editor"] };
 const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
-const PAL_MAX = 40, PAL_RECENT = 5;
-// {id, group, label, face: () => the label as drawn, names, detail, glyph, marks: () => chips, key, weight, run}
+const PAL_RECENT = 5;
+// {id, group, label, face: () => the label as drawn, names, detail, glyph, kind: a word at the row's end, marks: () => chips, key, weight, run}
 function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
     glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
@@ -72,11 +72,12 @@ function palEntries() {
   for (const s of pendingScenes())
     out.push({ id: `scene:${s.root}/${s.path}`, group: "기다리는 일", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
       marks: () => h("span", { class: "vbadge need" }, "확인 필요"), run: () => palScene(s) });
+  // every run of the list, found by its title, its folder or its case; its shape is one click on
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
-    if (!r.design || r.design.too_large || !mediaUrl(r.design.url)) continue;
-    const nr = notResult(r);  // the same words as the 3D view itself: no shape looks like a result here either
-    out.push({ id: "run:" + r.id, group: "실행 3D 보기", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at), names: ["3d", runName(r)], glyph: "cube", weight: 3,
-      marks: () => [nr ? verChip(nr, true) : runVerdict(r) === "result" ? verChip("fem", true) : null, flagBadges(r)], run: () => open3d(r) });
+    const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
+    out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at),
+      names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
+      marks: () => [nr ? verChip(nr, true) : runState(r, true), r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
   for (const c of COMMANDS) if (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
@@ -98,17 +99,25 @@ function palScene(s) {
   row.scrollIntoView({ block: "center" });
 }
 
+// The words when nothing fits. `missing`: the endpoints that never answered; `lost`: one of them failed.
+// "없습니다" is said only of data that is here.
+const PAL_DATA = ["runs", "scenes", "state"];
+function palMiss(q, missing, lost) {
+  if (!missing.length) return `화면, 실행, 기다리는 일, 명령 가운데 “${q}”에 맞는 것이 없습니다.`;
+  return lost ? `기록을 다 불러오지 못해 “${q}”에 맞는 것이 있는지 알 수 없습니다. ${RETRY_KO}` : "기록을 불러오는 중입니다. 다 받으면 다시 찾습니다.";
+}
+
 // ---- the palette ---------------------------------------------------------------------------------
 let palAll = [], palShown = [], palAt = 0;
 function palDraw(keep) {
   const q = $("pal-q").value, recent = pref("shell.recent", []);
   let groups;
-  if (q.trim()) groups = [[null, palRank(q, palAll, recent).slice(0, PAL_MAX)]];
+  if (q.trim()) groups = [[null, palRank(q, palAll, recent)]];
   else {
     const here = new Set(["view:" + VIEW, "theme:" + themeNow()]);  // where the reader already is
     const last = recent.map(id => palAll.find(e => e.id === id)).filter(e => e && !here.has(e.id)).slice(0, PAL_RECENT);
     const rest = g => palAll.filter(e => e.group === g && !last.includes(e) && !here.has(e.id));
-    groups = [["최근", last], ["화면", rest("화면")], ["기다리는 일", rest("기다리는 일").slice(0, 3)], ["실행 3D 보기", rest("실행 3D 보기").slice(0, 3)],
+    groups = [["최근", last], ["화면", rest("화면")], ["기다리는 일", rest("기다리는 일").slice(0, 3)], ["실행", rest("실행").slice(0, 3)],
       ["명령", rest("명령")], ["테마", rest("테마")]];
   }
   palShown = groups.flatMap(g => g[1]);
@@ -116,14 +125,14 @@ function palDraw(keep) {
   let n = 0;
   fill($("pal-list"), groups.filter(g => g[1].length).map(([name, list]) => h("div", { role: "group", "aria-label": name || "찾은 것" },
     name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))));
-  shellText($("pal-none"), palShown.length ? "" : `“${q.trim()}”에 맞는 것이 없습니다.`);
+  shellText($("pal-none"), palShown.length ? "" : palMiss(q.trim(), PAL_DATA.filter(k => !D[k]), PAL_DATA.some(k => !D[k] && FAILED[k])));
   palMove(Math.max(0, at), true);
 }
 function palRow(e, i) {
   return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: () => { if (palAt !== i) palMove(i); } },
     glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
       e.detail ? h("span", { class: "pal-detail" }, e.detail) : null),
-    e.key ? palKbd(e.key) : e.glyph === "cube" ? h("span", { class: "pal-kind" }, "3D") : null);
+    e.key ? palKbd(e.key) : e.kind ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, e.kind) : null);
 }
 const palKbd = key => h("span", { class: "pal-kbd" }, key.split(" ").map(k => h("kbd", null, k)));
 function palMove(i, scroll) {
@@ -138,9 +147,9 @@ async function palGo(i) {
   const e = palShown[i];
   if (!e) return;
   setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
-  const stay = e.group === "테마" || e.group === "실행 3D 보기";  // the 3D view changes its run in place
+  const stay = e.group === "테마";
   $("palette").close();
-  if (e.group !== "테마") for (const id of ["drawer", "lb"]) $(id).close();
+  if (!stay) for (const id of ["drawer", "lb"]) $(id).close();
   const d = $("v3d");
   if (d.open && !stay) await new Promise(done => { d.addEventListener("close", done, { once: true }); d.close(); });  // its close handler writes the address
   if (e.group === "화면") $("view-title").focus({ preventScroll: true });
@@ -160,11 +169,11 @@ function openPalette() {
   $("pal-q").focus();
 }
 // New data while the window is open (it can open before the first answer): the list is drawn again
-// only when what can be found changed, and the reader's row stays the chosen one.
+// only when what can be found changed (or nothing was found so far), and the reader's row stays the chosen one.
 function palNews() {
   if (!$("palette").open) return;
   const ids = palAll.map(e => e.id).join("\n"), all = palEntries();
-  if (all.map(e => e.id).join("\n") === ids) return;
+  if (palShown.length && all.map(e => e.id).join("\n") === ids) return;
   palAll = all;
   palDraw(palAt > 0 && palShown[palAt] ? palShown[palAt].id : null);
 }

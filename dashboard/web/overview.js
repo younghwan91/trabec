@@ -30,14 +30,14 @@ const OV_SOURCE = {
 };
 const ovDown = () => ENDPOINTS.every(k => FAILED[k]);
 function problems() {
-  const out = [];  // {level, title, sub, at, view, raw}: `view` shows more, `raw` is for the tooltip
+  const out = [];  // {level, title, sub, at, view, raw, line}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
   // no endpoint answers: one lost server, one fault, since the last answer (the rail counts these)
   if (ovDown()) out.push({ level: "bad", title: "서버가 응답하지 않습니다", sub: "대시보드 서버와 사설망 연결을 확인해 주세요. 30초마다 다시 연결합니다.",
     at: lastOk ? new Date(lastOk).toISOString() : null, view: "overview", server: true });
   else for (const k of ENDPOINTS) if (FAILED[k]) out.push({ level: k === "prs" ? "warn" : "bad", title: `${OV_SOURCE[k][0]} 불러오지 못했습니다`,
-    sub: D[k] ? "마지막으로 받은 내용을 보여 줍니다. 30초마다 다시 시도합니다." : "30초마다 다시 시도합니다.", raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1] });
+    sub: D[k] ? "마지막으로 받은 내용을 보여 줍니다. 30초마다 다시 시도합니다." : "30초마다 다시 시도합니다.", raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1], line: k === "prs" ? "last" : null });
   if (D.state && D.state.ok === false) out.push({ level: "bad", title: "진행 기록 파일을 읽지 못했습니다", sub: (D.state.errors || []).join("; "), view: "research" });
-  for (const w of (D.state && D.state.warnings) || []) out.push({ level: "warn", title: "진행 기록에서 형식이 틀린 항목을 뺐습니다", sub: w, view: "research" });
+  for (const w of (D.state && D.state.warnings) || []) out.push({ level: "warn", title: "진행 기록에서 형식이 틀린 항목을 뺐습니다", sub: w, view: "research", line: /^lanes\[/.test(w) ? "first" : null });
   for (const w of (D.runs && D.runs.warnings) || []) out.push({ level: "warn", title: "읽지 못한 실행 폴더를 건너뛰었습니다", sub: w, view: "runs" });
   if (D.state && D.state.data) {
     const sd = D.state.data, ahead = [sd.updated_at, ...(sd.lanes || []).map(l => l.updated_at)].filter(t => t && isFuture(t));
@@ -46,7 +46,7 @@ function problems() {
   }
   for (const k of ["runs", "spend", "verdicts"]) for (const e of (D[k] && D[k].errors) || []) out.push({ level: "bad", title: `${OV_SOURCE[k][0]} 일부 읽지 못했습니다`, sub: e, view: OV_SOURCE[k][1] });
   if (D.spend && D.spend.ledger && D.spend.ledger.error) out.push({ level: "warn", title: "지출 원장의 머리말을 읽지 못했습니다", sub: D.spend.ledger.error, view: "spend" });
-  if (D.prs && D.prs.error) out.push({ level: "warn", title: "PR 목록을 가져오지 못했습니다", sub: D.prs.error, view: "research" });
+  if (D.prs && D.prs.error) out.push({ level: "warn", title: "PR 목록을 가져오지 못했습니다", sub: D.prs.error, view: "research", line: "last" });
   if (D.spend && D.spend.total) {
     const t = spendTotal();
     if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
@@ -108,12 +108,20 @@ function ovSentence(waits, health) {
   if (waits.known && !waits.asks && !waits.scenes && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
   return [[w + ", ", null], ...(waits.scenes ? [[`확인할 장면 ${waits.scenes}건, `, "soft"]] : []), [health[2], health[0] === "bad" ? "bad" : null]];
 }
+// The notes above 작업 갈래 in 연구 (research.js): the dropped lanes' first, the pull requests' last. The page
+// goes to that note, or to the panel when it holds none.
+function ovLine(which) {
+  const notes = document.querySelectorAll("#lanes .rs-body > .quiet"), el = (which === "last" ? notes[notes.length - 1] : notes[0]) || $("lanes");
+  el.tabIndex = -1;
+  el.scrollIntoView({ block: "center" });
+  el.focus({ preventScroll: true });
+}
 // A row leads to the thing it names: its run, its question, the scenes, else the view that shows it.
 function ovOpen(r) {
   const run = r.run && ((D.runs && D.runs.runs) || []).find(x => x.id === r.run);
   if (run) { openRun(run); return; }
   goTo(r.view || "inbox");
-  if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
+  if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
 function ovRow(r, i, kind) {
   return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${i}`, title: r.raw || null, onclick: () => ovOpen(r) },
@@ -138,6 +146,10 @@ function renderHealth() {
   const ps = problems(), down = ps.find(p => p.server) || null;
   const bad = ps.filter(p => p.level === "bad"), warn = ps.filter(p => p.level === "warn");
   const waits = ovWaits(D.state && D.state.data ? D.state.data.decisions_pending || [] : null, pendingScenes());
+  for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || []) {  // still waiting, still counted
+    const m = inboxCopied(d), row = m && waits.rows.find(r => r.ask === d.id && r.title === d.title);
+    if (row) row.sub = `답을 복사했습니다: ${m.option}`;
+  }
   ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length) }, m => [
     h("h2", { class: "ov-head num" }, m.down ? h("span", { class: "bad" }, m.down.title)
       : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),

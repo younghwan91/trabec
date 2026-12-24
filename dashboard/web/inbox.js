@@ -53,7 +53,39 @@ function inboxGroups(scenes) {
 // pasted into any session.
 const inboxAnswer = (d, option) => `질문: ${d.title}${d.id ? ` (${d.id})` : ""}\n답: ${option}`;
 
+// Which question an answer was copied for: its id and a hash of its words (FNV-1a), so a question that
+// was changed starts fresh.
+function inboxAskKey(d) {
+  let n = 0x811c9dc5;
+  for (const c of JSON.stringify([d.title, d.detail || "", d.options || []])) n = Math.imul(n ^ c.codePointAt(0), 0x01000193) >>> 0;
+  return `${d.id ?? ""}:${n.toString(36)}`;
+}
+// The marks with `d` answered by `option` at `at`; those of questions that no longer wait are dropped.
+function inboxMarked(marks, items, d, option, at) {
+  const live = new Set(items.map(inboxAskKey));
+  return { ...Object.fromEntries(Object.entries(marks).filter(([k]) => live.has(k))), [inboxAskKey(d)]: { option, at } };
+}
+
 // ---- copy ----
+// The copied answers, in this browser only. They say what the reader did, never that a question is answered:
+// it waits, and counts, until the record changes. In memory too, for a browser that stores nothing.
+let INBOX_COPIED = null;
+function inboxCopied(d) {
+  if (!INBOX_COPIED) { const v = pref("inbox.copied", {}); INBOX_COPIED = v && typeof v === "object" ? v : {}; }
+  const m = INBOX_COPIED[inboxAskKey(d)];
+  return m && typeof m.option === "string" ? m : null;
+}
+function inboxMark(d, option) {
+  inboxCopied(d);  // read once
+  INBOX_COPIED = inboxMarked(INBOX_COPIED, (D.state && D.state.data && D.state.data.decisions_pending) || [], d, option, new Date().toISOString());
+  setPref("inbox.copied", INBOX_COPIED);
+  renderHealth();  // 개요 names the copied answer in the question's row
+}
+function inboxCopiedNote(d) {
+  const m = inboxCopied(d);
+  return m && [h("p", null, glyph("check"), h("span", null, h("b", null, "답을 복사했습니다"), ` · ${m.option} · `, when(m.at))),
+    h("p", { class: "muted" }, "에이전트에 붙여 넣으면 기록이 바뀔 때 여기서 사라집니다.")];
+}
 // The text to the clipboard; the button says what it copies and, for a moment, that it did. Without a
 // clipboard (an http page, an old browser) the text in source() is selected instead, for Ctrl+C.
 function inboxCopy(text, label, attrs, source, done) {
@@ -232,11 +264,13 @@ function inboxOpen(id) {
   return true;
 }
 // For a row that names one thing here (the overview, the palette), after goTo("inbox"): the question
-// `id`, or the scenes with the first of them chosen, brought to the top of the window.
+// `id`, or the scenes with the first of them chosen. The page moves only when it is not in the window yet;
+// the line that says where an answer goes stays above the questions (sticky).
 function inboxAsk(id) {
   const li = [...document.querySelectorAll("#decide [data-ask]")].find(x => x.dataset.ask === String(id));
   if (!li) return;
-  li.scrollIntoView({ block: "start" });
+  const at = li.getBoundingClientRect(), foot = SHELL_PHONE.matches ? $("tabs").offsetHeight : 0;  // the phone's bar of views
+  if (at.top < 0 || at.bottom > innerHeight - foot) li.scrollIntoView({ block: "start" });
   li.focus({ preventScroll: true });
 }
 function inboxScenes() {
@@ -297,22 +331,22 @@ function sceneBlock(scenes) {
   return box;
 }
 // One possible answer: words to read, and a button that copies them with the question.
-function inboxOption(d, o) {
+function inboxOption(d, o, done) {
   const text = inboxAnswer(d, o), li = h("li", null, h("span", { class: "o" }, o));
   const shown = () => {  // no clipboard: the text itself, to select
     let p = li.querySelector("code");
-    if (!p) li.append(p = h("code", { class: "sunken" }, text));
+    if (!p) li.append(p = h("code", { class: "sunken", oncopy: done }, text));
     return p;
   };
-  li.append(inboxCopy(text, "답 복사", { class: "btn", "aria-label": `${o}: 이 답 복사`, title: "질문과 이 답을 복사합니다" }, shown,
-    () => toast("답을 복사했습니다. 에이전트에게 붙여 넣으세요.")));
+  li.append(inboxCopy(text, "답 복사", { class: "btn", "aria-label": `${o}: 이 답 복사`, title: "질문과 이 답을 복사합니다" }, shown, done));
   return li;
 }
 function askItem(d) {
-  const href = safeHref(d.link);
+  const href = safeHref(d.link), note = h("div", { class: "inbox-copied", role: "status" }, inboxCopiedNote(d));
+  const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); };
   return h("li", { "data-ask": d.id, tabindex: "-1" },
     h("div", null, h("h3", null, d.title), d.detail ? h("p", { class: "d" }, d.detail) : null),
-    d.options && d.options.length ? h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map(o => inboxOption(d, o))) : null,
+    d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map(o => inboxOption(d, o, done(o)))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
       href ? h("a", { class: "go", href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ↗") : null));
 }

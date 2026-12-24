@@ -91,6 +91,33 @@ def test_a_copied_answer_names_its_question():
     )
 
 
+@needs_node
+def test_a_copied_answer_marks_this_question_until_it_changes():
+    """The mark belongs to the question's id and words: a changed question starts fresh, and a new
+    mark drops those of questions that no longer wait."""
+    d = {
+        "id": "d-h",
+        "title": "격자를 2 mm로 줄일까요?",
+        "detail": "0.55 USD",
+        "options": ["a", "b"],
+    }
+    others = [{**d, "id": "d-x"}, {**d, "title": "?"}, {**d, "detail": ""}, {**d, "options": ["a"]}]
+    keys = _js(f"{json.dumps([d, *others, d])}.map(inboxAskKey)")
+    assert keys[0] == keys[-1] and len(set(keys)) == 1 + len(others)
+    old = {keys[1]: {"option": "a", "at": "t0"}, "gone:1": {"option": "b", "at": "t0"}}
+    marks = (
+        f"inboxMarked({json.dumps(old)}, {json.dumps([d, others[0]])}, {json.dumps(d)}, 'b', 't1')"
+    )
+    assert _js(marks) == {keys[1]: old[keys[1]], keys[0]: {"option": "b", "at": "t1"}}
+
+
+def test_a_copied_answer_is_never_called_an_answer_given():
+    note = SRC[SRC.index("function inboxCopiedNote(") : SRC.index("// The text to the clipboard")]
+    assert "답을 복사했습니다" in note and "기록이 바뀔 때" in note
+    counts = (WEB / "shell.js").read_text()
+    assert "inboxCopied" not in counts[counts.index("function renderCounts(") :]  # still waiting
+
+
 def test_an_answer_is_text_and_its_button_says_it_copies():
     """An option never looks like a choice the page makes: the only control copies the words."""
     option = SRC[SRC.index("function inboxOption(") : SRC.index("function askItem(")]
