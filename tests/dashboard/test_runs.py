@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from dashboard.runs import collect_runs, curve, local_status, stamp_iso
+from dashboard.runs import collect_runs, curve, error_text, local_status, stamp_iso
 
 
 @pytest.fixture
@@ -247,3 +247,138 @@ def test_a_linked_design_stays_in_its_own_case_folder(tree, guard):
     assert row["design"]["path"] == f"build/modal/{other.name}/case-00/run/design.stl"
     own = media.folder_label(roots[0], guard, f"build/modal/{other.name}/case-00/run")
     assert row["verification"] != "fem" and own[0] != "fem" and row["linked"] is True
+
+
+def _case(roots, name: str, case: dict, files: dict | None = None) -> None:
+    """A one-case Modal batch of root wt-a; `files` go to its case-00/run/ and are its outputs."""
+    batch = roots[0].path / "build/modal" / name
+    (batch / "case-00/run").mkdir(parents=True)
+    for n, doc in (files or {}).items():
+        (batch / "case-00/run" / n).write_text(json.dumps(doc))
+    case = {"args": ["-m", "trabec.cli", "p0", "run"], "returncode": 0,
+            "outputs": {f"run/{n}": 1 for n in files or {}}, **case}  # fmt: skip
+    (batch / "summary.json").write_text(json.dumps({"cases": 1}))
+    (batch / "case-00.json").write_text(json.dumps(case))
+
+
+def _row(roots, guard, rid: str) -> dict:
+    return {r["id"]: r for r in collect_runs(roots, guard)["runs"]}[rid]
+
+
+STEPS = [{"iteration": 0, "J": 8.0, "J0": 8.0}, {"iteration": 9, "J": 0.4, "J0": 8.0}]
+FINAL = {"cases": {}, "overall": {"mean": 0.3, "std": 0.02, "J": 0.32},
+         "connectivity": {"connected": True}}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "line, final, ratio, of",
+    [
+        ({"J0": 8.0, "J_final": 0.32}, None, 0.04, "design"),  # the CLI's own line
+        ({"J0": 8.0}, FINAL, 0.04, "design"),  # the line lost it, the folder's record has it
+        ({"J0": 8.0, "J_run_last": 0.4}, None, 0.05, "step"),  # tools/opt_run.py
+        ({"J0": 8.0, "J_final": None, "refused": "split"}, {"refused": True}, 0.05, "step"),
+        ({}, None, 0.05, "step"),  # killed: only its history is left
+    ],
+)
+def test_a_modal_ratio_says_what_it_measures(roots, guard, line, final, ratio, of):
+    files = {"history.json": {"rows": STEPS}, **({"final.json": final} if final else {})}
+    _case(roots, "ratio-20261222T010000Z", {"json": line}, files)
+    r = _row(roots, guard, "wt-a/ratio-20261222T010000Z/case-00")
+    assert r["j_ratio"] == pytest.approx(ratio) and r["j_ratio_of"] == of
+    assert r["curve"][-1]["j_ratio"] == pytest.approx(0.05)  # the curve keeps its own values
+
+
+def test_no_ratio_measures_nothing(runs):
+    assert runs["wt-a/t8-slow-20261220T140836Z/case-00"]["j_ratio_of"] is None
+
+
+@pytest.mark.parametrize(
+    "final, stopped, ratio, of",
+    [
+        (FINAL, "rule", 0.04, "design"),
+        (None, "rule", 0.05, "step"),
+        ({"refused": True, "by": "evaluate_binary"}, "max_iter", 0.05, "step"),
+        ({**FINAL, "connectivity": {"connected": False}}, "rule", 0.05, "step"),
+        ({**FINAL, "evaluator": "surrogate"}, "rule", 0.05, "step"),
+        ({**FINAL, "overall": {"mean": 0.3, "std": 0.02}}, "rule", 0.05, "step"),
+        (FINAL, "running", 0.05, "step"),  # final.json is an earlier run's
+    ],
+)
+def test_a_local_ratio_reads_the_design_from_final_json(roots, guard, final, stopped, ratio, of):
+    d = roots[0].path / "build/runs/ratio"
+    d.mkdir(parents=True)
+    doc = {"rows": STEPS, "result": {"stopped_by": stopped}}
+    (d / "history.json").write_text(json.dumps(doc))
+    if final:
+        (d / "final.json").write_text(json.dumps(final))
+    r = _row(roots, guard, "wt-a/build/runs/ratio/history.json")
+    assert r["j_ratio"] == pytest.approx(ratio) and r["j_ratio_of"] == of
+
+
+def test_a_linked_final_json_is_another_runs_value(roots, guard):
+    d = roots[0].path / "build/runs/linked"
+    d.mkdir(parents=True)
+    (d / "history.json").write_text(json.dumps({"rows": STEPS, "result": {}}))
+    (d.parent / "other.json").write_text(json.dumps(FINAL))
+    (d / "final.json").symlink_to(d.parent / "other.json")
+    assert _row(roots, guard, "wt-a/build/runs/linked/history.json")["j_ratio_of"] == "step"
+
+
+def test_a_failed_case_tells_why(roots, guard):
+    """stderr first, else stdout; the last lines, short; nothing for a run that did not fail."""
+    _case(roots, "e1-20261222T010000Z", {"returncode": None, "stdout": "....",
+                                         "stderr_tail": "timed out after 520.0 s"})  # fmt: skip
+    stdout = "\n".join(f"FAILED t.py::t{i}" for i in range(50)) + "\n50 failed in 3s\n"
+    _case(roots, "e2-20261222T010000Z", {"returncode": 1, "stderr_tail": " \n", "stdout": stdout})
+    _case(roots, "e3-20261222T010000Z", {"returncode": 0, "stderr_tail": "a warning"})
+    _case(
+        roots, "e4-20261222T010000Z", {"returncode": 1, "stderr_tail": "ValueError: " + "x " * 900}
+    )
+    _case(roots, "e5-20261222T010000Z", {"returncode": 1, "stderr_tail": {"odd": 1}})
+    tail = [_row(roots, guard, f"wt-a/e{k}-20261222T010000Z/case-00")["error_tail"]
+            for k in range(1, 6)]  # fmt: skip
+    assert tail[0] == "timed out after 520.0 s"
+    lines = tail[1].splitlines()
+    assert lines[-1] == "50 failed in 3s" and 3 <= len(lines) <= 8
+    assert tail[2] is None and tail[4] is None
+    assert tail[3].startswith("ValueError: x") and len(tail[3]) <= 600
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "MODAL_TOKEN_ID=ak-1",
+        "Authorization: Bearer abc",
+        "password hunter2",
+        "db_passwd: x",
+        '{"api_key": "x"}',
+        "AWS_SECRET_ACCESS_KEY=x",
+        "SIGNING_KEY = x",
+        "cloning https://me:pw@example.com/repo.git",
+        "GET https://example.com/a?X-Amz-Signature=abc",
+        "using sk-ant-api03-abcdefgh",
+        "ghp_abcdefghijklmnop1234",
+        "got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc",
+        "value 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+        "\x1b[31mTOK\x1b[0mEN=abc",
+    ],
+)
+def test_error_text_drops_a_line_that_may_carry_a_secret(line):
+    assert error_text(f"before\n{line}\nValueError: bad") == "before\nValueError: bad"
+
+
+def test_error_text_drops_a_private_key_block_even_when_cut():
+    head, tail = "-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----"
+    assert error_text(f"a\n{head}\nMIIabc\nxyz=\n{tail}\nb") == "a\nb"
+    assert error_text(f"xyz=\n{tail}\nb") == "b"
+    assert error_text(f"a\n{head}\nMIIabc") == "a"
+    assert error_text("password:\nhunter2\nb") == "b"  # the value on the next line
+
+
+def test_error_text_keeps_the_words_of_an_ordinary_failure():
+    text = (
+        "ValueError: problem: missing keys ['h_mm', 'k'], unknown keys ['cases']\n"
+        "KeyError: 'h_mm'\n"
+        "FAILED tests/fem/test_solve.py::test_float32_converges_on_high_contrast[3e-5]"
+    )
+    assert error_text(text) == text
