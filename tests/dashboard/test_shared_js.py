@@ -161,6 +161,22 @@ def test_lost_data_says_what_since_when_and_what_next():
     ]
 
 
+def test_a_server_that_answers_with_an_error_is_not_silent():
+    """serverLost: null while one endpoint gives data; an HTTP error is an answer, but the proxy's
+    502 and 504 speak for a server that gives none."""
+    got = _js(
+        ("ENDPOINTS", "serverLost"),
+        """const all = (...t) => { ENDPOINTS.forEach((k, i) => { FAILED[k] = t[i % t.length]; }); return serverLost(); };
+        const out = [serverLost(), all("Failed to fetch"), all("HTTP 500"), all("Failed to fetch", "HTTP 404", "HTTP 503"), all("HTTP 502")];
+        delete FAILED.runs; out.push(serverLost());
+        console.log(JSON.stringify(out));""",  # noqa: E501
+    )
+    silent = {"silent": True, "code": None, "text": "서버가 응답하지 않습니다."}
+    error = {"silent": False, "code": 500, "text": "서버가 오류로 답했습니다(HTTP 500)."}
+    other = {"silent": False, "code": 503, "text": "서버가 오류로 답했습니다(HTTP 503)."}
+    assert got == [None, silent, error, other, silent, None]
+
+
 def test_a_verified_run_is_the_only_green_mark():
     """runState: one word and one tone per state, no icon; the green one is FEM evidence alone, and
     a run that only ended is neutral, without a tick."""
@@ -204,25 +220,57 @@ def test_a_failure_reads_the_same_wherever_it_is_shown():
         "얼린 장면 파일(scene.yaml)이 없습니다", "실행기를 띄우지 못했습니다: x",
         "src/·cloud/에 커밋하지 않은 변경이 있어 실행하지 않습니다: src/a.py",
         "editor.repo의 커밋을 읽지 못했습니다(git rev-parse HEAD)", "git을 실행하지 못했습니다: x",
-        "끝을 기록하지 못했습니다: x", "시간 초과로 멈췄습니다(제한 201 초 + 300 초)",
+        "끝을 기록하지 못했습니다: x",
+        "시간 초과로 멈췄습니다(제한 201 초 + 300 초)",  # as written until 2026-12-25
+        "제한 시간 201초에 여유 300초를 더해도 끝나지 않아 멈췄습니다",
         "step 12: J 0.4\ntimed out after 220.0 s",
         "대시보드 재시작 뒤 실행기가 없고 summary.json도 없습니다",
         "케이스별 종료 코드 [3]: 실행은 끝났지만 0/1 형상이 거부되었습니다(연결되지 않음 등)",
+        "케이스별 종료 코드 [3]: 계산은 끝났지만 FEM 확인에서 0/1 설계가 거부되었습니다"
+        "(하중과 지지가 이어지지 않는 등). 결과가 아닙니다",
         "evaluate_binary: design is not connected: loads lie in 2 different components",
         "케이스별 종료 코드 [1] · ValueError: x",
         "실행기가 종료 코드(1)로 끝났습니다(summary.json 없음)",
     ]  # fmt: skip
     asked = [*known, "처음 보는 이유", None]
     got = _js(
-        ("FAILURES", "failureWords"),
-        f"console.log(JSON.stringify({json.dumps(asked)}.map(failureWords)))",
+        ("limitAdvice", "FAILURES", "failureWords"),
+        f"console.log(JSON.stringify({json.dumps(asked)}.map(r => failureWords(r))))",
     )
     for raw, g in zip(known, got, strict=False):
         assert g["raw"] == raw and g["text"].endswith(".") and g["next"].endswith("."), raw
-    limit = [g for r, g in zip(known, got, strict=False) if "시간 초과" in r or "timed out" in r]
+    of = dict(zip(known, got, strict=False))
+    limit = [
+        g for r, g in of.items() if any(w in r for w in ("시간 초과", "제한 시간", "timed out"))
+    ]
     assert [(g["text"], g["next"]) for g in limit] == [
         ("제한 시간을 넘겨 멈췄습니다.", "최대 반복을 줄이거나 h를 키워 다시 실행하세요.")
-    ] * 2
-    assert "거부" in got[13]["text"] and "오류" in got[15]["text"]  # refused is not crashed
+    ] * 3
+    cut = [g for r, g in of.items() if "0/1" in r or "not connected" in r]
+    assert [g["text"] for g in cut] == [
+        "계산은 끝났지만 FEM 확인에서 0/1 설계가 거부되었습니다."
+    ] * 3  # both generations and the run's own output
+    assert "오류" in of["케이스별 종료 코드 [1] · ValueError: x"]["text"]  # crashed, not refused
     assert got[-2:] == [{"text": "처음 보는 이유", "next": "", "raw": None},
                         {"text": "", "next": "", "raw": None}]  # fmt: skip
+
+
+def test_the_advice_for_a_run_over_its_limit_fits_what_ran():
+    """최대 반복 is the editor's: a research run or a command without --max-iter is not told to
+    lower it; without a run (the job list) the job is the editor's."""
+    runs = [
+        None,
+        {"editor": True, "args": ["-m", "trabec.cli", "--max-iter", "80"]},
+        {"editor": True, "args": ["--max-iter=80"]},
+        {"editor": True, "args": None},
+        {"editor": False, "args": ["tools/bench_solve.py", "--repeats", "3"]},
+        {"editor": False, "args": ["--max-iter", "80"]},
+    ]
+    got = _js(
+        ("limitAdvice", "FAILURES", "failureWords"),
+        f"""const say = r => failureWords("timed out after 220.0 s", r);
+        console.log(JSON.stringify({json.dumps(runs)}.map(r => [say(r).text, say(r).next])))""",
+    )
+    assert {t for t, _ in got} == {"제한 시간을 넘겨 멈췄습니다."}
+    assert ["최대 반복" in n for _, n in got] == [True, True, True, False, False, False]
+    assert got[-1][1] == "제한 시간을 늘리거나 계산을 줄여 다시 실행하세요."

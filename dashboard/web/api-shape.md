@@ -342,7 +342,7 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
   the runs row says `too_large: true`, so the page does not ask for it.
 - `scene.json` (served by that exact name only; no other JSON is served): validated by
   `scene.validate_scene` and sent as `application/json`; a malformed file answers 422
-  `{"error": "scene.json 형식이 맞지 않습니다: loads[0].force 는 숫자 3개 목록이어야 합니다"}`.
+  `{"error": "scene.json 형식이 맞지 않습니다: loads[0].force: 숫자 3개 목록이어야 합니다"}`.
   The schema is `SceneSpec.to_json()` (`trabec.viz.scene`) plus `"schema": "trabec-scene-view/1"`
   and `"units": {"length": "mm", "force": "N"}`; `trabec p0 run` writes it next to design.stl.
 
@@ -444,7 +444,7 @@ argument or YAML. Draft ids match `^d\d{8}T\d{6}-[0-9a-f]{6}$`, revision numbers
   "is_result": false, "scene_url": null}`. `scene_url` is set only when `scene_json_status` is
   `"written"`. Paths are repo-relative. One preview per (revision sha256, h) ever runs (cached in
   `preview.json` beside it); at most 2 run at once; one over 60 s is killed and answers
-  `{"ok": false, "error": {"field": null, "message": "미리보기가 60 초 안에 끝나지 않았습니다"}}`
+  `{"ok": false, "error": {"field": null, "message": "미리보기가 60초 안에 끝나지 않았습니다"}}`
   (not cached). The page shows every preview as "조건 미리보기 — 계산 전", never as a result.
 - `GET passkey` (not guarded, like `whoami`): `{"devices": [{"name", "created_at"}], "banner":
   true}`, the enrolled devices and whether the last enrolment is under 7 days old. A store that

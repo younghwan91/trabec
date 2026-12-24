@@ -220,30 +220,36 @@ function skeletonLines(n = 3) {
     h("span", { class: "skel", style: `width:${[92, 74, 84, 58][i % 4]}%` })));
 }
 // ---- why something failed ------------------------------------------------------------------------------
+// The advice for a run over its time limit: only a job of the editor whose command bounds the iterations has a
+// 최대 반복 to lower. `run` is null for a job of the queue, which always does.
+const limitAdvice = run => !run || (run.editor && (run.args || []).some(a => /^--max-iter(=|$)/.test(a)))
+  ? "최대 반복을 줄이거나 h를 키워 다시 실행하세요." : "제한 시간을 늘리거나 계산을 줄여 다시 실행하세요.";
 // The reasons the records hold, in plain words: [pattern, what happened, what to do next]. The first
 // match wins. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the
-// rest. One table for the job list and the run drawer: the same failure reads the same in both.
+// rest. One table for the job list and the run drawer: the same failure reads the same in both. A record on
+// disk keeps the sentence of its day, so a pattern knows the old words, too (test_words.py: "old words").
 const FAILURES = [
   [/^편집기 상한/, "편집기 예산이 모자라 시작하지 않았습니다.", "비용 상한을 낮추거나 앞선 작업이 끝난 뒤 다시 실행하세요."],
   [/^총 정지선/, "프로젝트의 총 정지선을 넘게 되어 시작하지 않았습니다.", "비용 상한을 낮춰 다시 실행하세요."],
   [/^예산을 확인할 수 없어/, "예산을 읽지 못해 시작하지 않았습니다.", "지출 화면의 오류를 먼저 해결하세요."],
-  [/^실행기가 거절했습니다/, "실행기가 시작 전에 거절했습니다.", "원문의 이유를 확인하세요."],
+  [/^실행기가 거(?:절|부)했습니다/, "시작 전 검사에서 막혀 실행하지 않았습니다.", "[원문]의 이유를 확인하세요."],  // old words
   [/^얼린 장면 파일/, "확인한 조건의 사본이 없어 시작하지 않았습니다.", "다시 확인하고 실행하세요."],
   [/커밋하지 않은 변경/, "엔진 코드에 커밋하지 않은 변경이 있어 시작하지 않았습니다.", "커밋한 뒤 다시 실행하세요."],
   [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다.", "그 저장소에서 git이 되는지 확인한 뒤 다시 실행하세요."],
-  [/^실행기를 띄우지 못했습니다/, "실행기를 시작하지 못했습니다.", "원문의 오류를 확인하세요."],
-  [/^끝을 기록하지 못했습니다/, "작업의 끝을 기록하지 못했습니다.", "결과로 쓰지 말고 디스크 여유를 확인하세요."],
-  [/^시간 초과|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", "최대 반복을 줄이거나 h를 키워 다시 실행하세요."],
-  [/^대시보드 재시작/, "대시보드가 다시 시작된 사이 실행기가 사라져 끝을 알 수 없습니다.", "필요하면 다시 실행하세요."],
-  [/0\/1 형상이 거부|design is not connected/, "계산은 끝났지만 0/1로 확정한 형상이 이어지지 않는 등의 이유로 거부되었습니다.", "조건을 바꿔 다시 실행하세요."],
-  [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다.", "원문의 오류를 보고 조건을 고친 뒤 다시 실행하세요."],
-  [/^실행기가 종료 코드/, "실행기가 결과를 남기지 못하고 끝났습니다.", "원문의 오류를 확인하세요."],
+  [/^실행기를 띄우지 못했습니다/, "실행을 시작하지 못했습니다.", "[원문]의 오류를 확인하세요."],
+  [/^끝을 기록하지 못했습니다/, "작업이 어떻게 끝났는지 기록하지 못했습니다.", "결과로 쓰지 말고 디스크에 남은 공간을 확인하세요."],
+  [/^시간 초과|^제한 시간 .*멈췄습니다|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", limitAdvice],  // old words
+  [/^대시보드 재시작/, "대시보드가 다시 시작되는 사이 실행이 끊겨 어떻게 끝났는지 알 수 없습니다.", "필요하면 다시 실행하세요."],
+  [/0\/1 (?:형상이|설계가) 거부|design is not connected/, "계산은 끝났지만 FEM 확인에서 0/1 설계가 거부되었습니다.", "조건을 바꿔 다시 실행하세요."],  // old words
+  [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다.", "[원문]의 오류를 보고 조건을 고친 뒤 다시 실행하세요."],
+  [/^실행기가 종료 코드/, "결과를 남기지 못하고 끝났습니다.", "[원문]의 오류를 확인하세요."],
 ];
 // {text, next, raw}: what happened, what to do, and the record's own words, which the view keeps within
-// reach. A reason the table does not know is its own text, with next "" and raw null.
-function failureWords(raw) {
+// reach. A reason the table does not know is its own text, with next "" and raw null. `run`: the run of
+// /api/runs whose record says so; without it, a job of the editor's queue.
+function failureWords(raw, run = null) {
   const said = String(raw ?? ""), hit = FAILURES.find(([re]) => re.test(said));
-  return hit ? { text: hit[1], next: hit[2], raw: said } : { text: said, next: "", raw: null };
+  return hit ? { text: hit[1], next: typeof hit[2] === "function" ? hit[2](run) : hit[2], raw: said } : { text: said, next: "", raw: null };
 }
 
 // ---- what is said ------------------------------------------------------------------------------------------

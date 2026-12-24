@@ -216,7 +216,7 @@ def test_app_refuses_an_oversize_stl_with_413(client, roots, monkeypatch):
     monkeypatch.setattr(files_mod, "MAX_STL_BYTES", 100)
     put_design(roots[0].path / LOCAL, stl=b"x" * 101)
     r = client.get(f"/files/wt-a/{LOCAL}/design.stl")
-    assert r.status_code == 413 and "보여 드리지 않습니다" in r.text
+    assert r.status_code == 413 and "그리지 않습니다" in r.text
 
 
 def test_app_never_serves_other_json(client):

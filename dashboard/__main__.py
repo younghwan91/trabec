@@ -58,9 +58,10 @@ def enroll(argv: list[str]) -> int:
     code = make_enroll_code(store.dir, datetime.now(UTC))
     minutes = int(CODE_TTL.total_seconds() // 60)
     print(f"등록 코드: {code}  ({minutes}분 동안 한 번만 쓸 수 있습니다)")
-    print("편집기의 /editor/enroll 에서 이 코드를 넣고 Windows Hello 로 등록하세요.")
+    print("편집기의 /editor/enroll에서 이 코드를 넣고 Windows Hello로 등록하세요.")
     if n:
-        print(f"이미 등록된 패스키가 {n}개 있습니다. 새 기기는 기존 패스키 확인이 함께 필요합니다.")
+        print(f"이미 등록된 패스키가 {n}개 있습니다. "
+              "새 기기를 등록하려면 그 패스키로 먼저 확인해야 합니다.")  # fmt: skip
     return 0
 
 
@@ -98,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as err:
         print(
             f"dashboard: {HOST}:{port} 포트를 열 수 없습니다 ({err.strerror or err}). "
-            f"다른 프로그램이 쓰고 있을 수 있습니다. --port 로 다른 포트를 고르세요.",
+            f"다른 프로그램이 쓰고 있을 수 있습니다. --port로 다른 포트를 고르세요.",
             file=sys.stderr,
         )
         return 1

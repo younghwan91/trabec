@@ -104,14 +104,14 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
     def _scene(path: Path) -> Response:
         size = path.stat().st_size
         if size > MAX_SCENE_BYTES:
-            return _bad(f"scene.json 이 {size / 1e6:.1f} MB 로 상한 "
-                        f"{MAX_SCENE_BYTES / 1e6:.0f} MB 를 넘어 읽지 않았습니다.")  # fmt: skip
+            return _bad(f"scene.json이 {size / 1e6:.1f} MB로 상한 "
+                        f"{MAX_SCENE_BYTES / 1e6:.0f} MB를 넘어 읽지 않았습니다.")  # fmt: skip
         try:
             # NaN / Infinity anywhere would make the response itself fail (strict JSON out)
             text = service.guard.read_text(path, MAX_SCENE_BYTES)
             doc = validate_scene(json.loads(text, parse_constant=_no_constant))
         except Refused:
-            return _bad("scene.json 을 읽지 못했습니다.")
+            return _bad("scene.json을 읽지 못했습니다.")
         except SceneError as err:
             return _bad(f"scene.json 형식이 맞지 않습니다: {err}")
         except (ValueError, RecursionError) as err:  # not JSON, or nested too deep
@@ -132,7 +132,8 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
             return JSONResponse(service.live_frame(request.query_params.get("run", "")))
         except Refused:  # the reason stays in the logs' English; the reader gets Korean only
             return _missing(
-                "실시간 기록을 찾지 못했습니다. 경로가 틀렸거나 루트 밖이거나 형식이 맞지 않습니다."
+                "실시간 기록을 찾지 못했습니다. 경로가 틀렸거나 읽을 수 있는 폴더 밖이거나 "
+                "형식이 맞지 않습니다."
             )
 
     def live_curve(request: Request) -> Response:
@@ -140,7 +141,8 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
             return JSONResponse(service.live_steps(request.query_params.get("run", "")))
         except Refused:
             return _missing(
-                "수렴 기록(steps.jsonl)을 찾지 못했습니다. 경로가 틀렸거나 루트 밖입니다."
+                "수렴 기록(steps.jsonl)을 찾지 못했습니다. "
+                "경로가 틀렸거나 읽을 수 있는 폴더 밖입니다."
             )
 
     def live_density(request: Request) -> Response:
@@ -149,7 +151,9 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
             path = live_rho(service.roots(), service.guard, q.get("run", ""), q.get("file", ""))
             body = path.read_bytes()
         except (Refused, OSError):
-            return _missing("밀도 파일을 찾지 못했습니다. 새 프레임이 이미 대신했을 수 있습니다.")
+            return _missing(
+                "밀도 파일을 찾지 못했습니다. 그사이 새 프레임으로 바뀌었을 수 있습니다."
+            )
         # the file is gzip of the uint8 cells: the browser undoes it (Content-Encoding)
         return Response(body, media_type="application/octet-stream",
                         headers={"content-encoding": "gzip"})  # fmt: skip

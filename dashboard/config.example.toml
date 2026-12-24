@@ -77,7 +77,7 @@ ttl_seconds = 60
 #   1. here: enabled = true, origin, allowed_logins and repo; restart the dashboard;
 #   2. at a terminal on this machine: `uv run --extra dashboard python -m dashboard enroll`
 #      prints a single-use code, valid 10 minutes;
-#   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello 로 등록].
+#   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello로 등록].
 #      A second device needs a new code and a confirmation by a passkey already enrolled whose
 #      login is still in allowed_logins.
 enabled = false
