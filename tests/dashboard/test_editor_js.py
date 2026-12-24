@@ -191,17 +191,20 @@ def test_debounce_waits_and_calls_once_with_the_last_value():
     script = f"""
     (async () => {{
       const F = await import({json.dumps(FORM_JS.as_uri())});
-      const seen = [];
-      const d = F.debounce(v => seen.push(v), 40);
-      d(1); d(2); setTimeout(() => d(3), 10);
-      await new Promise(r => setTimeout(r, 25));
+      // a clock of the test's own: a busy machine must not be able to put two calls apart
+      let now = 0, id = 0;
+      const due = new Map();
+      globalThis.setTimeout = (f, ms) => {{ due.set(++id, [now + ms, f]); return id; }};
+      globalThis.clearTimeout = i => due.delete(i);
+      const pass = ms => {{ now += ms; for (const [i, [at, f]] of [...due]) if (at <= now) {{ due.delete(i); f(); }} }};
+      const seen = [], d = F.debounce(v => seen.push(v), 40);
+      d(1); d(2); pass(39); d(3); pass(39);
       const early = seen.length;
-      await new Promise(r => setTimeout(r, 80));
-      const c = F.debounce(v => seen.push(v), 20); c(9); c.cancel();
-      await new Promise(r => setTimeout(r, 40));
+      pass(1); pass(100);
+      const c = F.debounce(v => seen.push(v), 20); c(9); c.cancel(); pass(100);
       console.log(JSON.stringify({{ early, seen }}));
     }})();
-    """
+    """  # noqa: E501
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"early": 0, "seen": [3]}

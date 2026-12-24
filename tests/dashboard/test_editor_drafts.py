@@ -35,7 +35,8 @@ GOOD = {
 }
 
 # A stand-in for `trabec scene preview`: logs its start and end, sleeps FAKE_SLEEP seconds (or
-# forever with a child, to test the process-group kill), writes scene.json and prints one line.
+# for good with a child, to test the process-group kill), waits until FAKE_MEET of them have
+# started, writes scene.json and prints one line.
 FAKE = r"""
 import json, os, subprocess, sys, time
 args = sys.argv[1:]
@@ -48,11 +49,13 @@ with open(log, "a") as f:
     f.write(f"start {time.monotonic()} {os.getpid()}\n")
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "hang":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     with open(log, "a") as f:
         f.write(f"child {child.pid}\n")
-    time.sleep(60)
+    time.sleep(600)
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+while open(log).read().count("start ") < int(os.environ.get("FAKE_MEET", "0")):
+    time.sleep(0.02)
 os.makedirs(out, exist_ok=True)
 status = "written"
 if mode == "unavailable":
@@ -334,7 +337,8 @@ def test_preview_is_cached_per_sha_and_h(previewer, repo, calls):
 
 
 def test_two_previews_at_once_at_most(repo, fake, monkeypatch):
-    monkeypatch.setenv("FAKE_SLEEP", "0.6")
+    monkeypatch.setenv("FAKE_SLEEP", "0.3")  # time for a third to start, if it would
+    monkeypatch.setenv("FAKE_MEET", "2")  # the first ends only when the second is there
     p = Previewer(repo, command=fake["command"])
     scenes = []
     for i in range(5):
@@ -374,20 +378,32 @@ def test_preview_timeout_is_reported_in_korean(repo, fake, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "hang")
     p = Previewer(repo, command=fake["command"], timeout_s=1.0)
     s = repo / "problems/scenes/cantilever.yaml"
-    t0 = time.monotonic()
-    out = run(p.preview(s, 2.5))
-    assert time.monotonic() - t0 < 10
+    limit, limits = asyncio.wait_for, []
+
+    async def once_it_hangs(what, timeout):
+        """The limit passes when the process is where it hangs, however long its start took."""
+        limits.append(timeout)
+        task = asyncio.ensure_future(what)
+        while not (fake["log"].exists() and "child" in fake["log"].read_text()):
+            await asyncio.sleep(0.02)
+        return await limit(task, 0.05)
+
+    with monkeypatch.context() as m:
+        m.setattr(asyncio, "wait_for", once_it_hangs)
+        out = run(p.preview(s, 2.5))
+    assert limits == [1.0]
     assert Previewer(repo).timeout_message == TIMEOUT_KO  # the default 60 s
     message = "미리보기가 1초 안에 끝나지 않았습니다"
     assert out == {"ok": False, "error": {"field": None, "message": message},
                    "label": LABEL, "is_result": False, "scene_url": None}  # fmt: skip
     lines = fake["log"].read_text().splitlines()
     child = int(next(x for x in lines if x.startswith("child")).split()[1])
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and _alive(child):
         time.sleep(0.05)
     assert not _alive(child)  # the whole process group was killed
     monkeypatch.setenv("FAKE_MODE", "ok")
+    p.timeout_s = 60.0
     assert run(p.preview(s, 2.5))["ok"]  # a timeout is not cached
 
 

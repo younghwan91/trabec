@@ -7,7 +7,7 @@
 //     wait (a dialog id whose data-state must settle),
 //     open (js that opens a layer over the view before the checks),
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
-//     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
+//     steps (instead of the checks: [[what, js to do, js that must come true (STEP_MS)], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
 //     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
@@ -25,11 +25,12 @@ const plan = JSON.parse(readFileSync(planPath, "utf8"));
 const profile = process.env.CDP_PROFILE;
 const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
-// a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
-const SETTLE_MS = process.env.CI ? 40000 : 15000;
+// These limits only end what has failed; none says how quick a page must be (a busy machine is no fault).
+// A page still loading after this long is reported, not waited for.
+const SETTLE_MS = 40000;
 // A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
 // tests: one frame took 20 s there, and the page answers nothing meanwhile.
-const STEP_MS = process.env.CI ? 90000 : 3000;
+const STEP_MS = process.env.CI ? 90000 : 20000;
 const SLOWER = Number(process.env.CDP_SLOWER) || 1;  // the page's CPU this many times slower, to look for races
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
@@ -353,18 +354,25 @@ function install() {
       }
       return v.join("\n");
     };
-    const kinds = new Set(), had = document.activeElement;
+    // The look once it stands still. Two frames: with reduced motion every change is a 0.01 ms transition, and the
+    // first still shows the old look.
+    const steady = async el => {
+      let was = null, now = look(el);
+      for (let i = 0; i < 30 && now !== was; i++) { was = now; await frame(); await frame(); now = look(el); }
+      return now;
+    };
+    const FOCUS_MS = 1000, kinds = new Set(), had = document.activeElement;
     for (const el of root().querySelectorAll(CONTROL + ',[tabindex="0"]')) {
       if (el.tabIndex < 0 || off(el) || !seen(el) || kinds.has(name(el).replace(/#\S+$/, "") + own(el))) continue;
       kinds.add(name(el).replace(/#\S+$/, "") + own(el));
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-      // two frames: with reduced motion every change is a 0.01 ms transition, and the first still shows the old look
-      await frame(); await frame();
-      const before = look(el);
+      const before = await steady(el);
       el.focus();
       if (document.activeElement !== el) continue;
-      await frame(); await frame();
-      if (el.matches(":focus-visible") && look(el) === before) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
+      // a busy page may show the ring some frames late; one that is not there after FOCUS_MS never comes
+      const t0 = performance.now();
+      do { await frame(); await frame(); } while (look(el) === before && performance.now() - t0 < FOCUS_MS);
+      if (el.isConnected && el.matches(":focus-visible") && look(el) === before) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
     }
     if (document.activeElement) document.activeElement.blur();
     if (had && had !== document.body) had.focus({ preventScroll: true });
@@ -446,6 +454,17 @@ function install() {
     eager: () => Promise.all([...document.querySelectorAll('img[loading="lazy"]')].filter(i => i.checkVisibility())
       .map(i => { i.loading = "eager"; return i.decode().catch(() => null); })),
     where: () => `${location.hash || "no hash"}, view ${document.body.dataset.tab}, open: ${[...document.querySelectorAll("dialog[open]")].map(d => d.id).join(" ") || "nothing"}, y ${Math.round(scrollY)}, focus ${name(document.activeElement)}`,
+    // What the page itself still waits for, in words, or "": a source that has not answered its newest round (the
+    // first load, or the refresh a check started), an answer not drawn yet, a part that says it is loading.
+    // `late`: the sources a scenario holds back. A page of the tests' own has no sources.
+    waits: late => {
+      if (typeof ENDPOINTS === "undefined") return "";
+      const asked = ENDPOINTS.filter(k => !late.includes(k) && (!loadRound || LOADED[k] !== loadRound));
+      if (asked.length) return "answers of " + asked.join(", ");
+      if (drawTimer) return "a drawing";
+      const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
+      return part && !late.length ? "the part " + name(part) : "";
+    },
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -539,14 +558,17 @@ async function visit(browser, job) {
   };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async what => {
-    const until = Date.now() + SETTLE_MS;
+    const until = Date.now() + SETTLE_MS, held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
+    let waits = "";
+    const still = async () => !flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
+      && !(waits = await evaluate(`__t.waits(${held})`))
+      && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`));
     for (;;) {
-      if (!flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
-        && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`))) break;
-      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || "the view"}`); break; }
+      // looked at again two frames later: what has just been drawn may ask for a typeface or a picture
+      if (await still()) { await frames(); if (await still()) break; }
+      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
       await sleep(40);
     }
-    await frames();
   };
   const shoot = async (kind, params) => {
     const name = `${job.key}${kind}.png`;
