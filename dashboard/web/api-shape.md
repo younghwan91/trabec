@@ -33,7 +33,7 @@ plus `generated_at`.
 }
 ```
 
-The page sorts lanes by status (fixing, blocked, review, waiting_merge, in_progress, queued,
+The page sorts lanes by status (blocked, fixing, review, waiting_merge, in_progress, queued,
 done), then by newest `updated_at`. Times must carry an explicit offset. Each `warnings` line is
 shown as 주의; the rest of the state is still drawn.
 
