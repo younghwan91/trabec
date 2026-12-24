@@ -15,6 +15,7 @@ const D = {};        // last good body per endpoint (kept when a later request f
 const FAILED = {};   // endpoint -> what its latest request ended with: "HTTP 500", NO_ANSWER or NOT_READ
 const FAILED_AT = {};  // endpoint -> when the failure that still lasts began (ms)
 const GOT_AT = {};     // endpoint -> when its last good body came (ms)
+const HELD = {};       // endpoint -> the tag (ETag) of the answer D holds
 const ASKED_AT = {};   // endpoint -> since when an answer is awaited (ms); none while nothing is under way
 let lastOk = null;
 const OPEN = new Set();  // keys of <details> the reader opened, kept across re-renders
@@ -126,16 +127,23 @@ const SHAPE = {
   state: b => typeof b.ok === "boolean", runs: b => Array.isArray(b.runs), spend: b => !!b.total && Array.isArray(b.entries), verdicts: b => Array.isArray(b.verdicts),
   media: b => b.shape === 2 && Array.isArray(b.projects), prs: b => Array.isArray(b.prs), scenes: b => Array.isArray(b.scenes),
 };
+const CLOCK_MS = 5 * 60e3;  // what only the time changes (a record that stands still, the last day) is looked at this often
 const LOADED = {};  // endpoint -> the number of the newest round it has answered
-let loadRound = 0;
+let loadRound = 0, drawnAll = Date.now();
 // Since when `k` is awaited (ms), or null: nothing is under way.
 const waiting = k => ASKED_AT[k] || null;
 function loadTake(k, n, res) {  // -> whether it was a good answer
   if (n < (LOADED[k] || 0)) return false;  // an older answer never replaces a newer one
+  if (res.same && res.tag !== HELD[k]) return false;  // the same as what another round has replaced meanwhile
   LOADED[k] = n;
   delete ASKED_AT[k];
+  if (res.same) {  // an answer like any other, but nothing to read or to draw, except a loss that is over
+    GOT_AT[k] = lastOk = Date.now();
+    if (FAILED[k] || FAILED_AT[k]) { delete FAILED[k]; delete FAILED_AT[k]; drawSoon(k); }
+    return true;
+  }
   const good = res.ok && !!res.body && typeof res.body === "object" && SHAPE[k](res.body);
-  if (good) { D[k] = res.body; GOT_AT[k] = lastOk = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; }
+  if (good) { D[k] = res.body; HELD[k] = res.tag; GOT_AT[k] = lastOk = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; }
   else {
     FAILED_AT[k] = FAILED_AT[k] || Date.now();
     FAILED[k] = res.offline ? NO_ANSWER : res.why === "http" ? "HTTP " + res.status : NOT_READ;
@@ -150,14 +158,14 @@ async function load({ renew = false } = {}) {
   let told = false;
   await Promise.all(ENDPOINTS.map(async k => {
     ASKED_AT[k] = ASKED_AT[k] || Date.now();
-    const res = await askServer("/api/" + k), lost = serverLost();
+    const res = await askServer("/api/" + k, { have: HELD[k] }), lost = serverLost();
     if (!loadTake(k, n, res) || told || !(lost || renew)) return;
     told = true;
     // the server is there again: what the others failed with was its loss, and they are being asked
     if (lost) for (const x of ENDPOINTS) if (waiting(x)) delete FAILED[x];
     serverBack(lost ? "back" : "renew");
   }));
-  drawNow();
+  drawNow(Date.now() - drawnAll > CLOCK_MS);
   const gone = Object.keys(FAILED).filter(k => !had.has(k));
   if (gone.length && gone.length < ENDPOINTS.length) said(`${gone.map((k, i) => i < gone.length - 1 ? SOURCE_KO[k].slice(0, -1) : SOURCE_KO[k]).join(", ")} 불러오지 못했습니다.`);  // all of them: the band says it
 }
@@ -173,6 +181,7 @@ function drawNow(all = false) {
   clearTimeout(drawTimer);
   drawTimer = 0;
   if (!CHANGED.size && !all) return;
+  if (all) drawnAll = Date.now();
   const changed = all ? null : new Set(CHANGED);
   CHANGED.clear();
   SAID.mute = true;  // the refresh is nobody's act (ui.js)
