@@ -315,6 +315,8 @@ agent's or the problem editor's scene needs a person's confirmation),
 digest could not be computed here). `needs_confirmation` is true for the last three; those come
 first and the page shows them under 내가 정할 것 with a "확인 필요" badge and `command`, the CLI
 call that prints the conditions (confirming is `--yes` on it, never a page action).
+`said` is the request the scene was written from, whole: the reader checks the conditions against it.
+Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_cut` is true.
 
 ```jsonc
 {
@@ -324,6 +326,7 @@ call that prints the conditions (confirming is `--yes` on it, never a page actio
      "also_in": [{"root": "p-confirm", "path": "problems/scenes/shelf_bracket.yaml"}],
      "author": "agent", "state": "unconfirmed", "needs_confirmation": true,
      "confirmed_by": null, "confirmed_at": null, "said": "A bracket to hold a shelf ...",
+     "said_cut": false,
      "assumed": 7, "command": "uv run trabec scene confirm problems/scenes/shelf_bracket.yaml --by <이름>",
      "modified_at": "2026-12-20T16:00:00+00:00"}
   ],

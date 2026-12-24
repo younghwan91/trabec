@@ -1,6 +1,6 @@
 /* confirm: loaded after app.css, whose tokens and parts it uses. */
 /* ---- the run confirmation window: head and money, the conditions, the three steps ---- */
-dialog.confirm { --cell: 26px; --cf-x: var(--s-5); width: min(920px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; }
+dialog.confirm { --cell: 26px; --cf-x: var(--s-5); width: min(920px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); max-height: calc(100dvh - 24px - 2 * env(safe-area-inset-bottom)); overflow: hidden; }
 dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
 .cf-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
@@ -149,7 +149,7 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 .en-fields { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: flex-start; }
 .en-fields label { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
 .en-fields .ferr { max-width: 32ch; }
-.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: var(--fs-3); }
+.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: max(var(--fs-3), var(--fs-field)); }
 .en-code { width: 11em; font: 600 var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
 .en-input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
 .en-input:disabled { opacity: .6; }

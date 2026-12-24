@@ -4,10 +4,11 @@
 
 // ---- 최근 실행 ----------------------------------------------------------------------------------
 const STOP = { objective: "수렴: 목적함수", change: "수렴: 변화량", max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한", rule: "규칙으로 멈춤" };
-function runTitle(r) {
-  if (r.example) return `${r.example}${r.h_mm != null ? ` · h ${r.h_mm} mm` : ""}`;
+function runTitle(r) {  // a line may break before the dot, never inside "h 2 mm" (no-break spaces)
+  const h_mm = r.h_mm != null ? ` ·\u00a0h\u00a0${r.h_mm}\u00a0mm` : "";
+  if (r.example) return r.example + h_mm;
   if (r.kind === "tests") return "테스트 " + (r.args || []).filter(a => a !== "-m").slice(0, 3).join(" ");
-  if (r.job != null) return "편집기 실행" + (r.h_mm != null ? ` · h ${r.h_mm} mm` : "");  // its problem is not on record
+  if (r.job != null) return "편집기 실행" + h_mm;  // its problem is not on record
   const args = (r.args || []).map(String), m = args.indexOf("-m");
   const a = m >= 0 && args[m + 1] ? args[m + 1] : args.find(x => !x.startsWith("-"));  // "-m trabec.cli" -> trabec.cli
   return a ? a.split("/").pop() : (r.kind || "실행");
@@ -510,7 +511,7 @@ function renderRunsBest(rs) {
       h("button", { type: "button", "data-f": "best|" + g.title, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(g.runs[0]), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
 }
 // Problem and h alone: the problem's name is what gives way.
-const runLabelShort = r => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), r.h_mm != null ? h("b", { class: "h" }, ` · h ${r.h_mm} mm`) : null);
+const runLabelShort = r => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), r.h_mm != null ? h("b", { class: "h" }, runTitle(r).slice(r.example.length)) : null);
 function bestCurves(g) {
   const W = 240, H = 56, far = Math.max(1, ...g.runs.map(r => r.curve[r.curve.length - 1].iteration || 0));
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "runs-lines", "aria-hidden": "true" });
