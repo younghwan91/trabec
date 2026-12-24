@@ -7,17 +7,35 @@ const SHELL_T0 = Date.now();
 const SHELL_WAKE_S = 10;
 const SHELL_CLOCK = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
 let shellTick = SHELL_T0, shellWoke = SHELL_T0, shellBackUntil = 0;
+// A page nobody looks at asks only for what its tab's title shows, and seldom; looked at again, it asks for all.
+// whole: when everything was last asked for while the page was looked at; since: how old the rest is by now, while only
+// those few have been asked for (0: nothing is older than lastOk)
+const QUIET_MS = 5 * 60e3, QUIET_ASKS = ["state", "scenes"];
+const QUIET = { whole: SHELL_T0, asked: SHELL_T0, since: 0 };
+function quietTurn(now = Date.now()) {  // every REFRESH_MS: the round that is due, or null
+  if (!document.hidden) { QUIET.whole = QUIET.asked = now; return load(); }
+  if (now - QUIET.asked < QUIET_MS - 1000) return null;
+  QUIET.asked = now;
+  QUIET.since = QUIET.since || lastOk || 0;
+  return load({ only: QUIET_ASKS });
+}
 // How current the page is. {now, lastOk, since: the page's start, woke: when the computer or the
 // tab last woke, failed: the latest request of every endpoint failed} -> {key: "wait" | "ok" |
-// "lost", band: tell it across the view}. A page that just woke gets SHELL_WAKE_S to ask again
+// "lost", band: tell it across the view}. every: how long the page may go without asking (ms). A page that just woke gets SHELL_WAKE_S to ask again
 // before its old age counts as a lost server; until then it is connecting, never connected.
-function freshState({ now, lastOk, since, woke, failed }) {
-  const old = now - (lastOk || since) > STALE_S * 1000, late = old && now - woke > SHELL_WAKE_S * 1000;
+function freshState({ now, lastOk, since, woke, failed, every = 0 }) {
+  const old = now - (lastOk || since) > every + STALE_S * 1000, late = old && now - woke > SHELL_WAKE_S * 1000;
   if (late || (failed && !lastOk)) return { key: "lost", band: true };
   return { key: failed ? "lost" : lastOk && !old ? "ok" : "wait", band: false };
 }
 function shellNow() {
-  return freshState({ now: Date.now(), lastOk, since: SHELL_T0, woke: shellWoke, failed: ENDPOINTS.every(k => FAILED[k]) });
+  return freshState({ now: Date.now(), lastOk: shellSeen(), since: SHELL_T0, woke: shellWoke, failed: ENDPOINTS.every(k => FAILED[k]), every: document.hidden ? QUIET_MS : 0 });
+}
+// How old what the page shows is: after a quiet time that of the parts that were not asked for, until an answer comes.
+function shellSeen() {
+  if (document.hidden || !QUIET.since) return lastOk;
+  if (lastOk > shellWoke) QUIET.since = 0;
+  return QUIET.since || lastOk;
 }
 const shellTime = ms => (Date.now() - ms < DAY ? SHELL_CLOCK : KST).format(new Date(ms));
 // In steps of ten seconds: a number that ticks every second draws the eye for nothing.
@@ -27,14 +45,14 @@ function renderFresh() {
   const now = Date.now();
   if (now - shellTick > SHELL_WAKE_S * 1000 && !document.hidden) { shellWoke = now; refreshNow(false); }
   shellTick = now;
-  const el = $("fresh"), box = $("fresh-box"), s = shellNow();
+  const el = $("fresh"), box = $("fresh-box"), s = shellNow(), seen = shellSeen();
   if (!el.firstChild) {
     box.title = "화면을 30초마다 자동으로 새로 고칩니다.";
     fill(el, h("span", { class: "rec", id: "fresh-rec" }), h("span", { class: "dot" }), h("b", { id: "fresh-word" }), h("span", { class: "num", id: "fresh-age" }));
   }
   box.dataset.state = s.key;
   shellText($("fresh-word"), { wait: "연결 중", ok: "연결됨", lost: shellLost() }[s.key]);
-  shellText($("fresh-age"), !lastOk ? "" : s.key === "lost" ? shellTime(lastOk) + "부터" : s.key === "wait" ? shellAge(now - lastOk) + " 내용" : shellAge(now - lastOk));
+  shellText($("fresh-age"), !seen ? "" : s.key === "lost" ? shellTime(seen) + "부터" : s.key === "wait" || QUIET.since ? shellAge(now - seen) + " 내용" : shellAge(now - seen));
   // the page may be current while the record it shows (state.json's updated_at) is not
   const at = D.state && D.state.data ? D.state.data.updated_at : null, rec = $("fresh-rec");
   rec.hidden = !at;
@@ -149,8 +167,10 @@ async function refreshByHand() {
   said(s.key === "ok" ? `${shellTime(lastOk)}에 새로 고쳤습니다.` : againWords("all"));
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden || (lastOk && Date.now() - lastOk < REFRESH_MS)) return;
-  shellTick = shellWoke = Date.now();
+  const now = Date.now();
+  if (document.hidden || (lastOk && now - lastOk < REFRESH_MS && now - QUIET.whole < REFRESH_MS)) return;
+  shellTick = shellWoke = QUIET.whole = QUIET.asked = now;
+  renderFresh();  // how old it is, before the first answer
   refreshNow(false);
 });
 
@@ -318,7 +338,7 @@ function setupTabs() {
   histStart();
   askEditor();
   onServerBack(askEditor);
-  setInterval(() => { if (ED.state !== "off") askEditor(); }, REFRESH_MS);
+  setInterval(() => { if (ED.state !== "off" && !document.hidden) askEditor(); }, REFRESH_MS);
 }
 // The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
 // The questions are the number; the scenes to confirm, dozens at any time, stand quietly beside it and

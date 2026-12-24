@@ -63,12 +63,12 @@ setupDrawer();
 setupLightbox();
 setup3d();
 setupTabs();
-onServerBack(loadLive);
+onServerBack(() => Date.now() - LIVE_ASKED_AT < 1000 ? null : loadLive());  // the return to the page has asked already
 onServerBack(() => { galleryAgain(true); });
 load();
 keepPlaces();
 setTimeout(() => { if (held || ENDPOINTS.some(k => !D[k])) drawNow(true); }, OV_FIRST_MS);  // the headline waits that long for the rest
-setInterval(load, REFRESH_MS);
+setInterval(quietTurn, REFRESH_MS);
 loadLive();
-setInterval(loadLive, LIVE_LIST_MS);
+setInterval(() => { if (!document.hidden) loadLive(); }, LIVE_LIST_MS);
 setInterval(() => { renderFresh(); tickAges(); tickWaits(); }, 1000);
