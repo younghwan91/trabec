@@ -1,10 +1,10 @@
 """What the dashboard may cost, as counts (rules of round 9: a time is measured, never asserted).
 
 The real server runs over a small made-up lab (tools/dashboard_shots.made_up_site, editor off) and a
-real browser visits it (budgets_cdp.mjs). The server's side counts every answer, its bytes as sent
-(head and body) and every file of the lab it opens; the page's side counts nodes, listeners and
-graphics contexts. The page lives by a clock that only the driver moves, so how busy the machine is
-changes how long this takes and none of the numbers.
+real browser visits it (budgets_cdp.mjs). The server's side counts every answer and its bytes as
+sent (head and body); the page's side counts nodes, listeners and graphics contexts. Which files a
+refresh opens is counted in test_damaged_lab.py. The page lives by a clock that only the driver
+moves, so how busy the machine is changes how long this takes and none of the numbers.
 
 Each number of BUDGETS stands a little above what is reached. A change that passes one either has
 a reason worth writing here beside a new number, or made the page heavier by mistake."""
@@ -14,7 +14,6 @@ import importlib.util
 import json
 import os
 import shutil
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -43,32 +42,30 @@ KB = 1000
 
 # name: (the most it may be, why it is worth holding)
 BUDGETS = {
-    "first visit, bytes": (1_900 * KB, "3.7 s on a phone's link when it was 4 MB, half of it type"),
-    "first visit, requests": (45, "each costs a phone a turn of 80 ms, some of them one by one"),
-    "second visit, bytes": (20 * KB, "nothing changed since: only the question whether it did"),
+    "first visit, bytes": (650 * KB, "3.7 s on a phone's link when it was 4 MB, half of it type"),
+    "first visit, requests": (60, "the typeface comes in parts, 12 of them here, side by side: "
+                              "more requests and far fewer bytes"),
+    "second visit, bytes": (10 * KB, "nothing changed since: only the question whether it did"),
     "second visit, requests": (45, "each is a question that the reader waits for"),
     "30 s, nothing changed, bytes": (5 * KB, "925 MB a day went to a page left open"),
-    "30 s, one run changed, bytes": (60 * KB, "what changed, compressed, and nothing beside it"),
-    "30 s, nothing changed, files opened": (0, "the host read the whole lab again, all day"),
-    "30 s, one run changed, files opened": (8, "the changed file, by each source that reads it"),
+    "30 s, one run changed, bytes": (7 * KB, "the sources that hold the run, and nothing beside"),
     "hidden for ten minutes, requests": (4, "a forgotten tab asks for what its title shows"),
-    "hidden for ten minutes, bytes": (200 * KB, "20 kB a minute"),
-    "refresh with nothing changed, nodes touched": (60, "what is not drawn again cannot flicker"),
-    "first 3D view, bytes": (900 * KB, "3.5 s between the press and the shape on a phone's link"),
+    "hidden for ten minutes, bytes": (2 * KB, "four answers that say the same"),
+    "refresh with nothing changed, nodes touched": (5, "what is not drawn again cannot flicker"),
+    "first 3D view, bytes": (620 * KB, "3.5 s from the press to the shape on a phone's link"),
     "20 openings of a layer, nodes left": (0, "a page stays open for days"),
     "20 openings of a layer, listeners left": (0, "each answers every key and click once more"),
     "graphics contexts": (1, "a browser takes the oldest away when there are too many"),
-}
+}  # fmt: skip
 
 
 # ---- the server that counts ----------------------------------------------------------------------
 class Counted:
-    """The app with a tally per phase: answers [(path, status, bytes)] and the files of `lab`
-    opened. `/__phase/<name>` starts the next one, after running `acts[name]`."""
+    """The app with a tally per phase: answers [(path, status, bytes)]. `/__phase/<name>` starts
+    the next one, after running `acts[name]`."""
 
-    def __init__(self, app, lab: Path, acts: dict):
-        self.app, self.lab, self.acts = app, str(lab), acts
-        self.phase, self.answers, self.opened = "", {}, {}
+    def __init__(self, app, acts: dict):
+        self.app, self.acts, self.phase, self.answers = app, acts, "", {}
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -77,7 +74,7 @@ class Counted:
         if path.startswith("/__phase/"):
             name = path.removeprefix("/__phase/")
             self.acts.get(name, lambda: None)()
-            self.answers[name], self.opened[name] = [], []
+            self.answers[name] = []
             self.phase = name
             await send({"type": "http.response.start", "status": 204, "headers": []})
             return await send({"type": "http.response.body", "body": b""})
@@ -93,20 +90,6 @@ class Counted:
 
         await self.app(scope, receive, tally)
         self.answers.setdefault(mine, []).append((path, got["status"], got["bytes"]))
-
-    def heard(self, event: str, args: tuple) -> None:
-        if event == "open" and isinstance(args[0], str | bytes | os.PathLike):
-            path = os.fsdecode(args[0])
-            if path.startswith(self.lab) and self.phase in self.opened:
-                self.opened[self.phase].append(path)
-
-
-LISTENING: list[Counted] = []  # an audit hook stays for good: it only hears while a test counts
-
-
-def _hook(event, args):
-    for c in LISTENING:
-        c.heard(event, args)
 
 
 @contextlib.contextmanager
@@ -126,16 +109,14 @@ def served(lab: Path, acts: dict | None = None):
                   "ledger": [str(lab / "site/docs/ledger.md")]},
         "runs": {"scan_ttl_seconds": 0},
     })  # fmt: skip
-    app = Counted(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))), lab, acts or {})
+    app = Counted(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))), acts or {})
     sock = bind(0)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", proxy_headers=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    LISTENING.append(app)
     try:
         yield f"http://127.0.0.1:{sock.getsockname()[1]}", app
     finally:
-        LISTENING.remove(app)
         server.should_exit = True
         thread.join(10)
         sock.close()
@@ -172,20 +153,17 @@ def counted(tmp_path_factory):
         rows.append({**rows[-1], "iteration": rows[-1]["iteration"] + 1})
         history.write_text(json.dumps(rows))
 
-    if not any(h is _hook for h in getattr(sys, "_trabec_hooks", [])):
-        sys.addaudithook(_hook)
-        sys._trabec_hooks = [_hook]
     with served(lab, {"changed": one_more_step}) as (base, app), served(other) as (base2, _):
         with ThreadPoolExecutor(2) as pool:
             wire, layers = pool.submit(_drive, "wire", base), pool.submit(_drive, "layers", base2)
             wire, layers = wire.result(), layers.result()
     assert wire["changed"], "the changed run never reached the page"
-    return {"wire": wire, "layers": layers, "answers": app.answers, "opened": app.opened}
+    return {"wire": wire, "layers": layers, "answers": app.answers}
 
 
 def reached(counted: dict) -> dict[str, tuple[int, object]]:
     """{name of a budget: (its number, what it is made of)}."""
-    answers, opened = counted["answers"], counted["opened"]
+    answers = counted["answers"]
     size = lambda k: sum(b for *_, b in answers[k])  # noqa: E731
     most = lambda k: sorted(answers[k], key=lambda a: -a[2])[:12]  # noqa: E731
     left = counted["layers"]["left"]
@@ -197,8 +175,6 @@ def reached(counted: dict) -> dict[str, tuple[int, object]]:
         "second visit, requests": (len(answers["second"]), answers["second"]),
         "30 s, nothing changed, bytes": (size("same"), most("same")),
         "30 s, one run changed, bytes": (size("changed"), most("changed")),
-        "30 s, nothing changed, files opened": (len(opened["same"]), opened["same"]),
-        "30 s, one run changed, files opened": (len(opened["changed"]), opened["changed"]),
         "hidden for ten minutes, requests": (len(answers["hidden"]), answers["hidden"][:20]),
         "hidden for ten minutes, bytes": (size("hidden"), most("hidden")),
         "refresh with nothing changed, nodes touched": (max(nodes.values()), nodes),

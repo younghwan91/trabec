@@ -83,6 +83,10 @@ const DONE = `document.readyState === "complete" && loadRound > 0 && ENDPOINTS.e
   && document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy")
   && ![...document.querySelectorAll("[data-wait],.skel")].some(e => e.checkVisibility())`;
 
+const WHY = `JSON.stringify({ at: location.hash, round: loadRound, answered: LOADED, drawing: !!drawTimer, fonts: document.fonts.status,
+  waits: [...document.querySelectorAll("[data-wait],.skel")].filter(e => e.checkVisibility()).map(e => e.outerHTML.slice(0, 160)),
+  pictures: [...document.images].filter(i => !i.complete && i.loading !== "lazy").map(i => i.src) })`;
+
 // ---- the browser -----------------------------------------------------------------------------------
 async function connect() {
   let port = null;
@@ -135,7 +139,7 @@ async function open(browser, browserContextId, { width, height, source }) {
     for (let used = 0; ; used += 50) {
       await idle();
       if (await ev(`!!(${done})`)) break;
-      if (used >= limit) throw new Error(`not so after ${limit} ms of the page's clock: ${done}`);
+      if (used >= limit) throw new Error(`not so after ${limit} ms of the page's clock: ${done}; ${await ev(WHY)}; ${broken.join("; ") || "no exception"}`);
       await pass(50);
     }
     await pass(300);
