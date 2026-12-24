@@ -71,7 +71,7 @@ const S = {
   locked: [],  // the draft's read-only conditions (form.locked_conditions): shown, never sent
   run: { h_mm: null, max_iter: DEFAULT_ITER, max_usd: null },
   bounds: null, preview: null, previewKey: null, sentForms: {}, shown: null,
-  version: 0, committed: 0, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
+  version: 0, committed: 0, cfLayer: null, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
   // the preview drawn last (its scene.json) and its `<draft id>:<rev>@<h>`, the request's own;
   // cleared whenever the draft is left, so the confirm window never shows another draft's
   sceneDoc: null, sceneKey: null,
@@ -1058,6 +1058,11 @@ async function previewOnce(gen) {
 }
 
 // ---- a draft -----------------------------------------------------------------------------------
+// The address names the draft on screen. Only while the editor is shown: a draft may arrive after the
+// reader went on to another view.
+function showAddress() {
+  if (S.draft && VIEW === "editor") viewAddress("#editor=" + encodeURIComponent(S.draft.id));
+}
 function useDraft(d) {
   S.gen++;
   S.draft = d;
@@ -1080,7 +1085,7 @@ function useDraft(d) {
   S.run.h_mm = S.startH = t && isNum(t.h_mm) ? t.h_mm : null;
   $("f-template").value = d.template;
   renderStart();
-  try { history.replaceState(null, "", "#editor=" + encodeURIComponent(d.id)); } catch (e) { /* file: or sandbox */ }
+  showAddress();
   try { localStorage.setItem(LAST_DRAFT, d.id); } catch (e) { /* private mode */ }
   renderHead();
   renderKept();
@@ -1233,26 +1238,29 @@ function wireConfirm() {
   });
   $("cf-scroll").addEventListener("scroll", () => { cfUnlock(); cfPaint(); });
   new ResizeObserver(() => { cfUnlock(); cfPaint(); }).observe($("cf-scroll"));
-  $("cf-close").addEventListener("click", () => dlg.close());
+  $("cf-close").addEventListener("click", cfClose);
   $("cf-go").addEventListener("click", () => signAndSubmit());
   $("cf-again").addEventListener("click", () => { if (S.cf) requestChallenge(S.cf); });
-  dlg.addEventListener("close", () => {
-    S.cfGen++;  // every answer still on its way is stale
-    clearTimeout(S.cfRetry);
-    clearTimeout(S.cfExpiry);
-    S.cf = null;
-    cfState("idle");
-    dlg.dataset.unlocked = "false";
-    typed.value = "";
-    typed.disabled = true;
-    cfPaint();
-  });
+}
+// 닫기, Back and Esc all end in cfClosed. The first two at once, not with the dialog's "close" event,
+// which comes a moment later: a passkey that answers in between must find the window gone.
+const cfClose = () => { if (S.cfLayer) S.cfLayer.close(); };
+function cfClosed() {
+  S.cfGen++;  // every answer still on its way is stale
+  clearTimeout(S.cfRetry);
+  clearTimeout(S.cfExpiry);
+  S.cf = S.cfLayer = null;
+  cfState("idle");
+  cfEl().dataset.unlocked = "false";
+  $("cf-typed").value = "";
+  $("cf-typed").disabled = true;
+  cfPaint();
 }
 
 function openConfirm(detail) {
   const dlg = cfEl();
   if (!dlg || !detail || !detail.draft || !Number.isInteger(detail.rev)) return;
-  if (dlg.open) dlg.close();
+  cfClose();
   const c = { gen: ++S.cfGen, draft: detail.draft, rev: detail.rev,
     run: { h_mm: detail.run.h_mm, max_iter: detail.run.max_iter, max_usd: detail.run.max_usd },
     sceneDoc: S.sceneKey === sceneKey(detail.draft, detail.rev, detail.run.h_mm) ? S.sceneDoc : null, body: null };
@@ -1261,7 +1269,7 @@ function openConfirm(detail) {
   const tpl = S.draft && S.draft.id === c.draft ? S.templates.find(t => t.id === S.draft.template) : null;
   $("cf-what").textContent = `${tpl ? tpl.name : "출발점"} · 판 r${c.rev}`;
   $("cf-what").title = `초안 ${c.draft}`;
-  dlg.showModal();
+  S.cfLayer = layer({ dialog: dlg, onclose: cfClosed });  // Back is its 닫기, in every state; no address, so Forward never opens it again
   requestChallenge(c);
 }
 
@@ -1399,8 +1407,10 @@ async function signAndSubmit() {
   }
   if (gen !== S.cfGen || S.cf !== c) return;
   if (job) {
-    cfEl().close();
+    cfClose();
     focusJob(job.id);  // after the window gave the focus back to the run button
+    // the window's history entry goes a moment later, and the browser scrolls back to where it was made
+    addEventListener("popstate", () => requestAnimationFrame(() => focusJob(job.id)), { once: true, signal: AbortSignal.timeout(2000) });
     return;
   }
   cfState("error");
@@ -1558,12 +1568,12 @@ function jobSpark(j) {
   return h("span", { class: "job-curve num", title: `J/J0 · 반복 ${c.first}–${c.last}` }, pic, F.ACTIVE_JOB.has(j.state) ? null : `J/J0 ${c.now.toFixed(3)}`);
 }
 function jobWhy(j, why) {
-  const w = R.jobReason(why);
+  const w = failureWords(why);  // ui.js: the run drawer says the same
   if (!w.raw) return h("p", { class: "job-why" }, w.text);
   const raw = h("details", { ontoggle: e => { e.target.open ? openWhy.add(j.id) : openWhy.delete(j.id); } },
     h("summary", { "data-act": "why" }, "원문"), h("code", { class: "mono" }, w.raw));
   raw.open = openWhy.has(j.id);
-  return h("div", { class: "job-why" }, h("p", null, w.text), raw);
+  return h("div", { class: "job-why" }, h("p", null, `${w.text} ${w.next}`), raw);
 }
 
 function jobRow(j, st, note) {
@@ -1902,6 +1912,7 @@ export async function mount(root, who) {
   sel.addEventListener("change", () => startFrom(sel.value));
   wirePointing();
   document.addEventListener("keydown", undoKeys);
+  addEventListener("viewentry", showAddress);  // Back to an entry made with an earlier draft
   addEventListener("pagehide", sendNow);
   document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); });
   command({ id: "editor.undo", label: "편집 한 단계 뒤로", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });

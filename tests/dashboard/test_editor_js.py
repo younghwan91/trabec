@@ -395,6 +395,14 @@ def test_a_kept_edit_is_offered_only_on_the_revision_it_was_made_on():
     assert gone["ok"] is None and junk["ok"] is None
 
 
+def test_the_browser_history_is_left_to_the_shared_layers():
+    """Back on the confirm window is its close button: ui.js's layer() opens it, and nothing in the
+    editor writes the browser's history."""
+    src = (WEB / "editor.js").read_text()
+    assert "layer({ dialog: dlg, onclose: cfClosed })" in src and "showModal" not in src
+    assert not re.search(r"\bhistory\.", src)
+
+
 def test_a_kept_edit_waits_for_the_reader():
     """Leaving sends what is pending and asks nothing; a kept edit is applied by its button only."""
     src = (WEB / "editor.js").read_text()

@@ -123,28 +123,6 @@ def test_only_a_verified_design_is_green_and_no_non_result_is_neutral():
 
 
 @needs_node
-def test_every_reason_the_queue_writes_has_plain_words_and_keeps_the_raw_one():
-    """The reasons of dashboard/editor/jobs.py and budget.py; an unknown one is shown as it is."""
-    known = [
-        "편집기 상한 0.50 USD를 넘습니다: 사용 0.46", "총 정지선 10.00 USD를 넘습니다: 지출 9.98",
-        "예산을 확인할 수 없어 실행하지 않습니다: x", "실행기가 거절했습니다: x; not started",
-        "얼린 장면 파일(scene.yaml)이 없습니다", "실행기를 띄우지 못했습니다: x",
-        "src/·cloud/에 커밋하지 않은 변경이 있어 실행하지 않습니다: src/a.py",
-        "editor.repo의 커밋을 읽지 못했습니다(git rev-parse HEAD)", "git을 실행하지 못했습니다: x",
-        "끝을 기록하지 못했습니다: x", "시간 초과로 멈췄습니다(제한 201 초 + 300 초)",
-        "대시보드 재시작 뒤 실행기가 없고 summary.json도 없습니다",
-        "케이스별 종료 코드 [3]: 실행은 끝났지만 0/1 형상이 거부되었습니다(연결되지 않음 등)",
-        "케이스별 종료 코드 [1] · ValueError: x",
-        "실행기가 종료 코드(1)로 끝났습니다(summary.json 없음)",
-    ]  # fmt: skip
-    got = _js(*[("jobReason", [r]) for r in known])
-    for raw, g in zip(known, got, strict=True):
-        assert g["raw"] == raw and g["text"] != raw and g["text"].endswith("."), raw
-    assert "거부" in got[12]["text"] and "오류" in got[13]["text"]  # refused is not crashed
-    assert _js(("jobReason", ["처음 보는 이유"])) == [{"text": "처음 보는 이유", "raw": None}]
-
-
-@needs_node
 def test_the_slots_joined_are_the_status_line():
     parts = ["진행 중 — 결과 아님", "반복 41", "J/J0 0.620", "예약 0.043 USD"]
     slots = _js(("statusSlots", [parts]))[0]

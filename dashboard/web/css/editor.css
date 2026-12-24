@@ -316,6 +316,7 @@
   .ed-note { bottom: calc(57px + env(safe-area-inset-bottom)); }  /* above the page's bottom bar */
   .ed-job-list .job { gap: var(--s-1) var(--s-4); padding: var(--s-4) 0; grid-template-columns: minmax(0, 1fr) 124px;
     grid-template-areas: "head cost" "state cap" "facts facts" "steps steps" "why why" "msg msg" "curve acts"; }
+  .ed-job-list .job:focus { outline-offset: var(--s-1); }  /* the row has no side padding here */
   .job-actions { flex-wrap: wrap; }
 }
 @media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; } .ed-form .sec { scroll-margin-top: var(--s-2); } }  /* a phone on its side */
