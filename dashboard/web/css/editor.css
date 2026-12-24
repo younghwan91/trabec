@@ -207,7 +207,7 @@
 /* the 3D view */
 .ed-view { grid-column: 2; grid-row: 1 / span 2; padding: 0; overflow: hidden; }
 @media (min-width: 901px) {
-  .editor .ed-view { position: sticky; top: var(--s-2); max-height: calc(100vh - 54px); overflow-y: auto; }
+  .editor .ed-view { position: sticky; top: calc(var(--band) + var(--s-2)); max-height: calc(100vh - 54px); overflow-y: auto; }
 }
 .ed-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-4); }
 .ed-view-head .v3d-tools { margin-left: auto; align-items: center; }
@@ -323,7 +323,7 @@
   .ed-form, .ed-runbar { grid-column: auto; grid-row: auto; }
   .ed-view-head { padding: 0; }
   .ed-view-head .v3d-tools { margin-left: 0; }
-  .ed-stage { position: sticky; top: 0; z-index: 4; height: clamp(200px, 32vh, 300px); border: 1px solid var(--line); border-radius: var(--r-3); }
+  .ed-stage { position: sticky; top: var(--band); z-index: 4; height: clamp(200px, 32vh, 300px); border: 1px solid var(--line); border-radius: var(--r-3); }
   .ed-summary, .ed-curve { padding: 0; }
   #ed-view-foot { margin: 0; padding: 0; }
   .ed-runbar { position: static; }

@@ -5,7 +5,7 @@
 .inbox-lead { margin: var(--s-1) 0 var(--s-3); color: var(--muted); font-size: var(--fs-2); }
 
 /* where an answer goes: in the window as long as a question is */
-.inbox-asks > .inbox-lead { position: sticky; top: 0; z-index: 2; margin: 0; padding: var(--s-1) 0 var(--s-3); background: var(--bg); }
+.inbox-asks > .inbox-lead { position: sticky; top: var(--band); z-index: 2; margin: 0; padding: var(--s-1) 0 var(--s-3); background: var(--bg); }
 
 /* questions: the largest words of the view, on the page itself */
 .inbox-qs { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
@@ -96,7 +96,7 @@
   .inbox-row[aria-current] { background: var(--accent-soft); }
   .inbox-split:not(.no-rows) { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); }
   .inbox-split:not(.no-rows) > div:first-child { border-right: 1px solid var(--line); }
-  .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: 0; align-self: start; max-height: 100dvh; overflow: auto; padding: var(--s-5); }
+  .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: var(--band); align-self: start; max-height: 100dvh; overflow: auto; padding: var(--s-5); }
 } }
 @container (min-width: 660px) and (max-width: 900px) {
   /* a tablet upright: search, states and folder on one line */

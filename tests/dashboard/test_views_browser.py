@@ -445,6 +445,10 @@ STOP_VIEWS = ("overview", "inbox", "runs", "gallery", "spend", "research")
 STOP_SIZES = ((720, 500), (360, 250))
 
 
+# The server has been silent for a while: its band stands over the page's top.
+SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
@@ -456,6 +460,8 @@ def walk(base: str) -> dict[str, dict]:
     jobs += [{**page, "key": f"stops of {v} at {w}", "stops": 80, "width": w, "height": h,
               "hash": "" if v == "overview" else f"#/{v}"}
              for w, h in STOP_SIZES for v in STOP_VIEWS]  # fmt: skip
+    jobs += [{**page, "key": f"stops of {v}, no server", "stops": 80, "width": 720, "height": 500,
+              "hash": f"#/{v}", "before": SILENT} for v in ("inbox", "runs")]  # fmt: skip
     small = {**page, "width": 390, "height": 844, "phone": True}
     jobs += [{"key": name, "steps": steps, **small} for name, steps in phone_flows().items()]
     names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
@@ -501,10 +507,13 @@ def test_the_keyboard(report, name):
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
-@pytest.mark.parametrize("size", [w for w, _ in STOP_SIZES])
-@pytest.mark.parametrize("view", STOP_VIEWS)
-def test_no_stop_is_covered(report, view, size):
-    page = report["flows"][f"stops of {view} at {size}"]
+STOP_PAGES = [f"{v} at {w}" for v in STOP_VIEWS for w, _ in STOP_SIZES]
+STOP_PAGES += ["inbox, no server", "runs, no server"]
+
+
+@pytest.mark.parametrize("name", STOP_PAGES)
+def test_no_stop_is_covered(report, name):
+    page = report["flows"][f"stops of {name}"]
     assert page["stops"] > 3
     assert not page["findings"], "\n".join(
         f'{f["element"]} "{f["text"]}": {f["detail"]}' for f in page["findings"]

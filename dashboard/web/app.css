@@ -5,6 +5,7 @@
   src: url("/vendor/pretendard/PretendardVariable.woff2") format("woff2-variations");
 }
 :root {
+  --band: 0px;  /* the height of the band of a silent server, over whatever sticks to the top (ui.js) */
   --over-head: 0px; --over-foot: 0px;  /* the sticky bars at the top and the foot, measured (ui.js overEdges) */
   --views-foot: 0px;  /* how high the bar of views stands at the foot of the page, when it does (shell.css) */
   color-scheme: light dark;
@@ -60,8 +61,9 @@
 /* a control that gets the focus stands clear of every bar at the page's edges, its ring too */
 html { scroll-padding: calc(var(--over-head) + var(--s-2)) 0 calc(max(var(--views-foot), var(--over-foot)) + var(--s-2)); scrollbar-gutter: stable; }
 /* what stands in such a bar is in sight already: the page does not move for it */
-:is(.compare-bar, .runs-table thead, .ed-stage, .ed-runbar) :is(a, button, input, canvas) {
+:is(.compare-bar, .runs-table thead, .ed-runbar) :is(a, button, input) {
   scroll-margin: calc(-1 * (var(--over-head) + var(--s-2))) 0 calc(-1 * (max(var(--views-foot), var(--over-foot)) + var(--s-2))); }
+@media (max-width: 900px) and (min-height: 561px) { .ed-stage :is(a, button, input, canvas) { scroll-margin-top: calc(-1 * (var(--over-head) + var(--s-2))); } }  /* where it sticks (editor.css) */
 /* under an open layer the page stands still; the gutter keeps its width when the scrollbar goes */
 html:has(dialog[open]) { overflow: hidden; }
 [hidden] { display: none !important; }

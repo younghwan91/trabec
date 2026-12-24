@@ -11,7 +11,7 @@
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
 //     or "key:Tab*3" presses real keys),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
-//     or that is out of the window is a finding "covered"),
+//     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
@@ -553,6 +553,7 @@ async function visit(browser, job) {
       return page;
     }
     if (job.stops) {
+      if (job.before) await evaluate(`(() => { ${job.before} })()`);
       await evaluate("document.getElementById('view-title').focus()");
       for (page.stops = 0; page.stops < job.stops; page.stops++) {
         await press("Tab");

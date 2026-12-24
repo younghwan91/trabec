@@ -147,7 +147,7 @@ function overEdges() {
     const s = getComputedStyle(el);
     return s.position === "sticky" && el.getClientRects().length ? el.offsetHeight + (parseFloat(s[side]) || 0) : 0;
   }));
-  const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - foot - 96), root = document.documentElement.style;  // room for two lines at the least
+  const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - Math.max(foot, document.querySelector(".rail").getBoundingClientRect().top > 0 ? document.querySelector(".rail").offsetHeight : 0) - 96), root = document.documentElement.style;  // room for two lines at the least
   for (const [k, v] of [["--over-head", Math.min(tall(OVER.head, "top"), room)], ["--over-foot", foot]])
     if (root.getPropertyValue(k) !== v + "px") root.setProperty(k, v + "px");
 }
@@ -166,6 +166,8 @@ function layerScroll(e) {  // on the window, so after everyone who has another u
   e.preventDefault();
   box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
 }
+// The band of a silent server is on top of all: what sticks to the top sticks under it (--band).
+new ResizeObserver(([e]) => document.documentElement.style.setProperty("--band", e.target.offsetHeight + "px")).observe(document.querySelector('.main > [role="status"]'));
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);
 // An empty list says why it is empty and what fills it.
