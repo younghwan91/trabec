@@ -485,6 +485,7 @@ function install() {
       if (asked.length) return "answers of " + asked.join(", ");
       if (drawTimer) return "a drawing";
       if (typeof V3D_READING !== "undefined" && V3D_READING) return "the 3D view's files";  // or its new try of them
+      if (typeof PART_WORK !== "undefined" && PART_WORK.asked.size) return "a picture that is being cut";  // its plate is empty until then
       const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
       return part && !late.length ? "the part " + name(part) : "";
     },
