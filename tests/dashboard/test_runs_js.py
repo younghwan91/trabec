@@ -540,3 +540,28 @@ def test_only_a_confirmed_design_is_set_beside_its_reference():
     got = _js((*LIST, "runGain"), f"{json.dumps(rows)}.map(runGain)")
     line = "같은 질량의 참조 설계는 평균 컴플라이언스가 이 설계의 {}배입니다."
     assert got == [line.format("5.9"), None, line.format("0.9"), None, None, None]
+
+
+def test_a_tool_appears_with_enough_runs_to_use_it_on_and_stays():
+    """R8-23: search and filters from 9 runs on or while one is active, comparing from 2 curves."""
+    names = (*LIST, "RUNS_FEW", "runsComparable", "runsTools", "runsHave", "runsBy")
+    ui = {"q": "", "state": [], "problem": [], "place": [], "picked": [], "choosing": False}
+
+    def tools(n: int, had: dict | None = None, curve: bool = True, **over) -> str:
+        rs = [_run(str(i), 0.1 if curve else None) for i in range(n)]
+        args = ", ".join(json.dumps(x) for x in (rs, {**ui, **over}, had))
+        return " ".join(k for k, on in _js(names, f"runsTools({args})").items() if on)
+
+    assert [tools(n) for n in (0, 1, 2, 8, 9)] == [
+        "", "", "sort pick", "sort pick", "find sort pick"]  # fmt: skip
+    assert tools(9, curve=False) == "find sort"
+    assert tools(2, state=["failed"]) == "find sort pick" and tools(0, q="x") == ""
+    assert tools(0, {"find": True, "sort": True, "pick": True}) == "find sort pick"
+
+
+def test_an_order_by_a_value_nobody_has_is_the_newest_first():
+    names = (*LIST, "runsHave", "runsBy")
+    rs, by = [_run("a", 0.1)], {"key": "usd", "dir": -1}
+    assert _js(names, f"runsBy({json.dumps(rs)}, {json.dumps(by)})") == {"key": "at", "dir": -1}
+    rs[0]["batch_usd"] = 0
+    assert _js(names, f"runsBy({json.dumps(rs)}, {json.dumps(by)})") == by

@@ -286,7 +286,7 @@ function openRun(r, { over = false } = {}) {
       ["failed", "refused", "unconverged", "aborted"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
       r.refused ? h("pre", { class: "mono" }, r.refused) : null,
       output ? [h("h3", null, "로그 끝부분"), h("pre", { class: "sunken mono out" }, output)] : null,
-      h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 ? [picker, next] : null)),
+      h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 && (over || !RUNS_UI.tools || RUNS_UI.tools.pick) ? [picker, next] : null)),
     own != null ? h("div", { class: "fig" }, fig, where) : null,
     own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
       ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,

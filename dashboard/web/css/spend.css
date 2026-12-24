@@ -45,6 +45,8 @@
 .spend-time[hidden] { display: none; }
 .spend-time:has(> .spend-rest[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .spend-line { min-width: 0; }
+.spend-time.alone { grid-template-columns: minmax(0, 1fr); }  /* no line yet: only what stands beside it */
+.spend-table thead button:disabled { color: inherit; cursor: default; }  /* one run: nothing to order */
 .spend-legend { font-size: var(--fs-2); color: var(--muted); }
 /* money without a date stands beside the line, never under it */
 .spend-rest { display: grid; align-content: start; gap: var(--s-4); }

@@ -256,7 +256,7 @@ const run3dButton = r => way3d(r, { "data-f": r.id + "|3d", title: r.scene ? "�
 // While a phone's list is choosing (RUNS_UI.choosing), the row is one target that picks: no name, curve or 3D in
 // it takes the tap, and the tick is the row's state. Else the row opens its run.
 function runRow(r) {
-  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), others = Array.isArray(chip), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), at = RUNS_UI.picked.findIndex(p => p.id === r.id), choosing = RUNS_UI.choosing, key = RUNS_UI.sort.key;
+  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), others = Array.isArray(chip), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), at = RUNS_UI.picked.findIndex(p => p.id === r.id), choosing = RUNS_UI.choosing, key = RUNS_UI.by.key;
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids), name = runCalled(r);
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${name} 비교에 담기`,
@@ -334,7 +334,7 @@ function runsGroup({ runs }) {
   return [h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", chevron("down")), cell("state", runMarkPair(r, true)[0]),
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
-      { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
+      { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.by.key]?.(), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", runWhen(r)), cell("r num secs"),
     cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down"))),
@@ -406,7 +406,19 @@ function savedChoice(f = pref("runs.filter", {}), s = pref("runs.sort", {})) {
   return { q: "", state: list(f.state, v => Object.hasOwn(RUN_ST, v)), problem: list(f.problem), place: list(f.place, v => Object.hasOwn(RUN_PLACES, v)),
     sort: Object.hasOwn(RUN_KEYS, s.key) && (s.dir === 1 || s.dir === -1) ? { key: s.key, dir: s.dir } : { key: "at", dir: -1 } };
 }
-const RUNS_UI = { ...savedChoice(), picked: [], choosing: false, lost: null, open: new Set(), best: new Set(), all: false, parts: null, drawn: null };
+const RUNS_UI = { ...savedChoice(), picked: [], called: new Map(), choosing: false, lost: null, gone: null, open: new Set(), best: new Set(), all: false, parts: null, drawn: null, tools: null, by: { key: "at", dir: -1 } };
+// The tools the list has use for: search and filters over more than 8 runs or while one is active, an order from 2 runs
+// on, comparing from 2 runs with a curve. What was shown once (`had`) stays for the life of the page.
+const RUNS_FEW = 8;
+const runsComparable = r => (r.curve || []).length > 1;
+function runsTools(all, { q, state, problem, place, picked, choosing }, had = null) {
+  const active = !!q || [state, problem, place].some(v => v.length), kept = had || {};
+  return { find: !!kept.find || all.length > RUNS_FEW || (all.length > 0 && active), sort: !!kept.sort || all.length > 1,
+    pick: !!kept.pick || all.filter(runsComparable).length > 1 || (all.length > 1 && (picked.length > 0 || choosing)) };
+}
+// Whether any run has a value to be ordered by; the order the list is in: the chosen one, else the newest first.
+const runsHave = (all, key) => key === "at" || all.some(r => isNum(RUN_KEYS[key][0](r)));
+const runsBy = (all, sort) => runsHave(all, sort.key) ? sort : { key: "at", dir: -1 };
 // The search, the filters, the order and the picks live in the view's history entry: reload and Back bring
 // them back, and the address stays short.
 function runsKeep() {
@@ -434,7 +446,7 @@ addEventListener("viewentry", ({ detail: { view, keep } }) => {
 });
 new MutationObserver(runsKeep).observe(document.body, { attributeFilter: ["data-tab"] });  // a new entry of this view starts with what it shows
 function runsChoose(change) {
-  Object.assign(RUNS_UI, change, { all: false, lost: null });
+  Object.assign(RUNS_UI, change, { all: false, lost: null, gone: null });
   setPref("runs.filter", { state: RUNS_UI.state, problem: RUNS_UI.problem, place: RUNS_UI.place });
   setPref("runs.sort", RUNS_UI.sort);
   renderRuns();
@@ -464,7 +476,7 @@ function runsFind(q) {
   runsChoose({ q });
 }
 function runsSortBy(key) {
-  const s = RUNS_UI.sort;
+  const s = RUNS_UI.by;
   runsChoose({ sort: { key, dir: s.key === key ? -s.dir : RUN_KEYS[key][1] } });
 }
 // A picked run keeps its letter and colour (slot) while others come and go.
@@ -473,6 +485,7 @@ function runsPick(id) {
   if (!on && p.length >= RUNS_PICK_MAX) { toast(`${RUNS_PICK_MAX}건까지 비교할 수 있습니다.`); return; }
   const slot = [0, 1, 2, 3].find(k => !p.some(x => x.slot === k));
   RUNS_UI.picked = on ? p.filter(x => x.id !== id) : [...p, { id, slot }];
+  RUNS_UI.gone = null;
   renderRuns();
 }
 // A phone's list has no ticks: this turns its rows into choices (runRow), and back. The picks stay.
@@ -483,13 +496,13 @@ function runsChoosing(on) {
 
 // ---- drawing the list: the controls are built once, only what changed is drawn again ----------------------
 const RUNS_COLS = [["pick", ""], ["state", "상태"], ["what", "실행"], ["spark", "J/J0", "j"], ["dev", "장치"], ["r at", "시작", "at"], ["r secs", "시간", "secs"], ["r cost", "추정 비용, USD", "usd"], ["d3", ""], ["go", ""]];
-function runsHead() {
+function runsHead(all) {
   return h("tr", { role: "row" }, RUNS_COLS.map(([cls, word, key]) => {
-    const on = key && RUNS_UI.sort.key === key, up = RUNS_UI.sort.dir === 1;
+    const can = key && RUNS_UI.tools.sort && runsHave(all, key), on = can && RUNS_UI.by.key === key, up = RUNS_UI.by.dir === 1;
     return h("th", { class: cls, role: "columnheader", scope: "col", "aria-sort": on ? (up ? "ascending" : "descending") : null,
       "aria-label": cls === "pick" ? "비교에 담기" : cls === "d3" ? "3D 보기" : cls === "go" ? "열기" : null,
       title: cls === "spark" ? `숫자는 0/1 설계의 FEM 값입니다. 설계 값이 없는 실행은 마지막 반복의 값을 따로 표시하고, 정렬할 때 뒤에 둡니다. 곡선은 모두 같은 로그 눈금(${CURVE_FLOOR}~1)이고 가로줄은 ${CURVE_DECADES.join("과 ")}입니다. 너비는 반복 수와 상관없이 같습니다.` : null },
-      key ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null, on ? glyph(up ? "up" : "down", true) : null) : word);
+      can ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null, on ? glyph(up ? "up" : "down", true) : null) : [word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null]);
   }));
 }
 // ---- the keyboard in a list of runs (지출 has one, too) ----
@@ -509,8 +522,8 @@ function runsArrows(table, home) {
   });
 }
 // Where the focus goes when the pressed control goes away with what it removed: the search box. On touch, where that
-// would bring up the keyboard, the button beside it.
-const runsHome = () => { const p = RUNS_UI.parts; return matchMedia("(pointer: coarse)").matches ? runsShown(p.more) || p.menus.state.box.querySelector("summary") : p.search.querySelector("input"); };
+// would bring up the keyboard, the button beside it. A list too short for a search: its first run.
+const runsHome = () => { const p = RUNS_UI.parts, box = p.search.querySelector("input"); return (matchMedia("(pointer: coarse)").matches ? runsShown(p.more) || runsShown(p.menus.state.box.querySelector("summary")) : runsShown(box)) || runsShown(p.table.querySelector(".ttl")) || box; };
 // After a redraw of the list: the name in the row that stands there now (the first new one), else the search box.
 const runsNear = near => { const row = near && near.closest("tbody tr"); return row ? row.querySelector(RUNS_STOPS[0]) || near : runsHome(); };
 function runsMenu(dim) {
@@ -551,24 +564,31 @@ function buildRuns() {
   p.more = btn("필터", () => p.more.setAttribute("aria-expanded", String(p.filters.classList.toggle("open"))), { icon: "filter", class: "runs-more", "aria-expanded": "false", "aria-controls": "runs-filters" });
   p.table = h("table", { class: "tbl bleed runs-table", role: "table", "aria-label": "실행 목록" }, p.head, p.rows, p.editor);
   p.search = searchBox("이름, 인자, 이유로 찾기", RUNS_UI.q, q => runsChoose({ q }), () => [...p.table.querySelectorAll(".ttl")].filter(runsShown));
-  runsArrows(p.table, () => p.search.querySelector("input"));
-  p.root = [p.order, p.quiet,
-    h("div", { class: "toolbar runs-tools" }, p.search, p.more, p.choose, p.filters),
+  runsArrows(p.table, () => runsShown(p.search.querySelector("input")));
+  p.tools = h("div", { class: "toolbar runs-tools" }, p.search, p.more, p.choose, p.filters);
+  p.root = [p.order, p.quiet, p.tools,
     p.tokens, h("div", { class: "card runs-list" }, p.table), p.bar];
   return p;
 }
-function drawRunsTools(p, rs, shown) {
+function drawRunsTools(p, rs, shown, all) {
+  const { find, sort, pick } = RUNS_UI.tools, keys = Object.keys(RUN_KEYS).filter(k => runsHave(all, k));
+  p.search.hidden = p.more.hidden = p.filters.hidden = !find;
+  p.choose.hidden = !pick;
+  p.tools.hidden = !find && !pick;
+  p.tools.classList.toggle("no-find", !find);
+  p.order.hidden = !sort || keys.length < 2;
   for (const [dim, { list, box }] of Object.entries(p.menus)) {
     box.classList.toggle("on", RUNS_UI[dim].length > 0);
     keepFocus(list, () => fill(list, runCounts(rs, RUNS_UI, dim).map(([v, n]) => h("label", null,
       h("input", { type: "checkbox", "data-f": dim + "|" + v, checked: RUNS_UI[dim].includes(v), onchange: () => runsToggle(dim, v) }),
       h("span", null, runTraitWord(dim, v)), " ", h("span", { class: "num muted" }, n)))), near => near || box.querySelector("summary"));
   }
-  for (const o of p.select.options) fill(o, RUN_ORDERS[o.value][(o.value === RUNS_UI.sort.key ? RUNS_UI.sort.dir : RUN_KEYS[o.value][1]) < 0 ? 0 : 1]);
-  p.select.value = RUNS_UI.sort.key;
+  for (const o of p.select.options) o.hidden = o.disabled = !keys.includes(o.value);
+  for (const o of p.select.options) fill(o, RUN_ORDERS[o.value][(o.value === RUNS_UI.by.key ? RUNS_UI.by.dir : RUN_KEYS[o.value][1]) < 0 ? 0 : 1]);
+  p.select.value = RUNS_UI.by.key;
   p.more.classList.toggle("on", Object.keys(RUN_DIMS).some(dim => RUNS_UI[dim].length));
   const on = Object.keys(RUN_DIMS).flatMap(dim => RUNS_UI[dim].map(v => [dim, v]));
-  keepFocus(p.tokens, () => fill(p.tokens, on.length || RUNS_UI.q ? [
+  keepFocus(p.tokens, () => fill(p.tokens, find && (on.length || RUNS_UI.q) ? [
     on.map(([dim, v]) => h("button", { type: "button", class: "btn runs-token", "data-f": `token|${dim}|${v}`, "aria-label": `${runTraitWord(dim, v)} 필터 지우기`, onclick: () => runsToggle(dim, v) }, runTraitWord(dim, v), glyph("close", true))),
     on.length ? btn("모두 지우기", runsClear, { quiet: true }) : null,
     h("span", { class: "num muted" }, `${rs.length}건 중 ${shown}건`)] : null), near => near || runsHome());
@@ -602,30 +622,36 @@ function renderRuns() {
     section("runs", "최근 실행", null, quiet("runs") || quietNote("실행 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true }));
     return;
   }
-  const { research: rs, editor } = runGroups(D.runs.runs);
-  RUNS_UI.picked = RUNS_UI.picked.filter(p => D.runs.runs.some(r => r.id === p.id));
+  const all = D.runs.runs, { research: rs, editor } = runGroups(all), gone = RUNS_UI.picked.filter(p => !all.some(r => r.id === p.id));
+  if (gone.length) {  // a picked run whose record is no longer there leaves the comparison, not without a word
+    RUNS_UI.picked = RUNS_UI.picked.filter(p => !gone.includes(p));
+    RUNS_UI.gone = `목록에서 사라진 실행을 비교에서 뺐습니다: ${gone.map(p => RUNS_UI.called.get(p.id) || p.id).join(", ")}`;
+  }
+  RUNS_UI.called = new Map(RUNS_UI.picked.map(p => [p.id, runCalled(all.find(r => r.id === p.id))]));
+  RUNS_UI.tools = runsTools(all, RUNS_UI, RUNS_UI.tools);
+  RUNS_UI.by = runsBy(all, RUNS_UI.sort);
   let p = RUNS_UI.parts;
   if (!p || !p.table.isConnected) {
     p = RUNS_UI.parts = buildRuns();
     RUNS_UI.drawn = null;
     p.title = section("runs", "최근 실행", dayCounts(rs), p.root).childNodes[0];
   } else fill(p.title, ...secTitle("최근 실행", dayCounts(rs)).childNodes);
-  const note = JSON.stringify([FAILED.runs, GOT_AT.runs && FAILED.runs ? GOT_AT.runs : null, RUNS_UI.lost]);
-  if (p.noted !== note) { p.noted = note; fill(p.quiet, quiet("runs"), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null); }
+  const note = JSON.stringify([FAILED.runs, GOT_AT.runs && FAILED.runs ? GOT_AT.runs : null, RUNS_UI.lost, RUNS_UI.gone]);
+  if (p.noted !== note) { p.noted = note; fill(p.quiet, quiet("runs"), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null, RUNS_UI.gone ? quietNote(RUNS_UI.gone) : null); }
   runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
   const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
   if (now === RUNS_UI.drawn) return;
   RUNS_UI.drawn = now;
   renderRunsBest(rs);
-  const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.sort), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.sort);
+  const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by);
   const rows = RUNS_UI.q ? hits.map(r => ({ runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
   const bare = p.table.classList.contains("nil");  // the button of the empty list was pressed: back to the search
-  p.table.className = `tbl bleed runs-table by-${RUNS_UI.sort.key}` + (hits.length || ed.length ? "" : " nil");
+  p.table.className = `tbl bleed runs-table by-${RUNS_UI.by.key}` + (hits.length || ed.length ? "" : " nil") + (RUNS_UI.tools.pick || rows.some(g => g.runs.length > 1) ? "" : " nopick");
   const was = p.table.querySelector("svg.runs-curve[tabindex='0']"), curve = was && was.dataset.f, read = was && was === document.activeElement ? was._at : null;
   runsReadEnd();  // the curve that is read may be drawn over
   keepFocus(p.table, () => {
-    fill(p.head, runsHead());
+    fill(p.head, runsHead(all));
     fill(p.rows, rows.slice(0, cut).map(runsGroup),
       rows.length > cut ? h("tr", { class: "rest", role: "row" }, h("td", wide, btn(`나머지 ${rows.slice(cut).reduce((a, g) => a + g.runs.length, 0)}건 보기`, () => { RUNS_UI.all = true; renderRuns(); }, { "data-f": "rest" }))) : null,
       hits.length ? null : h("tr", { class: "rest", role: "row" }, h("td", wide, rs.length
@@ -638,7 +664,7 @@ function renderRuns() {
   }, bare ? runsHome : runsNear);
   const here = document.activeElement;
   if (read != null && here._curve) runsRead(here, read);  // the reader goes on where the list was drawn over
-  drawRunsTools(p, rs, hits.length);
+  drawRunsTools(p, rs, hits.length, all);
   drawRunsBar(p);
 }
 // The view's first answer: each problem's lowest J/J0 among its results, over all its curves.
@@ -714,7 +740,7 @@ document.addEventListener("keydown", e => {
   } else return;
   e.preventDefault();
 });
-command({ id: "runs.search", label: "실행 찾기", view: "runs", key: "/", run: () => { const el = document.querySelector("#runs .search input"); if (el) el.focus(); } });
+command({ id: "runs.search", label: "실행 찾기", view: "runs", key: "/", run: () => { if (RUNS_UI.parts) (runsShown(RUNS_UI.parts.search.querySelector("input")) || runsHome()).focus(); } });
 command({ id: "runs.rows", label: "이전, 다음 실행", view: "runs", key: ["ArrowUp", "ArrowDown"] });  // runsArrows
 command({ id: "runs.read", label: "곡선의 값 읽기", view: "runs", key: ["ArrowLeft", "ArrowRight"] });
-command({ id: "runs.compare", label: "고른 실행 비교", view: "runs", key: "c", run: () => RUNS_UI.picked.length > 1 ? openCompare() : toast("비교할 실행을 두 건 이상 고르세요.") });
+command({ id: "runs.compare", label: "고른 실행 비교", view: "runs", key: "c", run: () => RUNS_UI.picked.length > 1 ? openCompare() : toast(RUNS_UI.tools && RUNS_UI.tools.pick ? "비교할 실행을 두 건 이상 고르세요." : "수렴 곡선이 있는 실행이 두 건은 있어야 비교할 수 있습니다.") });

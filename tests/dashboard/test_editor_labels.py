@@ -222,8 +222,11 @@ El.prototype.querySelectorAll = () => [];
 const btn = () => null, glyph = () => null, emptyState = () => null;
 const keepFocus = (el, draw) => draw();
 const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
+const runCalled = r => r.id, runsBy = (all, s) => s;
+const runsTools = () => ({ find: true, sort: true, pick: true });
 const runsKeep = () => {}, runsReadEnd = () => {};
 const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [], open: new Set(),
+  called: new Map(),
   sort: { key: "at", dir: -1 } };
 const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"),
   rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
@@ -251,7 +254,7 @@ def _node(body: str) -> object:
                    "secTitle", "runStatus", "failed", "isEditorRun", "runGroups", "runAt",
                    "lastDay", "dayCounts", "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR",
                    "CURVE_DECADES", "runsHead",
-                   "RUN_DIMS", "RUN_KEYS", "runJ", "ofDesign", "runMatches", "sortRuns",
+                   "RUN_DIMS", "RUN_KEYS", "runsHave", "runJ", "ofDesign", "runMatches", "sortRuns",
                    "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
                    "ovRunAt", "runProblems", "q4Refused", "runWhy", "runReason",

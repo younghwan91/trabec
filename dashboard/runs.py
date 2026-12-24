@@ -642,10 +642,13 @@ def _one_row_per_batch(runs: list[dict]) -> tuple[list[dict], int]:
 def collect_runs(
     roots: list[Root], guard: Guard, max_points: int = 200, exclude_dirs: list[str] | None = None
 ) -> dict:
-    """{runs: [...] newest first, duplicates_dropped, errors: [...], warnings: [...]} over
-    `<root>/build/modal/*/summary.json` and local history files. A case that cannot be read or
-    processed becomes an error line; it never fails the whole collection."""
+    """{runs: [...] newest first, duplicates_dropped, errors: [...], warnings: [...], left_out:
+    [...]} over `<root>/build/modal/*/summary.json` and local history files. A case that cannot be
+    read or processed becomes an error line; it never fails the whole collection. `left_out`
+    ({file, why}) are the records whose runs are not in `runs` for that reason, in no other copy
+    either: the list says how many it lacks."""
     runs: list[dict] = []
+    lost: list[dict] = []  # {file, why, batch, case (None: the whole batch)}
     errors: list[str] = []
     warnings: list[str] = []
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
@@ -661,10 +664,14 @@ def collect_runs(
             try:
                 summary = guard.read_json(summary_path, within=root.path)
             except (OSError, ValueError, Refused) as err:
-                errors.append(f"{root.id}/{batch.name}/summary.json: {err}")
+                file = f"{root.id}/{batch.name}/summary.json"
+                errors.append(f"{file}: {err}")
+                lost.append({"file": file, "why": str(err), "batch": batch.name, "case": None})
                 continue
             if not isinstance(summary, dict):
-                errors.append(f"{root.id}/{batch.name}/summary.json: not an object")
+                file, why = f"{root.id}/{batch.name}/summary.json", "not an object"
+                errors.append(f"{file}: {why}")
+                lost.append({"file": file, "why": why, "batch": batch.name, "case": None})
                 continue
             cost = batch_cost(summary)
             if cost["error"]:
@@ -676,23 +683,28 @@ def collect_runs(
                 except Refused as err:
                     warnings.append(f"{root.id}/{batch.name}/{case_path.name}: {err}; skipped")
                     continue
+                where = f"{root.id}/{batch.name}/{case_path.name}"
+                gone = {"file": where, "batch": batch.name}
+                gone["case"] = case_path.stem if case_paths else None
                 try:
                     case = guard.read_json(case_path, within=root.path)
+                    if not isinstance(case, dict):
+                        raise ValueError("not an object")
                 except (OSError, ValueError, Refused) as err:
-                    errors.append(f"{root.id}/{batch.name}/{case_path.name}: {err}")
-                    continue
-                if not isinstance(case, dict):
+                    errors.append(f"{where}: {err}")
+                    lost.append({**gone, "why": str(err)})
                     continue
                 if not case_paths:
                     case = batch_case(case)
-                where = f"{root.id}/{batch.name}/{case_path.name}"
                 try:
                     found: list[str] = []
                     row = run_from_case(case, case_path, guard, max_points, root, found)
                     warnings += [f"{root.id}/{batch.name}/{w}" for w in found]
                     errors += [f"{where}, {n}: {why}" for n, why in row.pop("_errors").items()]
                 except Exception as err:  # one bad record must not take down /api/runs
-                    errors.append(f"{where}: {type(err).__name__}: {err}")
+                    why = f"{type(err).__name__}: {err}"
+                    errors.append(f"{where}: {why}")
+                    lost.append({**gone, "why": why})
                     continue
                 made = EDITOR_BATCH.match(batch.name)
                 if made and row["example"] is None:
@@ -716,7 +728,8 @@ def collect_runs(
                 if case.get("ended") is False:  # no record says how the batch ended
                     row["status"] = "unknown"
                 runs.append(row)
-        runs += _local_runs(root, guard, max_points, exclude_dirs, errors, warnings)
+        runs += _local_runs(root, guard, max_points, exclude_dirs, errors, warnings, lost)
+    have = {b for r in runs for b in (r.get("out_dir"), (r.get("out_dir"), r.get("case")))}
     runs, dropped = _merge_copies(runs, {r.id for r in roots if _is_main_checkout(r.path)})
     runs, bare = _one_row_per_batch(runs)
     dropped += bare
@@ -727,7 +740,13 @@ def collect_runs(
         del r["_rows"]
     at = lambda r: r["started_at"] or r["ended_at"] or r["written_at"] or ""  # noqa: E731
     runs.sort(key=lambda r: (at(r), r["id"]), reverse=True)
-    return {"runs": runs, "duplicates_dropped": dropped, "errors": errors, "warnings": warnings}
+    left_out: dict = {}  # copies of one record are one run: the first root's is named
+    for e in lost:
+        key = (e["batch"], e["case"]) if e["case"] else e["batch"] or e["file"]
+        if key not in have:
+            left_out.setdefault(key, {"file": e["file"], "why": e["why"]})
+    return {"runs": runs, "duplicates_dropped": dropped, "errors": errors, "warnings": warnings,
+            "left_out": list(left_out.values())}  # fmt: skip
 
 
 def _is_main_checkout(path: Path) -> bool:
@@ -839,6 +858,7 @@ def _local_runs(
     exclude_dirs: list[str],
     errors: list[str],
     warnings: list[str],
+    lost: list[dict],
 ) -> list[dict]:
     """Rows for history.json files under build/ outside build/modal (local runs).
 
@@ -860,7 +880,9 @@ def _local_runs(
         try:
             out.append(_local_row(path, rel, root, guard, max_points, errors))
         except Exception as err:  # as for a Modal case: one bad record, one error line
-            errors.append(f"{root.id}/{rel}: {type(err).__name__}: {err}")
+            why = f"{type(err).__name__}: {err}"
+            errors.append(f"{root.id}/{rel}: {why}")
+            lost.append({"file": f"{root.id}/{rel}", "why": why, "batch": None, "case": None})
     return out
 
 

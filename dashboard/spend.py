@@ -169,13 +169,16 @@ def ledger_header(candidates: list[Path], guard: Guard) -> dict:
     """The header of the newest (by mtime) candidate ledger.
 
     {usd, cap_usd, phases: {name: {usd, cap_usd}}, p0_usd, p0_cap_usd (phases["P0"], kept for
-    older readers), as_of, estimate, source, file_mtime, error, warnings}; numbers null (phases
-    empty) when not found, `as_of` and `estimate` when the header's paragraph does not say.
+    older readers), as_of, estimate, source, file_mtime, missing, error, warnings}; numbers null
+    (phases empty) when not found, `as_of` and `estimate` when the header's paragraph does not
+    say. `missing`: there is no candidate, a ledger was never written (service.py takes it back
+    when this server has read one before).
     `error` means no total; `warnings` name phase parts that could not be read.
     """
     out = {"usd": None, "cap_usd": None, "phases": {}, "p0_usd": None, "p0_cap_usd": None,
            "as_of": None, "estimate": None,
-           "source": None, "file_mtime": None, "error": None, "warnings": []}  # fmt: skip
+           "source": None, "file_mtime": None, "missing": not candidates, "error": None,
+           "warnings": []}  # fmt: skip
     stamped = []
     for p in candidates:  # a ledger may vanish between the glob and the stat
         try:
