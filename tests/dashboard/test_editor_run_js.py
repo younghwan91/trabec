@@ -53,12 +53,100 @@ def test_the_digest_is_split_and_never_changed():
     assert got == [None, None, 3, 1]
 
 
+def _refused(status, field=None, error="이유"):
+    return {"status": status, "ok": False, "body": {"error": error, "field": field}}
+
+
 @needs_node
-def test_the_button_does_what_the_refusal_advises():
-    """A refusal that says to close the window stands over [창 닫기]; any other asks again."""
-    close = ("max_usd", "max_iter", "h_mm", "digest", "rev", "draft", "run")
-    got = _js(*[("adviceCloses", [f]) for f in (*close, "typed", "assertion", None, "other")])
-    assert got == [True] * len(close) + [False] * 4
+def test_each_refusal_has_the_button_that_helps():
+    """Asking again is offered only where it can succeed; each button does what the words advise."""
+    want = [
+        (_refused(409, "passkey"), "enroll"), (_refused(409, "queue"), "jobs"),
+        (_refused(409, "max_usd"), "spend"), (_refused(409, "budget"), "spend"),
+        (_refused(422, "max_usd"), "close"), (_refused(422, "max_iter"), "close"),
+        (_refused(403), "again"), (_refused(403, "login"), "again"),
+        (_refused(403, "assertion"), "again"), (_refused(403, "typed"), "again"),
+        (_refused(429), "again"), (_refused(500), "again"),
+        ({"status": 0, "ok": False, "body": None, "offline": True}, "again"),
+        *((_refused(409, f), "close") for f in ("h_mm", "digest", "rev", None)),
+        (_refused(403, "draft"), "close"), (_refused(403, "run"), "close"),
+        (_refused(404), "close"), (_refused(409, "geometry.source"), "close"),
+    ]  # fmt: skip
+    got = _js(*[("nextStep", [r]) for r, _ in want])
+    assert [g["act"] for g in got] == [act for _, act in want]
+    assert "Tailscale" in got[6]["text"]
+    assert all("창을 닫고" in g["text"] for g in got if g["act"] == "close" and g["text"])
+
+
+@needs_node
+def test_a_device_error_is_told_in_the_readers_words():
+    raw = "The relying party ID is not a registrable domain suffix of the current domain."
+    names = ("NotAllowedError", "SecurityError", "OperationError", "NotSupportedError", "Odd")
+    got = _js(*[("deviceWords", [{"name": n, "message": raw}]) for n in names])
+    assert not any("relying" in g["text"] for g in got)
+    assert [g["raw"] for g in got] == ["", *[raw] * 4]
+    assert [g["act"] for g in got] == [None, "close", None, "close", None]
+    assert all("[패스키로 실행]" in g["text"] for g in got if g["act"] is None)
+
+
+@needs_node
+def test_only_a_clear_refusal_says_that_nothing_was_queued():
+    answers = [
+        {"status": 0, "body": None, "offline": True}, _refused(500), _refused(502),
+        {"status": 502, "body": None}, {"status": 201, "body": None}, {"status": 404, "body": None},
+        _refused(409, "max_usd"), _refused(403), _refused(422, "run"),
+    ]  # fmt: skip
+    got = _js(*[("outcomeUnknown", [a]) for a in answers])
+    assert got == [True] * 6 + [False] * 3
+
+
+@needs_node
+def test_the_job_of_an_unanswered_press_is_looked_for():
+    """Found only when it was not listed before the press; "none" only at the second look; a list
+    that cannot be read never says none; an older twin is no proof when the list was unknown."""
+    run = {"h_mm": 2.5, "max_iter": 150, "max_usd": 0.05}
+    asked = {"draft": "d1", "rev": 2, "digest": "sha256:a", "run": run, "known": ["0012"]}
+
+    def job(i, **k):
+        return {"id": f"{i:04d}", "state": "queued", "draft": "d1", "rev": 2, "digest": "sha256:a",
+                "run": run, **k}  # fmt: skip
+
+    old, new = job(12, state="done"), job(13)
+    others = [job(14, rev=1), job(15, draft="d2"), job(16, digest="sha256:b"),
+              job(17, run={**run, "h_mm": 2.0})]  # fmt: skip
+    blind = {**asked, "known": None}
+    cases = [
+        ([new, old], asked, 0, "found", "0013"),
+        ([job(13, state="failed")], asked, 0, "found", "0013"),
+        ([old], asked, 0, "looking", None), ([old], asked, 4000, "none", None),
+        ([*others, old], asked, 4000, "none", None), ([], asked, 4000, "none", None),
+        (None, asked, 0, "looking", None), (None, asked, 4000, "unknown", None),
+        ([old], blind, 0, "looking", None), ([old], blind, 4000, "maybe", "0012"),
+        (others, blind, 4000, "none", None),
+    ]  # fmt: skip
+    got = _js(*[("jobAfterPress", [j, a, w]) for j, a, w, *_ in cases])
+    assert [(g["state"], g["job"] and g["job"]["id"]) for g in got] == [c[3:] for c in cases]
+
+
+@needs_node
+def test_a_reason_says_the_limit_or_that_no_error_was_kept():
+    reasons = ["제한 시간 214초를 넘겨 멈췄습니다", "케이스별 종료 코드 [None]",
+               "케이스별 종료 코드 [None, 1]", "케이스별 종료 코드 [1]",
+               "케이스별 종료 코드 [1] · ValueError: x", None]  # fmt: skip
+    got = _js(*[("whyEnded", [{"reason": r, "timeout_s": 214}]) for r in reasons])
+    assert got == [{"limit": 214}, {"limit": 214}, {"bare": True}, {"bare": True}, {}, {}]
+
+
+@needs_node
+def test_an_empty_stage_says_the_true_reason():
+    """Deleted: only after a 404; what may still come is asked for again."""
+    errs = [{"message": "설계 파일을 불러오지 못했습니다(HTTP 404)."}, {"message": "x(HTTP 503)."},
+            {"name": "TypeError", "message": "Failed to fetch"},
+            {"message": "STL 파일에 삼각형이 없습니다."}]  # fmt: skip
+    got = _js(*[("stageWords", [e]) for e in errs])
+    assert [g["retry"] for g in got] == [False, True, True, False]
+    assert ["지워졌" in g["text"] for g in got] == [True, False, False, False]
+    assert "fetch" not in got[2]["text"]
 
 
 @needs_node

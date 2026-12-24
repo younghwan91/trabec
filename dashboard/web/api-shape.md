@@ -574,10 +574,10 @@ argument or YAML. Draft ids match `^d\d{8}T\d{6}-[0-9a-f]{6}$`, revision numbers
   - A table of 64 live challenges (any purpose) answers 429 and drops none.
 - `POST drafts/{id}/revisions/{rev}/challenge {"run": {"h_mm": 2.5, "max_iter": 80,
   "max_usd": 0.05}}` (`editor/confirm.py`): the confirm window's WebAuthn request. Needs a
-  passing preview of that revision at `run.h_mm` (409, field `h_mm`), an enrolled passkey (409
-  "먼저 패스키를 등록하세요"), a run `check_run` accepts (422 naming `h_mm`, `max_iter` or
+  passing preview of that revision at `run.h_mm` (409, field `h_mm`), an enrolled passkey (409, field `passkey`,
+  "등록된 패스키가 없습니다."), a run `check_run` accepts (422 naming `h_mm`, `max_iter` or
   `max_usd`), room in the budget for the job's worst case (409 with `Budget.refusal`'s reason)
-  and in the queue (409). Answers
+  and in the queue (409, field `queue`). Answers
 
 ```json
 {"publicKey": {"challenge": "...", "rpId": "<host>.ts.net", "allowCredentials": [...],

@@ -459,6 +459,19 @@ def test_a_failed_job_says_the_exception_its_log_ends_with(jobs_fake):
     assert crashed["state"] == "failed" and "OSError: [Errno 28] No space left" in crashed["reason"]
 
 
+def test_a_job_stopped_by_its_limit_says_the_limit(jobs_fake):
+    """The runner's log line for a stopped case is no exception and its code is None: the reason is
+    the limit, not an error to look for. A crash beside it stays an error."""
+    line = "== case 0 rc=None 214.3 s\n   on none: -m trabec.cli p0 run\n   timed out after 214 s\n"
+    for log, codes in ((line, [None]), ("== case 0 rc=None 214.3 s\n", [None]), (line, None)):
+        v = _failed_with_log(jobs_fake, log, codes)
+        assert (v["state"], v["reason"]) == ("failed", "제한 시간 214초를 넘겨 멈췄습니다")
+    v = _failed_with_log(jobs_fake, line, [None, 1])
+    assert v["reason"] == "케이스별 종료 코드 [None, 1]"
+    v = _failed_with_log(jobs_fake, line + "ValueError: x\n", [None])
+    assert v["reason"].endswith("ValueError: x")
+
+
 def test_runner_crash_without_a_spend_line_records_the_worst_case(jobs_fake, tmp_path):
     crash = tmp_path / "crash.py"
     crash.write_text("import sys; print('boom', flush=True); sys.exit(3)\n")
