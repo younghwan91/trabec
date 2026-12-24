@@ -14,6 +14,7 @@ import pytest
 
 from trabec.viz.grid import GridMeta
 from trabec.viz.overlays import (
+    CASE_COLOURS,
     KEEP_IN,
     KEEP_OUT,
     LENGTH_NOTE,
@@ -466,3 +467,44 @@ def test_overlapping_labels_are_left_out(tmp_path):
     assert out.returncode == 0, out.stderr
     # the 2nd overlaps the 1st; the 4th sits 25 px below (clear); the 6th touches within the pad
     assert json.loads(out.stdout) == [True, False, False, True, True, False]
+
+
+def test_every_load_stands_out_from_the_stage_and_the_plates_in_both_themes(tmp_path):
+    """The videos' palette stays the scene's (CASE_COLOURS); the page redraws the ones that fade
+    into a theme's ground, in the same hue and never as another load's colour."""
+    import colorsys
+
+    def ratio(a, b):
+        def lum(c):
+            f = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+            return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]
+
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    script = tmp_path / "ink.cjs"
+    script.write_text(
+        "(async () => { const G = await import(process.argv[2]);"
+        "const all = [...G.CASE_COLOURS, G.HEAT, G.COOLED, G.KEEP_IN, G.KEEP_OUT];"
+        "console.log(JSON.stringify([false, true].map(d => all.map(c => G.onTheme(c, d))))); })();"
+    )
+    out = subprocess.run([NODE, str(script), GEOM.as_uri()], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    themes = json.loads(out.stdout)
+    css = (GEOM.parent / "app.css").read_text()
+    tokens = [re.search(rf"--{t}:\s*light-dark\((#\w{{6}}), (#\w{{6}})\)", css).groups()
+              for t in ("bg", "card", "layer")]  # fmt: skip
+    grounds = [
+        [[int(t[k][i : i + 2], 16) / 255 for i in (1, 3, 5)] for t in tokens] for k in (0, 1)
+    ]
+    engine = [*CASE_COLOURS, (0.90, 0.22, 0.10), (0.10, 0.45, 0.85), KEEP_IN, KEEP_OUT]
+    for name, colours, under in zip(("light", "dark"), themes, grounds, strict=True):
+        for was, c in zip(engine, colours, strict=True):
+            for ground in under:
+                assert ratio(c, ground) >= 3, (name, was, c, round(ratio(c, ground), 2))
+            turn = abs(colorsys.rgb_to_hls(*was)[0] - colorsys.rgb_to_hls(*c)[0])
+            assert min(turn, 1 - turn) * 360 < 6, (name, was, c)
+        loads = colours[: len(CASE_COLOURS)]
+        gaps = [max(abs(a - b) for a, b in zip(p, q, strict=True))
+                for i, p in enumerate(loads) for q in loads[:i]]  # fmt: skip
+        assert min(gaps) > 0.12, (name, min(gaps))

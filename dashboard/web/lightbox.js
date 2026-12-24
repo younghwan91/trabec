@@ -31,7 +31,7 @@ const lbSwipes = (film, y, box) => !film || y < box.bottom - LB_SEEK;
 const LB_SMALL = matchMedia("(max-width: 900px), (max-height: 500px)"), LB_SIDE = matchMedia("(max-height: 500px) and (orientation: landscape)");
 // A desk at 400 % zoom: the picture has the whole width, and every control but 닫기 is behind 더보기.
 const LB_TINY = matchMedia("(max-width: 560px) and (max-height: 500px) and (orientation: landscape)");
-const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null };
+const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null, raw: false };
 // LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
 
 // ---- open, move, compare, close --------------------------------------------------------------------
@@ -112,7 +112,7 @@ function lbWho(e) {
   return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chip(e.m.verification))];
 }
 function lbPane(e, i, two, play) {
-  const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
+  const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view pic full" });
   const gone = () => fill(box, h("p", { class: "muted" }, "파일을 불러오지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."));
   if (!url) gone();
   else if (e.m.media === "video") {
@@ -129,8 +129,9 @@ function lbPane(e, i, two, play) {
   } else {
     const img = h("img", { src: url, alt: galleryName(e), draggable: "false" });
     img.addEventListener("load", () => { lbApply(); lbInfo(); });
-    img.addEventListener("error", gone);
+    img.addEventListener("error", () => { gone(); lbLooks(); });
     box.append(img);
+    galleryLook(img, e.m, () => { if (img.isConnected) lbLooks(); });
   }
   return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "data-f": "who" + i, "aria-pressed": String(i === LB.at), "aria-label": galleryName(e),
     title: "목록과 화살표로 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
@@ -147,7 +148,8 @@ function lbDraw(play) {
   stage.dataset.two = String(two);
   stage.setAttribute("aria-label", (two ? "두 그림 비교: " : "") + LB.on.map(galleryName).join(" / "));
   fill(stage, LB.on.map((x, k) => lbPane(x, k, two, play)));
-  fill($("lb-cap"), two ? h("b", null, "두 그림 비교") : lbWho(e));
+  lbLooks();
+  fill($("lb-cap"), two ? h("b", { class: "lb-two" }, "두 그림 비교") : lbWho(e));
   const t = LB.tools;
   t.compare.hidden = video || LB.list.filter(x => x.m.media === "image").length + galleryOlder(e).length < 2;
   t.compare.setAttribute("aria-pressed", String(two));
@@ -164,6 +166,23 @@ function lbDraw(play) {
   lbInfo();
   lbStrip();
   LB.layer.address(lbAddress());
+}
+// In the dark a line plot is turned over (media.js galleryLook, css/parts.css), and [원본 색] shows the file as it
+// is for as long as this tab lives. Two pictures side by side are treated alike: both turned, or none.
+const lbDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+function lbLooks() {
+  const imgs = [...$("lb-media").querySelectorAll(".lb-view img")], b = LB.tools.raw;
+  if (imgs.length && imgs.every(i => i.dataset.look) && !imgs.every(i => i.dataset.look === "paper")) for (const i of imgs) i.dataset.look = "own";
+  const turns = lbDark() && imgs.length > 0 && imgs.every(i => i.dataset.look === "paper");
+  if (!turns && b === document.activeElement) $("lb-media").focus({ preventScroll: true });
+  b.hidden = !turns;
+  b.setAttribute("aria-pressed", String(LB.raw));
+  $("lb-media").dataset.raw = String(turns && LB.raw);
+}
+function lbRaw() {
+  LB.raw = !LB.raw;
+  try { sessionStorage.setItem("trabec-raw", LB.raw ? "1" : ""); } catch (e) { /* private mode */ }
+  lbLooks();
 }
 // The picture's run: its shape in 3D and its numbers, one press away. The dialog stays under both.
 function lbRunTools() {
@@ -307,7 +326,7 @@ function lbStrip() {
   strip.hidden = LB.list.length < 2;
   if (LB.strip !== LB.list) {
     LB.strip = LB.list;
-    fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
+    fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th pic" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
       title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(e.m.verification)}`,
       "aria-label": galleryName(e), onclick: () => lbShow(e) },
       galleryThumb(e.m), h("i", { class: "lb-dot " + e.m.verification }))));
@@ -344,12 +363,12 @@ async function lbCopy(b = null) {  // b: the desk's button, which answers in pla
   setTimeout(() => fill(b, glyph("link"), h("span", { class: "lab" }, "링크")), 2200);
 }
 
-// A phone's 더보기: the tools it seldom needs, as words. items [[icon, word, act]]; foot: what stands below.
+// A phone's 더보기: the tools it seldom needs, as words. items [[icon, word, act, pressed?]]; foot: what stands below.
 function toolSheet(items, foot = null) {
   const d = $("tools"), shut = () => layerShut(d);
-  fill($("tools-body"), h("div", { class: "lb-more-head" }, h("h2", null, "더보기"), closeButton(shut)),
-    h("div", { class: "lb-more-list" }, items.filter(Boolean).map(([icon, word, act]) =>
-      h("button", { type: "button", onclick: () => { shut(); act(); } }, glyph(icon), word))), foot);
+  fill($("tools-body"), h("div", { class: "lb-more-head" }, secTitle("더보기"), closeButton(shut)),
+    h("div", { class: "lb-more-list" }, items.filter(Boolean).map(([icon, word, act, pressed = null]) =>
+      h("button", { type: "button", "aria-pressed": pressed, onclick: () => { shut(); act(); } }, glyph(icon), word))), foot);
   layer({ dialog: d });
   d.focus();
 }
@@ -364,6 +383,7 @@ function lbMore() {
     zoom ? ["search", "확대", () => lbZoomBy(1.5)] : null,
     zoom && LB.view.s > 1 ? ["expand", "화면에 맞춤", lbReset] : null,
     t.compare.hidden ? null : ["compare", two ? "비교 끝내기" : "다른 그림과 비교", () => lbCompare()],
+    t.raw.hidden ? null : ["auto", "원본 색", lbRaw, String(LB.raw)],
     ["link", "링크 복사", () => lbCopy()],
     t.download.hidden ? null : ["download", "파일 내려받기", () => t.download.click()],
     ["info", open ? "자세히 닫기" : "자세히", () => t.info.click()],
@@ -385,12 +405,14 @@ function setupLightbox() {
     return fill(b, glyph(icon), h("span", { class: "lab" }, label));
   };
   LB.info = pref("gallery.info", innerWidth >= 1024);
+  try { LB.raw = !!sessionStorage.getItem("trabec-raw"); } catch (e) { /* private mode */ }
   LB.scale = h("span", { class: "num lb-scale" });
   LB.fit = btn("맞춤", lbReset, { quiet: true, class: "lb-fit", title: "화면에 맞춤 (0)" });
   LB.tools = {
     d3: tool("cube", "3D", "이 설계를 3D로 보기", () => open3d(LB.on[LB.at].run)),
     run: tool("runs", "실행 기록", "이 실행의 수치와 기록", () => openRun(LB.on[LB.at].run), { "aria-label": "실행 기록" }),
     compare: tool("compare", "비교", "다른 그림과 나란히 비교 (C)", () => lbCompare()),
+    raw: tool("auto", "원본 색", "원본 색", lbRaw),
     link: tool("link", "링크", "이 화면의 링크 복사", e => lbCopy(e.currentTarget)),
     download: fill(h("a", { class: "btn quiet-btn", title: "파일 내려받기", "aria-label": "파일 내려받기" }), glyph("download"), h("span", { class: "lab" }, "내려받기")),
     info: tool("info", "자세히", "자세히 (I)", lbFold, { "aria-controls": "lb-info" }),
@@ -415,6 +437,8 @@ function setupLightbox() {
   key("film", "영상을 누른 뒤 앞뒤로 감기", ["ArrowLeft", "ArrowRight"]);
   key("zoom", "확대, 축소", ["+", "-"], zoom);
   key("fit", "화면에 맞춤", "0", lbReset);
+  $("theme").addEventListener("click", lbLooks);  // every change of the theme goes through it (shell.js)
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", lbLooks);
   key("compare", "다른 그림과 나란히 비교", "c", () => { if (!LB.tools.compare.hidden) lbCompare(); });
   key("info", "자세히", "i", lbFold);
   layerAddress(/^#\/gallery\/./, lbFromAddress);

@@ -568,7 +568,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     assert s["second"]["closed"]["open"] is False and s["second"]["pk"]["calls"] == 2
     (done,) = [r for r in s["done"] if r["state"] == "done"]
     assert done["label"] == "synthetic" and done["text"] == "SYNTHETIC · 0.012 USD", done
-    assert "3D 보기" in done["buttons"]
+    assert "3D" in done["buttons"]
     result = s["result"]
     assert result["label"] == "SYNTHETIC" and result["step"] is None, result
     assert result["mode"] == "result"

@@ -64,6 +64,35 @@ function galleryPass(e, f) {
   const text = `${e.m.root}/${e.m.path} ${e.t || ""}`.toLowerCase();
   return String(f.q || "").toLowerCase().split(/\s+/).every(w => text.includes(w));
 }
+// Whether a small copy of a picture (px: its RGBA bytes, w x h) is a line plot on white paper: axes, curves
+// and a part in one or two plain colours. Only such a plot may be turned over in the dark (css, --plot-*):
+// a render has no paper, and a colour scale would say something else when turned. Whatever is not surely a
+// plot is none: a colour that fades into the paper, a wide run of hues, large greys, a paper that is not white.
+function galleryPaper(px, w, h) {
+  const n = w * h, hues = new Array(24).fill(0);
+  let edge = 0, white = 0, grey = 0, pale = 0, sat = 0;
+  for (let i = 0; i < n; i++) {
+    const r = px[4 * i], g = px[4 * i + 1], b = px[4 * i + 2], hi = Math.max(r, g, b), lo = Math.min(r, g, b), c = hi - lo;
+    const x = i % w, y = (i - x) / w;
+    if (px[4 * i + 3] < 250) return false;  // no paper of its own
+    if (lo > 250 && (!x || !y || x === w - 1 || y === h - 1)) edge++;
+    if (lo > 229) white++;
+    if (c < 41) { if (hi < 204) grey++; continue; }
+    sat++;
+    if (hi + lo > 382) pale++;
+    const t = hi === r ? ((g - b) / c + 6) % 6 : hi === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    hues[Math.floor(4 * t) % 24]++;
+  }
+  if (edge < 0.9 * (2 * w + 2 * h - 4) || white < 0.6 * n || grey > 0.15 * n || pale > 0.01 * n) return false;
+  // the hues in use, as runs round the circle of 15 degree steps: at most two, none wider than 45 degrees
+  const used = hues.map(k => k > 0.03 * sat), start = used.indexOf(false), runs = [];
+  if (start < 0) return false;
+  for (let k = 1; k <= 24; k++) {
+    if (!used[(start + k) % 24]) continue;
+    if (k > 1 && used[(start + k - 1) % 24]) runs[runs.length - 1]++; else runs.push(1);
+  }
+  return runs.length <= 2 && runs.every(k => k <= 3);
+}
 // What a picture is best compared with: its older version, else the same figure of the next run
 // down the list (an earlier design), else of a run above, else its nearest picture.
 function galleryPartner(list, i, older) {
@@ -135,6 +164,34 @@ function galleryPartner(list, i, older) {
   const label = e => e.run ? runLabel(e.run) : h("span", { class: "run-id" }, h("b", null, figure(e)), h("span", { class: "dir" }, galleryRunName(e.r.folder).name));
 
   // ---- pictures ------------------------------------------------------------------------------------
+  // How a picture looks in the dark (css/parts.css, by its data-look): "paper" is a line plot on white, which
+  // is turned over; "own" keeps its colours. The look comes from the picture itself, read once and small, and
+  // is remembered by its address and time. A film and a picture of conditions have load colours: never read.
+  const LOOKS = new Map();
+  function look(img, key) {
+    if (!LOOKS.has(key)) {
+      let paper = false;
+      try {
+        const w = 240, hh = Math.max(1, Math.round(w * img.naturalHeight / img.naturalWidth)), g = h("canvas", { width: w, height: hh }).getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, w, hh);
+        paper = galleryPaper(g.getImageData(0, 0, w, hh).data, w, hh);
+      } catch (e) { /* not readable: as it is */ }
+      LOOKS.set(key, paper ? "paper" : "own");
+    }
+    return LOOKS.get(key);
+  }
+  // For every view that shows a file of the library: gives `img` its data-look, at once where it is known.
+  // `then(look)` is called when it is set.
+  window.galleryLook = function galleryLook(img, m, then = null) {
+    const key = m.url + "|" + m.file_mtime, set = v => { img.dataset.look = v; if (then) then(v); };
+    if (m.media === "video" || galleryClass(m) === "cond") set("own");
+    else if (LOOKS.has(key)) set(LOOKS.get(key));
+    else {
+      img.dataset.look = "";  // not known yet: the dark theme waits with showing it, so nothing flashes
+      if (img.complete && img.naturalWidth) set(look(img, key)); else img.addEventListener("load", () => set(look(img, key)), { once: true });
+    }
+    return img;
+  };
   // A video loads nothing until it scrolls into view; then the frame at 0.5 s is its poster.
   const posters = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
     for (const e of entries) {
@@ -150,9 +207,9 @@ function galleryPartner(list, i, older) {
     if (m.media !== "video") {
       const img = h("img", { src: url, alt: "", loading: "lazy", decoding: "async", draggable: "false" });
       img.addEventListener("error", () => img.replaceWith(h("span", { class: "g-none" }, "불러오지 못했습니다")));
-      return img;
+      return galleryLook(img, m);
     }
-    const v = h("video", { preload: "none", playsinline: true, muted: true, tabindex: "-1", "data-src": url + "#t=0.5" });
+    const v = h("video", { preload: "none", playsinline: true, muted: true, tabindex: "-1", "data-src": url + "#t=0.5", "data-look": "own" });
     v.muted = true;
     if (posters) posters.observe(v); else v.src = v.dataset.src;
     return [v, h("span", { class: "g-play" }, glyph("play"))];
@@ -161,7 +218,7 @@ function galleryPartner(list, i, older) {
     const m = e.m, vid = m.media === "video", name = figure(e);
     const quietly = e.k !== "design" && !vid ? CLASS[e.k] || e.k : null;
     return h("div", { class: "g-tile" },
-      h("button", { type: "button", class: "g-pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
+      h("button", { type: "button", class: "g-pic pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
         "aria-label": galleryName(e, vid ? "재생" : "크게 보기") }, thumb(m)),
       h("div", { class: "g-cap" },
         h("b", { title: `${m.root}/${m.path}` }, name),
@@ -254,7 +311,7 @@ function galleryPartner(list, i, older) {
       j ? h("span", { class: "num" }, "J/J0 " + j) : null,
       h("span", { class: "g-when num" }, when(r.time)),
       h("span", { class: "g-go" },
-        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runHeard(run)}, 3D 보기` }) : null,
+        run.design ? way3d(run) : null,
         btn("실행 기록", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runHeard(run, true)}, 실행 기록`, title: "이 실행의 수치와 기록" }))];
   }
   function group(g, many, room) {  // room: how many of its pictures are drawn by now
@@ -291,7 +348,7 @@ function galleryPartner(list, i, older) {
     if (!el) heads.set(part, el = h("div", { class: "g-part" }));
     if (el.dataset.what !== what) {
       el.dataset.what = what;
-      fill(el, h("h2", null, PART[part][0], " ", h("span", { class: "num" }, what)), PART[part][1] ? h("p", null, PART[part][1]) : null);
+      fill(el, secTitle(PART[part][0], what), PART[part][1] ? h("p", null, PART[part][1]) : null);
     }
     return el;
   }
@@ -357,7 +414,7 @@ function galleryPartner(list, i, older) {
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
         "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[c.verification] || VER.unknown}` : null].filter(Boolean).join(", "),
         onclick: () => change({ project: p.id, place: "all" }) },
-        p.count ? h("span", { class: "g-cover" }, c ? [thumb(c), verChip(c.verification, true)] : glyph("play")) : null,
+        p.count ? h("span", { class: "g-cover pic" }, c ? [thumb(c), verChip(c.verification, true)] : glyph("play")) : null,
         h("span", { class: "g-name" }, p.name), h("span", { class: "n num" }, String(p.count)))));
     for (const t of P.tabs.children) {
       const on = t.dataset.v === F.project;

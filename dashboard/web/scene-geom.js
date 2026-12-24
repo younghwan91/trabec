@@ -20,6 +20,19 @@ export const COOLED = [0.10, 0.45, 0.85];
 export const KEEP_IN = [0.60, 0.61, 0.64];   // overlays.KEEP_IN
 export const KEEP_OUT = [0.86, 0.24, 0.24];  // overlays.KEEP_OUT
 export const MATERIAL = [0.13, 0.42, 0.80];  // render.Style.material
+// The palette above is the videos'; on the page a few of its colours fade into the ground of one theme. There
+// they are drawn darker (light theme) or lighter (dark theme), the hue kept, so that a load stays the same load
+// and every one stands out at least 3:1 from the stage and from the plates over it (test_viewer_js.py).
+const CLEAR = {
+  light: [[CASE_COLOURS[0], [0.90, 0.35, 0.05]], [CASE_COLOURS[4], [0.65, 0.49, 0.02]], [CASE_COLOURS[6], [0.92, 0.24, 0.58]], [CASE_COLOURS[7], [0.07, 0.56, 0.66]],
+    [CASE_COLOURS[8], [0.46, 0.55, 0.07]], [KEEP_IN, [0.49, 0.51, 0.55]]],
+  dark: [[CASE_COLOURS[1], [0.89, 0.21, 0.48]], [CASE_COLOURS[2], [0.66, 0.48, 0.84]], [CASE_COLOURS[5], [0.75, 0.47, 0.25]], [CASE_COLOURS[9], [0.84, 0.73, 0.96]],
+    [COOLED, [0.19, 0.53, 0.91]], [KEEP_OUT, [0.88, 0.32, 0.32]]],
+};
+export function onTheme(colour, dark) {
+  const at = CLEAR[dark ? "dark" : "light"].find(([c]) => c.every((v, i) => v === colour[i]));
+  return at ? at[1] : colour;
+}
 export const ARROW_SPAN = 0.30;  // longest arrow, as a share of the grid's largest side
 export const ARROW_MIN = 0.32;   // shortest arrow, as a share of the longest (drawn dashed)
 export const DASHES = 2, HEAD_LEN = 0.275, HEAD_R = 0.129, SHAFT_R = 0.7, HEAD_GAP = 1.5;

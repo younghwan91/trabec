@@ -8,8 +8,8 @@
 .ptab .g-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptab .n { color: var(--muted); }
 .ptab .g-cover { grid-column: 1 / -1; }
-@media (hover: hover) { .ptab:not(.on):hover .g-name { text-decoration: underline; text-underline-offset: 3px; } }
-.ptab.on { font-weight: 650; }
+@media (hover: hover) { .ptab:not(.on):hover .g-cover { outline-color: var(--accent); } }
+.ptab.on { font-weight: var(--fw-strong); }
 .ptab.zero { width: auto; align-content: end; color: var(--muted); }
 .g-cover { position: relative; display: grid; place-items: center; aspect-ratio: 13 / 7; overflow: hidden; border-radius: var(--r-1); background: var(--sunken); outline: 1px solid var(--line); outline-offset: -1px; }
 .ptab.on .g-cover { outline: 3px solid var(--accent); outline-offset: 0; }
@@ -18,44 +18,47 @@
 
 /* ---- controls ---- */
 .g-controls { margin-bottom: var(--s-5); }
+.g-controls .toolbar { margin-bottom: 0; }
 .g-controls .search { width: 220px; }
-.g-select { min-height: var(--control); width: 100%; max-width: 200px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
+.g-select { width: 100%; max-width: 200px; }
 .g-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
 /* ---- runs and their pictures ---- */
-.g-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.g-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sec); }
 /* a part of the list: verified designs, other runs, videos, pictures of conditions, the rest */
 .g-part { margin-bottom: calc(-1 * var(--s-4)); }
 .g-part:not(:first-child) { padding-top: var(--s-5); border-top: 1px solid var(--line-strong); }
-.g-part h2 { margin: 0; font-size: var(--fs-5); font-weight: 650; letter-spacing: -.01em; }
-.g-part h2 .num { margin-left: var(--s-1); font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.g-part .sec-title { margin: 0; }
 .g-part p { margin: 2px 0 0; font-size: var(--fs-2); color: var(--muted); }
 .g-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin-bottom: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
-.g-head h3 { display: flex; flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; color: var(--fg); }
+.g-head h3 { display: flex; flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-4); font-weight: var(--fw-strong); letter-spacing: -.01em; color: var(--fg); }
 .g-marks { display: inline-flex; flex: none; gap: var(--s-1); }
 .g-go { display: flex; flex: none; margin-right: calc(-1 * var(--s-3)); }
+.g-go .btn { color: var(--muted); }
 .g-head > .num { flex: none; }
 .g-rest { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-when { margin-left: auto; white-space: nowrap; }
-.g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--s-4); }
+.g-grid { display: grid; align-items: end; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--s-4); }
 .g-root[data-size="small"] .g-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--s-3); }
 .g-tile { min-width: 0; }
-/* the stage: one shape for every picture, close to the renders' own (1500 x 810), never cropping */
-.g-pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 50 / 27; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-2); background: var(--sunken); cursor: zoom-in; }
-.g-pic img, .g-pic video, .g-cover img, .g-cover video, .lb-th img, .lb-th video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+/* the frame takes the picture's own shape; until it is there, that of most renders. A tall one is held back. */
+.g-pic { position: relative; display: grid; place-items: center; width: 100%; min-height: 80px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-2); cursor: zoom-in; container-type: inline-size; }
+.g-pic :is(img, video) { display: block; width: 100%; height: auto; max-height: 75cqw; aspect-ratio: auto 50 / 27; object-fit: contain; }
+.g-cover img, .g-cover video, .lb-th img, .lb-th video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+:is(.g-cover, .lb-th) > [data-look="own"] { object-fit: cover; }  /* a plot has its paper around it; any other fills the frame */
 .g-none { padding: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
 .g-play { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-2); background: var(--card); color: var(--fg); }
 .g-play .glyph { fill: currentColor; }
 .g-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s-2); padding: var(--s-2) 0 0; font-size: var(--fs-2); }
-.g-cap b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.g-cap b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-strong); }
 .g-meta { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--fs-1); color: var(--muted); }
 .g-cmp { grid-column: 2; grid-row: 1 / 3; }
 .g-end { height: 1px; }
 .g-wait { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
 .g-wait .skel { height: auto; aspect-ratio: 50 / 27; }
-/* white renders on a dark page: dimmed in the list only, at full brightness when opened */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.g-pic, .g-cover, .lb-th) :is(img, video) { filter: brightness(.86); } }
-:root[data-theme="dark"] :is(.g-pic, .g-cover, .lb-th) :is(img, video) { filter: brightness(.86); }
+/* the full-size view shows the file as it is when [원본 색] is on (lightbox.js lbLooks); css/parts.css has the rule */
+.lb-stage[data-raw="true"] .lb-view { background: transparent; }
+.lb-stage[data-raw="true"] .lb-view > img { filter: none; mix-blend-mode: normal; }
 
 /* ---- full size ---- */
 dialog.lb { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; background: var(--bg); }
@@ -63,7 +66,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-top { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--s-2) 0 var(--s-4); background: var(--card); border-bottom: 1px solid var(--line); }
 .lb-cap { display: flex; flex: 1; align-items: center; gap: var(--s-3); min-width: 0; font-size: var(--fs-2); }
 .lb-cap .run-id, .lb-who .run-id { flex: 0 1000 auto; min-width: 8em; }
-.lb-cap .run-id b { font-size: var(--fs-4); font-weight: 650; }
+.lb-cap :is(.run-id b, .lb-two) { font-size: var(--fs-4); font-weight: var(--fw-strong); }
 .lb-sub { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s-3); min-width: 0; }
 .lb-sub .dir { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-1); text-overflow: ellipsis; white-space: nowrap; }
 .lb-fig { flex: none; }
@@ -88,12 +91,12 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-stage[data-zoomed="true"] .lb-view { cursor: grab; }
 .lb-stage[data-zoomed="true"] .lb-view:active { cursor: grabbing; }
 .lb-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.lb-play { position: absolute; display: grid; place-items: center; width: 72px; height: 72px; border: 0; border-radius: var(--r-3); background: var(--accent-fill); color: #fff; cursor: pointer; }
+.lb-play { position: absolute; display: grid; place-items: center; width: 72px; height: 72px; border: 0; border-radius: var(--r-3); background: var(--accent-fill); color: var(--accent-on); cursor: pointer; }
 .lb-play .glyph { width: 32px; height: 32px; fill: currentColor; }
 .lb-info { flex: none; width: 320px; padding: var(--s-4); overflow: auto; background: var(--card); border-left: 1px solid var(--line); font-size: var(--fs-2); }
 .lb-one + .lb-one { margin-top: var(--s-5); padding-top: var(--s-5); border-top: 1px solid var(--line); }
-.lb-info h3 { margin: 0 0 var(--s-2); font-size: var(--fs-3); font-weight: 650; }
-.lb-info h3 .muted { font-weight: 400; }
+.lb-info h3 { margin: 0 0 var(--s-2); font-size: var(--fs-3); font-weight: var(--fw-strong); }
+.lb-info h3 .muted { font-weight: var(--fw-text); }
 .lb-info p { margin: var(--s-2) 0 var(--s-4); }
 .lb-info dl { margin: 0; }
 .lb-info dt { color: var(--muted); font-size: var(--fs-1); }
@@ -105,14 +108,13 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-zoom .icon { font-size: var(--fs-4); }
 .lb-scale { min-width: 48px; text-align: center; font-size: var(--fs-2); color: var(--muted); }
 .lb-strip { position: relative; display: flex; gap: var(--s-1); padding: var(--s-2) var(--s-4) var(--s-3); overflow-x: auto; background: var(--card); }
-.lb-th { position: relative; display: grid; flex: none; place-items: center; width: 100px; height: 54px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-1); background: var(--sunken); outline: 1px solid var(--line); outline-offset: -1px; cursor: pointer; }
+.lb-th { position: relative; display: grid; flex: none; place-items: center; width: 100px; height: 54px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-1); outline: 1px solid var(--line); outline-offset: -1px; cursor: pointer; }
 .lb-th.cut { margin-left: var(--s-3); }
 .lb-th.on { outline: 2px solid var(--line-strong); }
 .lb-th[aria-current] { outline: 3px solid var(--accent); }
 .lb-th:focus-visible { outline: 3px solid var(--fg); }
 .lb-th:disabled { opacity: .35; cursor: not-allowed; }
 .lb-th .g-play { width: 24px; height: 24px; }
-.lb-th .g-play .glyph { width: 14px; height: 14px; }
 /* the state as a square cell: green FEM, hollow green its video, amber and red as the chips */
 .lb-dot { position: absolute; left: 4px; bottom: 4px; width: 9px; height: 9px; border: 2px solid var(--muted); background: var(--card); }
 .lb-dot.fem { border-color: var(--good); background: var(--good); }
@@ -127,9 +129,10 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 }
 /* 더보기 of the picture and of the 3D view: the tools a phone seldom needs, in words */
 .lb-more-head { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-2); }
-.lb-more-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
+.lb-more-head .sec-title { margin: 0; }
 .lb-more-list button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 48px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: transparent; font-size: var(--fs-4); text-align: left; }
-.lb-more-list button:active { background: var(--sunken); }
+.lb-more-list button:active { background: var(--press); }
+.lb-more-list button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .lb-more-list .glyph { color: var(--muted); }
 
 /* a phone or a tablet upright: whose picture it is at the top, the ways out of it as words at the foot */
