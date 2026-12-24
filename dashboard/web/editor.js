@@ -19,7 +19,7 @@
 // curve from steps.jsonl. A finished job's label is media.js's word (window.trabecVer): this
 // file holds no verdict word of its own. Nothing here ever retries a challenge's signature or a
 // POST jobs by itself; only reads (and asking for a new challenge while unreachable) retry.
-// The form: five steps (STEPS). Every edit goes through changed(); undo, redo and [모두 되돌리기]
+// The form: five steps (STEPS), folded to their values, one open at a time. Every edit goes through changed(); undo, redo and [모두 되돌리기]
 // too, so each of them is a new revision on the start. S.live redraws what follows an edit in place.
 import * as F from "./editor-form.js";
 import { Viewer, LAYERS } from "./viewer3d.js";
@@ -124,10 +124,10 @@ function errorAt(field, message) {
   box.textContent = where + message;
   box.hidden = false;
   const input = $(target);
-  const fold = box.closest("details");
-  if (fold) fold.open = true;  // an error is never hidden in a folded row
+  openFolds(box);  // an error is never hidden in a folded row
   if (input && (input.tagName === "INPUT" || input.tagName === "SELECT")) input.setAttribute("aria-invalid", "true");
 }
+function openFolds(el) { for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; }
 const errBox = id => h("span", { class: "ferr", id: id + "-err", role: "alert", hidden: true });
 
 // A field the browser cannot even read as a number: kept here, never sent.
@@ -149,8 +149,9 @@ function localOk(id) {
 // ---- inputs ----------------------------------------------------------------------------------
 // A number field: `set(value)` on every readable change; empty is null when `nullable`. `min`
 // and `max` (the server's bounds) are the input's own and a value outside them stays here.
-function numberInput(id, value, set, { nullable = false, step = "any", integer = false, kind = "form", min = null, max = null } = {}) {
-  const input = h("input", { type: "number", id, step, inputmode: "decimal", class: "num", min, max });
+function numberInput(id, value, set, { nullable = false, step = "any", integer = false, signed = false, kind = "form", min = null, max = null } = {}) {
+  // an iPhone's decimal pad has no minus key: a field that takes one asks for the full keyboard
+  const input = h("input", { type: "number", id, step, inputmode: signed ? "text" : "decimal", class: "num", min, max });
   input.value = value == null ? "" : String(value);
   input.addEventListener("input", () => {
     const text = input.value.trim();
@@ -227,14 +228,8 @@ const goneRow = (name, back) => h("p", { class: "gone" }, h("span", null, h("s",
 function refreshLive() {
   for (const fn of S.live) fn();
   // a changed field marks its folded row and its step, so a change is never hidden in a fold
-  for (const row of S.root.querySelectorAll("#ed-form details")) row.classList.toggle("diff", !!row.querySelector(".fld.diff, .gone") || row.dataset.added === "true");
-  for (const b of S.root.querySelectorAll("#ed-steps button")) {
-    const sec = $(b.dataset.to);
-    const diff = !!(sec && sec.querySelector(".diff, .gone")), bad = !!(sec && sec.querySelector(".ferr:not([hidden])"));
-    b.classList.toggle("diff", diff);
-    b.classList.toggle("bad", bad);
-    b.setAttribute("aria-label", b.dataset.name + (bad ? ", 고칠 칸 있음" : diff ? ", 바꾼 곳 있음" : ""));
-  }
+  for (const row of S.root.querySelectorAll("#ed-form details")) row.classList.toggle("diff", !!row.querySelector('.fld.diff, .gone, [data-added="true"]') || row.dataset.added === "true");
+  for (const sec of S.root.querySelectorAll("#ed-form details.sec")) sec.querySelector(".fix").hidden = !sec.querySelector(".ferr:not([hidden])");
 }
 
 // The regions a load or support may sit on: the start's named regions, then the grid's faces.
@@ -288,7 +283,7 @@ function directionPicker(id, name, load, first) {
   const f = load.force, was0 = first && first.force;
   const angle = (part, key, label, min, max) => h("div", { class: "turn" }, dial(part, load),
     h("label", { class: "lab", for: `${id}-${part}` }, label),
-    withUnit(numberInput(`${id}-${part}`, f[key], v => { f[key] = v; }, { min, max }), "°"), errBox(`${id}-${part}`));
+    withUnit(numberInput(`${id}-${part}`, f[key], v => { f[key] = v; }, { min, max, signed: true }), "°"), errBox(`${id}-${part}`));
   const axes = h("div", { class: "axes6", role: "group", "aria-label": `${name} 방향을 축에 맞추기` }, Object.entries(F.AXIS_DIRS).map(([axis, [az, el]]) => {
     const b = h("button", { type: "button", onclick: () => setDirection(load, az, el) }, F.signText(axis));
     live(() => b.setAttribute("aria-pressed", String(F.axisOf(f.azimuth_deg, f.elevation_deg) === axis)));
@@ -335,7 +330,7 @@ function loadRow(name, load, alone) {
     h("div", { class: "rowfoot" }, button("하중 지우기", () => { delete S.form.loads[name]; renderForm(); changed("form"); }, { class: "undo", "aria-label": `${name} 하중 지우기` })),
   ];
   const summary = () => [
-    force ? `${g(force.magnitude_N)} N, ${F.dirText(force.azimuth_deg, force.elevation_deg)}` : `${g(load.power_W)} W`,
+    loadText(load),
     load.region !== name ? h("span", { class: "muted" }, regionLabel(load.region)) : null,
     first ? null : h("span", { class: "tag" }, "추가함")];
   return foldRow(id, { "data-load": name, "data-added": first ? null : "true", "data-unused": unused ? "true" : null }, name, summary, body, alone);
@@ -402,20 +397,28 @@ function supportRow(s, i) {
 
 const lockable = (el, off) => { el.disabled = off; return el; };
 
-// The five steps, in the order a problem is set up; each is a fieldset the step bar jumps to.
-const STEPS = [["f-shape", "모양과 격자", "모양"], ["f-supports", "지지", "지지"], ["f-loads", "하중", "하중"], ["f-uncertainty", "불확실성", "불확실성"], ["f-settings", "실행 설정", "실행"]];
-function section(id, ...body) {
-  const i = STEPS.findIndex(s => s[0] === id);
-  return h("fieldset", { class: "sec", id }, h("legend", null, h("span", { class: "n num" }, String(i + 1)), STEPS[i][1]), errBox(id), body);
+// The five steps, in the order a problem is set up: each a fold whose head says the values in force,
+// so the whole problem reads in five lines. A press opens one and closes the others; an error or a
+// jump to a field (openFolds) only opens, so the step being typed in never closes under the reader.
+const STEPS = [["f-shape", "모양과 격자"], ["f-supports", "지지"], ["f-loads", "하중"], ["f-uncertainty", "불확실성"], ["f-settings", "실행 설정"]];
+function section(id, summary, ...body) {
+  const i = STEPS.findIndex(s => s[0] === id), sum = h("span", { class: "sum num" });
+  live(() => { sum.textContent = summary(); });
+  const head = h("summary", { onclick: e => { e.preventDefault(); pressStep(el); } }, h("span", { class: "n num" }, String(i + 1)), h("b", null, STEPS[i][1]),
+    h("span", { class: "fix", hidden: true }, "고칠 칸 있음"), sum, glyph("down"));
+  const el = h("details", { class: "sec", id }, head, h("div", { class: "rows" }, errBox(id), body));
+  el.open = S.open.has(id) ? S.open.get(id) : i === 0;
+  el.addEventListener("toggle", () => S.open.set(id, el.open));
+  return el;
 }
-function stepBar() {
-  return h("nav", { class: "ed-steps", id: "ed-steps", "aria-label": "편집 단계" }, STEPS.map(([to, name, short], i) =>
-    h("button", { type: "button", "data-to": to, "data-name": name, title: name, onclick: () => {
-      $(to).scrollIntoView({ block: "start" });
-      const el = $(to).querySelector("summary, input:not([type=range]), select, button");
-      if (el) el.focus({ preventScroll: true });
-    } }, h("span", { class: "n num" }, String(i + 1)), h("span", null, short))));
+function pressStep(el) {
+  const head = el.firstElementChild, top = head.getBoundingClientRect().top, open = !el.open;
+  if (open) for (const x of S.root.querySelectorAll("#ed-form details.sec")) x.open = false;
+  el.open = open;
+  scrollBy(0, head.getBoundingClientRect().top - top);  // the head stays under the pointer as others fold
+  if (open) el.scrollIntoView({ block: "nearest" });
 }
+const loadText = l => l.force ? `${g(l.force.magnitude_N)} N, ${F.dirText(l.force.azimuth_deg, l.force.elevation_deg)}` : `${g(l.power_W)} W`;
 
 function rolesFold(form) {
   const roleOpts = Object.entries(ROLE_KO).filter(([k]) => k !== "void" || S.designList), names = Object.entries(form.roles);
@@ -446,8 +449,6 @@ function renderForm() {
       return h("label", { class: "radio" }, r, label);
     }))), physicsWas, errBox("f-physics"));
   physicsWas.row = physics;
-  const addSupport = select("ed-add-support", regionOptions(), regionOptions()[0][0], () => {}, "none");
-  addSupport.setAttribute("aria-label", "지지를 더할 영역");
   const key = Object.keys(form.constraint)[0], amount = () => form.constraint[key], amount0 = () => start.constraint[key];
   const vf = key === "volume_fraction" ? numberInput("f-vf", amount(), v => { form.constraint.volume_fraction = v; }, { step: "0.01", min: F.VF_RANGE[0], max: F.VF_RANGE[1] }) : null;
   const showHeat = usesHeat(p) || heats.length || form.delta_T_K != null || start.delta_T_K != null;
@@ -472,41 +473,47 @@ function renderForm() {
   const goneSupports = start.supports.length > form.supports.length
     ? goneRow(`지지 ${form.supports.length + 1}`, () => form.supports.push(clone(start.supports[form.supports.length]))) : null;
   el.replaceChildren(...[
-    stepBar(),
-    section("f-shape",
+    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 분율 ${g(amount())}` : `${g(amount())} g`, `h ${g(S.run.h_mm)} mm`].join(" · "),
       physics,
       h("div", { id: "f-constraint" }, errBox("f-constraint"), vf
         ? field("부피 분율", withUnit(vf, `${g(F.VF_RANGE[0])}–${g(F.VF_RANGE[1])}`), "f-vf", wasValue("f-vf", "부피 분율", amount, amount0), slider("f-vf", "부피 분율", vf, F.VF_RANGE[0], F.VF_RANGE[1], 0.01))
         : field("질량", withUnit(numberInput("f-mass", amount(), v => { form.constraint[key] = v; }), "g"), "f-mass", wasValue("f-mass", "질량", amount, amount0, v => `${g(v)} g`))),
       field("셀 크기 h", hSelect(), "f-h", wasValue("f-h", "셀 크기", () => S.run.h_mm, () => S.startH, v => `${g(v)} mm`)),
       rolesFold(form)),
-    section("f-supports", form.supports.map(supportRow), goneSupports,
+    section("f-supports", () => form.supports.length === 1 ? [regionLabel(form.supports[0].region), usesForce(p) ? `${form.supports[0].fix.join(" ") || "고정 없음"}` : null].filter(Boolean).join(" · ") : `${form.supports.length}곳`,
+      form.supports.map(supportRow), goneSupports,
       usesHeat(p) || form.temperature_K != null
         ? field("냉각면 온도", withUnit(numberInput("f-temp", form.temperature_K, v => { form.temperature_K = v; }, { nullable: true }), "K"), "f-temp",
           wasValue("f-temp", "냉각면 온도", () => form.temperature_K, () => start.temperature_K, v => v == null ? "없음" : `${g(v)} K`)) : errBox("f-temp"),
-      h("div", { class: "addrow" }, addSupport,
+      h("div", { class: "addrow" },
         button("지지 추가", () => {
-          S.open.set(`f-sup-${form.supports.length}`, true);
-          form.supports.push({ region: addSupport.value, fix: usesForce(p) ? [...AXES] : [], cooled: p === "conduction" });
+          const id = `f-sup-${form.supports.length}`;
+          S.open.set(id, true);
+          form.supports.push({ region: regionOptions()[0][0], fix: usesForce(p) ? [...AXES] : [], cooled: p === "conduction" });
           renderForm(); changed("form");
-        }, { id: "ed-add-support-go" }))),
-    section("f-loads", forces.map(([n, l]) => loadRow(n, l, single)), heats.map(([n, l]) => loadRow(n, l, single)), goneLoads,
+          $(`${id}-region`).focus();
+        }, { id: "ed-add-support" }))),
+    section("f-loads", () => loads.length === 1 ? `${loads[0][0]} ${loadText(loads[0][1])}` : [forces.length ? `하중 ${forces.length}개` : null, heats.length ? `열원 ${heats.length}개` : null].filter(Boolean).join(" · ") || "없음",
+      forces.map(([n, l]) => loadRow(n, l, single)), heats.map(([n, l]) => loadRow(n, l, single)), goneLoads,
       showHeat && start.delta_T_K != null
-        ? field("균일 온도 차", withUnit(numberInput("f-delta", form.delta_T_K, v => { form.delta_T_K = v; }, { nullable: true }), "K"), "f-delta",
+        ? field("균일 온도 차", withUnit(numberInput("f-delta", form.delta_T_K, v => { form.delta_T_K = v; }, { nullable: true, signed: true }), "K"), "f-delta",
           wasValue("f-delta", "균일 온도 차", () => form.delta_T_K, () => start.delta_T_K, v => v == null ? "없음" : `${F.signText(g(v))} K`)) : errBox("f-delta"),
       h("div", { class: "addrow" },
         usesForce(p) ? button("하중 추가", () => addLoad(false), { id: "ed-add-load" }) : null,
         usesHeat(p) ? button("열원 추가", () => addLoad(true), { id: "ed-add-heat" }) : null)),
     F.lockedSection(h, S.locked),
-    section("f-uncertainty",
+    section("f-uncertainty", () => {
+      const n = forces.filter(([, l]) => l.plane).length;
+      return n && form.sigma_deg != null ? `σ ${g(form.sigma_deg)}° · 흔들리는 하중 ${n}개` : "고정 방향";
+    },
       field("방향 σ", withUnit(sigma, `°, 0–${g(F.MAX_SIGMA_DEG)}`), "f-sigma", wasValue("f-sigma", "방향 σ", () => form.sigma_deg, () => start.sigma_deg, v => v == null ? "없음" : `${g(v)}°`),
         slider("f-sigma", "방향 σ", sigma, 0, F.MAX_SIGMA_DEG, 1)),
       planes.length > 4 ? foldRow("f-planes", {}, "하중별 흔들림", () => {
         const all = Object.values(form.loads).filter(l => l.force), n = all.filter(l => l.plane).length;
         return `흔들림 ${n} · 고정 방향 ${all.length - n}`;
       }, planes, false) : planes),
-    section("f-settings",
-      field("최대 단계", withUnit(iter, `1–${F.MAX_ITER}`), "f-iter", wasValue("f-iter", "최대 단계", () => S.run.max_iter, () => DEFAULT_ITER), slider("f-iter", "최대 단계", iter, 1, F.MAX_ITER, 1)),
+    section("f-settings", () => `최대 반복 ${S.run.max_iter ?? "—"} · 상한 ${g(S.run.max_usd)} USD`,
+      field("최대 반복", withUnit(iter, `1–${F.MAX_ITER}`), "f-iter", wasValue("f-iter", "최대 반복", () => S.run.max_iter, () => DEFAULT_ITER), slider("f-iter", "최대 반복", iter, 1, F.MAX_ITER, 1)),
       field("비용 상한", withUnit(usd, "USD"), "f-usd", wasValue("f-usd", "비용 상한", () => S.run.max_usd, () => S.budget && isNum(S.budget.job_default_usd) ? S.budget.job_default_usd : S.run.max_usd, v => `${g(v)} USD`),
         slider("f-usd", "비용 상한", usd, F.MIN_CAP_USD, F.MAX_USD, 0.001)),
       limit),
@@ -549,13 +556,13 @@ function renderHead() {
   $("ed-rev").textContent = S.rev == null ? "—" : `r${S.rev}`;
   $("ed-changes").textContent = !S.draft ? "" : n ? `출발점과 다른 곳 ${n}개` : "출발점 그대로";
   $("ed-changes").classList.toggle("diff", n > 0);
-  for (const id of ["ed-show-changes", "ed-revert"]) $(id).disabled = $(id).hidden = !n;
-  const list = $("ed-change-list");
+  for (const id of ["ed-show-changes", "ed-revert"]) $(id).disabled = !n;
+  const box = $("ed-change-box"), list = $("ed-change-list");
   list.replaceChildren(...S.changes.map(c => h("li", null,
     h("button", { type: "button", onclick: () => goField(F.fieldErrorTarget(c.field)) }, F.changeName(c.field)),
     h("span", { class: "num" }, c.what), h("span", { class: "mono" }, c.field))));
-  if (!n) list.hidden = true;
-  $("ed-show-changes").setAttribute("aria-expanded", String(!list.hidden));
+  if (!n) box.hidden = true;
+  $("ed-show-changes").setAttribute("aria-expanded", String(!box.hidden));
   renderUndo();
 }
 function renderUndo() {
@@ -565,7 +572,7 @@ function renderUndo() {
 // To a field of the form, its fold opened first; f-general is the head's own line.
 function goField(id) {
   const at = $(id) || $(id.replace(/-(fix|az)$/, "")) || $("ed-form");
-  for (let d = at.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  openFolds(at);
   at.scrollIntoView({ block: "center" });
   const to = at.matches("input, select, summary, button") ? at : (id === "f-uncertainty" && at.querySelector("select")) || at.querySelector("input:not([type=range]), select, summary, button");
   if (to) to.focus({ preventScroll: true });
@@ -711,8 +718,9 @@ function setLayerButtons(info) {
     const b = $("ed-l-" + k);
     const refused = info && info.refused && info.refused[k];
     b.disabled = !info || !info.has[k] || !!refused;
+    b.hidden = !!info && !info.has[k];  // the scene has none: no dead switch
     b.setAttribute("aria-pressed", String(!!S.viewer && S.viewer.drawn(k)));
-    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}칸으로 많아 그리지 않았습니다.` : info && !info.has[k] ? "이 조건에는 없습니다." : "";
+    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}칸으로 많아 그리지 않았습니다.` : "";
   }
 }
 function arrowDirection() {
@@ -796,7 +804,7 @@ function stopReasons() {
       if (why) stop(why);
     }
   }
-  if (!(Number.isInteger(S.run.max_iter) && S.run.max_iter >= 1 && S.run.max_iter <= F.MAX_ITER)) stop(`최대 단계는 1–${F.MAX_ITER}여야 합니다.`, ["그 칸으로", () => goField("f-iter")]);
+  if (!(Number.isInteger(S.run.max_iter) && S.run.max_iter >= 1 && S.run.max_iter <= F.MAX_ITER)) stop(`최대 반복은 1–${F.MAX_ITER}이어야 합니다.`, ["그 칸으로", () => goField("f-iter")]);
   const key = `${S.rev}@${S.run.h_mm}`;
   if (S.root.dataset.state === "updating") wait("미리보기를 갱신하는 중입니다.");
   else if (S.draft && !(S.preview && S.preview.ok && S.previewKey === key)) stop(`판 r${S.rev ?? "—"}, h ${g(S.run.h_mm)} mm에서 통과한 미리보기가 없습니다.`, errorShown() ? ["이유 보기", goError] : null);
@@ -1055,6 +1063,7 @@ async function loadPasskey() {
   const devs = res.body.devices;
   el.textContent = devs.length
     ? "패스키 " + devs.map(d => d.name).join(", ") : "등록된 패스키 없음";
+  $("ed-enroll").textContent = devs.length ? "다른 기기 등록" : "패스키 등록";
   el.title = devs.map(d => `${d.name}: ${when(d.created_at)} 등록`).join("\n");
   const text = F.newDeviceBand(devs, res.body.banner);
   band.hidden = !text;
@@ -1220,13 +1229,14 @@ function drawDigest(digest) {
 function renderConfirm(c) {
   const b = c.body, run = b.run || c.run;
   const row = (k, v) => [h("dt", null, k), h("dd", null, v)];
-  $("cf-run").replaceChildren(...[row("h", `${g(run.h_mm)} mm`), row("최대 단계", String(run.max_iter))].flat());
+  $("cf-run").replaceChildren(...[row("셀 크기 h", `${g(run.h_mm)} mm`), row("최대 반복", String(run.max_iter))].flat());
   const changes = Array.isArray(b.changes) ? b.changes : [];
   $("cf-changes").replaceChildren(...(changes.length
-    ? changes.map(x => h("li", null, h("span", { class: "mono" }, String(x.field)), " ", changeText(String(x.what))))
+    ? changes.map(x => h("li", null, h("span", { class: "name" }, F.changeName(x.field)), " ", h("span", { class: "what num" }, changeText(String(x.what))), " ", h("span", { class: "mono" }, String(x.field))))
     : [h("li", { class: "muted" }, "없습니다. 출발점 그대로 실행합니다.")]));
-  const usd = (v, d) => isNum(v) ? [v.toFixed(d), h("small", null, " USD")] : "—";
-  $("cf-sum").replaceChildren(...[["최대 비용", usd(b.worst_usd, 4)], ["비용 상한", usd(run.max_usd, 3)],
+  // both to the same decimals: the worst this run can cost, then the limit the owner set for it
+  const usd = v => isNum(v) ? [v.toFixed(3), h("small", null, " USD")] : "—";
+  $("cf-sum").replaceChildren(...[["최대 비용 · 가장 많이 들 때", usd(b.worst_usd)], ["비용 상한 · 내가 정한 값", usd(run.max_usd)],
     ["시간 제한", isNum(b.timeout_s) ? F.elapsedText(b.timeout_s) : "—"]].map(([k, v]) => h("div", null, h("dt", null, k), " ", h("dd", null, v))));
   $("cf-summary").textContent = typeof b.summary === "string" ? b.summary : "(엔진 요약이 없습니다)";
   drawDigest(b.digest);
@@ -1410,16 +1420,16 @@ function jobTimeline(j) {
   return h("ol", { class: "job-steps", "aria-label": "진행" }, R.jobStages(j).map((s, i) => {
     const fill = h("i");
     if (s === "now" && i === 2) fill.style.width = (share ?? 0) + "%";
-    return h("li", { "data-s": s, "aria-current": s === "now" ? "step" : null, title: share !== null && i === 2 ? `최대 ${most}단계 가운데 ${curve.last_step}단계` : word[s] },
+    return h("li", { "data-s": s, "aria-current": s === "now" ? "step" : null, title: share !== null && i === 2 ? `최대 ${most}회 가운데 반복 ${curve.last_step}회` : word[s] },
       h("span", { class: "cell" }, fill), R.STAGES[i]);
   }));
 }
 function jobSpark(j) {
   const c = R.curveShape(S.curves.get(j.id), 120, 28);
   if (!c) return null;
-  const pic = svgEl("svg", { viewBox: "0 0 120 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, ${c.last}단계에서 ${c.now.toFixed(3)}` });
+  const pic = svgEl("svg", { viewBox: "0 0 120 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, 반복 ${c.last}회에서 ${c.now.toFixed(3)}` });
   pic.append(svgEl("path", { d: c.d }), svgEl("rect", { x: Math.min(115, c.x - 2.5), y: c.y - 2.5, width: 5, height: 5 }));
-  return h("span", { class: "job-curve num", title: `J/J0 · 단계 ${c.first}–${c.last}` }, pic, F.ACTIVE_JOB.has(j.state) ? null : `J/J0 ${c.now.toFixed(3)}`);
+  return h("span", { class: "job-curve num", title: `J/J0 · 반복 ${c.first}–${c.last}` }, pic, F.ACTIVE_JOB.has(j.state) ? null : `J/J0 ${c.now.toFixed(3)}`);
 }
 function jobWhy(j, why) {
   const w = R.jobReason(why);
@@ -1434,25 +1444,26 @@ function jobRow(j, st, note) {
   const tpl = S.templateOf.get(j.draft);
   const design = j.files && fileUrl(j.files["design.stl"]);
   const canLive = !!j.live && st.active, canShow = canLive || !!design;
-  const title = `#${Number(j.id)} ${tpl || j.draft || "—"} r${j.rev ?? "—"}`;
+  const hmm = j.run && isNum(j.run.h_mm) ? `h ${g(j.run.h_mm)} mm` : null, no = `작업 #${Number(j.id)}`;
+  const title = [tpl || j.draft || "—", hmm].filter(Boolean).join(" · ");
   const actions = [];
   const asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
-  if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `작업 ${title} 중지` }));
-  else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: asking, "aria-label": `작업 ${title} 취소` }));
-  if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => showJob(j.id), { class: "btn v3d-btn", "data-act": "show", "aria-label": `작업 ${title} ${canLive ? "실시간 보기" : "3D 보기"}` }));
+  if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} 중지` }));
+  else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: asking, "aria-label": `${no}, ${title} 취소` }));
+  if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => openJob(j.id), { class: "btn", "data-act": "show", "aria-label": `${no}, ${title} ${canLive ? "실시간 보기" : "3D 보기"}` }));
   const shown = S.job && S.job.id === j.id;
   const cost = R.jobCost(j), took = st.active || j.state === "queued" ? null : R.jobSeconds(j);
   const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, "aria-current": shown ? "true" : null },
     h("div", { class: "job-head" },
-      h("button", { type: "button", class: "job-title mono", "data-act": "title", disabled: !canShow, onclick: () => showJob(j.id),
+      h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !canShow, onclick: () => openJob(j.id),
         title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, title),
-      st.active ? null : h("span", { class: "job-when num" },  // an active job's line says how long it has run
-        h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
+      h("span", { class: "job-when num" }, `${no} · 판 r${j.rev ?? "—"}`, st.active ? null : " · ",  // an active job's line says how long it has run
+        st.active ? null : h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
         took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
     // one line of text ("상태 · … · … USD"), its parts placed in the row's columns by css; a done
     // job's tooltip explains its label, any other job's reason is the text under the row
     h("span", { class: "job-status num" }, R.statusSlots(st.parts).map(([slot, texts], i) => [i ? h("span", { class: "sep" }, " · ") : null,
-      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
+      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, i === 0 ? h("span", { class: "mark " + R.jobTone(j) }, texts.join(" · ")) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
     jobTimeline(j),
     cost ? h("span", { class: "job-cap num" }, meter(cost), `상한 ${cost.cap.toFixed(3)}`) : null,
     jobSpark(j),
@@ -1530,6 +1541,11 @@ function stopLiveView() {
   S.liveRho = null;
 }
 
+// Pressed in the list, which lies below the form: the stage comes into sight with the job in it.
+function openJob(id) {
+  showJob(id);
+  S.root.querySelector(".ed-body").scrollIntoView({ block: "start" });
+}
 async function showJob(id) {
   const j = S.jobs.find(x => x.id === id);
   if (!j || !S.viewer) return;
@@ -1648,11 +1664,11 @@ function drawCurve(curve) {
   const c = R.curveShape(curve, 600, 90, 4);
   if (!c) {
     const n = (curve.steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])).length;
-    box.replaceChildren(h("p", { class: "muted" }, n ? "수렴 곡선은 두 번째 단계부터 그립니다." : "수렴 곡선: 아직 기록된 단계가 없습니다."));
+    box.replaceChildren(h("p", { class: "muted" }, n ? "수렴 곡선은 두 번째 반복부터 그립니다." : "수렴 곡선: 아직 기록된 반복이 없습니다."));
     return;
   }
   const pic = svgEl("svg", { viewBox: "0 0 600 90", preserveAspectRatio: "none", class: "curve", role: "img",
-    "aria-label": `J/J0 ${c.now.toFixed(3)}, 단계 ${c.last}` });
+    "aria-label": `J/J0 ${c.now.toFixed(3)}, 반복 ${c.last}` });
   pic.append(svgEl("path", { d: c.d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
   const dot = h("i", { class: "now" });  // outside the stretched drawing, so it stays square
   dot.style.left = c.x / 6 + "%";
@@ -1661,7 +1677,7 @@ function drawCurve(curve) {
     h("div", { class: "ed-curve-head num" }, h("span", null, "수렴 곡선 J/J0"), " ", h("b", null, `지금 ${c.now.toFixed(3)}`)),
     h("div", { class: "ed-curve-plot num" }, h("span", { class: "hi" }, c.hi.toFixed(3)), h("span", { class: "lo" }, c.lo.toFixed(3)),
       h("div", { class: "area" }, pic, dot)),
-    h("div", { class: "ed-curve-axis num" }, h("span", null, `단계 ${c.first}`), h("span", null, String(c.last))));
+    h("div", { class: "ed-curve-axis num" }, h("span", null, `반복 ${c.first}`), h("span", null, String(c.last))));
 }
 
 // ---- mounting ----------------------------------------------------------------------------------
@@ -1673,12 +1689,14 @@ function skeleton() {
       b.setAttribute("aria-pressed", String(on));
       S.viewer.setLayer(k, on);
     } }, LAYER_KO[k]));
-  const list = h("ul", { class: "changes", id: "ed-change-list", hidden: true });
-  const show = button("바뀐 곳 보기", () => { list.hidden = !list.hidden; renderHead(); }, { id: "ed-show-changes", "aria-controls": "ed-change-list" });
+  const box = h("div", { class: "ed-change-box", id: "ed-change-box", hidden: true }, h("ul", { class: "changes", id: "ed-change-list" }),
+    button("모두 되돌리기", revert, { id: "ed-revert", title: "출발점의 조건을 새 판으로 씁니다" }));
+  const show = h("button", { type: "button", class: "ed-diffs", id: "ed-show-changes", "aria-controls": "ed-change-box", onclick: () => { box.hidden = !box.hidden; renderHead(); } },
+    h("span", { id: "ed-changes", class: "num" }), glyph("down"));
   S.stage = h("div", { class: "v3d-stage ed-stage", id: "ed-stage" });
   return [
     h("p", { class: "ed-banner", id: "ed-banner", role: "status", hidden: true }),
-    h("div", { class: "card ed-head" },
+    h("div", { class: "ed-head" },
       h("div", { class: "ed-start" },
         // the control the cards press; the reader's own is the button beside the name
         h("select", { id: "f-template", class: "ed-sr", tabindex: "-1", "aria-hidden": "true" }),
@@ -1686,13 +1704,12 @@ function skeleton() {
         btn("출발점 바꾸기", () => showCards($("ed-cards").hidden), { id: "ed-pick", "aria-expanded": "false", "aria-controls": "ed-cards", disabled: true })),
       h("div", { class: "ed-revs" },
         h("span", { class: "muted" }, "판 ", h("b", { id: "ed-rev", class: "num" }, "—")),
-        h("span", { id: "ed-changes", class: "num" }), show,
+        show,
         h("span", { class: "ed-turns" },
           turnButton("ed-undo", "한 단계 뒤로", "Ctrl+Z", "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", () => undoStep(true)),
-          turnButton("ed-redo", "한 단계 앞으로", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false))),
-        button("모두 되돌리기", revert, { id: "ed-revert", title: "출발점의 조건을 새 판으로 씁니다" })),
+          turnButton("ed-redo", "한 단계 앞으로", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false)))),
       h("div", { class: "ed-cards", id: "ed-cards", role: "group", "aria-label": "출발점", hidden: true }),
-      list, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
+      box, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
     // the form, the 3D view, then the money and the run button: in this order in the page (the
     // keyboard's order and a phone's), while on a desktop the grid puts the run bar under the form,
     // in sight as the form scrolls
@@ -1709,7 +1726,7 @@ function skeleton() {
             h("input", { type: "range", id: "ed-thr", min: "0.05", max: "0.95", step: "0.05", value: "0.5", oninput: setThreshold }),
             " ", h("output", { class: "num", id: "ed-thr-v", for: "ed-thr" }, "0.50")),
           h("div", { class: "v3d-tools", role: "toolbar", "aria-label": "표시" }, tools,
-            button("시점 초기화", () => S.viewer && S.viewer.reset(), { id: "ed-reset" }))),
+            btn("시점 초기화", () => S.viewer && S.viewer.reset(), { icon: "reset", iconOnly: true, quiet: true, id: "ed-reset" }))),
         S.stage,
         h("div", { class: "ed-curve", id: "ed-curve", hidden: true }),
         h("div", { class: "ed-summary", id: "ed-summary", "aria-live": "polite" }),
@@ -1721,7 +1738,7 @@ function skeleton() {
         h("div", { class: "ed-go" },
           h("button", { type: "button", class: "ed-run", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
           h("div", { class: "ed-go-note" }, h("p", { id: "ed-ready", role: "status" }),
-            h("p", null, h("span", { class: "ed-passkey", id: "ed-passkey" }, "패스키 확인 중…"), " ",
+            h("p", null, h("span", { class: "ed-passkey", id: "ed-passkey" }, "패스키 확인 중…"), " · ",
               h("a", { class: "ed-link", id: "ed-enroll", href: "/editor/enroll" }, "패스키 등록")))))),
     h("section", { class: "card ed-jobs", id: "ed-jobs", "aria-label": "작업" },
       h("h2", null, "작업 ", h("span", { class: "muted", id: "ed-jobs-sum" })),

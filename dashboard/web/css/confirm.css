@@ -2,10 +2,10 @@
 /* ---- the run confirmation window: head and money, the conditions, the three steps ---- */
 dialog.confirm { --cell: 26px; --cf-x: var(--s-5); width: min(920px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; }
 dialog.confirm[open] { display: flex; flex-direction: column; }
-.cf-head { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
+.cf-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
 .cf-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
 .cf-head .muted { font-size: var(--fs-2); min-width: 0; }
-.cf-head #cf-close { margin-left: auto; align-self: center; }
+.cf-head #cf-close { margin-left: auto; }
 .cf-sum { display: flex; align-items: flex-end; gap: var(--s-2) var(--s-6); margin: 0; min-height: 68px; padding: var(--s-1) var(--cf-x) var(--s-4); border-bottom: 1px solid var(--line); }
 .cf-sum dt { font-size: var(--fs-1); color: var(--muted); }
 .cf-sum dd { margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; }
@@ -23,7 +23,10 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-changes { list-style: none; margin: 0; padding: 0; font-size: var(--fs-3); }
 .cf-changes li { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
 .cf-changes li:last-child { border-bottom: 1px solid var(--line); }
-.cf-changes .mono { display: block; color: var(--muted); }
+.cf-changes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); }
+.cf-changes .name { font-weight: 550; }
+.cf-changes li.muted { display: block; }
+.cf-changes .mono { grid-column: 1 / -1; color: var(--muted); }
 .cf-changes .was { color: var(--muted); }
 .cf-changes b { font-weight: 650; }
 .cf-run dt { font-size: var(--fs-1); color: var(--muted); }

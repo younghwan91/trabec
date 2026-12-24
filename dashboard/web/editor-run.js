@@ -33,7 +33,7 @@ export function firstWrong(typed, digits) {
 const REOPEN = "창을 닫고 미리보기가 끝난 뒤 다시 여세요.";
 const ADVICE = {
   max_usd: "창을 닫고 비용 상한을 낮추거나, 앞선 작업이 끝난 뒤 다시 시도하세요.",
-  max_iter: "창을 닫고 최대 단계를 고치세요.",
+  max_iter: "창을 닫고 최대 반복을 고치세요.",
   h_mm: REOPEN, digest: REOPEN, rev: REOPEN, draft: REOPEN, run: REOPEN,
   typed: "확인 요청을 다시 받아 숫자를 새로 적어 주세요.",
   assertion: "확인 요청을 다시 받아 등록한 패스키로 확인하세요.",
@@ -54,6 +54,14 @@ export function jobStages(job) {
   const ran = !!(job.out_dir || job.live || (job.files && Object.keys(job.files).length)) || s === "done" || s === "refused";
   if (ran) return ["done", "done", "done", "end"];
   return ["done", s === "cancelled" || s === "budget_refused" ? "skip" : "done", "skip", "end"];
+}
+
+// The tone of a job's state mark (ui.js's `mark`): green for a design FEM verified and nothing else.
+const NOT_BROKEN = new Set(["refused", "stopped", "budget_refused"]);
+export function jobTone(job) {
+  if (job.state === "done") return job.label === "fem" || job.label === "fem_final" ? "good" : !job.label || job.label === "unknown" ? "" : "warn";
+  if (job.state === "failed" || job.state === "aborted") return "bad";
+  return NOT_BROKEN.has(job.state) ? "warn" : "";
 }
 
 // Seconds from the request to the last record of an ended job; null when a time is missing.
@@ -83,7 +91,7 @@ const REASONS = [
   [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다. 잠시 뒤 다시 실행하세요."],
   [/^실행기를 띄우지 못했습니다/, "실행기를 시작하지 못했습니다. 원문의 오류를 확인하세요."],
   [/^끝을 기록하지 못했습니다/, "작업의 끝을 기록하지 못했습니다. 결과로 쓰지 말고 디스크 여유를 확인하세요."],
-  [/^시간 초과/, "제한 시간을 넘겨 멈췄습니다. 최대 단계를 줄이거나 h를 키워 다시 실행하세요."],
+  [/^시간 초과/, "제한 시간을 넘겨 멈췄습니다. 최대 반복을 줄이거나 h를 키워 다시 실행하세요."],
   [/^대시보드 재시작/, "대시보드가 다시 시작된 사이 실행기가 사라져 끝을 알 수 없습니다. 필요하면 다시 실행하세요."],
   [/0\/1 형상이 거부/, "계산은 끝났지만 0/1로 확정한 형상이 이어지지 않는 등의 이유로 거부되었습니다. 조건을 바꿔 다시 실행하세요."],
   [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다. 원문의 오류를 보고 조건을 고친 뒤 다시 실행하세요."],
