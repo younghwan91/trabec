@@ -1,12 +1,12 @@
 /* research: loaded after app.css, whose tokens and parts it uses. */
 .rs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--control); margin-bottom: var(--s-2); }
 .rs-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
-.rs-count { margin-left: 6px; font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; }
+.rs-count { margin-left: 2px; font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; }
 .rs-body > :first-child { border-top: 0; }
 .rs-body > .rs-q:first-child { padding-top: 0; }
 .rs-body p { margin: 0; }
 .rs-body p.quiet { margin: 0 0 var(--s-3); }
-.rs-lab { margin-right: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
+.rs-lab { margin-right: var(--s-1); font-size: var(--fs-1); color: var(--muted); }
 
 /* ---- the questions: verdict, question and criterion, evidence ---- */
 .rs-q { display: grid; grid-template-columns: 76px minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
@@ -29,7 +29,7 @@
 .rs-ev :is(th, td):last-child { padding-right: 0; }
 .rs-ev small { font-size: var(--fs-1); color: var(--muted); }
 /* the limit's mark, in the heading beside its words and on every meter */
-.rs-key { margin-left: var(--s-2); white-space: nowrap; }
+.rs-key { margin-left: var(--s-1); white-space: nowrap; }
 .rs-key::before { content: ""; display: inline-block; width: 2px; height: 12px; margin-right: 5px; background: var(--fg); vertical-align: -2px; }
 .rs-val { display: grid; grid-template-columns: minmax(48px, 1fr) 52px; align-items: center; gap: var(--s-2); }
 .rs-val > span { text-align: right; white-space: nowrap; }
