@@ -17,7 +17,7 @@ function ovDraw(id, model, build) {
 }
 // A part's title is the way to its view.
 function ovTitle(text, view) {
-  return h("h2", { class: "ov-h" }, h("button", { type: "button", "data-f": "h:" + view + ":" + text, onclick: () => goTo(view) }, text, glyph("right")));
+  return h("h2", { class: "sec-title ov-h" }, h("button", { type: "button", "data-f": "h:" + view + ":" + text, onclick: () => goTo(view) }, text, chevron()));
 }
 
 // ---- 지금 상황: 고장 (bad) and 주의 (warn), judged on the page ----------------------------------
@@ -124,8 +124,8 @@ function ovOpen(r) {
   if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
 function ovRow(r, kind) {
-  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? r.run ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
-    h("span", { class: "ov-tag " + (r.level || "wait"), "aria-hidden": r.scenes ? "true" : null }, r.tag || (r.level === "bad" ? "고장" : "주의")),
+  return h("li", null, h("button", { type: "button", class: "ov-row opens", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? r.run ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
+    mark(r.tag || (r.level === "bad" ? "고장" : "주의"), r.level || "ask", { solid: true, "aria-hidden": r.scenes ? "true" : null }),
     h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.raw ? null : r.sub }, unparted(r.sub)) : null),
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
@@ -151,7 +151,7 @@ function renderHealth() {
     if (row) row.sub = `답을 복사했습니다: ${m.option}`;
   }
   ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length) }, m => [
-    h("h2", { class: "ov-head num" }, m.down ? h("span", { class: "bad" }, m.down.title)
+    h("h2", { class: "headline big ov-head" }, m.down ? h("span", { class: "bad" }, m.down.title)
       : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),
     m.down ? h("p", { class: "ov-lead" }, m.down.sub, m.down.at ? [" 아래는 ", when(m.down.at), "에 받은 내용입니다."] : null) : null,
     m.down ? btn("다시 연결", refreshNow, { "data-f": "again" }) : null,
@@ -254,15 +254,17 @@ function ovCut(img) {
   const pc = (v, of) => (v / of * 100).toFixed(2) + "%", { box, clip } = c;
   return { width: pc(w, box.w), left: pc(-box.x, box.w), top: pc(-box.y, box.h), clipPath: `inset(${pc(clip.t, hh)} ${pc(clip.r, w)} ${pc(clip.b, hh)} ${pc(clip.l, w)})` };
 }
-function ovPicture(url, time) {
-  const key = url + "|" + time;
-  return h("img", { src: url, alt: "", onload: e => {
+function ovPicture(url, m) {
+  const key = url + "|" + m.file_mtime;
+  const el = h("img", { src: url, alt: "", onload: e => {
     const img = e.target;
     if (!OV_CUTS.has(key)) OV_CUTS.set(key, ovCut(img));
     const cut = OV_CUTS.get(key);
     if (cut) { Object.assign(img.style, cut); img.parentElement.classList.add("cut"); }
     img.classList.add("in");
   } });
+  if (window.galleryLook) galleryLook(el, m);  // how it looks in the dark (media.js, css/parts.css)
+  return el;
 }
 // A design leads to its 3D view, else to its run, else to the picture in 그림·영상.
 function ovShow(m, run, d3) {
@@ -274,16 +276,16 @@ function ovShow(m, run, d3) {
 }
 function ovTile({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
-  return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
-    h("span", { class: "ov-pic" }, url ? ovPicture(url, m.file_mtime) : null),
+  return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
+    h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
-      run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 || !run ? glyph(d3 ? "cube" : "gallery") : null, d3 ? "3D" : run ? "실행 기록" : "그림")),
+      run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
 function ovRunRow({ r, n }) {
   const [state, chip] = runMarkPair(r, true);
-  return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + r.id, onclick: () => openRun(r) },
+  return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
     h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip),
     h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
@@ -295,11 +297,11 @@ function renderHome() {
   ovDraw("home", { designs, others, media: !!D.media, runs: !!rs }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
       m.designs.length ? h("ul", null, m.designs.map(ovTile))
-        : m.media ? emptyState("아직 설계 그림이 없습니다", "최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")
-          : h("p", { class: "quiet" }, "그림 목록을 불러오지 못했습니다.")),
+        : m.media ? emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")
+          : quietNote("그림 목록을 불러오지 못했습니다.", { lost: true })),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),
       m.others.length ? h("ul", null, m.others.map(ovRunRow))
-        : h("p", { class: m.runs ? "muted" : "quiet" }, m.runs ? m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다." : "실행 기록을 불러오지 못했습니다."))]);
+        : m.runs ? emptySmall(m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다.") : quietNote("실행 기록을 불러오지 못했습니다.", { lost: true }))]);
   renderFigures();
 }
 
@@ -307,10 +309,10 @@ function renderHome() {
 function renderProgress() {
   const st = D.state && D.state.data;
   ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : ovMissing("state"), m => {
-    if (typeof m === "string") return [ovTitle("진행", "research"), h("p", { class: "quiet" }, m)];
+    if (typeof m === "string") return [ovTitle("진행", "research"), quietNote(m, { lost: true })];
     const allEst = m.o.estimate && isNum(m.o.percent) && m.phases.every(p => p.estimate);
     return [ovTitle("진행", "research"),
-      h("div", { class: "ov-fig num", title: m.o.note || null }, h("b", null, fmtPct(m.o.percent)), "%", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent))),
+      h("div", { class: "headline ov-fig", title: m.o.note || null }, fmtPct(m.o.percent), h("small", null, "%", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent)))),
       h("ul", { class: "ov-phases" }, m.phases.map(p => h("li", { title: p.note || null },
         h("b", null, p.id), h("span", { class: "name", title: p.name }, p.name), bar(p.percent, null, true),
         h("span", { class: "num" }, fmtPercent(p.percent), allEst ? null : est(p.estimate && isNum(p.percent))))))];
@@ -322,12 +324,12 @@ const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : nul
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
   ovDraw("ov-spend", t ? { ...t, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
-    if (typeof m === "string") return [ovTitle("지출", "spend"), h("p", { class: "quiet" }, m)];
+    if (typeof m === "string") return [ovTitle("지출", "spend"), quietNote(m, { lost: true })];
     const r = ratio(m.used, m.cap), left = isNum(m.used) && isNum(m.cap) ? m.cap - m.used : null;
-    if (left == null) return [ovTitle("지출", "spend"), h("p", { class: "muted" }, "아직 지출 기록이 없습니다.")];
+    if (left == null) return [ovTitle("지출", "spend"), emptySmall("아직 지출 기록이 없습니다.")];
     return [ovTitle("지출", "spend"),
-      h("div", { class: "ov-fig num" }, h("b", null, fmtUsd(m.used)), ` / ${fmtUsd(m.cap, 0)} USD`, est(m.estimate),
-        left < 0 ? h("span", { class: "over" }, ` · ${fmtUsd(-left)} 초과`) : ` · ${fmtUsd(left)} 남음`),
+      h("div", { class: "headline ov-fig" }, fmtUsd(m.used), h("small", null, ` / ${fmtUsd(m.cap, 0)} USD`, est(m.estimate),
+        left < 0 ? h("span", { class: "over" }, ` · ${fmtUsd(-left)} 초과`) : ` · ${fmtUsd(left)} 남음`)),
       bar(r, ovLevel(r)),
       h("ul", { class: "ov-caps" }, m.phases.map(p => {
         const q = ratio(p.used, p.cap);
@@ -335,11 +337,11 @@ function renderFigures() {
       }))];
   });
   ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : ovMissing("verdicts"), m => {
-    if (typeof m === "string") return [ovTitle("판정", "research"), h("p", { class: "quiet" }, m)];
+    if (typeof m === "string") return [ovTitle("판정", "research"), quietNote(m, { lost: true })];
     return [ovTitle("판정", "research"),
-      m.length ? [h("div", { class: "ov-fig num" }, h("b", null, String(m.filter(v => v[1] === "pass").length)), ` / ${m.length} 통과`),
+      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[1] === "pass").length), h("small", null, ` / ${m.length} 통과`)),
         h("ul", { class: "ov-qs" }, m.map(([q, s]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
           h("span", { class: "vchip " + (VCLS.has(s) ? s : "unknown") }, VLAB[s] || s))))]
-        : h("p", { class: "muted" }, "아직 판정이 없습니다.")];
+        : emptySmall("아직 판정이 없습니다.")];
   });
 }

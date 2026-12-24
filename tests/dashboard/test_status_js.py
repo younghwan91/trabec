@@ -209,11 +209,13 @@ def test_the_editor_row_and_the_chip_colours():
     """A job's reason is shown once, as the text line (no duplicate tooltip); the gallery's
     미수렴 chip is amber like the run list's 미수렴, not the red of a broken design."""
     editor = (WEB / "editor.js").read_text()
-    tips = re.findall(r'class: "job-" \+ slot, title: ([^}]*)\}', editor)
-    assert len(tips) == 1 and "why" not in tips[0] and "reason" not in tips[0], tips
+    tips = re.search(r"const titles = \{(.*?)\};", editor, re.S)
+    assert tips and "why" not in tips[1] and "reason" not in tips[1], tips
+    assert editor.count("title: titles[slot]") == 1
     assert editor.count("jobWhy(j, st.why)") == 1
     css = page_css()
-    assert ".ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }" in css
+    tint = re.search(r"[^{}]*\.ver\.unconverged[^{}]*\{([^}]*)\}", css)[1]
+    assert "var(--warn-soft)" in tint and "color: var(--warn-ink)" in tint
     assert not re.search(r"\.ver\.unconverged,", css)
 
 

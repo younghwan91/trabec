@@ -49,12 +49,13 @@ function el(tag, cls, text) {
 }
 
 // ---- meshes for the overlay items -------------------------------------------------------------
+// A material remembers its colour in the engine's palette; Viewer.tint gives it the theme's one.
+const inked = (mat, colour) => { mat.color.copy(rgb(colour)); mat.userData.engine = colour; return mat; };
 function solid(colour, opacity = 1) {
-  return new THREE.MeshStandardMaterial({ color: rgb(colour), roughness: 0.55, metalness: 0,
-    transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
+  return inked(new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }), colour);
 }
 function flat(colour, opacity) {
-  return new THREE.MeshBasicMaterial({ color: rgb(colour), transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+  return inked(new THREE.MeshBasicMaterial({ transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }), colour);
 }
 function along(mesh, from, dir, length, axisSign = 1) {  // a +Y primitive of height `length` from `from` along `dir`
   const d = V(dir).normalize();
@@ -141,7 +142,7 @@ function cellFace() {
 }
 function boxMesh(b) {
   const size = b.hi.map((h, i) => h - b.lo[i]), mid = b.hi.map((h, i) => (h + b.lo[i]) / 2);
-  const mat = new THREE.MeshStandardMaterial({ color: rgb(b.colour), map: hatch(), roughness: 0.8, metalness: 0 });
+  const mat = inked(new THREE.MeshStandardMaterial({ map: hatch(), roughness: 0.8, metalness: 0 }), b.colour);
   const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
   m.position.set(...mid);
   return m;
@@ -172,7 +173,7 @@ function edgeCube() {
 function maskMesh(cells, grid, kind) {
   const h = grid.h, s = MASK_SIZE * h, [, ny, nz] = grid.shape, o = grid.origin;
   const mat = kind === "void"
-    ? new THREE.MeshBasicMaterial({ color: rgb(G.KEEP_OUT), wireframe: true })
+    ? inked(new THREE.MeshBasicMaterial({ wireframe: true }), G.KEEP_OUT)
     : solid(G.KEEP_IN, SOLID_OPACITY);
   const geo = kind === "void" ? edgeCube().clone() : new THREE.BoxGeometry(1, 1, 1);
   const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
@@ -233,11 +234,11 @@ export class Viewer {
   // its own legend, which no force label may lie under; narrow(): whether the legend starts folded (by
   // default on a stage of NARROW px or less, like the css); onview(name | null): the preset shown, null
   // once the reader turned the view; onspin(on): the turntable started or stopped; onwords(text): what
-  // is drawn, in words, changed.
-  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null } = {}) {
+  // is drawn, in words, changed; oninks({layer: css colour}): the colours of the layers in this theme.
+  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null, oninks = null } = {}) {
     this.stage = stage;
     this.narrow = narrow || (() => stage.clientWidth <= NARROW);
-    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords;
+    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords; this.oninks = oninks;
     this.name = "";  // whose shape it is and what it is worth (called())
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -598,9 +599,9 @@ export class Viewer {
     this.labelPts.forEach((l, i) => {
       l.dy = 18 * this.labelPts.slice(0, i).filter(o => o.layer === l.layer && o.p.distanceTo(l.p) < near).length;
     });
-    this.labels.replaceChildren(...this.labelPts.map(l => { const e = el("span", "v3d-label", l.text); e.style.setProperty("--c", css(l.colour)); l.el = e; return e; }));
+    this.labels.replaceChildren(...this.labelPts.map(l => { const e = el("span", "v3d-label", l.text); l.el = e; return e; }));
     this.credits.replaceChildren(...(doc.credits || []).map(c => el("div", null, c)));
-    this.tintSupports();
+    this.tint();
     this.applyLayers();
   }
 
@@ -616,7 +617,7 @@ export class Viewer {
     this.drawScene(doc);
     this.groups.frame = gridFrame(doc);  // with no shape, the grid's outline places the conditions
     this.scene.add(this.groups.frame);
-    this.tintSupports();
+    this.tint();
     if (refit || !this.home) this.fit(); else this.setGround();
     this.message("");
     this.render();
@@ -660,6 +661,7 @@ export class Viewer {
     // the heading folds the list; on a narrow stage (CSS container query) it starts folded
     this.legendTog = el("button", "v3d-legend-tog", "범례");
     this.legendTog.type = "button";
+    if (typeof chevron === "function") this.legendTog.append(chevron("down"));  // ui.js, a classic script of the page
     this.legendTog.addEventListener("click", () => {
       const open = !this.legendOpen();
       this.legendEl.classList.toggle("open", open);
@@ -705,7 +707,7 @@ export class Viewer {
   // at it or focusing it lights up what it names; a press keeps it lit (touch has no hover).
   legendRow(r) {
     const [name, amount, ...rest] = r.text.split(/\s{2,}/), sel = r.case != null ? { case: r.case, kind: r.kind === "heat" ? "heat" : null } : { kind: r.kind };
-    const b = el("button", "row"), colour = r.kind === "support" ? this.colours.support : css(r.colour);
+    const b = el("button", "row"), colour = r.kind === "support" ? this.colours.support : css(this.ink(r.colour));
     b.type = "button";
     b.setAttribute("aria-pressed", "false");
     const words = el("span", "t");
@@ -980,7 +982,7 @@ export class Viewer {
 
   theme() {
     const cs = getComputedStyle(this.stage), token = (name, or) => new THREE.Color(cs.getPropertyValue(name).trim() || or);
-    const bg = token("--v3d-bg", "#eef1f3"), part = token("--accent-fill", "#2b4acb"), hsl = {};
+    const bg = token("--v3d-bg", "#eef1f3"), part = token("--part", "#2b4acb"), hsl = {};
     this.dark = bg.getHSL(hsl).l < 0.3;
     const white = new THREE.Color("#ffffff"), black = new THREE.Color("#000000");
     this.colours = { bg, part, line: token("--line-strong", "#a3b0b8"), support: cs.getPropertyValue("--muted").trim() || "#55636c",
@@ -989,7 +991,7 @@ export class Viewer {
     this.shapeMat.color.copy(part);
     this.edgeMat.color.copy(part).lerp(black, 0.75);
     if (this.hatchTex) { this.hatchTex.dispose(); this.hatchTex = null; }
-    this.tintSupports();
+    this.tint();
     if (this.groups.ground) this.setGround();
     if (this.live && this.live.rho) this.drawLive();
     if (this.cut) this.setCut(this.cut);
@@ -997,9 +999,17 @@ export class Viewer {
     this.render();
   }
 
-  // The pads' slate is the videos'; on the page it follows the theme, or a dark page swallows it.
-  tintSupports() {
-    for (const g of Object.values(this.groups)) g.traverse(o => { if (o.userData.support) o.material.color.set(this.colours.support); });
+  // The videos' palette on the page's ground: the pads' slate and the loads that would fade follow the theme.
+  ink(colour) { return G.onTheme(colour, this.dark); }
+  tint() {
+    for (const g of Object.values(this.groups)) g.traverse(o => {
+      if (o.userData.support) o.material.color.set(this.colours.support);
+      else if (o.material && o.material.userData.engine) o.material.color.copy(rgb(this.ink(o.material.userData.engine)));
+    });
+    for (const l of this.labelPts || []) l.el.style.setProperty("--c", css(this.ink(l.colour)));
+    // the keys of the layers' switches, for the caller's own buttons
+    if (this.oninks) this.oninks({ loads: css(this.ink(G.CASE_COLOURS[0])), uncertainty: css(this.ink(G.CASE_COLOURS[0])), supports: this.colours.support,
+      solid: css(this.ink(G.KEEP_IN)), void: css(this.ink(G.KEEP_OUT)), heat: css(this.ink(G.HEAT)) });
   }
 
   resize() {
@@ -1034,7 +1044,7 @@ export class Viewer {
       if (l.el.style.display === "none") continue;
       const r = l.el.getBoundingClientRect(), left = r.left - at.left, top = r.top - at.top;
       x.fillStyle = token("--card"); x.fillRect(left, top, r.width, r.height);
-      x.fillStyle = css(l.colour); x.fillRect(left + 4, top + r.height / 2 - 3.5, 7, 7);
+      x.fillStyle = css(this.ink(l.colour)); x.fillRect(left + 4, top + r.height / 2 - 3.5, 7, 7);
       x.fillStyle = token("--fg"); x.font = `600 12px ${cs.fontFamily}`; x.fillText(l.text, left + 15, top + r.height / 2 + 0.5);
     }
     x.fillStyle = token("--muted"); x.font = `400 12px ${cs.fontFamily}`;

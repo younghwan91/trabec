@@ -225,7 +225,7 @@ function runFacts(rows) {
 // over: one step further in the drawer that shows a comparison; Back returns to it
 function openRun(r, { over = false } = {}) {
   const result = runVerdict(r) === "result", [state, chip] = runMarkPair(r), own = runJ(r), tail = runTail(r.curve), curve = runCurve(r).filter(p => p && isNum(p.j_ratio)), end = curve.length ? curve[curve.length - 1] : null;
-  const fig = h("b", { class: result ? null : "no" }), where = h("span", { class: "muted num" }), host = h("div");
+  const fig = h("b", { class: "headline big" + (result ? "" : " no") }), where = h("span", { class: "muted num" }), host = h("div");
   const read = it => {
     const p = it == null ? null : curvePoint(curve, it);
     fill(fig, (p ? p.j_ratio : own).toFixed(3));
@@ -234,7 +234,6 @@ function openRun(r, { over = false } = {}) {
   const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
   const record = r.source === "modal" ? runRecord(r) : null;
   const path = (k, v) => { if (!v) return null; const el = h("code", { class: "mono" }, v); return h("div", null, h("dt", null, k), h("dd", null, el, btn(`${k} 경로 복사`, () => copyRunText(v, el), { icon: "copy", iconOnly: true, quiet: true }))); };
-  const d3 = r.design && mediaUrl(r.design.url);
   // the sentence above already says a time limit, and the refusal is the reason when there is one
   const output = r.error_tail && runTimeout(r) == null && !(r.refused && r.error_tail.includes(r.refused)) ? r.error_tail : null;
   const pick = () => { const on = RUNS_UI.picked.some(p => p.id === r.id); return [on, on ? "비교에서 빼기" : "비교에 담기"]; };
@@ -254,7 +253,7 @@ function openRun(r, { over = false } = {}) {
       ["failed", "refused", "unconverged"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
       r.refused ? h("pre", { class: "mono" }, r.refused) : null,
       output ? [h("h3", null, "로그 끝부분"), h("pre", { class: "sunken mono out" }, output)] : null,
-      h("div", { class: "acts" }, d3 ? btn(r.design.too_large ? "3D 보기 (50 MB 초과)" : "3D 보기", () => open3d(r), { icon: "cube", primary: true, disabled: r.design.too_large }) : null, curve.length > 1 ? [picker, next] : null)),
+      h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 ? [picker, next] : null)),
     own != null ? h("div", { class: "fig" }, fig, where) : null,
     own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
       ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,
@@ -290,12 +289,12 @@ function compareCaveat(rs) {
   return own.some(ofDesign) && !own.every(ofDesign) ? "0/1 설계의 값과 마지막 반복의 값이 섞여 있어 그대로 우열을 가릴 수 없습니다. 곡선끼리 비교하세요." : null;
 }
 // A compared run's state, and 결과 아님 beside every state that does not say so itself.
-const runMarks = (r, small = false) => [runMarkPair(r, small)[0], small ? null : flagBadges(r), ["result", "unconverged", "refused"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
+const runMarks = (r, small = false, flags = !small) => [runMarkPair(r, small)[0], flags ? flagBadges(r) : null, ["result", "unconverged", "refused"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
 // What differs, a column per run. The letters stay at the drawer's top; on a phone three or four runs leave no room
 // for a column of names, so each name stands over its row. Never wider than the drawer. The roles outlive the grid.
 function compareTable(lines, differs) {
   const row = (name, kids, mono) => h("tr", { role: "row" }, h("th", { role: "rowheader", scope: "row", class: mono ? "mono" : null }, name), kids);
-  return h("table", { class: "runs-diff" + (lines.length > 2 ? " many" : ""), role: "table", "aria-label": "다른 점", style: `--n:${lines.length}` },
+  return h("table", { class: "tbl runs-diff" + (lines.length > 2 ? " many" : ""), role: "table", "aria-label": "다른 점", style: `--n:${lines.length}` },
     h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, h("td", { role: "cell" }), lines.map(l => h("th", { role: "columnheader", scope: "col", "aria-label": "ABCD"[l.slot] }, runKey(l.slot))))),
     h("tbody", { role: "rowgroup" }, row("상태", lines.map(l => h("td", { role: "cell" }, h("div", { class: "marks" }, runMarks(l.r, true))))),
       differs.map(([k, v]) => row(k, v.map(x => h("td", { role: "cell", class: "num" }, x)), k.startsWith("--")))));
@@ -304,7 +303,7 @@ function compareTable(lines, differs) {
 function openCompare(picks = RUNS_UI.picked, missing = 0) {
   const lines = picks.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
   const drawn = lines.filter(l => (l.r.curve || []).length > 1), host = h("div"), at = h("span", { class: "muted num" });
-  const vals = lines.map(l => h("td", { class: "num val" + (runVerdict(l.r) === "result" ? "" : " no") }));
+  const vals = lines.map(l => h("td", { class: "r num val" + (runVerdict(l.r) === "result" ? "" : " no") }));
   const read = it => {
     fill(at, it == null ? "J/J0" : `J/J0, 반복 ${it}회`);
     lines.forEach((l, i) => {
@@ -317,10 +316,10 @@ function openCompare(picks = RUNS_UI.picked, missing = 0) {
   runDrawer(`실행 ${lines.length}건 비교`, h("div", { class: "runs-detail" },
     missing > 0 ? h("p", { class: "runs-caveat" }, `이 주소의 실행 가운데 ${missing}건은 보이지 않습니다. 찾지 못했거나 4건을 넘었습니다.`) : null,
     caveat ? h("p", { class: "runs-caveat" }, caveat) : null,
-    h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "val" }, at))),
-      h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result"; return h("tr", null, h("td", null, runKey(l.slot)),
+    h("table", { class: "tbl bleed runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "r val", scope: "col" }, at), h("th", { class: "go" }, h("span", { class: "sr" }, "열기")))),
+      h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result", go = () => openRun(l.r, { over: true }); return h("tr", { class: "opens", onclick: e => { if (!e.target.closest("button")) go(); } }, h("td", null, runKey(l.slot)),
         h("td", { class: "stroke" }, (l.r.curve || []).length > 1 ? h("i", { class: `runs-k${l.slot}${no ? " no" : ""}` }) : null),
-        h("th", { scope: "row", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r)}` }, h("button", { type: "button", class: "runs-open", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r, true)}`, "data-f": l.r.id + "|legend", onclick: () => openRun(l.r, { over: true }) }, runLabel(l.r), chevron()), h("div", { class: "marks" }, runMarks(l.r))), vals[i]); }))),
+        h("th", { scope: "row", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r)}` }, h("button", { type: "button", class: "runs-open", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r, true)}`, "data-f": l.r.id + "|legend", onclick: go }, runLabel(l.r)), h("div", { class: "marks" }, runMarks(l.r, true, true))), vals[i], h("td", { class: "go" }, chevron())); }))),
     drawn.length ? host : h("p", { class: "muted" }, "고른 실행에는 수렴 곡선이 없습니다."),
     drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
     drawn.some(l => ofDesign(l.r)) ? h("p", { class: "foot" }, "곡선은 0/1로 자르기 전 중간 밀도의 값이라 끝이 0/1 설계의 값과 다릅니다.") : null,

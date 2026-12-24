@@ -1,7 +1,6 @@
 /* research: loaded after app.css, whose tokens and parts it uses. */
-.rs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--control); margin-bottom: var(--s-2); }
-.rs-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
-.rs-count { margin-left: 2px; font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; }
+.rs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-3); }
+.rs-head .sec-title { margin: 0; }
 .rs-body > :first-child { border-top: 0; }
 .rs-body > .rs-q:first-child { padding-top: 0; }
 .rs-body p { margin: 0; }
@@ -12,21 +11,14 @@
 .rs-q { display: grid; grid-template-columns: 76px minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .rs-q:last-child { padding-bottom: 0; }
 .rs-verdict { display: grid; gap: var(--s-1); justify-items: start; align-content: start; }
-.rs-id { font-size: var(--fs-4); font-weight: 700; line-height: 1.75; }
+.rs-id { font-size: var(--fs-4); font-weight: var(--fw-title); line-height: 1.75; }
 .rs-verdict .vchip { font-size: var(--fs-2); }
-.rs-ask h3 { margin: 0 0 var(--s-1); font-size: var(--fs-5); font-weight: 650; line-height: 1.4; letter-spacing: -.02em; }
+.rs-ask h3 { margin: 0 0 var(--s-1); font-size: var(--fs-5); font-weight: var(--fw-strong); line-height: 1.4; letter-spacing: -.02em; }
 .rs-ask p, .rs-proof p { font-size: var(--fs-2); }
 .rs-proof { display: grid; gap: var(--s-3); align-content: start; min-width: 0; padding-top: var(--s-1); }
 .rs-proof .rs-src { font-size: var(--fs-3); }
-.rs-src b { font-weight: 650; margin-right: var(--s-1); }
-.rs-ev { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
-.rs-ev th { font-weight: 400; text-align: left; color: var(--muted); }
-.rs-ev thead th { padding-bottom: var(--s-2); font-size: var(--fs-1); vertical-align: bottom; }
-.rs-ev tbody th { width: 44px; color: var(--fg); font-weight: 600; }
-.rs-ev tbody :is(th, td) { height: 32px; padding: 0 var(--s-4) 0 0; border-top: 1px solid var(--line); }
-.rs-ev thead th { padding-right: var(--s-4); }
-.rs-ev :is(th, td).r { text-align: right; white-space: nowrap; }
-.rs-ev :is(th, td):last-child { padding-right: 0; }
+.rs-src b { font-weight: var(--fw-strong); margin-right: var(--s-1); }
+.rs-ev tbody th { width: 44px; color: var(--fg); font-weight: var(--fw-strong); }
 .rs-ev small { font-size: var(--fs-1); color: var(--muted); }
 /* the limit's mark, in the heading beside its words and on every meter */
 .rs-key { margin-left: var(--s-1); white-space: nowrap; }
@@ -38,20 +30,26 @@
 .rs-proof .rs-reason { font-size: var(--fs-1); color: var(--muted); }
 .rs-body details.rs-old { grid-column: 2 / -1; margin: 0; padding-top: var(--s-2); border-top: 1px solid var(--line); }
 .rs-body .rs-note { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-2); color: var(--muted); }
-.rs-past tbody th { width: auto; font-weight: 400; }
+.rs-past tbody th { width: auto; font-weight: var(--fw-text); }
 
 /* ---- which phase the work is in ---- */
-.rs-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s-3) var(--s-5); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--sunken); border-radius: var(--r-2); }
+.rs-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s-4) var(--s-5); padding-bottom: var(--s-4); }
 .rs-phase { display: flex; gap: var(--s-2); font-size: var(--fs-2); white-space: nowrap; }
 .rs-phase span { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-2); font-size: var(--fs-1); }
-.rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--card); cursor: pointer; }
-.rs-cells button::before { content: ""; width: 8px; height: 8px; background: var(--c); }
-@media (hover: hover) { .rs-cells button:hover { border-color: var(--accent); } }
+.rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); font-size: var(--fs-1); }
+.rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-1); background: none; cursor: pointer; }
+@media (hover: hover) { .rs-cells button:hover { background: var(--hover); } }
+/* a cell of the meter: open while the lane waits, blue while somebody works on it, full grey once done. Only what is stuck has a colour. */
+.rs-cells :is(button, .rs-done)::before { content: ""; flex: none; width: 8px; height: 8px; border: 1px solid var(--c, var(--muted)); background: var(--c, none); }
+.rs-cells .rs-done { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--s-1); }
+.rs-cells .rs-done { --c: var(--line-strong); }
+.rs-cells .is-in_progress { --c: var(--accent); }
+.rs-cells .is-fixing { --c: var(--warn); }
+.rs-cells .is-blocked { --c: var(--bad); }
 
 /* ---- the lanes ---- */
 .rs-group { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0 var(--s-4); border-top: 1px solid var(--line); }
-.rs-group > h3 { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; gap: 2px var(--s-2); margin: 0; padding: var(--s-3) 0; font-size: var(--fs-2); font-weight: 400; }
+.rs-group > h3 { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; gap: 2px var(--s-2); margin: 0; padding: var(--s-3) 0; font-size: var(--fs-2); font-weight: var(--fw-text); }
 .rs-group > h3 > b { flex-basis: 100%; }
 .rs-group > div > p { padding: var(--s-3) 0; }
 .rs-group details.more { margin: 0; padding: var(--s-2) 0; }
@@ -60,7 +58,7 @@
 .rs-lane + .rs-lane { border-top: 1px solid var(--line); }
 .rs-lane:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rs-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-2); }
-.rs-name b { font-weight: 650; }
+.rs-name b { font-weight: var(--fw-strong); }
 .rs-lid { font-size: var(--fs-2); color: var(--muted); }
 .rs-what p { font-size: var(--fs-2); color: var(--muted); }
 .rs-meta { display: grid; justify-items: end; align-content: start; font-size: var(--fs-1); color: var(--muted); text-align: right; }

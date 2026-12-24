@@ -64,7 +64,7 @@ const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["질문", "�
 const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
 const PAL_RECENT = 5;
 const PAL_TOUCH = matchMedia("(pointer: coarse)");  // most likely no keys: neither their marks (shell.css) nor their list
-// {id, group, label, face: () => the label as drawn, names, detail, glyph, kind: a word at the row's end, marks: () => chips, key, weight, run}
+// {id, group, label, face: () => the label as drawn, names, detail, glyph, shape: a run with a shape to turn, marks: () => chips, key, weight, run}
 function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
     glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
@@ -77,7 +77,7 @@ function palEntries() {
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
     const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
     out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at),
-      names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
+      names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: "runs", shape: !!shape, weight: 3,
       marks: () => [nr ? verChipOf(r, nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
   for (const c of COMMANDS) if (c.run && !c.layer && !(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
@@ -134,7 +134,7 @@ function palRow(e, i) {
   return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: ev => { if (ev.pointerType === "mouse" && palAt !== i) palMove(i); } },
     glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label", title: e.face ? null : e.label }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
       e.detail ? h("span", { class: "pal-detail", title: e.detail }, e.detail) : null),
-    e.key ? palKbd(e.key) : e.kind ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, e.kind) : null);
+    e.key ? palKbd(e.key) : e.shape ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, sign3d()) : null);
 }
 const PAL_KEYS = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: "Esc", " ": "Space" };
 // "g o" and ["ArrowLeft", "ArrowRight"] are two keys each

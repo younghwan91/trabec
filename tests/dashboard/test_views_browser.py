@@ -94,7 +94,7 @@ UNDER_THE_NOTCH = """(async () => {
 LAYERS = {
     "run": ("runs", ".runs-row .ttl", "drawer"),
     "comparison": ("runs", ".runs-bar .btn.primary", "drawer"),
-    "3d": ("runs", ".runs-row .v3d-btn", "v3d"),
+    "3d": ("runs", ".runs-row .way3d", "v3d"),
     "picture": ("gallery", "#media .g-pic", "lb"),
     "palette": ("runs", "#palette-open", "palette"),
     "shortcuts": ("runs", "#keys-open", "keys"),
@@ -489,6 +489,14 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.activeElement.textContent === '필터 모두 지우기'"],
         ["all conditions cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
     ]  # fmt: skip
+    note = "$('lanes').querySelector('.quiet')"
+    out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too
+        ["the PR list is a caution", "goTo('research'); D.prs = { ...D.prs, error: 'x' }; render()",
+         "$('rs-noprs') && !$('rs-noprs').matches('.lost')"],
+        ["our own record is a fault", "D.prs = { ...D.prs, error: null }; "
+         "FAILED.state = 'HTTP 500'; render()", f"{note} && {note}.matches('.lost')"],
+        ["", "delete FAILED.state; render()", f"!{note}"],
+    ]  # fmt: skip
     say = "$('said').textContent"
     out["a search box"] = [
         ["over the page", "window.hits = [1, 2].map(n => h('button', { onclick: () => "
@@ -542,6 +550,18 @@ STOP_SIZES = ((720, 500), (360, 250))
 
 
 # The server has been silent for a while: its band stands over the page's top.
+# A stable gutter keeps the scroll bar's place, also in headless Chromium, which draws no bar.
+EDGE = [
+    ["the page before", "goTo('runs'); window.wide = () => "
+     "document.querySelector('.main').getBoundingClientRect().right; scrollTo(0, 40); "
+     "window.was = [wide(), scrollY]", "wide() < innerWidth && scrollY === was[1]"],
+    ["a layer reaches the window's edge, the page keeps its place", "$('palette-open').click(); "
+     "openRun(D.runs.runs[0].id ? D.runs.runs[0] : null)",
+     "Math.abs($('drawer').getBoundingClientRect().right - innerWidth) < 1 && "
+     "wide() === was[0] && scrollY === was[1]"],
+    ["closed, nothing moved", "while (HIST.open.length) HIST.open.at(-1).close()",
+     "!document.querySelector('dialog[open]') && wide() === was[0] && scrollY === was[1]"],
+]  # fmt: skip
 SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
 
 
@@ -564,6 +584,7 @@ def walk(base: str) -> dict[str, dict]:
     names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
     jobs += [{**page, "key": f"names at {w}", "steps": names, "width": w, "phone": w < 1100}
              for w in NAME_WIDTHS]  # fmt: skip
+    jobs.append({**page, "key": "the edge of a layer", "steps": EDGE})
     jobs.append({**page, "key": TINY, "steps": tiny_flow(), "width": 360, "height": 250})
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
@@ -602,6 +623,12 @@ def test_the_run_list_under_a_finger_and_at_every_width(report, name):
 def test_the_keyboard(report, name):
     """With a layer open Page Down once ran the list under it away, and a pressed control that went
     away took the focus along to the top of the page."""
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+def test_an_open_layer_reaches_the_edge_and_the_page_stays(report):
+    """A strip of 15 px stood undimmed at the right of every layer: the gutter of the page."""
+    name = "the edge of a layer"
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
@@ -712,6 +739,7 @@ BAD = (
 <div style="display:flex;width:100px">
 <span id="under" style="white-space:nowrap;width:40px">long words here</span>
 <span>after</span></div>
+<main><h2 id="odd" style="font:700 20px/1 sans-serif">odd</h2></main>
 <div id="wide" style="width:1600px;height:4px"></div>
 <p id="tells" role="status">all well</p>
 <div id="grows">list</div><p id="after">after the list</p>
@@ -746,6 +774,8 @@ GOOD = (
 <div style="display:flex;width:100px">
 <span class="clip" title="long words here" style="width:40px">long words here</span>
 <span>after</span></div>
+<main><h2 style="font-weight:600;font-size:16px;letter-spacing:-.01em">a section</h2>
+<h2 class="headline">the one figure</h2></main>
 <div id="same"></div>
 <script>
 const draw = () => {
@@ -795,7 +825,7 @@ def test_planted_defects_are_found(planted):
         ("contrast", "p#pale"), ("contrast", "p#faded"), ("contrast", "p#mixed"),
         ("cut", "div#cutoff"), ("duplicate-id", "p#twice"), ("overlap", "span#under"),
         ("sideways", "div#wide"), ("shift", "div#grows"), ("spoken", "p#tells"),
-        ("request", "/missing.json"),
+        ("request", "/missing.json"), ("title", "h2#odd"),
     }  # fmt: skip
     assert found - {f for f in found if f[0] == "console"} == want
     console = " ".join(f["detail"] for f in planted["bad"] if f["check"] == "console")
@@ -806,6 +836,19 @@ def test_planted_defects_are_found(planted):
 
 def test_near_misses_are_not_reported(planted):
     assert planted["good"] == []
+
+
+def test_one_state_in_two_forms_is_found():
+    """The rarer form is reported, where it stands; the same word may differ between the themes."""
+
+    def page(key, theme, form):
+        return {"key": key, "theme": theme, "marks": {"고장": {form: "b"}}, "findings": []}
+
+    pages = [page("a", "dark", "solid #ff8b80"), page("b", "dark", "solid #ff8b80")]
+    pages += [page("c", "dark", "tint"), page("d", "light", "solid #c22f2f")]
+    shots.two_forms(pages)
+    assert [[f["detail"] for f in p["findings"]] for p in pages] == [
+        [], [], ["tint, elsewhere solid #ff8b80"], []]  # fmt: skip
 
 
 def test_the_report_names_each_problem_once():

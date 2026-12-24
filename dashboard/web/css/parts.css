@@ -1,0 +1,106 @@
+/* The native parts and the signs, drawn once for every view: check box, slider, select, scroll bar, icons,
+   chevrons and the way into 3D. Loaded right after app.css, whose tokens it uses, also by enroll.html; like
+   app.css it holds shared parts, and a view's file does not draw them again.
+   With a Windows contrast theme the native parts keep the look the system gives them. */
+@media (forced-colors: none) {
+  /* ---- check box: square, 16 px; what makes the target larger is the label or the cell around it ---- */
+  input[type="checkbox"] { display: inline-grid; place-content: center; flex: none; width: 16px; height: 16px; margin: 0; padding: 0; appearance: none;
+    border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--card); vertical-align: middle; cursor: pointer; }
+  input[type="checkbox"]:is(:checked, :indeterminate) { border-color: var(--accent-fill); background: var(--accent-fill); }
+  /* the tick is the drawing of glyph("check") on the box's 14 px, its ends square; a bar when only some are chosen */
+  input[type="checkbox"]::before { content: ""; width: 14px; height: 14px; background: var(--accent-on); clip-path: polygon(3px 5.73px, 5.8px 8.53px, 11px 3.33px, 12.27px 4.6px, 5.8px 11.07px, 1.73px 7px); visibility: hidden; }
+  input[type="checkbox"]:indeterminate::before { clip-path: inset(6px 3px); }
+  input[type="checkbox"]:is(:checked, :indeterminate)::before { visibility: visible; }
+  @media (hover: hover) { input[type="checkbox"]:not(:disabled):hover { border-color: var(--accent); } }
+  input[type="checkbox"]:disabled { border-color: var(--line-strong); background: transparent; cursor: not-allowed; }
+  input[type="checkbox"]:disabled:is(:checked, :indeterminate)::before { background: var(--muted); }
+
+  /* ---- slider: a 4 px track and a square knob; --at is how far it stands (slideTo in ui.js) ---- */
+  input[type="range"] { min-width: 60px; height: var(--control); margin: 0; padding: 0; appearance: none; background: transparent; touch-action: pan-y; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(90deg, var(--accent) var(--at, 0%), var(--track) var(--at, 0%)); }
+  input[type="range"]::-moz-range-track { height: 4px; background: var(--track); }
+  input[type="range"]::-moz-range-progress { height: 4px; background: var(--accent); }
+  input[type="range"]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; appearance: none; border: 2px solid var(--card); border-radius: var(--r-1); background: var(--accent); }
+  input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid var(--card); border-radius: var(--r-1); background: var(--accent); }
+  input[type="range"]:disabled { --accent: var(--line-strong); cursor: not-allowed; }
+  /* the knob a finger drags (editor.js fingerSlide counts on its 22 px) */
+  @media (pointer: coarse) {
+    input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9px; }
+    input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; }
+  }
+
+  /* ---- select: a menu button to look at, the native list behind it. The chevron is drawn from two strokes, since
+     a select holds no element and a picture knows no token ---- */
+  :root select:not([multiple]) { min-height: var(--control); padding: 0 32px 0 var(--s-2); appearance: none; border: 1px solid var(--line-control); border-radius: var(--r-2);
+    background: linear-gradient(45deg, transparent calc(50% - .9px), var(--muted) 0 calc(50% + .9px), transparent 0) right 17px top 50% / 4px 5px no-repeat,
+      linear-gradient(-45deg, transparent calc(50% - .9px), var(--muted) 0 calc(50% + .9px), transparent 0) right 13px top 50% / 4px 5px no-repeat, var(--card);
+    font-size: var(--fs-field); text-overflow: ellipsis; cursor: pointer; }
+  @media (hover: hover) { :root select:not([multiple], :disabled):hover { background-color: color-mix(in srgb, var(--fg) 7%, var(--card)); } }
+  :root .toolbar select { padding-left: var(--s-3); font-weight: var(--fw-strong); }
+  :root select option { background: var(--card); color: var(--fg); font-weight: var(--fw-text); }
+  :root select:not([multiple]):disabled { border-color: var(--line-strong); background-color: transparent; color: var(--muted); cursor: not-allowed; }
+
+  /* ---- scroll bar: thin, on the ground it stands on ---- */
+  :root { scrollbar-color: var(--line-control) transparent; }
+  * { scrollbar-width: thin; }
+}
+
+/* ---- icons: 18 px, and 14 px beside small words; the line is 1.5 px at every size ---- */
+.glyph { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: square; stroke-linejoin: miter; }
+.glyph path { vector-effect: non-scaling-stroke; }
+.glyph.small { width: 14px; height: 14px; }
+
+/* ---- chevrons: to the right = goes to (rows and titles, 16 px); down = unfolds or drops (14 px), up while it is open ---- */
+.chev { display: inline-grid; flex: none; place-items: center; color: var(--muted); }
+.chev .glyph { width: 16px; height: 16px; }
+.chev.down .glyph { width: 14px; height: 14px; transition: transform var(--fast) var(--ease); }
+:is(details[open] > summary, [aria-expanded="true"]) .chev.down .glyph { transform: rotate(180deg); }
+/* a summary without a sign of its own gets one after its last word */
+summary { list-style: none; cursor: pointer; }
+details.more { margin-top: var(--s-2); }
+details.more > summary { display: flex; align-items: center; min-height: var(--control); color: var(--muted); font-size: var(--fs-2); }
+summary::-webkit-details-marker { display: none; }
+summary:not(:has(.glyph))::after { content: ""; display: inline-block; flex: none; width: 14px; height: 14px; margin-left: var(--s-1); background: var(--muted); vertical-align: -2px;
+  clip-path: polygon(3.5px 4.77px, 7px 8.27px, 10.5px 4.77px, 11.56px 5.83px, 7px 10.39px, 2.44px 5.83px); transition: transform var(--fast) var(--ease); }
+details[open] > summary:not(:has(.glyph))::after { transform: rotate(180deg); }
+@media (forced-colors: active) { summary:not(:has(.glyph))::after { forced-color-adjust: none; background: CanvasText; } }
+
+/* ---- the way into 3D (way3d and sign3d in ui.js): the cube and "3D", quiet in rows and tiles ---- */
+.way3d { display: inline-flex; flex: none; align-items: center; gap: var(--s-1); color: var(--muted); font-size: var(--fs-2); font-weight: var(--fw-strong); white-space: nowrap; }
+button.way3d { justify-content: center; min-height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-2); background: transparent; cursor: pointer; transition: background var(--fast); }
+@media (hover: hover) { button.way3d:hover { background: var(--hover); color: var(--fg); } }
+@media (hover: none) { button.way3d:active { background: var(--press); color: var(--fg); } }
+@media (pointer: coarse) { button.way3d { min-width: var(--control); min-height: var(--control); } }
+
+/* ---- the table: one head, one height for a row of one line and of two, one left edge ----
+   .tbl: heads are quiet labels over a strong rule, .r is a column of numbers. A list whose rows
+   lead somewhere (.opens) is .bleed: what answers the pointer reaches past the text, which keeps the panel's edge. */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.tbl.bleed { width: calc(100% + 2 * var(--s-2)); margin-inline: calc(-1 * var(--s-2)); }
+.tbl > thead > tr > * { height: 36px; padding: 0 var(--s-2); border: 0; box-shadow: inset 0 -1px var(--line-strong); font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); text-align: left; white-space: nowrap; }
+.tbl > thead button { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 0; border: 0; background: none; font-size: inherit; font-weight: inherit; color: inherit; cursor: pointer; }
+.tbl > thead [aria-sort] { color: var(--fg); }
+@media (hover: hover) { .tbl > thead button:hover { color: var(--fg); } }
+.tbl > tbody > tr > * { height: 36px; padding: 6px var(--s-2); border-bottom: 1px solid var(--line); font-weight: var(--fw-text); text-align: left; }
+.tbl:not(.bleed) > * > tr > :first-child { padding-left: 0; }
+.tbl:not(.bleed) > * > tr > :last-child { padding-right: 0; }
+.tbl > * > tr > .r { text-align: right; white-space: nowrap; }
+.tbl > tbody > .rest > * { padding-block: var(--s-3); border: 0; }
+@media (pointer: coarse) { .tbl > thead button { min-height: var(--control); } }
+
+/* ---- a picture of the library in either theme ----
+   Its frame is .pic; galleryLook (media.js) gives the <img> or <video> in it a data-look:
+   "paper": a line plot on white. In the light it lies on white paper. In the dark it is turned over (lightness
+     inverted, hue kept) and laid as light upon --plot, a ground between page and panel, which becomes its paper.
+   "own": films, load and stress colours, a colour scale and whatever is not surely a plot. It keeps its colours,
+     a little dimmed in the dark; .pic.full (the full-size view) shows it undimmed.
+   "": not known yet; the dark theme waits with showing it, so nothing flashes. */
+@property --night { syntax: "<color>"; inherits: true; initial-value: white; }  /* the theme as a colour, for a style query: a filter has no light-dark() */
+:root { --night: light-dark(white, black); --plot: light-dark(white, color-mix(in srgb, var(--bg) 50%, var(--card))); }
+.pic { isolation: isolate; background: var(--sunken); }
+.pic:has(> [data-look="paper"]) { background: var(--plot); }
+@container style(--night: black) {
+  .pic > [data-look="paper"] { filter: invert(1) hue-rotate(180deg) brightness(.92); mix-blend-mode: screen; }
+  .pic > [data-look=""] { opacity: 0; }
+  .pic:not(.full) > [data-look="own"] { filter: brightness(.78); }
+}

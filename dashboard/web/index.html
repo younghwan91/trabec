@@ -4,13 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<!-- the browser's own bar has the page's ground (--bg, app.css; a test compares them) -->
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)" data-t="light">
+<meta name="theme-color" content="#11171a" media="(prefers-color-scheme: dark)" data-t="dark">
 <title>trabec 연구 현황</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <script>
   // Apply the saved theme before the first paint (no flash). "auto" follows the system.
-  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  function headTheme(t) {  // t: "light", "dark" or "auto"
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.media = t === "auto" ? `(prefers-color-scheme: ${m.dataset.t})` : m.dataset.t === t ? "all" : "not all";
+    document.querySelector('meta[name="color-scheme"]').content = t === "auto" ? "light dark" : t;
+  }
+  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; headTheme(t); } } catch (e) {}
 </script>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="css/parts.css">
 <link rel="stylesheet" href="css/shell.css">
 <link rel="stylesheet" href="css/overview.css">
 <link rel="stylesheet" href="css/inbox.css">
@@ -57,7 +66,7 @@
       <!-- the 3D views redraw their ground on a click inside #theme -->
       <div class="theme" id="theme">
         <button type="button" class="btn quiet-btn icon" id="theme-open" aria-description="" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu"></button>
-        <div class="menu" id="theme-menu" role="menu" aria-label="테마" hidden></div>
+        <div class="menu layer" id="theme-menu" role="menu" aria-label="테마" hidden></div>
       </div>
     </header>
     <div role="status"><div class="offline" id="offline" hidden></div></div>
@@ -208,7 +217,7 @@
      data-step: the reader's next step, for the look only: wait | read | type | key | again. -->
 <dialog id="confirm" class="confirm" aria-labelledby="cf-title" data-state="idle" data-unlocked="false" data-step="wait">
   <div class="cf-head">
-    <h2 id="cf-title">실행 확인</h2>
+    <h2 class="sec-title" id="cf-title">실행 확인</h2>
     <span class="muted" id="cf-what"></span>
     <button type="button" class="btn quiet-btn icon" id="cf-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
   </div>
@@ -248,7 +257,7 @@
       </li>
       <li data-s="key">
         <span class="cf-name">지문·얼굴·PIN으로 확인</span>
-        <button type="button" class="btn primary" id="cf-go" disabled>패스키로 실행</button>
+        <button type="button" class="btn primary large" id="cf-go" disabled>패스키로 실행</button>
       </li>
     </ol>
     <div class="cf-say">
