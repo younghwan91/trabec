@@ -226,7 +226,7 @@ def test_the_editor_row_and_the_chip_colours():
 # ---- the overview (overview.js) ----------------------------------------------------------------
 
 PROBLEMS = (
-    *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "serverLost", "lostText", "serverAdvice"),
+    *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "NO_ANSWER", "serverLost", "lostText", "serverAdvice"),
     *("OV_SOURCE", "OV_LACK", "ovFiles", "ovFileName", "ovUnread", "OV_STATE_PARTS"),
     *("ovStateParts", "stateMissing", "problems", "ovRunAt", "runProblems"),
 )
@@ -245,7 +245,7 @@ def _problems(setup: str):
 def test_a_lost_server_is_one_fault():
     """No endpoint answers: one 고장 with the time of the last answer, not one per endpoint (the
     rail and the tab title count them). Some fail: each keeps its own line, prs only as 주의."""
-    lost = "for (const k of ENDPOINTS) FAILED[k] = 'Failed to fetch';"
+    lost = "for (const k of ENDPOINTS) FAILED[k] = NO_ANSWER;"
     [p] = _problems(lost + " lastOk = Date.parse('2026-12-24T10:00:00Z');")
     assert (p["level"], p["title"]) == ("bad", "서버가 응답하지 않습니다")
     assert p["at"] == "2026-12-24T10:00:00.000Z"
@@ -337,6 +337,8 @@ def test_the_overview_sentence_and_its_rows():
     scenes; the rows fold the rest, a changed scene is named, and an unreadable state.json never
     reads as "no question"."""
     names = ("OV_ROWS", "askTitle", "countWords", "ovWaits", "ovSentence", "healthHead")
+    late = "ovSentence(ovWaits(null, [], {asks: 'wait', scenes: 'wait'}), healthHead(0, 0), true)"
+    assert "".join(t for t, _ in _js(names, late)) == "질문 확인 중, 장면 확인 중, 고장 확인 중"
     say = "((d, s, b, w) => ovSentence(ovWaits(d, s), healthHead(b, w)).map(x => x[0]).join(''))"
     d = "[{title: 'a'}, {title: 'b'}, {title: 'c'}, {title: 'e'}]"
     got = _js(

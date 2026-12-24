@@ -1233,7 +1233,7 @@ async function commitOnce() {
 
 async function previewOnce(gen) {
   const rev = S.rev, hmm = S.run.h_mm, key = `${rev}@${hmm}`;
-  const res = await postJson(draftUrl("revisions", String(rev), "preview"), isNum(hmm) ? { h_mm: hmm } : {});
+  const res = await postJson(draftUrl("revisions", String(rev), "preview"), isNum(hmm) ? { h_mm: hmm } : {}, { limit: 60000 });
   if (S.again || gen !== S.gen) return;
   if (!res.ok || !res.body) {
     failed(res, res.body && res.body.field);

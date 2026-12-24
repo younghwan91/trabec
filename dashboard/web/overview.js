@@ -26,8 +26,10 @@ const OV_SOURCE = {
   state: ["진행 기록을", "research"], runs: ["실행 기록을", "runs"], spend: ["지출 기록을", "spend"], verdicts: ["판정 기록을", "research"],
   media: ["그림 목록을", "gallery"], prs: ["PR 목록을", "research"], scenes: ["장면 목록을", "inbox"],
 };
-// The line in place of a figure: no answer came, or the answer holds no figure.
-const ovMissing = k => `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
+// In place of a figure: "wait" while its source has not answered, else the line that says what failed: no
+// answer came, or the answer holds no figure. ovNone(m, k) draws it.
+const ovMissing = k => !D[k] && !FAILED[k] ? "wait" : `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
+const ovNone = (m, k) => m === "wait" ? waitLine(k) : quietNote(m, { lost: true });
 // What the page cannot say while the source has given nothing at all.
 const OV_LACK = {
   state: "기다리는 질문과 진행률을 알 수 없습니다.", runs: "실행 목록이 비어 있습니다.", spend: "얼마를 썼는지 알 수 없습니다.", verdicts: "연구 질문의 판정을 알 수 없습니다.",
@@ -136,11 +138,11 @@ function healthHead(bad, warn) {
 // rows per list before the rest folds
 const OV_ROWS = 3;
 // How sure the counts of what waits are: a source that gave nothing, or whose record cannot be read, makes its
-// count unknown; one that left items out makes it a least. While the first answer is awaited nothing is said.
+// count unknown; one that left items out makes it a least; "wait": it has not answered yet.
 function waitsKnown() {
   const st = D.state, warned = re => ((st && st.warnings) || []).some(w => re.test(w)), n = ((D.scenes && D.scenes.warnings) || []).length;
-  const asks = !st ? (FAILED.state ? "unknown" : "ok") : st.data ? (warned(/^decisions_pending\[\d+\] dropped/) ? "least" : "ok") : stateMissing() ? "yet" : "unknown";
-  return { asks, scenes: !D.scenes ? (FAILED.scenes ? "unknown" : "ok") : n ? "least" : "ok" };
+  const asks = !st ? (FAILED.state ? "unknown" : "wait") : st.data ? (warned(/^decisions_pending\[\d+\] dropped/) ? "least" : "ok") : stateMissing() ? "yet" : "unknown";
+  return { asks, scenes: !D.scenes ? (FAILED.scenes ? "unknown" : "wait") : n ? "least" : "ok" };
 }
 // "3건", "적어도 3건"; a least of none is no number at all.
 const countWords = (n, sure) => sure === "unknown" || (sure === "least" && !n) ? "알 수 없음" : `${sure === "least" ? "적어도 " : ""}${n}건`;
@@ -162,11 +164,17 @@ function ovWaits(decisions, scenes, sure = { asks: decisions ? "ok" : "unknown",
 }
 // The sentence, as [text, look] pieces; `health` is healthHead's answer. The questions lead: the scenes
 // are dozens at any time, and one number for both would hide a new question.
-function ovSentence({ asks, scenes, sure }, health) {
-  const w = asks || sure.asks === "unknown" || sure.asks === "least" ? `질문 ${countWords(asks, sure.asks)}` : sure.asks === "yet" ? "아직 질문 없음" : "질문 없음";
-  if (sure.asks === "ok" && sure.scenes === "ok" && !asks && !scenes && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
-  return [[w + ", ", null], ...(scenes || sure.scenes !== "ok" ? [[`확인할 장면 ${countWords(scenes, sure.scenes)}, `, "soft"]] : []), [health[2], health[0] === "bad" ? "bad" : null]];
+// `late`: a source has not answered yet, so that no fault is known is no news.
+function ovSentence({ asks, scenes, sure }, health, late = false) {
+  const w = sure.asks === "wait" ? "질문 확인 중" : asks || sure.asks === "unknown" || sure.asks === "least" ? `질문 ${countWords(asks, sure.asks)}` : sure.asks === "yet" ? "아직 질문 없음" : "질문 없음";
+  if (sure.asks === "ok" && sure.scenes === "ok" && !asks && !scenes && health[0] === "ok" && !late) return [["정할 것도 고장도 없습니다", null]];
+  return [[w + ", ", null], ...(sure.scenes === "wait" ? [["장면 확인 중, ", "soft"]] : scenes || sure.scenes !== "ok" ? [[`확인할 장면 ${countWords(scenes, sure.scenes)}, `, "soft"]] : []),
+    late && health[0] !== "bad" ? ["고장 확인 중", null] : [health[2], health[0] === "bad" ? "bad" : null]];
 }
+// The sentence needs every source but the PR list (주의 at most). On opening it waits this long for all of them, so
+// that its words do not change under the reader; then it says what it has.
+const OV_FIRST_MS = 1000;
+const ovLate = k => !D[k] && !FAILED[k];
 // The notes above 작업 갈래 in 연구 (research.js): the dropped lanes' first, the pull requests' last. The page
 // goes to that note, or to the panel when it holds none.
 function ovLine(which) {
@@ -203,6 +211,8 @@ function ovLegend() {
   return d;
 }
 function renderHealth() {
+  const late = ENDPOINTS.filter(k => k !== "prs" && ovLate(k));
+  if (late.length && !OV_DRAWN.health && Date.now() - SHELL_T0 < OV_FIRST_MS) return;  // index.html's own lines stand there
   const ps = problems(), down = ps.find(p => p.server) || null;
   const bad = ps.filter(p => p.level === "bad"), warn = ps.filter(p => p.level === "warn");
   const waits = ovWaits(D.state && D.state.data ? D.state.data.decisions_pending || [] : null, pendingScenes(), waitsKnown());
@@ -211,11 +221,12 @@ function renderHealth() {
     if (row) row.sub = `답을 복사했습니다: ${m.option}`;
   }
   $("view-overview").classList.toggle("nothing", !!down && !ENDPOINTS.some(k => D[k]));  // the headline says it for every part
-  ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length) }, m => [
+  ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length),
+    late: late.length > 0 }, m => [
     h("h2", { class: "headline big ov-head" }, m.down ? h("span", { class: "bad" }, m.down.title)
-      : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),
+      : ovSentence(m.waits, m.head, m.late).map(([t, st]) => h("span", { class: st }, t))),
     m.down ? h("p", { class: "ov-lead" }, m.down.sub, m.down.at ? [" 아래는 ", when(m.down.at), "에 받은 내용입니다."] : null) : null,
-    m.down ? btn("다시 연결", refreshNow, { "data-f": "again" }) : null,
+    m.down ? againBox("다시 연결", null, { "data-f": "again" }) : null,
     m.waits.rows.length || m.ps.length ? h("div", { class: "ov-lists" },
       m.waits.rows.length ? h("ul", { class: "ov-waits", "aria-label": "정할 것" }, m.waits.rows.map(r => ovRow(r, "wait"))) : null,
       m.ps.length ? h("div", null, h("ul", { class: "plist", "aria-label": "고장과 주의" }, m.ps.slice(0, OV_ROWS).map(r => ovRow(r, "health"))),
@@ -358,14 +369,13 @@ function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
   const shown = new Set(designs.flatMap(d => d.ids)), rs = all ? runGroups(all).research : null;
   const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))) : [];
-  ovDraw("home", { designs, others, media: !!D.media, runs: !!rs }, m => [
+  ovDraw("home", { designs, others, media: D.media ? "" : ovMissing("media"), runs: rs ? "" : ovMissing("runs") }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
       m.designs.length ? h("ul", null, m.designs.map(ovTile))
-        : m.media ? emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")
-          : quietNote("그림 목록을 불러오지 못했습니다.", { lost: true })),
+        : m.media ? ovNone(m.media, "media") : emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),
       m.others.length ? h("ul", null, m.others.map(ovRunRow))
-        : m.runs ? emptySmall(m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다.") : quietNote("실행 기록을 불러오지 못했습니다.", { lost: true }))]);
+        : m.runs ? ovNone(m.runs, "runs") : emptySmall(m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다."))]);
   renderFigures();
 }
 
@@ -374,7 +384,7 @@ function renderProgress() {
   const st = D.state && D.state.data;
   ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : stateMissing() ? null : ovMissing("state"), m => {
     if (!m) return [ovTitle("진행", "research"), emptySmall("아직 진행 기록이 없습니다. 작업을 맡은 에이전트가 적으면 여기에 나옵니다.")];
-    if (typeof m === "string") return [ovTitle("진행", "research"), quietNote(m, { lost: true })];
+    if (typeof m === "string") return [ovTitle("진행", "research"), ovNone(m, "state")];
     const allEst = m.o.estimate && isNum(m.o.percent) && m.phases.every(p => p.estimate);
     return [ovTitle("진행", "research"),
       h("div", { class: "headline ov-fig", title: m.o.note || null }, fmtPct(m.o.percent), h("small", null, "%", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent)))),
@@ -389,7 +399,7 @@ const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : nul
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
   ovDraw("ov-spend", t ? { ...t, asOf: t.from === "원장" ? spendAsOf() : null, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
-    if (typeof m === "string") return [ovTitle("지출", "spend"), quietNote(m, { lost: true })];
+    if (typeof m === "string") return [ovTitle("지출", "spend"), ovNone(m, "spend")];
     const r = ratio(m.used, m.cap), left = isNum(m.used) && isNum(m.cap) ? m.cap - m.used : null;
     if (left == null) return [ovTitle("지출", "spend"), emptySmall("아직 지출 기록이 없습니다.")];
     const guess = m.estimate && m.phases.every(p => p.estimate);  // the figure says it for its parts
@@ -404,7 +414,7 @@ function renderFigures() {
       }))];
   });
   ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status, questionWord(v), questionJudged(v)]) : ovMissing("verdicts"), m => {
-    if (typeof m === "string") return [ovTitle("판정", "research"), quietNote(m, { lost: true })];
+    if (typeof m === "string") return [ovTitle("판정", "research"), ovNone(m, "verdicts")];
     return [ovTitle("판정", "research"),
       m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[3]).length), h("small", null, ` / ${m.length} 판정`)),
         h("ul", { class: "ov-qs" }, m.map(([q, s, word]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),

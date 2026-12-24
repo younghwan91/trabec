@@ -489,13 +489,17 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.activeElement.textContent === '필터 모두 지우기'"],
         ["all conditions cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
     ]  # fmt: skip
-    note = "$('lanes').querySelector('.quiet')"
+    note, band = "$('lanes').querySelector('.quiet')", "$('offline')"
     out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too
         ["the PR list is a caution", "goTo('research'); D.prs = { ...D.prs, error: 'x' }; render()",
          "$('rs-noprs') && !$('rs-noprs').matches('.lost')"],
-        ["our own record is a fault", "D.prs = { ...D.prs, error: null }; "
-         "FAILED.state = 'HTTP 500'; render()", f"{note} && {note}.matches('.lost')"],
-        ["", "delete FAILED.state; render()", f"!{note}"],
+        ["our own record is a fault, told over the view, which stays as it was",
+         "D.prs = { ...D.prs, error: null }; render(); window.top0 = "
+         "$('lanes').getBoundingClientRect().top; FAILED.state = 'HTTP 500'; render()",
+         f"!{note} && {band}.dataset.state === 'lost' "
+         f"&& {band}.textContent.includes('진행 기록을') "
+         "&& $('lanes').getBoundingClientRect().top === top0"],
+        ["", "delete FAILED.state; render()", f"!{note} && {band}.hidden"],
     ]  # fmt: skip
     say = "$('said').textContent"
     out["a search box"] = [

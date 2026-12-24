@@ -150,14 +150,14 @@ document.addEventListener("click", e => {
 // What stands over the page's top and foot while it scrolls (sticky bars; the bar of views is --views-foot).
 // app.css keeps a control that gets the focus clear of them: scroll-padding from --over-head and --over-foot,
 // measured before the key acts, since a bar comes and goes and takes two lines when it must.
-const OVER = { head: ['.main > [role="status"]', ".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
+const OVER = { head: [".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
 function overEdges() {
   const tall = (list, side) => Math.max(0, ...[...document.querySelectorAll(list.join())].map(el => {
     const s = getComputedStyle(el);
     return s.position === "sticky" && el.getClientRects().length ? el.offsetHeight + (parseFloat(s[side]) || 0) : 0;
   }));
   const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - Math.max(foot, document.querySelector(".rail").getBoundingClientRect().top > 0 ? document.querySelector(".rail").offsetHeight : 0) - 96), root = document.documentElement.style;  // room for two lines at the least
-  for (const [k, v] of [["--over-head", Math.min(tall(OVER.head, "top"), room)], ["--over-foot", foot]])
+  for (const [k, v] of [["--over-head", Math.min(Math.max(bandTall(), tall(OVER.head, "top")), room)], ["--over-foot", foot]])
     if (root.getPropertyValue(k) !== v + "px") root.setProperty(k, v + "px");
 }
 // With a layer open these keys scroll that layer, wherever in it the focus is: the browser would scroll the box
@@ -175,12 +175,14 @@ function layerScroll(e) {  // on the window, so after everyone who has another u
   e.preventDefault();
   box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
 }
-// The band of a silent server is on top of all: what sticks to the top sticks under it (--band).
-const overBand = () => {
-  const el = document.querySelector('.main > [role="status"]');
-  document.documentElement.style.setProperty("--band", (getComputedStyle(el).position === "sticky" ? el.offsetHeight : 0) + "px");
-};
-new ResizeObserver(overBand).observe(document.querySelector('.main > [role="status"]'));
+// The band over the page's top line (renderBand in shell.js): once the page scrolls, what sticks to the top sticks
+// under it (--band). 0 where it does not stick (400 % zoom) or is only heard.
+function bandTall() {
+  const el = $("offline");
+  return !el.hidden && !el.classList.contains("sr") && getComputedStyle(el.parentElement).position === "sticky" ? el.offsetHeight + 6 : 0;  // 6: over it (shell.css)
+}
+const overBand = () => document.documentElement.style.setProperty("--band", bandTall() + "px");
+new ResizeObserver(overBand).observe($("offline"));
 addEventListener("resize", overBand);
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);

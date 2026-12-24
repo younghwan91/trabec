@@ -1,7 +1,28 @@
 # Dashboard API shape
 
 One section per `GET /api/<key>` endpoint; each body is its collector's return value (`dashboard/`)
-plus `generated_at`.
+plus `generated_at`. Every `/api` answer carries `x-trabec-page`, the id of the server's page (a hash
+of `web/` at its start): when it changes, the open page is an old one and says so.
+
+## Which part of the page waits for which source
+
+Every source is asked at once and drawn when it answers; a part waits only for its own (`PARTS` in
+`main.js` is the list the page runs on). Not here: `quiet(k)` stands in its place. Older data of a
+source that failed stays, and the band over the view dates it.
+
+| view | needs | also uses, and is complete without |
+|---|---|---|
+| 개요, headline | state, scenes, runs, spend, verdicts, media | prs (주의 only) |
+| 개요, 새 설계 and 그 밖의 실행 | media; runs | runs for names and 3D |
+| 개요, 진행 · 지출 · 판정 | state · spend · verdicts | |
+| 내가 정할 것 | state (questions); scenes (conditions) | |
+| 실행 | runs | |
+| 그림·영상 | media | runs (names, 3D) |
+| 지출 | spend | runs (names) |
+| 연구 | verdicts (questions); state (lanes) | prs (the state of a lane's PR) |
+
+A body counts as an answer only when it has what `SHAPE` in `app.js` asks for; anything else is a
+failed source.
 
 ## `GET /api/state`
 

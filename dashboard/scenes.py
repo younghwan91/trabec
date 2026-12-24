@@ -230,8 +230,8 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
                 raw = yaml.safe_load(text)
             except (yaml.YAMLError, RecursionError, ValueError) as err:
                 mark = getattr(err, "problem_mark", None)
-                line = f"{mark.line + 1}번째 줄에서 " if mark else ""
-                left_out(key, f"{root.id}/{rel}", f"{line}YAML 문법이 틀렸습니다")
+                why = f"{mark.line + 1}번째 줄의 문법이 틀렸습니다" if mark else "YAML이 아닙니다"
+                left_out(key, f"{root.id}/{rel}", why)
                 continue
             if not (isinstance(raw, dict) and raw.get("schema") == SCHEMA):
                 continue

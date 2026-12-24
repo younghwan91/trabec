@@ -371,24 +371,20 @@ function buildInboxScenes() {
     h("p", { class: "inbox-lead" }, "에이전트가 요청을 읽고 하중, 지지, 형상을 적은 장면입니다. 조건이 틀려도 계산은 끝까지 돌기 때문에 사람이 먼저 확인해야 합니다."),
     el.quiet, el.tools = h("div", { class: "toolbar" }, el.search, el.states, el.folder), el.split);
 }
-// The files the list left out: which and why, whole, since any of them may be a scene that waits.
-function inboxLeftOut(lines) {
-  if (!lines.length) return null;
-  return h("div", { class: "inbox-left" }, quietNote(`장면 파일 ${lines.length}건을 읽지 못해 이 목록에서 뺐습니다. 확인할 장면일 수 있습니다.`, { lost: true }),
-    h("ul", null, lines.map(l => { const at = l.indexOf(": "); return h("li", null, h("span", { class: "mono" }, l.slice(0, at)), l.slice(at)); })));
-}
 function sceneBlock(scenes) {
   if (!INBOX.el) buildInboxScenes();
   const left = (D.scenes && D.scenes.warnings) || [];
-  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, FAILED.scenes, left]);
+  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, quietKey("scenes"), left]);
   if (sig === INBOX.drawn.scenes) return box;
   INBOX.drawn.scenes = sig;
-  box.hidden = !scenes.length && !FAILED.scenes && !left.length;
+  box.hidden = !scenes.length && !!D.scenes && !left.length;
   box.classList.toggle("bare", !scenes.length);
   INBOX.el.tools.hidden = INBOX.el.move.hidden = scenes.length < 2;  // nothing to search, filter or walk through
   const waits = scenes.filter(s => !s.of_ended_run).length;
   fill(n, waits || left.length ? countWords(waits, waitsKnown().scenes) : null);
-  fill(q, quiet("scenes"), inboxLeftOut(left));
+  if (left.length < 4 && !INBOX.told) OPEN.add("left:scenes");  // few enough to stand there named, until the reader folds them
+  INBOX.told = INBOX.told || left.length > 0;
+  fill(q, quiet("scenes"), leftOut("scenes", { says: "해 이 목록에서 뺐습니다. 확인할 장면일 수 있습니다." }));
   drawInboxFilters(scenes);
   drawInboxList();
   return box;
@@ -417,7 +413,7 @@ function askItem(d) {
 function drawAsks(el, scenes) {
   const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null, sure = waitsKnown();
   const bad = ((st && st.warnings) || []).filter(w => /^decisions_pending\[/.test(w)), dropped = bad.filter(w => / dropped: /.test(w)).length;
-  const sig = JSON.stringify([items, st && st.errors, FAILED.state, !scenes.length, sure, bad]);
+  const sig = JSON.stringify([items, st && st.errors, quietKey("state"), !scenes.length, sure, bad]);
   if (sig === INBOX.drawn.asks) return;
   INBOX.drawn.asks = sig;
   const part = dropped ? quietNote(`질문 ${dropped}건은 형식이 맞지 않아 읽지 못했습니다. 무엇을 물었는지 에이전트에게 확인하세요.`, { lost: true, title: bad.join("\n") }) : null;
@@ -431,11 +427,11 @@ function drawAsks(el, scenes) {
       h("div", { class: "empty lost" }, h("b", null, gone ? "진행 기록 파일이 없어졌습니다" : "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
         st && st.errors && st.errors.length ? h("p", { class: "why" }, "받은 오류: " + st.errors.join("; ")) : null));
   } else if (!items.length) {
-    const sureNone = !scenes.length && sure.scenes === "ok" && !FAILED.scenes && !dropped;
-    fill(el, quiet("state"), part, !sureNone ? (dropped ? null : h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null))
+    const sureNone = !scenes.length && sure.scenes === "ok" && !dropped;
+    fill(el, part, !sureNone ? (dropped ? null : h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null))
       : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "headline big" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
   } else {
-    fill(el, secTitle("질문", countWords(items.length, sure.asks)), quiet("state"), part,
+    fill(el, secTitle("질문", countWords(items.length, sure.asks)), part,
       h("p", { class: "inbox-lead" }, "답은 작업을 맡긴 에이전트에게 알려 주세요. [답 복사]를 누르면 질문과 답이 함께 복사됩니다."),
       h("ol", { class: "inbox-qs" }, items.map(askItem)));
   }

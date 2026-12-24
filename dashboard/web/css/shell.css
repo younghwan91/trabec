@@ -34,7 +34,7 @@
 [data-go] .tabs :is(.n, .q) { display: none; }
 
 /* ---- the top line: which view, how current, the tools ---- */
-.top { display: flex; align-items: center; gap: var(--s-1); height: 56px; }
+.top { display: flex; align-items: center; gap: var(--s-1); height: var(--top-h); }
 .view-title { margin: 0; font-size: var(--fs-5); font-weight: var(--fw-title); letter-spacing: -.02em; white-space: nowrap; }
 .view-title:focus-visible { outline-width: 1px; outline-offset: 5px; border-radius: var(--r-1); }  /* where the reader landed: a heading, not a button */
 .fresh { margin-left: auto; font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
@@ -62,14 +62,24 @@
 .menu [aria-checked="true"] { font-weight: var(--fw-strong); }
 .menu [aria-checked="true"] .on { display: inline-flex; }
 
-/* the server is silent: one band, in sight while the page scrolls */
-.main > [role="status"] { position: sticky; top: 0; z-index: 11; }
-@media (max-height: 400px) { .main > [role="status"] { position: static; } }  /* 400 % zoom: it would take half the window */
-.offline { display: flex; align-items: center; gap: var(--s-3); min-height: 48px; margin-bottom: var(--s-4); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--card); font-size: var(--fs-2); }
-.offline p { margin: 0; flex: 1; min-width: 0; }
-.offline > .glyph { color: var(--bad-ink); }
-.offline[data-state="back"] { border-color: var(--good); }
-.offline[data-state="back"] > .glyph { color: var(--good-ink); }
+/* what is wrong between the page and its server (shell.js renderBand): one band over the top line, beside the view's
+   name and up to the tools, in sight while the page scrolls. It stands in that line's place: nothing moves when it comes or goes */
+.main { --top-h: 56px; --top-name: 132px; --top-tools: 228px; }  /* the line, the widest name of a view, the buttons at the right */
+.main > [role="status"] { position: sticky; top: 0; z-index: 11; height: var(--top-h); margin-top: calc(-1 * var(--top-h)); padding: 6px var(--top-tools) 0 var(--top-name); pointer-events: none; }
+@media (max-height: 400px) { .main > [role="status"] { position: relative; } }  /* 400 % zoom: it would take half the window */
+.shell-band { display: flex; align-items: center; gap: var(--s-3); min-height: calc(var(--top-h) - 12px); margin: 0; padding: 0 5px 0 var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--layer); font-size: var(--fs-2); pointer-events: auto; }
+.shell-band p { margin: 0; flex: 1; min-width: 0; }
+.shell-band > .glyph { color: var(--bad-ink); }
+.shell-band:is([data-state="old"], [data-state="wait"]) { border-color: var(--line-control); }
+.shell-band:is([data-state="old"], [data-state="wait"]) > .glyph { color: var(--muted); }
+.shell-band[data-state="back"] { border-color: var(--good); }
+.shell-band[data-state="back"] > .glyph { color: var(--good-ink); }
+/* asking again by hand: the button, and what came of it */
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-top: var(--s-2); }
+.again-say { color: var(--muted); }
+.shell-band .again-say { color: inherit; }
+.again-go { min-width: 86px; }
+.again-go[aria-disabled="true"] { color: var(--muted); cursor: default; }
 /* the address #editor is also the view's id: the browser's jump to it ends at the top of the page */
 #editor { scroll-margin-top: 100vh; }
 
@@ -174,7 +184,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .brand { display: none; }
   .rail nav { flex: 1; display: grid; grid-template-rows: 5fr 1fr; }
   .tabs button, .more-tab { min-height: 44px; }
-  .top { height: 48px; }
+  .main { --top-h: 48px; }
 }
 /* they become a bar at the bottom, in the thumb's reach; app.css has the same widths for --views-foot */
 @media (max-width: 559px), (max-width: 900px) and (min-height: 481px) {
@@ -191,6 +201,12 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .more-tab { display: flex; }
   .find { width: var(--control); margin: 0; padding: 0; border-color: transparent; background: transparent; }
   .find .lab, .find kbd { display: none; }
+  /* a phone: the band covers the name, which the bar of views says too, and leaves the search */
+  .main { --top-name: 0px; --top-tools: calc(var(--control) + var(--s-1)); }
+  .shell-band { gap: var(--s-2); padding-left: var(--s-3); }
+  .shell-band .wide { display: none; }
+  .shell-band p b { display: block; }
+  .shell-band > .btn { border-width: 0 0 0 1px; border-color: var(--line-strong); border-radius: 0; background: transparent; }
   .keys-cols { columns: 1; }
 }
 @media (max-width: 559px), (max-width: 700px) and (min-height: 481px) { .rail nav { display: grid; grid-template-columns: 5fr 1fr; } }
@@ -208,5 +224,4 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .pal-label .run-id, .pal-label .run-id > * { white-space: normal; overflow-wrap: anywhere; }
   .pal-label .run-id { flex-wrap: wrap; }
   .pal-label .run-id .dir { flex-basis: 100%; margin: 0; }
-  .offline { flex-wrap: wrap; }
 }
