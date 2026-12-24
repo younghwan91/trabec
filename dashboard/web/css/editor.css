@@ -271,6 +271,8 @@
 .job-steps li[data-s="now"] .cell { outline: 1px solid var(--accent); outline-offset: -1px; }
 .job-steps li[data-s="now"] .cell i { background: var(--accent); }
 .job-steps li[data-s="now"] { color: var(--fg); font-weight: var(--fw-strong); }
+/* wide: the stages and the reasons take the width the page gained, not a hole behind the name */
+@media (min-width: 1600px) { .ed-job-list { grid-template-columns: auto minmax(0, 1fr) minmax(196px, 1.2fr) 96px auto auto 16px; } }
 /* narrower: the stages, the curve or the reason under the name, in the room the name leaves */
 @media (max-width: 1240px) {
   .ed-job-list { grid-template-columns: auto minmax(0, 1fr) 96px auto auto 16px; }

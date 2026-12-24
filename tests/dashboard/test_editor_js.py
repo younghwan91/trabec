@@ -418,6 +418,21 @@ def test_an_edit_that_arrived_is_not_offered_again():
 
 
 @needs_node
+def test_a_changed_force_reads_as_the_server_writes_it():
+    """forceChange is form._force_change: the kept edit and the list of changes speak alike."""
+    down, slanted = [0.0, 0.0, -100.0], [106.066017178, 0.0, -106.066017178]
+    pairs = [
+        (down, [0.0, 0.0, -150.0]), (down, slanted), (slanted, down),
+        (down, [0.0, 0.0, -100.00001]), (slanted, [106.066017179, 0.0, -106.066017178]),
+        (down, [1e-7, 0.0, -100.0]), ([1e6, 0.0, 0.0], [123456.7, 3.0, -0.002]),
+        ([0.0, 2e-8, 0.0], [0.0, -3e-8, 4e-8]),
+    ]  # fmt: skip
+    got = _many([("forceChange", list(p)) for p in pairs])
+    for (a, b), g in zip(pairs, got, strict=True):
+        assert " → ".join(g["ok"]) == form._force_change(a, b)
+
+
+@needs_node
 def test_a_kept_edit_is_offered_only_on_the_revision_it_was_made_on():
     start = yaml.safe_load((SCENES / "cantilever.yaml").read_text())
     f = form.form_from_scene(start)
