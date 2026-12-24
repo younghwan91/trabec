@@ -1,7 +1,6 @@
 /* inbox: 내가 정할 것 (inbox.js). Loaded after app.css, whose tokens and parts it uses. */
-.decide { display: grid; gap: var(--s-6); min-width: 0; }
-.inbox-asks h2, .inbox-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
-:is(.inbox-asks, .inbox-head) h2 .muted { margin-left: 2px; font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; }
+.decide { display: grid; gap: var(--sec); min-width: 0; }
+:is(.inbox-asks, .inbox-head) .sec-title { margin: 0; }  /* a sentence belongs to it */
 .inbox-lead { margin: var(--s-1) 0 var(--s-3); color: var(--muted); font-size: var(--fs-2); }
 
 /* where an answer goes: in the window as long as a question is */
@@ -10,27 +9,26 @@
 /* questions: the largest words of the view, on the page itself */
 .inbox-qs { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
 .inbox-qs > li { padding: var(--s-5) 0; border-top: 1px solid var(--line); outline-offset: -2px; }
-.inbox-qs h3 { margin: 0; font-size: var(--fs-6); font-weight: 700; line-height: 1.25; letter-spacing: -.025em; }
+.inbox-qs h3 { margin: 0; }
 .inbox-qs .d { margin: var(--s-2) 0 0; font-size: var(--fs-4); }
 /* an answer is words; the only thing to press beside it says what it does */
 .inbox-ans { margin-top: var(--s-4); }
 .inbox-opts { list-style: none; margin: 0; padding: 0; }
 .inbox-opts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); padding: 6px 0; }
 .inbox-opts li + li { border-top: 1px solid var(--line); }
-.inbox-opts .o { flex: 1; min-width: 0; font-size: var(--fs-4); font-weight: 600; }
-.inbox-opts code { flex-basis: 100%; font: 400 var(--fs-1)/1.6 var(--mono); white-space: pre-line; }
+.inbox-opts .o { flex: 1; min-width: 0; font-size: var(--fs-4); font-weight: var(--fw-strong); }
+.inbox-opts code { flex-basis: 100%; font: var(--fw-text) var(--fs-1)/1.6 var(--mono); white-space: pre-line; }
 /* what the reader did, not a state of the question: no colour of a result */
 .inbox-copied:not(:empty) { padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--fs-2); }
 .inbox-copied p { display: flex; gap: var(--s-2); margin: 0; }
 .inbox-copied .glyph { color: var(--accent); }
 .inbox-copied .muted { padding-left: 26px; }
 .inbox-since { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-2); }
-.inbox-since .go { color: var(--accent); font-weight: 600; text-decoration: none; }
+.inbox-since .go { color: var(--accent); font-weight: var(--fw-strong); text-decoration: none; }
 @media (hover: hover) { .inbox-since .go:hover { text-decoration: underline; } }
 .inbox-noask { margin: 0; }
 :is(.inbox-noask, .inbox-none):focus-visible { outline-width: 1px; outline-offset: 5px; }
 .inbox-none { display: flex; align-items: center; gap: var(--s-5); }
-.inbox-none .word { font-size: var(--fs-7); font-weight: 750; line-height: 1.1; letter-spacing: -.03em; }
 .inbox-none p { margin: 0; color: var(--muted); }
 
 /* scenes: the list, and beside it the chosen scene */
@@ -41,48 +39,45 @@
 .inbox-split { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); overflow: clip; }
 .inbox-list, .inbox-list ul { list-style: none; margin: 0; padding: 0; }
 .inbox-list > li { border-bottom: 1px solid var(--line); }
-.inbox-list > li > .empty { padding: var(--s-5) var(--s-4); }
-.inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-3);
+.inbox-list > li > .empty { padding: var(--s-3) var(--pad); }
+.inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-4) 10px var(--pad);
   border: 0; background: transparent; text-align: left; cursor: pointer; }
-@media (hover: hover) { .inbox-row:hover { background: var(--sunken); } }
 .inbox-row:focus-visible { outline-offset: -2px; }
-.inbox-row .t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: 650; }
-.inbox-row.member .t { font-weight: 400; }
+.inbox-row[aria-current]:not(:hover, :active) { background-color: transparent; }  /* chosen shows only beside what it chose, below */
+.inbox-row .t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: var(--fw-strong); }
+.inbox-row.member .t { font-weight: var(--fw-text); }
 .inbox-row .d { overflow: hidden; color: var(--muted); font-size: var(--fs-2); text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row .at, .inbox-row .as { color: var(--muted); font-size: var(--fs-1); text-align: right; white-space: nowrap; }
 .inbox-row.group[aria-expanded="true"] :is(.d, .at) { display: none; }  /* its scenes say both */
-.inbox-row.member { padding-left: 28px; }
-.inbox-row .inbox-n { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s-1); color: var(--fg); font-weight: 600; }
-.inbox-n .glyph { width: 14px; height: 14px; }
-.inbox-mark { flex: none; padding: 0 5px; border: 1px solid var(--warn); border-radius: var(--r-1); color: var(--warn-ink); font-size: var(--fs-1); font-weight: 600; line-height: 18px; }
+.inbox-row.member { padding-left: calc(var(--pad) + var(--s-4)); }
+.inbox-row .inbox-n { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s-1); color: var(--fg); font-weight: var(--fw-strong); }
 .inbox-keys span { margin: 0 var(--s-3) 0 2px; }
-.inbox-keys { display: flex; align-items: center; gap: var(--s-1); margin: 0; padding: var(--s-3); color: var(--muted); font-size: var(--fs-1); }
+.inbox-keys { display: flex; align-items: center; gap: var(--s-1); margin: 0; padding: var(--s-3) var(--pad); color: var(--muted); font-size: var(--fs-1); }
 .inbox-detail { display: none; }
 
 .inbox-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
-.inbox-who h3 { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; }
-.inbox-who .need { background: var(--accent-fill); color: #fff; }  /* waiting: blue, as in the rail */
+.inbox-who h3 { margin: 0; font-size: var(--fs-5); font-weight: var(--fw-title); letter-spacing: -.02em; }
 .inbox-note { margin: var(--s-1) 0 0; color: var(--muted); }
 .inbox-said { margin: var(--s-5) 0; }
-.inbox-said > span { font-size: var(--fs-2); }
-.inbox-said p { margin: 2px 0 0; font-size: var(--fs-5); font-weight: 550; line-height: 1.4; letter-spacing: -.015em; }
-.inbox-said p.long { font-size: var(--fs-4); font-weight: 500; letter-spacing: 0; }
+.inbox-said > span { font-size: var(--fs-1); }
+.inbox-said p { margin: 2px 0 0; font-size: var(--fs-5); line-height: 1.4; letter-spacing: -.01em; }
+.inbox-said p.long { font-size: var(--fs-4); line-height: 1.5; letter-spacing: 0; }
 .inbox-said p:not(.unsaid) { white-space: pre-line; }  /* its own paragraphs */
 .inbox-said .fold { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }  /* inbox.js SAID_LINES */
 .inbox-rest { margin: var(--s-1) 0 0 calc(-1 * var(--s-3)); color: var(--accent); }
-.inbox-said p.unsaid { font-size: var(--fs-3); font-weight: 400; letter-spacing: 0; }
-.inbox-facts { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; font-size: var(--fs-2); }
-.inbox-facts dt { color: var(--muted); }
+.inbox-said p.unsaid { font-size: var(--fs-3); letter-spacing: 0; }
+.inbox-facts { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s-2) var(--s-3); align-items: baseline; margin: 0; font-size: var(--fs-2); }
+.inbox-facts b { font-weight: var(--fw-strong); }
 .inbox-facts dd { margin: 0; }
 .inbox-facts ul { list-style: none; margin: 0; padding: 0; line-height: 1.6; }
 .inbox-facts details.more { margin: 0; }
 .inbox-facts details.more > summary { padding: 0; }
 .inbox-do { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--line); }
-.inbox-do h4 { margin: 0; font-size: var(--fs-3); font-weight: 650; }
+.inbox-do :is(h3, h4) { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-strong); }
 .inbox-do p { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-2); }
-.inbox-do p code { font: 500 var(--fs-1) var(--mono); }
+.inbox-do p code { font: var(--fw-strong) var(--fs-1) var(--mono); }
 .inbox-cmd { display: flex; gap: var(--s-2); align-items: stretch; }
-.inbox-cmd .cmd { flex: 1; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-2); background: var(--sunken); font: 400 var(--fs-1)/1.6 var(--mono); }
+.inbox-cmd .cmd { flex: 1; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-2); background: var(--sunken); font: var(--fw-text) var(--fs-1)/1.6 var(--mono); }
 .inbox-cmd .who { white-space: nowrap; }
 .inbox-cmd .copy { flex: none; align-self: start; }
 
@@ -94,10 +89,10 @@
 }
 /* not on a phone on its side: a second scroll in 390 px of height; the scene opens in the drawer there */
 @media (min-height: 481px) { @container (min-width: 660px) {
-  .inbox-row[aria-current] { background: var(--accent-soft); }
+  .inbox-row[aria-current]:not(:hover, :active), .inbox-row[aria-current]:hover { background-color: var(--accent-soft); }
   .inbox-split:not(.no-rows) { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); }
   .inbox-split:not(.no-rows) > div:first-child { border-right: 1px solid var(--line); }
-  .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: var(--band); align-self: start; max-height: calc(100dvh - var(--band) - var(--views-foot)); overflow: auto; padding: var(--s-5); }
+  .inbox-split:not(.no-rows) > .inbox-detail { display: block; position: sticky; top: var(--band); align-self: start; max-height: calc(100dvh - var(--band) - var(--views-foot)); overflow: auto; padding: var(--pad); }
 } }
 @container (min-width: 660px) and (max-width: 900px) {
   /* a tablet upright: search, states and folder on one line */
@@ -109,7 +104,6 @@
   .inbox-since { align-items: center; }
   .inbox-since .go, .inbox-facts summary { display: inline-flex; align-items: center; min-height: var(--control); }
 }
-@media (hover: none) { .inbox-row:active { background: var(--sunken); } }
 @media (max-width: 560px) {
   .inbox-qs h3 { font-size: var(--fs-5); }
   .inbox-qs .d { font-size: var(--fs-3); }
