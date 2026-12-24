@@ -21,7 +21,9 @@ function v3dName(who, words = "") {
 }
 function v3dWho(title, dir, marks) {
   V3D_WHO = { title, dir, marks };
-  $("v3d-title").textContent = title;
+  const head = $("v3d-title");
+  fill(head, v3dBits(title.split(" ·\u00a0")));
+  head.title = title;  // in one piece, with the dot that a new line leaves out
   $("v3d-badges").replaceChildren(...marks);
   v3dLine();
   if (VIEWER) VIEWER.called(v3dName(V3D_WHO));
@@ -39,9 +41,18 @@ function v3dLayers() {
   fill(b, "표시 ", h("span", { class: "num" }, `${on}/${n}`));
   b.setAttribute("aria-label", `표시: ${n}개 가운데 ${on}개 켜짐`);
 }
-// "#3d=<run id>&layers=<a,b>&cam=<azimuth>,<elevation>,<zoom>&cut=<x|y|z><+|-><mm>": the run id
+// The reader's own choice of layers, kept like the theme: {layer: on} for those they switched. A link that names
+// layers shows its own and leaves the choice as it is.
+const V3D_FIRST = { loads: true, supports: true, uncertainty: true, solid: false, void: false, heat: true };
+function v3dChosen(kept) {
+  const own = kept && typeof kept === "object" ? kept : {};
+  return LAYERS.filter(k => typeof own[k] === "boolean" ? own[k] : V3D_FIRST[k]);
+}
+let V3D_NAMED = { layers: null };  // the layers a link named for the open view, as the reader has them now
+const v3dChoose = () => VIEWER.setLayers(v3dChosen(pref("v3d.layers", {})));
+// "#3d=<run id>&layers=<a,b>&cam=<azimuth>,<elevation>,<zoom>[,<x>,<y>]&cut=<x|y|z><+|-><mm>": the run id
 // (encoded, so a "&" in it is %26); what the address does not name is null. The page's own address
-// carries the layers; [링크 복사] adds the camera and the section.
+// carries the layers; [링크 복사] adds the camera (viewer3d.js pose) and the section.
 function parseViewHash(hash) {
   const m = /^#3d=([^&]+)((?:&[a-z]+=[^&]*)*)$/.exec(hash);
   if (!m) return null;
@@ -52,14 +63,15 @@ function parseViewHash(hash) {
   } catch (e) { return null; }
   const layers = more.layers == null ? null : more.layers.split(",").filter(k => LAYERS.includes(k));
   const cam = (more.cam || "").split(",").map(Number), cut = /^([xyz])([+-])(-?\d+(?:\.\d+)?)$/.exec(more.cut || "");
-  return { id, layers, cam: more.cam && cam.length === 3 && cam.every(Number.isFinite) && cam[2] > 0 ? cam : null,
+  return { id, layers, cam: more.cam && [3, 5].includes(cam.length) && cam.every(Number.isFinite) && cam[2] > 0 ? cam : null,
     cut: cut ? { axis: "xyz".indexOf(cut[1]), keep: cut[2] === "+" ? 1 : -1, at: Number(cut[3]) } : null };
 }
 function viewHash(r) {
   return "#3d=" + encodeURIComponent(r.id) + (VIEWER ? "&layers=" + LAYERS.filter(k => VIEWER.layers[k]).join(",") : "");
 }
 function v3dShareHash(base, pose, cut) {
-  return base + "&cam=" + [pose[0].toFixed(1), pose[1].toFixed(1), pose[2].toFixed(2)].join(",")
+  const slid = pose.slice(3).map(v => Number(v.toFixed(3)));  // from where the first view has the part
+  return base + "&cam=" + [pose[0].toFixed(1), pose[1].toFixed(1), pose[2].toFixed(3), ...(slid.some(Boolean) ? slid : [])].join(",")
     + (cut ? `&cut=${"xyz"[cut.axis]}${cut.keep > 0 ? "+" : "-"}${Number(cut.at.toFixed(2))}` : "");
 }
 const v3dMm = v => String(Number(v.toFixed(v >= 100 ? 0 : 1)));
@@ -75,7 +87,7 @@ function v3dClosed() {
   stopLive();
   V3D_RUN = V3D_INFO = V3D_MISSED = null;
   if (document.fullscreenElement) document.exitFullscreen();
-  if (VIEWER) VIEWER.release();
+  if (VIEWER) { VIEWER.release(); v3dChoose(); }  // a link's layers go with it
 }
 // ---- when the shape does not come ----
 // V3D_FAIL: what could not be shown, while the view is open: {e: a Trouble (viewer3d.js), again(): once more, shape:
@@ -147,10 +159,11 @@ async function ensureViewer() {
     throw Object.assign(new Error(["3D 화면을 불러오지 못했습니다.", why].filter(Boolean).join(" ")), { why: "down", raw: (e && e.message) || String(e) });
   }
   if (VIEWER) return VIEWER;  // opened twice while it loaded
-  const viewer = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed, onlost: v3dLost,
+  const viewer = new mod.Viewer($("v3d-stage"), { hud: true, brief: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed, onlost: v3dLost,
     oninks: inks => { for (const [k, c] of Object.entries(inks)) $("v3d-" + k).style.setProperty("--k", c); } });
   $("v3d-stage").querySelectorAll(".v3d-msg").forEach(m => { if (m !== viewer.msg) m.remove(); });  // what was said before there was one
   VIEWER = viewer;
+  v3dChoose();
   VIEWER.called(v3dName(V3D_WHO));
   v3dOrder();
   return VIEWER;
@@ -162,16 +175,19 @@ function v3dLost(on) {
   v3dTools(!on && !!(VIEWER.groups.shape || VIEWER.groups.live));
   if (on) said("3D 그래픽이 끊겼습니다."); else said("형상을 다시 그렸습니다.");
 }
-// The px each side's panels cover, for the viewer to fit the part into the rest.
-function v3dInsets() {
+// The px each side's panels cover, for the viewer to fit the part into the rest. The legend has its column while a
+// shape has conditions, whatever is switched on, so no layer moves the part; folded by hand it gives the room back,
+// except to a link (plain), which opens with the legend open.
+function v3dInsets(plain = false) {
   const f = $("v3d-frame").getBoundingClientRect(), box = id => $(id).getBoundingClientRect(), gap = 12;
   if (V3D_TINY.matches) return { top: gap, bottom: gap };  // nothing lies over the picture
   const side = box("v3d-side"), bottom = f.bottom - box("v3d-bottom").top + gap;
   if (V3D_SIDE.matches) return { top: gap, bottom, left: side.right - f.left + gap };
   if (V3D_SMALL.matches) return { top: box("v3d-head").bottom - f.top + gap, bottom };
-  const lg = $("v3d-frame").querySelector(".v3d-legend"), l = lg ? lg.getBoundingClientRect() : { width: 0, height: 0 };
-  return { top: 56, bottom, left: side.right - f.left + gap, right: l.height > 60 ? f.right - l.left + gap : 0 };
+  const key = VIEWER && VIEWER.sceneDoc && (plain || !VIEWER.legendEl.classList.contains("shut"));
+  return { top: 56, bottom, left: side.right - f.left + gap, right: key ? V3D_KEY + gap : 0 };
 }
+const V3D_KEY = 280;  // css/view3d.css: the legend's width and its distance from the edge
 // What lies over the stage: no force label is drawn under these.
 const v3dCovers = () => V3D_TINY.matches ? ["v3d-top", "v3d-badges", "v3d-live-badge"].map($) : ["v3d-side", "v3d-head", "v3d-layers", "v3d-top", "v3d-cut-box", "v3d-bar"].map($).concat($("v3d-bottom").firstElementChild);
 function v3dView(name) {  // the preset shown, or none once the reader turned the view
@@ -189,11 +205,14 @@ function v3dSpin(on) {
   fill(b, glyph(on ? "pause" : "play"));
 }
 // ---- the phone's layout ----
-// The shape's facts in one line: its run's folder, J/J0, its size.
+// Words in a row with a dot between two, and none where a line begins (css/view3d.css .bit).
+const v3dBits = words => words.map((w, i) => h("span", { class: "bit" }, i ? h("span", { class: "dot" }, " · ") : null, w));
+// The shape's facts: its run's folder (at the desk a line of its own), J/J0 with the volume it was reached with, its size.
 function v3dLine() {
   const r = LIVE_RUN ? null : V3D_RUN, j = r && jWords(r), size = $("v3d-size").textContent;
-  const who = [r && V3D_WHO.dir, j && h("span", { class: "j" }, "J/J0\u00a0" + j)].filter(Boolean);
-  fill($("v3d-who"), who.flatMap((w, i) => i ? [" · ", w] : [w]), who.length && size ? " · " : null);
+  const who = [r && V3D_WHO.dir, j && h("span", { class: "j" }, "J/J0\u00a0" + j), j && runVolumeTold(r)].filter(Boolean);
+  fill($("v3d-who"), v3dBits(who));
+  $("v3d-size").parentElement.hidden = !size;
   $("v3d-line").hidden = !who.length && !size;
 }
 function v3dSized(text) {
@@ -293,13 +312,15 @@ function v3dMarks(r) {
   return [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...runOthers(r), ...flags].filter(Boolean);
 }
 const v3dFile = r => [["형상", h("span", { class: "mono" }, `${r.root}/${r.design.path}`)], ["크기", isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—"]];
-async function open3d(run, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
+async function open3d(run, layers = null, at = null) {  // layers: the ones to switch on (from the address), else the reader's own; at: its {cam, cut}
   stopLive();
+  if (VIEWER && !layers) v3dChoose();
+  const named = V3D_NAMED = { layers };
   const r = V3D_RUN = { ...v3dNow(run) };  // its own copy: v3dFollow brings it up to date, and only this opening has it
   v3dBlank(runTitle(r), runName(r), v3dMarks(r));
   $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
   v3dFacts(v3dFile(r));
-  v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
+  v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r, named.layers));
   await v3dRead(r, layers, at);
 }
 // The first opening: the library, the shape and the conditions are asked for at once, so the request is made here,
@@ -566,6 +587,8 @@ function setup3d() {
       const on = b.getAttribute("aria-pressed") !== "true";
       b.setAttribute("aria-pressed", String(on));
       VIEWER.setLayer(k, on);
+      setPref("v3d.layers", { ...pref("v3d.layers", {}), [k]: on });
+      if (V3D_NAMED.layers) V3D_NAMED.layers = LAYERS.filter(x => VIEWER.layers[x]);
       v3dLayers();
       if (V3D_RUN && !LIVE_RUN) V3D_LAYER.address(viewHash(V3D_RUN));
     });

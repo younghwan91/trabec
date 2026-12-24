@@ -340,7 +340,7 @@ function lbDetails(e) {
     trabecVer.chipFor(m), h("p", null, trabecVer.tipFor(m)),
     h("dl", null,
       // the run's number, and whether it is a result: the picture alone does not say
-      e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, jWords(e.run)), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
+      e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, [jWords(e.run), runVolumeTold(e.run)].filter(Boolean).join(" · ")), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
       m.given ? null : row("확인 근거", LB_FROM[m.verification_from] || m.verification_from), m.given ? null : row("종류", galleryWhat(e).kind),
       row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [fullTime(m.file_mtime), " · ", when(m.file_mtime)]),
       row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
@@ -365,7 +365,7 @@ function lbInfo() {
 const lbCell = (e, i) => h("button", { type: "button", class: "lb-th pic" + (i && LB.list[i - 1].r.run_id !== e.r.run_id ? " cut" : ""), "data-id": e.m.id,
   title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(trabecVer.of(e.m))}`,
   "aria-label": galleryName(e), onclick: () => lbShow(e) },
-  galleryThumb(e.m), h("i", { class: "lb-dot " + trabecVer.of(e.m) }));
+  galleryThumb(e), h("i", { class: "lb-dot " + trabecVer.of(e.m) }));
 function lbStrip(still = false) {
   const strip = $("lb-strip"), at = lbIndex(LB.on[LB.at]);
   LB.walk.hidden = LB.list.length < 2;
