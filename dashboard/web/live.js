@@ -12,6 +12,8 @@ const LIVE_LIST_MS = 5000, LIVE_FRAME_MS = 500;
 const LIVE_IDLE_MS = 10000;
 const LIVE_LABEL = "진행 중 — 결과 아님";
 let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null, liveHashDone = false;
+let LIVE_CURVE_STEP = null, LIVE_CURVE_AT = 0;  // the step the curve was read at, and when
+const LIVE_CURVE_MS = 2000;  // the curve is read at most this often while steps come in
 let LIVE_TOKEN = 0;  // one tick chain per opened view: a tick of an earlier open stops itself
 const liveUrl = u => typeof u === "string" && u.startsWith("/api/live/") && !u.includes("..") ? u : null;
 const threshold = () => Math.min(0.95, Math.max(0.05, Number($("v3d-thr").value) || 0.5));
@@ -79,13 +81,43 @@ function stopLive() {
   LIVE_LAST = null;
   clearTimeout(LIVE_TIMER);
   $("v3d-live").hidden = true;
+  $("v3d-curve").hidden = true;
+  LIVE_CURVE_STEP = null;
+  LIVE_CURVE_AT = 0;
   delete $("v3d").dataset.mode;
   delete $("v3d").dataset.step;
 }
 function showLive(f) {
   const shown = VIEWER && VIEWER.live ? VIEWER.live.shown : null;
-  $("v3d-live-stat").textContent = [liveStat(f), liveState(f),
-    shown != null ? `${shown.toLocaleString("ko-KR")}칸 ≥ ${threshold().toFixed(2)}` : null].filter(Boolean).join(" · ");
+  fill($("v3d-live-stat"), h("b", null, `단계 ${f.step}`),
+    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 단계에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
+    h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `${shown.toLocaleString("ko-KR")}칸 표시` : null].filter(Boolean).join(" · ")));
+}
+// J against its first value, step by step: is the run still getting better? `steps` = [[step, J]].
+function liveCurvePath(steps, j0, w, hgt) {
+  const pts = (steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])), base = isNum(j0) && j0 !== 0 ? j0 : pts.length ? pts[0][1] : 0;
+  if (pts.length < 2 || !base) return null;
+  const ys = pts.map(p => p[1] / base), lo = Math.min(...ys), hi = Math.max(...ys), s0 = pts[0][0], span = pts[pts.length - 1][0] - s0 || 1;
+  const xy = pts.map((p, i) => [(p[0] - s0) / span * w, hi > lo ? (hi - ys[i]) / (hi - lo) * hgt : hgt / 2]);
+  return { d: xy.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(""), end: xy[xy.length - 1], now: ys[ys.length - 1], from: s0, to: pts[pts.length - 1][0] };
+}
+function drawLiveCurve(body) {
+  const W = 200, H = 40, c = liveCurvePath(body.steps, body.j0, W, H), box = $("v3d-curve");
+  box.hidden = !c;
+  if (!c) return;
+  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 단계 ${c.to}에서 처음의 ${(100 * c.now).toFixed(0)}%` });
+  s.append(svg("path", { d: c.d }), svg("rect", { x: c.end[0] - 3, y: c.end[1] - 3, width: 6, height: 6 }));
+  fill(box, s, h("span", { class: "num" }, `J가 처음의 ${(100 * c.now).toFixed(c.now < 0.1 ? 1 : 0)}%`));
+}
+async function readLiveCurve(f, mine) {  // a bonus: a failed read keeps the curve drawn before
+  const url = liveUrl(f.steps_url);
+  if (!url || f.step === LIVE_CURVE_STEP || (!f.final && Date.now() - LIVE_CURVE_AT < LIVE_CURVE_MS)) return;
+  LIVE_CURVE_STEP = f.step;
+  LIVE_CURVE_AT = Date.now();
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (r.ok) { const body = await r.json(); if (mine()) drawLiveCurve(body); }
+  } catch (e) { LIVE_CURVE_STEP = null; }
 }
 async function openLive(r) {
   const dlg = $("v3d");
@@ -93,19 +125,14 @@ async function openLive(r) {
   V3D_RUN = r;
   LIVE_RUN = r;
   const token = LIVE_TOKEN;
-  v3dState("loading");
+  v3dBlank(r.run || r.path || "실시간");
   dlg.dataset.mode = "live";
-  dlg.dataset.scene = "";
-  dlg.dataset.layers = "";
-  $("v3d-title").textContent = r.run || r.path || "실시간";
   $("v3d-badges").replaceChildren(liveBadgeEl(r.step != null ? r : null));
   $("v3d-live-badge").replaceChildren(liveBadgeEl(r.step != null ? r : null));
   $("v3d-live").hidden = false;
-  $("v3d-live-stat").textContent = "첫 프레임을 기다리는 중…";
-  for (const k of LAYERS) $("v3d-" + k).disabled = true;
-  $("v3d-foot").replaceChildren(h("span", { class: "mono" }, `${r.root || ""}/${r.path || ""}`), " · 실시간 (",
-    h("span", { id: "v3d-every" }, liveEvery(LIVE_FRAME_MS)), ") · 밀도 기준 이상인 칸의 겉면만 그립니다");
-  if (!dlg.open) dlg.showModal();
+  $("v3d-live-stat").textContent = "첫 프레임을 기다리는 중입니다…";
+  v3dFacts([["기록", h("span", { class: "mono" }, `${r.root || ""}/${r.path || ""}`)], ["갱신", h("span", { id: "v3d-every" }, liveEvery(LIVE_FRAME_MS))]]);
+  v3dShow();
   try { history.replaceState(null, "", "#live=" + encodeURIComponent(r.id)); } catch (e) { /* file: or sandbox */ }
   let info;
   try {
@@ -120,6 +147,12 @@ async function openLive(r) {
   setLayerButtons(info);
   dlg.dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
   liveTick(r, token);
+}
+function liveFirstFrame(f) {  // the grid is known: its size, and the tools that need something drawn
+  const g = f.grid;
+  $("v3d-size").textContent = "설계 공간 " + v3dSize(g.shape.map(n => n * g.h_mm));
+  $("v3d-size").title = "가로(x) × 세로(y) × 높이(z)";
+  v3dTools(true);
 }
 async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row before this one
   const mine = () => LIVE_RUN === r && token === LIVE_TOKEN;
@@ -146,6 +179,7 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
       if (rr && rr.ok) {  // a density replaced meanwhile (404) is skipped; the next frame names its own
         const bytes = new Uint8Array(await rr.arrayBuffer());
         if (!mine()) return;
+        if (LIVE_RHO == null) liveFirstFrame(f);
         VIEWER.updateLive(f, bytes);
         LIVE_RHO = f.rho_file;
         $("v3d").dataset.step = String(f.step);
@@ -161,6 +195,7 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
     $("v3d-badges").replaceChildren(liveBadgeEl(f));
     $("v3d-live-badge").replaceChildren(liveBadgeEl(f));
     wait = liveDelay(f);
+    readLiveCurve(f, mine);
   } catch (e) {
     misses = fails + 1;
     wait = liveRetry(misses);

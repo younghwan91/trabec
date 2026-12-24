@@ -6,20 +6,23 @@
 // Cells at or above `threshold` (0-1) with at least one of their six neighbours below it or
 // outside the grid: the visible surface of the thresholded shape (interior cells are hidden by
 // it, so they are not drawn). Returns an Int32Array of flat cell indices, ascending (its own
-// copy; the full-grid scratch buffer is kept between calls).
+// copy; the full-grid scratch buffer is kept between calls). `cut` = {axis, from, to} leaves only
+// that slab of cells: the section's face is then the cells themselves, in the colour of their density.
 let SCRATCH = null;
-export function surfaceCells(rho, shape, threshold) {
+export function surfaceCells(rho, shape, threshold, cut = null) {
   const [nx, ny, nz] = shape, n = nx * ny * nz;
   if (!rho || rho.length !== n) throw new Error(`밀도 칸 수가 격자 ${nx}×${ny}×${nz} 와 맞지 않습니다.`);
-  const cut = threshold * 255, sx = ny * nz, sy = nz;
-  const on = idx => rho[idx] >= cut;
+  const min = threshold * 255, sx = ny * nz, sy = nz;
+  const on = idx => rho[idx] >= min;
+  const lo = [0, 0, 0], hi = [nx, ny, nz];
+  if (cut) { lo[cut.axis] = cut.from; hi[cut.axis] = cut.to; }
   if (!SCRATCH || SCRATCH.length < n) SCRATCH = new Int32Array(n);  // reused across frames
   const out = SCRATCH;
   let m = 0;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
+  for (let i = lo[0]; i < hi[0]; i++) for (let j = lo[1]; j < hi[1]; j++) for (let k = lo[2]; k < hi[2]; k++) {
     const idx = i * sx + j * sy + k;
     if (!on(idx)) continue;
-    if (i === 0 || i === nx - 1 || j === 0 || j === ny - 1 || k === 0 || k === nz - 1
+    if (i === lo[0] || i === hi[0] - 1 || j === lo[1] || j === hi[1] - 1 || k === lo[2] || k === hi[2] - 1
       || !on(idx - sx) || !on(idx + sx) || !on(idx - sy) || !on(idx + sy) || !on(idx - 1) || !on(idx + 1)) out[m++] = idx;
   }
   return out.slice(0, m);
