@@ -27,6 +27,7 @@ import * as L from "./live-geom.js";
 
 export const MAX_STL_BYTES = 50 * 1024 * 1024;  // dashboard/files.py MAX_STL_BYTES
 const FOV = 28, MARGIN = 1.06;  // render.Camera defaults (z up); G.PRESETS.iso is its direction
+const SHAPE_MARGIN = 1.18;  // round a design alone: its arrows reach into it
 const MAX_EDGE_TRIANGLES = 200000;  // over this the edge lines cost seconds and read as noise
 const NARROW = 560;  // px: css/view3d.css folds the legend at the same width
 const LABEL_ROOM = 30;  // px beside the outermost arrow for its number
@@ -40,6 +41,7 @@ const MASK_SIZE = 0.98, SOLID_OPACITY = 0.35;  // a mask cube's side, as a share
 const MASK_NAMES = { solid: "고체", void: "비움" };
 const KEY_STEP = Math.PI / 24, KEY_ZOOM = 1.15;  // one key press: 7.5 degrees, or 15 % closer
 const KEYS_HINT = "화살표 키로 돌리고 +와 -로 확대·축소합니다. 0을 누르면 처음 시점으로 돌아갑니다.";
+const LABELS_SAY = "숫자는 하중마다 가장 큰 것 하나입니다. 하중을 고르면 그 하중의 숫자가 모두 나옵니다";
 const NONE = () => Object.fromEntries(LAYERS.map(k => [k, false]));
 
 const V = a => a && a.isVector3 ? a.clone() : new THREE.Vector3(a[0], a[1], a[2]);  // array or Vector3
@@ -296,9 +298,12 @@ export class Viewer {
   // default on a stage of NARROW px or less, like the css); onview(name | null): the preset shown, null
   // once the reader turned the view; onspin(on): the turntable started or stopped; onwords(text): what
   // is drawn, in words, changed; oninks({layer: css colour}): the colours of the layers in this theme;
-  // onlost(on): the graphics context was lost, or is back.
-  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null, oninks = null, onlost = null } = {}) {
+  // onlost(on): the graphics context was lost, or is back; brief: the force labels say one number per load
+  // case, its largest, until a case is chosen in the legend (a design is looked at; in the editor's
+  // preview and the confirmation window every load is to be checked, and every number asks for its place).
+  constructor(stage, { hud = false, brief = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null, oninks = null, onlost = null } = {}) {
     this.stage = stage;
+    this.brief = brief;
     this.narrow = narrow || (() => stage.clientWidth <= NARROW);
     this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords; this.oninks = oninks; this.onlost = onlost;
     this.name = "";  // whose shape it is and what it is worth (called())
@@ -828,9 +833,9 @@ export class Viewer {
     this.labelPts = [];
     for (const a of items.arrows) {
       const at = a.push ? a.start : a.end;  // a push arrow's free end is its tail
-      this.labelPts.push({ p: V(at), text: `${G.g3(a.force)} N`, colour: a.colour, layer: a.layer, case: a.case, force: a.force });
+      this.labelPts.push({ p: V(at), q: V(a.push ? a.end : a.start), text: `${G.g3(a.force)} N`, colour: a.colour, layer: a.layer, case: a.case, force: a.force });
     }
-    for (const g of items.rings) this.labelPts.push({ p: V(g.centre), text: `${G.g3(g.moment)} N·mm`, colour: g.colour, layer: g.layer, case: g.case, force: 0 });
+    for (const g of items.rings) this.labelPts.push({ p: V(g.centre), text: `${G.g3(g.moment)} N·mm`, colour: g.colour, layer: g.layer, case: g.case, force: 0, moment: g.moment });
     this.labelPts.sort((a, b) => b.force - a.force);  // where numbers collide the largest force stays
     // labels at (almost) one point, e.g. side-by-side arrows of several cases, stack downwards
     const near = 3 * items.sizes.tipR;
@@ -1003,19 +1008,25 @@ export class Viewer {
     return box;
   }
 
-  // Everything a first look must show: the part and each arrow, pad and band.
+  // What the frame goes by: the design alone, whatever is drawn at it, so that no layer changes its size and
+  // place. Conditions without a design (the editor's preview, a run before its first shape): each arrow, pad and band, too.
   fitPoints(box) {
     const pts = corners(box), b = new THREE.Box3();
+    if (this.groups.shape) return pts;
     for (const k of ["loads", "supports", "uncertainty", "heat"]) for (const m of this.groups[k] ? this.groups[k].children : [])
       pts.push(...corners(b.setFromObject(m)));
     return pts;
   }
 
+  // The tangent of half the angle that the frame may fill, from its middle to its upper edge.
+  reach() { return Math.tan(FOV * Math.PI / 360) / (this.groups.shape ? SHAPE_MARGIN : MARGIN); }
+
   // The window that no panel covers: its size, and where its centre lies from the window's. The
-  // legend's button takes a strip off the `side` it costs least on (fit tries both).
-  room(side = this.strip || "right") {
+  // legend's button takes a strip off the `side` it costs least on (fit tries both). `plain`: as if the legend
+  // stood open, which is what links go by.
+  room(side = this.strip || "right", plain = false) {
     const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
-    const i = { top: 0, right: 0, bottom: 0, left: 0, ...(this.insets ? this.insets() : null) };
+    const i = { top: 0, right: 0, bottom: 0, left: 0, ...(this.insets ? this.insets(plain) : null) };
     const key = this.legendEl.offsetWidth ? this.legendEl : null;  // 0 while hidden
     if (!this.insets && key) {
       if (this.legendOpen() && w > NARROW) i.right = key.offsetWidth + LEGEND_GAP;
@@ -1031,7 +1042,7 @@ export class Viewer {
     const box = this.partBox();
     if (box.isEmpty()) return;
     const pts = this.fitPoints(box), target = box.getCenter(new THREE.Vector3()).toArray();
-    const [az, elev] = G.PRESETS[name], dir = G.direction(az, elev), t = Math.tan(FOV * Math.PI / 360) / MARGIN;
+    const [az, elev] = G.PRESETS[name], dir = G.direction(az, elev), t = this.reach();
     let best = null;
     for (const side of this.insets ? ["right"] : ["right", "top"]) {
       const room = this.room(side), frame = G.fitFrame(pts, target, dir, t * room.rw / room.h, t * room.rh / room.h);
@@ -1072,16 +1083,33 @@ export class Viewer {
     this.fit();
   }
 
-  // The camera in words for a link: azimuth, elevation (degrees) and the distance over the fitted one.
-  pose() {
-    const d = this.camera.position.clone().sub(this.controls.target), r = d.length() || 1;
-    const base = this.home ? this.home.position.distanceTo(this.home.target) : r;
-    return [Math.atan2(d.y, d.x) * 180 / Math.PI, Math.asin(Math.min(1, Math.max(-1, d.z / r))) * 180 / Math.PI, r / base];
+  // The first view in the room beside an open legend: its distance and where the part's centre stands from the
+  // window's (px). A link says its view against this one, so it opens alike whatever was folded or slid.
+  plainFrame() {
+    const { w, h, rw, rh, dx, dy } = this.room("right", true), box = this.partBox(), t = this.reach();
+    const centre = box.getCenter(new THREE.Vector3()), f = G.fitFrame(this.fitPoints(box), centre.toArray(), G.direction(...G.PRESETS.iso), t * rw / h, t * rh / h);
+    const px = h / (2 * Math.tan(FOV * Math.PI / 360));
+    return { w, h, centre, dist: f.dist, x: dx - f.x * px, y: dy + f.y * px };
   }
-  setPose([az, elev, zoom]) {
+  // The view in numbers for a link: azimuth and elevation (degrees), the part's distance over the first view's,
+  // and how far its centre stands from there, as shares of the window's height.
+  pose() {
+    const d = this.camera.position.clone().sub(this.controls.target).normalize();
+    const angles = [Math.atan2(d.y, d.x) * 180 / Math.PI, Math.asin(Math.min(1, Math.max(-1, d.z))) * 180 / Math.PI];
+    if (this.partBox().isEmpty()) return [...angles, 1, 0, 0];
+    const f = this.plainFrame(), far = this.camera.position.clone().sub(f.centre).dot(d);
+    this.camera.updateMatrixWorld();
+    const at = f.centre.clone().project(this.camera);
+    if (!(far > 0)) return [...angles, this.camera.position.distanceTo(this.controls.target) / f.dist, 0, 0];  // the reader stands inside the part
+    return [...angles, far / f.dist, (at.x * f.w / 2 - f.x) / f.h, (-at.y * f.h / 2 - f.y) / f.h];
+  }
+  setPose([az, elev, zoom, x = 0, y = 0]) {
     if (!this.home) return;
-    const r = this.home.position.distanceTo(this.home.target) * Math.min(20, Math.max(0.05, zoom));
-    this.camera.position.copy(this.controls.target).addScaledVector(V(G.direction(az, Math.min(89.99, Math.max(-89.99, elev)))), r);
+    const f = this.plainFrame(), { w, h, dx, dy } = this.room();
+    this.slide = [f.x + x * h - dx, f.y + y * h - dy];
+    this.place(w, h, dx, dy);
+    this.controls.target.copy(f.centre);
+    this.camera.position.copy(f.centre).addScaledVector(V(G.direction(az, Math.min(89.99, Math.max(-89.99, elev)))), f.dist * Math.min(20, Math.max(0.05, zoom)));
     this.controls.update();
     this.turned();
     this.render();
@@ -1096,7 +1124,7 @@ export class Viewer {
     if (!on) { cancelAnimationFrame(this.spinId); return; }
     const box = this.partBox();
     if (!this.moved && !box.isEmpty()) {  // far enough that nothing leaves the window on the way round
-      const { w, h, rw, rh, dx, dy } = this.room(), pts = this.fitPoints(box), t = Math.tan(FOV * Math.PI / 360) / MARGIN, [az, elev] = this.pose();
+      const { w, h, rw, rh, dx, dy } = this.room(), pts = this.fitPoints(box), t = this.reach(), [az, elev] = this.pose();
       let r = 0;
       for (let k = 0; k < 24; k++) r = Math.max(r, G.fitDistance(pts, this.controls.target.toArray(), G.direction(az + 15 * k, elev), t * rw / h, t * rh / h));
       const d = this.camera.position.clone().sub(this.controls.target);
@@ -1411,23 +1439,46 @@ export class Viewer {
     if (this.hud) { this.hud.hidden = !(this.groups.shape || this.groups.live || this.sceneDoc); this.drawHud(); }
     const w = this.stage.clientWidth, h = this.stage.clientHeight, pts = this.labelPts || [];
     let boxes = pts.map(l => {
-      const v = l.p.clone().project(this.camera);
-      if (!(this.layers[l.layer] && this.lit(l) && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05)) return null;
+      if (!(this.layers[l.layer] && this.lit(l))) return null;
+      const v = l.p.clone().project(this.camera), out = !(v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05);
+      if (out && !(this.brief && l.q)) return null;
       if (!l.w) { l.el.style.display = ""; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }  // measured once
-      return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h + (l.dy || 0), w: l.w || 40, h: l.h || 16 };
+      return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h + (l.dy || 0), w: l.w || 40, h: l.h || 16, out };
     });
-    const wanted = boxes.filter(Boolean).length;
-    if (wanted) boxes = G.clearLabels(boxes, this.coverRects(), w, h);
-    const keep = G.declutter(boxes, pts.length > 16 && !this.sel ? 14 : 4);
+    const covers = boxes.some(Boolean) ? this.coverRects() : [];
+    let wanted = boxes.filter(Boolean).length, keep;
+    if (this.brief) {
+      boxes = boxes.map((b, i) => b && this.onStage(pts[i], b, covers, w, h));
+      const each = !(this.sel && this.sel.case != null), last = this.labelled || {};
+      boxes = each ? G.onePerCase(pts, boxes, covers, w, h, last) : G.spread(boxes, covers, w, h);
+      if (each) this.labelled = Object.fromEntries(pts.map((l, i) => [l.case, i]).filter(([, i]) => boxes[i]));
+      keep = boxes.map(Boolean);
+      if (each) wanted = 0;  // what the other numbers are is in the note
+    } else {
+      if (wanted) boxes = G.clearLabels(boxes, covers, w, h);
+      keep = G.declutter(boxes, pts.length > 16 && !this.sel ? 14 : 4);
+    }
     pts.forEach((l, i) => {
       l.el.style.display = keep[i] ? "" : "none";
       if (keep[i]) l.el.style.transform = `translate(${boxes[i].x.toFixed(1)}px, ${boxes[i].y.toFixed(1)}px) translate(-50%, -50%)`;
     });
-    const shown = keep.filter(Boolean).length, hidden = wanted - shown;
+    const shown = keep.filter(Boolean).length, hidden = Math.max(0, wanted - shown), many = this.brief && new Set(pts.map(l => l.case)).size < pts.length;
     this.stage.dataset.labels = pts.length ? `${shown}/${pts.length}` : "";
     if (this.labelNote) {  // said on screen, not only in the data attribute
-      this.labelNote.hidden = !hidden;
-      this.labelNote.textContent = hidden ? `겹치는 힘 숫자 ${hidden}개는 숨겼습니다(돌리거나 확대하면 보입니다)` : "";
+      const said = [many && this.layers.loads ? LABELS_SAY : "", hidden ? `겹치는 힘 숫자 ${hidden}개는 숨겼습니다(돌리거나 확대하면 보입니다)` : ""].filter(Boolean).join(". ");
+      this.labelNote.hidden = !said;
+      if (this.labelNote.textContent !== said) this.labelNote.textContent = said;
     }
+  }
+  // Where a number stands at its arrow: at the free end, or, where that lies outside the window or under a panel
+  // (the frame follows the part, not the arrows), at the first point of the arrow that is seen; null: none is.
+  onStage(l, b, covers, w, h) {
+    const seen = (x, y) => x > 0 && x < w && y > 0 && y < h && !covers.some(c => x > c.left && x < c.right && y > c.top && y < c.bottom);
+    if (!b.out && (!l.q || seen(b.x, b.y))) return b;
+    for (let k = 1; k < 10; k++) {
+      const v = l.p.clone().lerp(l.q, k / 10).project(this.camera), x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
+      if (v.z < 1 && seen(x, y)) return { ...b, x, y };
+    }
+    return b.out ? null : b;
   }
 }

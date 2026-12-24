@@ -84,6 +84,8 @@ def test_a_section_shows_the_inside_of_a_running_density(tmp_path):
 
 
 def test_a_copied_link_opens_the_same_view():
+    """The camera is said against the first view beside an open legend (viewer3d.js pose), with how
+    far the part stands from its place there, if it does: an address before round ten has three."""
     names = ("LAYERS", "parseViewHash", "v3dShareHash")
     base = "#3d=lab%2Fa%26b&layers=loads,void"
     cut = {"axis": 2, "keep": 1, "at": -3.456}
@@ -91,6 +93,11 @@ def test_a_copied_link_opens_the_same_view():
     want = {"id": "lab/a&b", "layers": ["loads", "void"], "cam": [-60, 28, 0.5],
             "cut": {"axis": 2, "keep": 1, "at": -3.46}}  # fmt: skip
     assert _js(names, f"parseViewHash({json.dumps(link)})") == want
+    slid = _js(names, f"v3dShareHash({json.dumps(base)}, [0, 0, 1.2345, 0.11421, -0.04362], null)")
+    assert _js(names, f"parseViewHash({json.dumps(slid)}).cam") == [0, 0, 1.234, 0.114, -0.044]
+    still = _js(names, f"v3dShareHash({json.dumps(base)}, [0, 0, 1, -3e-17, 1e-9], null)")
+    assert still.endswith("&cam=0.0,0.0,1.000")
+    assert _js(names, 'parseViewHash("#3d=x&cam=1,2,3,4").cam') is None
     encoded = link.replace("+", "%2B").replace("cam=-60.0,", "cam=-60.0%2C")
     assert _js(names, f"parseViewHash({json.dumps(encoded)})") == want
     plain = {"id": "x", "layers": None, "cam": None, "cut": None}
@@ -226,6 +233,88 @@ def test_no_force_label_stays_under_a_control(tmp_path):
     assert got == {"untouched": {"x": 100, "y": 100, "w": 53, "h": 18}, "clear": True,
                    "inside": True, "near": True, "edge": 317.5, "lost": None, "pair": True,
                    "none": [None]}  # fmt: skip
+
+
+LOADS = """[
+  { case: "hover", force: 1.2, text: "1.2 N" }, { case: "hover", force: 1.2, text: "1.2 N" },
+  { case: "crash", force: 300, text: "300 N" }, { case: "crash", force: 56.5, text: "56.5 N" },
+  { case: "crash", force: 18.5, text: "18.5 N" },
+  { case: "twist", force: 0, moment: 5, text: "5 N·mm" },
+  { case: "twist", force: 0, moment: 9, text: "9 N·mm" }]"""  # fmt: skip
+
+
+def test_a_design_opens_with_the_largest_force_of_each_load(tmp_path):
+    """R10-04: one number per load case and never a smaller one in its place; where several say the
+    same, one with room at its arrow, and the one of the frame before while it has room."""
+    expr = """(() => {
+      const L = %s, box = (x, y) => ({ x, y, w: 50, h: 18 }), one = (b, c = [], last = {}) =>
+        M.onePerCase(L, b, c, 900, 600, last).map(x => x && [x.x, x.y]);
+      const apart = [box(100, 100), box(300, 100), box(500, 100), box(500, 300), box(600, 300),
+        box(700, 300), box(700, 400)];
+      const same = L.map(() => box(200, 200)), away = [...apart];
+      away[2] = null;
+      const stacked = one(same).filter(Boolean);
+      return { apart: one(apart), last: one(apart, [], { hover: 1 }), away: one(away),
+        covered: one(apart, [{ left: 60, top: 60, right: 140, bottom: 140 }])[1],
+        stacked: stacked.length, clear: stacked.every(([x, y], i) => stacked.every(([u, v], k) =>
+          k === i || Math.abs(x - u) >= 50 || Math.abs(y - v) >= 18)) };
+    })()"""
+    got = run_module("scene-geom.js", expr % LOADS, tmp_path)
+    assert got["apart"] == [[100, 100], None, [500, 100], None, None, None, [700, 400]]
+    assert got["last"][:2] == [None, [300, 100]]
+    assert got["away"][2:5] == [None, None, None]  # out of the window: not the 56.5 N instead
+    assert got["covered"] == [300, 100]
+    assert got["stacked"] == 3 and got["clear"]
+
+
+def test_a_chosen_load_shows_all_of_its_numbers(tmp_path):
+    """Nine numbers at one place all find room beside it, on the stage and off the tools."""
+    expr = """(() => {
+      const tool = { left: 380, top: 240, right: 520, bottom: 280 };
+      const got = M.spread(Array.from({ length: 9 }, () => ({ x: 400, y: 300, w: 56, h: 18 })),
+        [tool], 800, 600);
+      const hit = (a, b) => Math.abs(a.x - b.x) < 56 && Math.abs(a.y - b.y) < 18;
+      return { n: got.filter(Boolean).length, first: [got[0].x, got[0].y],
+        hits: got.filter((a, i) => got.some((b, k) => k < i && hit(a, b))).length,
+        under: got.filter(b => b.x + 28 > 380 && b.x - 28 < 520
+          && b.y + 9 > 240 && b.y - 9 < 280).length,
+        far: Math.max(...got.map(b => Math.hypot(b.x - 400, b.y - 300))) };
+    })()"""  # fmt: skip
+    got = run_module("scene-geom.js", expr, tmp_path)
+    assert got["n"] == 9 and got["first"] == [400, 300]
+    assert got["hits"] == 0 and got["under"] == 0 and got["far"] <= 90
+
+
+def test_only_the_view_of_a_design_leaves_numbers_out():
+    """In the editor's preview and in the confirmation window every load is to be checked: their
+    viewers are never told to be brief (test_editor_browser.py reads the numbers there)."""
+    made = {f: re.findall(r"new (?:mod\.)?Viewer\(([^\n]*)", (WEB / f).read_text())
+            for f in ("editor.js", "view3d.js")}  # fmt: skip
+    assert len(made["editor.js"]) == 2 and not any("brief" in m for m in made["editor.js"]), made
+    assert len(made["view3d.js"]) == 1 and "brief: true" in made["view3d.js"][0], made
+
+
+def test_the_choice_of_layers_is_kept_and_a_link_leaves_it_alone():
+    names = ("LAYERS", "V3D_FIRST", "v3dChosen")
+    first = ["loads", "supports", "uncertainty", "heat"]
+    assert _js(names, "[null, {}, 7, { loads: 'x' }].map(v3dChosen)") == [first] * 4
+    kept = "v3dChosen({ loads: false, uncertainty: false, void: true })"
+    assert _js(names, kept) == ["supports", "void", "heat"]
+    src = page_js()
+    assert src.count('setPref("v3d.layers"') == 1  # the switches alone write it
+
+
+def test_no_line_of_the_name_plate_begins_or_ends_with_a_dot():
+    """R10-11: the dots belong to the word after them, in the width that each word keeps free."""
+    bits = """(() => { const h = (tag, a, ...kids) => ({ c: a.class, kids: kids.filter(Boolean) });
+      return eval(`(${v3dBits})`)(["a", "b", "c"]); })()"""
+    got = _js(("v3dBits",), bits)
+    assert [[k if isinstance(k, str) else k["c"] for k in b["kids"]] for b in got] == [
+        ["a"], ["dot", "b"], ["dot", "c"]]  # fmt: skip
+    css = (WEB / "css" / "view3d.css").read_text()
+    free = re.search(r"\.bit \{[^}]*margin-right: (\w+)", css).group(1)
+    assert f".bit:has(> .dot) {{ margin-left: -{free}; }}" in css
+    assert re.search(rf"\.bit \.dot \{{[^}}]*width: {free}", css)
 
 
 def test_the_mark_of_a_failed_or_refused_run_gives_its_own_reason():
