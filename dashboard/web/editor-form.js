@@ -311,17 +311,131 @@ export function formDiff(now, form) {
   }
   return out;
 }
+// ---- one draft in two windows ----------------------------------------------------------------------
+// A form as the server gives it back once it was a revision: without what its physics or its loads and
+// supports have no use for. The three forms of a comparison are brought to it first, so that what the
+// server leaves out is never taken for a change somebody made.
+function asServed(f) {
+  const force = f.physics !== "conduction", heat = f.physics !== "elasticity";
+  const loads = Object.fromEntries(Object.entries(f.loads).filter(([, l]) => l.force ? force : heat));
+  const supports = f.supports.map(s => ({ ...s, fix: force ? s.fix : [], cooled: heat && !!s.cooled })).filter(s => s.fix.length || s.cooled);
+  return JSON.parse(JSON.stringify({ ...f, loads, supports, delta_T_K: f.physics === "thermoelastic" ? f.delta_T_K : null,
+    sigma_deg: Object.values(loads).some(l => l.force && l.plane) ? f.sigma_deg : null, temperature_K: supports.some(s => s.cooled) ? f.temperature_K : null }));
+}
+const loadWords = l => (l.force ? `${short(l.force.magnitude_N)} N, ${dirText(l.force.azimuth_deg, l.force.elevation_deg)}` : `${short(l.power_W)} W`) + ` (${regionLabel(l.region)})`;
+const supportWords = s => [regionLabel(s.region), s.fix.length ? `${s.fix.join(" ")} 고정` : null, s.cooled ? "냉각" : null].filter(Boolean).join(", ");
+const LOAD_PARTS = {
+  region: ["영역", l => l.region, (l, v) => { l.region = v; }, regionLabel],
+  size: ["크기", l => l.force.magnitude_N, (l, v) => { l.force.magnitude_N = v; }, v => `${short(v)} N`],
+  dir: ["방향", l => [l.force.azimuth_deg, l.force.elevation_deg], (l, v) => { [l.force.azimuth_deg, l.force.elevation_deg] = v; }, v => dirText(...v),
+    (a, b) => { const f = v => ({ magnitude_N: 1, azimuth_deg: v[0], elevation_deg: v[1] }); return sameForce(f(a), f(b)); }],
+  plane: ["흔들림 평면", l => l.plane || null, (l, v) => { l.plane = v; }, v => v || "고정 방향"],
+  power: ["열량", l => l.power_W, (l, v) => { l.power_W = v; }, v => `${short(v)} W`],
+};
+const SUPPORT_PARTS = {
+  region: ["영역", s => s.region, (s, v) => { s.region = v; }, regionLabel],
+  fix: ["고정 축", s => s.fix, (s, v) => { s.fix = v; }, v => v.join(" ") || "없음", sameValue],
+  cooled: ["냉각", s => !!s.cooled, (s, v) => { s.cooled = v; }, v => v ? "켬" : "끔"],
+};
+const loadKeys = l => l.force ? ["region", "size", "dir", "plane"] : ["region", "power"];
+const allSame = (parts, keys) => (a, b) => keys(a).join() === keys(b).join() && keys(a).every(k => (parts[k][4] || closeTo)(parts[k][1](a), parts[k][1](b)));
+// One thing two windows may both change, by its key: how to read it in a form (undefined: not there),
+// write it, compare it, name it and say its value. `field`: where the form shows it (fieldErrorTarget).
+function partOf(key) {
+  let m = /^loads\.([^.]+)(?:\.(\w+))?$/.exec(key);
+  if (m && !m[2]) return { name: `하중 ${m[1]}`, field: key, get: f => f.loads[m[1]], same: allSame(LOAD_PARTS, loadKeys), words: loadWords,
+    set: (f, v) => { if (v === undefined) delete f.loads[m[1]]; else f.loads[m[1]] = v; } };
+  if (m) { const [n, get, set, words, same = closeTo] = LOAD_PARTS[m[2]], at = { size: ".force.magnitude_N", dir: "", power: ".power_W" }[m[2]];
+    return { name: `하중 ${m[1]} ${n}`, field: `loads.${m[1]}${at ?? "." + m[2]}`, get: f => get(f.loads[m[1]]), set: (f, v) => set(f.loads[m[1]], v), same, words }; }
+  m = /^supports\[(\d+)\](?:\.(\w+))?$/.exec(key);
+  if (m && !m[2]) return { name: `지지 ${Number(m[1]) + 1}`, field: key, get: f => f.supports[m[1]] ?? undefined, same: allSame(SUPPORT_PARTS, () => Object.keys(SUPPORT_PARTS)), words: supportWords,
+    set: (f, v) => { f.supports[m[1]] = v === undefined ? null : v; } };  // a hole until the comparison is through (noHoles)
+  if (m) { const [n, get, set, words, same = closeTo] = SUPPORT_PARTS[m[2]];
+    return { name: `지지 ${Number(m[1]) + 1} ${n}`, field: key, get: f => get(f.supports[m[1]]), set: (f, v) => set(f.supports[m[1]], v), same, words }; }
+  m = /^(constraint|roles)\.(.+)$/.exec(key);
+  if (m) return { name: changeName(key), field: key, get: f => f[m[1]][m[2]], set: (f, v) => { f[m[1]][m[2]] = v; }, same: closeTo,
+    words: v => m[1] === "roles" ? ROLE_KO[v] || String(v) : short(v) + (m[2] === "mass_g" ? " g" : "") };
+  const [name, words] = { physics: ["물리", v => PHYSICS_KO[v] || v], sigma_deg: ["방향 σ", v => v == null ? "없음" : `${short(v)}°`],
+    temperature_K: ["냉각면 온도", v => v == null ? "없음" : `${short(v)} K`], delta_T_K: ["균일 온도 차", v => v == null ? "없음" : `${short(v)} K`] }[key];
+  return { name, field: key, get: f => f[key], set: (f, v) => { f[key] = v; }, same: closeTo, words };
+}
+const samePart = (p, a, b) => a === undefined || b === undefined ? a === b : p.same(a, b);
+const noHoles = f => { f.supports = Array.from(f.supports, s => s ?? null).filter(Boolean); return f; };
+// What two windows made of one draft: `base`, the form both began with; `theirs`, the draft's latest
+// revision; `ours`, the form of this window; `sent`, forms this window sent without learning whether they
+// arrived, so that its own revision is not taken for another window's. -> {form, clashes}: `form` holds
+// both windows' changes, and ours wherever both changed one thing differently; each such thing is a
+// clash {key, field, name, theirs, mine}, for the reader to decide. A load or a support that one of the
+// three does not have is compared as a whole; two different ones added under one name clash, too.
+export function mergeForms(base, theirs, ours, sent = []) {
+  const [b, t, m, ...past] = [base, theirs, ours, ...sent].map(asServed), out = JSON.parse(JSON.stringify(t)), clashes = [], keys = ["physics"];
+  const union = pick => [...new Set([t, m, b].flatMap(f => Object.keys(pick(f))))];
+  for (const k of union(f => f.constraint)) keys.push(`constraint.${k}`);
+  const rows = (id, row, parts) => {
+    const all = [b, t, m].map(row);
+    keys.push(...(all.every(Boolean) && new Set(all.map(x => parts(x).join())).size === 1 ? parts(all[0]).map(p => `${id}.${p}`) : [id]));
+  };
+  for (const n of union(f => f.loads)) rows(`loads.${n}`, f => f.loads[n], loadKeys);
+  for (let i = 0; i < Math.max(b.supports.length, t.supports.length, m.supports.length); i++) rows(`supports[${i}]`, f => f.supports[i], () => Object.keys(SUPPORT_PARTS));
+  keys.push("sigma_deg", "temperature_K", "delta_T_K");
+  const at = f => new Set([...Object.values(f.loads), ...f.supports].filter(Boolean).map(x => x.region)), sited = at(t);
+  const solid = Object.keys(t.roles).filter(n => t.roles[n] === "keep_solid" && sited.has(n));  // the server's own doing, no window's
+  for (const n of Object.keys(t.roles)) if (!solid.includes(n)) keys.push(`roles.${n}`);
+  for (const key of keys) {
+    const p = partOf(key), read = f => { try { return p.get(f); } catch (e) { return undefined; } };
+    const [was, their, our] = [b, t, m].map(read);
+    const moved = !samePart(p, was, their) && !past.some(f => samePart(p, read(f), their));
+    if (moved && samePart(p, was, our)) continue;
+    if (samePart(p, their, our)) continue;
+    p.set(out, our);
+    if (moved) clashes.push(key);
+  }
+  for (const n of solid) if (!at(out).has(n) && n in m.roles) out.roles[n] = m.roles[n];
+  const open = openClashes(clashes, t, out);  // before the holes go: a key counts the supports of all three
+  noHoles(out);
+  // what one window's change made idle and the other's needs again
+  if (out.sigma_deg == null && Object.values(out.loads).some(l => l.force && l.plane)) out.sigma_deg = m.sigma_deg ?? b.sigma_deg;
+  if (out.temperature_K == null && out.supports.some(s => s.cooled)) out.temperature_K = m.temperature_K ?? b.temperature_K;
+  return { form: out, clashes: open };
+}
+// The clashes of `keys` that still stand between the form and the other window's: a value made equal by
+// hand, or by an undo, needs no decision any more.
+export function openClashes(keys, theirs, form) {
+  return keys.flatMap(key => {
+    const p = partOf(key), read = f => { try { return p.get(f); } catch (e) { return undefined; } }, a = read(theirs), b = read(form);
+    const say = v => v === undefined ? "없음" : p.words(v);
+    return samePart(p, a, b) ? [] : [{ key, field: p.field, name: p.name, theirs: say(a), mine: say(b) }];
+  });
+}
+// The form with the other window's value at `key`.
+export function takeTheirs(form, theirs, key) {
+  const out = JSON.parse(JSON.stringify(form)), p = partOf(key);
+  try { p.set(out, JSON.parse(JSON.stringify({ v: p.get(theirs) })).v); }
+  catch (e) { const row = partOf(key.replace(/\.\w+$/, "")); row.set(out, JSON.parse(JSON.stringify(row.get(theirs)))); }  // its row is gone from ours
+  return noHoles(out);
+}
+// The other window's changes in one sentence; `list` as formDiff gives it.
+export function movedText(list, most = 4) {
+  const one = x => x.to === "추가" || x.to === "지움" ? `${x.name} ${x.to}` : `${x.name} ${x.from} → ${x.to}`;
+  return `다른 창에서 바꾼 조건을 가져왔습니다: ${list.slice(0, most).map(one).join(", ")}${list.length > most ? ` 외 ${list.length - most}곳` : ""}.`;
+}
+
 // An edit this browser kept because it could not send it, against the draft as it is now: null when
-// there is nothing left to do (it arrived after all, or cannot be read), else {changes, ok, form}.
-// ok: the draft still stands at the revision the edit was made on, so it may be offered. `via` is the
-// form of a request that was still on its way when the page was left: when that one arrived, the
-// revision it made is the edit's own. record: {base, form, via}.
+// there is nothing left to do (it arrived after all, or cannot be read), else {changes, ok, moved, form}.
+// record: {base: the revision it was made on, from: that revision's form, form, via}. `via` is the form of
+// a request whose answer never came: when that one arrived, the revision it made is the edit's own.
+// moved: the draft went on in another window; `form` then holds that window's changes and the edit's, and
+// `changes` is all the edit would do to the draft, so nothing is written over unseen. A record without
+// `from` (an older page's) may be offered only on the revision it was made on (ok).
 export function keptEdit(record, draft) {
   try {
-    const latest = Math.max(...draft.revisions.map(r => r.rev)), changes = formDiff(draft.form, record.form);
-    if (!changes.length) return null;
+    const latest = Math.max(...draft.revisions.map(r => r.rev)), here = form => ({ changes: formDiff(draft.form, form), form });
+    let got = here(record.form);
+    if (!got.changes.length) return null;
     const ok = record.base === latest || (record.base + 1 === latest && !!record.via && !formDiff(draft.form, record.via).length);
-    return { changes, ok, form: record.form };
+    if (ok || !record.from) return { ...got, ok, moved: !ok };
+    got = here(mergeForms(record.from, draft.form, record.form, record.via ? [record.via] : []).form);
+    return got.changes.length ? { ...got, ok: true, moved: true } : null;
   } catch (e) { return null; }
 }
 
@@ -360,6 +474,19 @@ export function formHistory(first) {
     redo: () => i < states.length - 1 ? at(i + 1) : null,
     canUndo: form => i > 0 || JSON.stringify(form) !== states[i],  // an edit not recorded yet counts
     canRedo: form => i < states.length - 1 && JSON.stringify(form) === states[i],
+    // every step seen again through `fn` (another window's changes put into each), so that no step back
+    // takes away what this window did not do; steps that became alike are one
+    rebase(fn) {
+      const next = [];
+      let at = 0;
+      states.forEach((s, n) => {
+        const to = JSON.stringify(fn(JSON.parse(s)));
+        if (next.at(-1) !== to) next.push(to);
+        if (n === i) at = next.length - 1;
+      });
+      states = next;
+      i = at;
+    },
   };
 }
 
@@ -533,13 +660,18 @@ export function enrollCode(text) {
 export const OFFLINE = "서버가 응답하지 않습니다.";
 export const RETRY_MS = 3000;  // the editor and the enrolment page ask again after this long
 export const everyText = ms => `${ms / 1000}초마다 다시 시도합니다.`;
-export async function request(url, init) {
-  let r;
-  try { r = await fetch(url, { cache: "no-store", ...init }); }
-  catch (e) { return { status: 0, ok: false, body: null, offline: true }; }
-  let body = null;
-  try { body = await r.json(); } catch (e) { /* not JSON */ }
-  return { status: r.status, ok: r.ok, body };
+export const LIMIT_MS = 20000;  // no answer by then: as a server that does not answer
+export const PREVIEW_LIMIT_MS = 90000;  // preview.py stops a preview after 60 s; it may have waited for another's
+export async function request(url, { limit = LIMIT_MS, ...init } = {}) {
+  const lost = late => ({ status: 0, ok: false, body: null, offline: true, ...(late ? { late } : {}) });
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit);
+  try {
+    const r = await fetch(url, { cache: "no-store", ...init, signal: stop.signal });
+    let body = null;
+    try { body = await r.json(); } catch (e) { if (stop.signal.aborted) return lost(true); }  // else not JSON
+    return { status: r.status, ok: r.ok, body };
+  } catch (e) { return lost(stop.signal.aborted); }
+  finally { clearTimeout(timer); }
 }
 export const getJson = url => request(url);
 export const postJson = (url, data, init = {}) => request(url, { method: "POST", credentials: "same-origin",
@@ -549,6 +681,15 @@ export const postJson = (url, data, init = {}) => request(url, { method: "POST",
 // itself (everyText), else the reader's own turn.
 export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세요.") => res.offline ? `${OFFLINE} ${next}`
   : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
+
+// Whether the same request may succeed later as it is: anything but the server's judgement of what was
+// sent (400, 422).
+export const triesAgain = res => res.status !== 400 && res.status !== 422;
+// A failure that is tried again: what happened, then when (`next`).
+export const failureText = (res, next) => {
+  const why = res.ok ? "서버의 답을 읽지 못했습니다." : refusal(res, "").trim();
+  return `${why}${/[.!?]$/.test(why) ? "" : "."} ${next}`;
+};
 
 // A failed preview's text: its Korean line, then (an engine refusal) the engine's own words.
 export const previewErrorText = err => {

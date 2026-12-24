@@ -284,12 +284,13 @@ def test_a_new_start_while_offline_leaves_the_old_draft_alone(repo, tmp_path):
 def test_a_refused_new_start_says_so_and_offers_a_retry(repo, tmp_path):
     """The dashboard refusing a new draft (a 500, not a lost connection) never leaves
     "불러오는 중" for good: the form gives the reason and [다시 시도], the view and summary are
-    marked stale (they still show the start left), nothing retries by itself, and the retry
-    brings the new start up."""
+    marked stale (they still show the start left), the next try by itself is 30 s away (each may
+    leave a draft behind), and the button brings the new start up."""
     s = _drive(repo, tmp_path, "refused-start")
     page = s["refusedPage"]
     assert page["stale"] == "true" and page["again"] is True, s
     assert "불러오지 못했습니다" in page["note"] and "시험의 거절" in page["note"]
+    assert "30초마다 다시 시도합니다" in page["note"], page
     # the 3D view says it too, never "불러오는 중" for good
     assert "불러오는 중" not in page["view"] and "불러오지 못했습니다" in page["view"], page
     assert s["stillRefused"]["state"] == "error" and s["stillRefused"]["hash"] == s["start"]["hash"]
