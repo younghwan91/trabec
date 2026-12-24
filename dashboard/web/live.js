@@ -14,6 +14,7 @@ const LIVE_LABEL = "진행 중 — 결과 아님";
 let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null;
 let LIVE_CURVE_STEP = null, LIVE_CURVE_AT = 0;  // the step the curve was read at, and when
 const LIVE_CURVE_MS = 2000;  // the curve is read at most this often while steps come in
+let LIVE_KEY = "wait";  // what was last said of the open run (liveNews)
 let LIVE_TOKEN = 0;  // one tick chain per opened view: a tick of an earlier open stops itself
 const liveUrl = u => typeof u === "string" && u.startsWith("/api/live/") && !u.includes("..") ? u : null;
 const threshold = () => Math.min(0.95, Math.max(0.05, Number($("v3d-thr").value) || 0.5));
@@ -43,6 +44,18 @@ function liveRetry(n) {
 // The footer's words for the wait in use (null: the final frame, no more reads).
 function liveEvery(ms) {
   return ms == null ? "마지막 프레임 · 더 읽지 않음" : `${ms / 1000}초마다 확인`;
+}
+// What a listener hears of a running shape: that it ended, stopped or cannot be read, once each, and that it
+// goes on after that; never the frames. was, now: the badge's key (liveBadge) or "lost"; null: nothing to say.
+function liveNews(was, now) {
+  if (was === now) return null;
+  return { ended: "최적화가 끝났습니다. 마지막 밀도이며 결과가 아닙니다.", stopped: "실행이 멈췄습니다. 마지막 밀도이며 결과가 아닙니다.",
+    lost: "실시간 기록을 읽지 못했습니다. 계속 다시 시도합니다.", live: was === "wait" ? null : "다시 진행 중입니다." }[now] || null;
+}
+function liveSay(now) {
+  const words = liveNews(LIVE_KEY, now);
+  LIVE_KEY = now;
+  if (words) said(words);
 }
 function liveBadgeEl(f, small) {
   const b = liveBadge(f);
@@ -144,9 +157,10 @@ async function openLive(r) {
   V3D_RUN = r;
   LIVE_RUN = r;
   const token = LIVE_TOKEN;
-  v3dBlank(r.run || r.path || "실시간");
+  LIVE_KEY = "wait";
   dlg.dataset.mode = "live";
-  $("v3d-badges").replaceChildren(liveBadgeEl(r.step != null ? r : null));
+  v3dBlank(r.run || r.path || "실시간", r.run ? r.path : null, [liveBadgeEl(r.step != null ? r : null)]);
+  $("v3d-live-badge").dataset.key = "";
   $("v3d-live-badge").replaceChildren(liveBadgeEl(r.step != null ? r : null));
   $("v3d-live").hidden = false;
   $("v3d-live-stat").textContent = "첫 프레임을 기다리는 중입니다…";
@@ -169,9 +183,9 @@ async function openLive(r) {
 }
 function liveFirstFrame(f) {  // the grid is known: its size, and the tools that need something drawn
   const g = f.grid;
-  $("v3d-size").textContent = "설계 공간 " + v3dSize(g.shape.map(n => n * g.h_mm));
-  $("v3d-size").title = "가로(x) × 세로(y) × 높이(z)";
-  v3dLine();
+  if (LIVE_RUN.unlisted && f.run) Object.assign(V3D_WHO, { title: f.run, dir: LIVE_RUN.path });  // a link knew only the folder
+  if (!/\bh [\d.]+ mm/.test(V3D_WHO.title)) V3D_WHO.title += ` ·\u00a0h\u00a0${g4(g.h_mm)}\u00a0mm`;  // most runs name it themselves
+  v3dSized("설계 공간 " + v3dSize(g.shape.map(n => n * g.h_mm)));
   v3dTools(true);
 }
 async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row before this one
@@ -213,13 +227,18 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
     }
     LIVE_LAST = f;
     showLive(f);  // only a frame whose density is the one drawn
-    $("v3d-badges").replaceChildren(liveBadgeEl(f));
-    $("v3d-live-badge").replaceChildren(liveBadgeEl(f));
+    if (liveBadge(f).key !== $("v3d-live-badge").dataset.key) {
+      $("v3d-live-badge").dataset.key = liveBadge(f).key;
+      v3dWho(V3D_WHO.title, V3D_WHO.dir, [liveBadgeEl(f)]);
+      $("v3d-live-badge").replaceChildren(liveBadgeEl(f));
+    }
+    liveSay(liveBadge(f).key);
     wait = liveDelay(f);
     readLiveCurve(f, mine);
   } catch (e) {
     misses = fails + 1;
     wait = liveRetry(misses);
+    if (mine() && misses > 1) liveSay("lost");  // one failed read is not worth a word
     if (mine()) $("v3d-live-stat").textContent = `실시간 기록을 읽지 못했습니다 (${(e && e.message) || e}). ${wait / 1000}초 뒤 다시 시도합니다.`;
   }
   schedule();

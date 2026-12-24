@@ -102,6 +102,10 @@ def test_an_unconverged_run_reads_as_no_result(tmp_path):
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     title = re.search(r'<div class="v3d-title">.*?</div>', dom, re.S)
     assert title and "미수렴 — 결과 아님" in title.group(0), dom[-3000:]
+    # a listener is told before the shape: the names of the dialog and of the canvas carry the mark
+    for tag in (r'<dialog id="v3d"[^>]*>', r"<canvas[^>]*v3d-canvas[^>]*>"):
+        name = re.search(r'aria-label="([^"]*)"', re.search(tag, dom).group(0)).group(1)
+        assert re.search(r"slow.*미수렴 — 결과 아님\. 설계 형상", name), name
     runs = dom.split('id="runs"', 1)[1].split("</section>", 1)[0]
     assert "미수렴" in runs and "FEM 확인" not in runs, runs[:3000]
 

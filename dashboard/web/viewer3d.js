@@ -15,7 +15,8 @@
 // Access: the canvas takes the keyboard focus (arrows orbit, + and - zoom, 0 or Home goes back to
 // the first view) and its aria-label says in words what is drawn (the legend's rows); force
 // labels that would overlap on screen are left out (G.declutter, the stage's data-labels says
-// "shown/all"); on a narrow stage the legend folds into a [범례] button.
+// "shown/all"); on a narrow stage the legend folds into a [범례] button. The legend is one stop of the
+// keyboard: arrows, Home and End walk its rows.
 
 import * as THREE from "three";
 import { STLLoader } from "./vendor/three/addons/STLLoader.js";
@@ -231,11 +232,13 @@ export class Viewer {
   // each side, so the part is fitted into what is left; covers(): the elements over the stage besides
   // its own legend, which no force label may lie under; narrow(): whether the legend starts folded (by
   // default on a stage of NARROW px or less, like the css); onview(name | null): the preset shown, null
-  // once the reader turned the view; onspin(on): the turntable started or stopped.
-  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null } = {}) {
+  // once the reader turned the view; onspin(on): the turntable started or stopped; onwords(text): what
+  // is drawn, in words, changed.
+  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null } = {}) {
     this.stage = stage;
     this.narrow = narrow || (() => stage.clientWidth <= NARROW);
-    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin;
+    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords;
+    this.name = "";  // whose shape it is and what it is worth (called())
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.localClippingEnabled = true;
@@ -251,6 +254,11 @@ export class Viewer {
     canvas.addEventListener("keydown", e => this.key3d(e));
     this.labels = el("div", "v3d-labels");
     this.legendEl = el("div", "v3d-legend");
+    this.legendEl.setAttribute("role", "toolbar");
+    this.legendEl.setAttribute("aria-orientation", "vertical");
+    this.legendEl.setAttribute("aria-label", "범례");
+    this.legendEl.addEventListener("keydown", e => this.legendKey(e));
+    this.legendEl.addEventListener("focusin", e => this.legendStop(e.target));
     this.credits = el("div", "v3d-credits");
     this.msg = el("div", "v3d-msg");
     stage.append(this.renderer.domElement, this.labels, this.legendEl, this.credits, this.msg);
@@ -317,19 +325,28 @@ export class Viewer {
 
   // The keyboard's orbit: arrows turn the view about the target, + and - zoom, 0 or Home resets.
   key3d(e) {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const c = this.controls, k = e.key;
+    if (e.altKey || e.ctrlKey || e.metaKey || !this.press(e.key)) return;
+    e.preventDefault();  // the page does not scroll under the view
+  }
+  press(k) {  // whether the key is one of the view's
+    const c = this.controls;
     if (k === "ArrowLeft") c.rotateLeft(KEY_STEP);
     else if (k === "ArrowRight") c.rotateLeft(-KEY_STEP);
     else if (k === "ArrowUp") c.rotateUp(KEY_STEP);
     else if (k === "ArrowDown") c.rotateUp(-KEY_STEP);
     else if (k === "+" || k === "=") c.dollyIn(KEY_ZOOM);
     else if (k === "-" || k === "_") c.dollyOut(KEY_ZOOM);
-    else if (k === "0" || k === "Home") { this.reset(); e.preventDefault(); return; }
-    else return;
-    e.preventDefault();  // the page does not scroll under the view
+    else if (k === "0" || k === "Home") { this.reset(); return true; }
+    else return false;
     this.spin(false);
     this.turned();
+    return true;
+  }
+
+  // Whose shape this is and its mark ("… 미수렴 — 결과 아님"), said before what is drawn.
+  called(name) {
+    this.name = name;
+    this.describe();
   }
 
   // The canvas's text alternative: what is drawn, in the legend's words, and how to turn it.
@@ -342,8 +359,11 @@ export class Viewer {
       const { rows } = G.legend(this.sceneDoc, visible, this.has);
       parts.push(rows.length ? "조건: " + rows.map(r => r.text.replace(/\s+/g, " ")).join(", ") : "조건");
     }
-    this.renderer.domElement.setAttribute("aria-label",
-      `3D 보기${parts.length ? " — " + parts.join(". ") : " — 아직 그린 것이 없습니다"}. ${KEYS_HINT}`);
+    const words = parts.join(". ") || "아직 그린 것이 없습니다", c = this.renderer.domElement;
+    const label = `${this.name ? this.name + ". " : "3D 보기 — "}${words}. ${KEYS_HINT}`;
+    if (c.getAttribute("aria-label") === label) return;  // a running shape is drawn twice a second
+    c.setAttribute("aria-label", label);
+    if (this.onwords) this.onwords(words);
   }
 
   message(text, kind) {
@@ -387,6 +407,7 @@ export class Viewer {
   // context stays for the next run; resize() gives the canvas its size back when the stage shows again.
   release() {
     this.token = (this.token || 0) + 1;
+    this.name = "";
     this.clear();
     this.message("");
     this.sun.shadow.dispose();
@@ -661,7 +682,24 @@ export class Viewer {
     const c = this.legendEl.classList;
     return this.narrow() ? c.contains("open") : !c.contains("shut");
   }
-  legendState() { if (this.legendTog) this.legendTog.setAttribute("aria-expanded", String(this.legendOpen())); }
+  legendState() {
+    if (!this.legendTog) return;
+    this.legendTog.setAttribute("aria-expanded", String(this.legendOpen()));
+    const stops = this.legendStops();
+    this.legendStop(stops.find(b => b.tabIndex === 0) || stops[0]);
+  }
+  legendStops() { return [this.legendTog, ...(this.legendOpen() ? this.legendEl.querySelectorAll(".row") : [])]; }
+  legendStop(at) {  // the one the Tab key comes to
+    for (const b of this.legendEl.querySelectorAll("button")) b.tabIndex = b === at ? 0 : -1;
+  }
+  legendKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const stops = this.legendStops(), i = stops.indexOf(e.target), n = stops.length;
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (i < 0 || to == null) return;
+    e.preventDefault();
+    stops[(to + n) % n].focus();
+  }
 
   // One entry: its mark, the name, the amount and, on a second line, how sure the load is. Pointing
   // at it or focusing it lights up what it names; a press keeps it lit (touch has no hover).
