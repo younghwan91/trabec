@@ -1,5 +1,5 @@
 // The 문제 편집 tab: pick a start, change its conditions in a form, see them in the 3D view.
-// Loaded by app.js (dynamic import) only when GET /api/editor/whoami answers 200. A form change
+// Loaded by shell.js (dynamic import) only when GET /api/editor/whoami answers 200. A form change
 // waits DEBOUNCE_MS, then becomes a new revision (POST revisions, always applied to the start) and
 // a condition preview at the run's h (POST preview, the engine's `trabec scene preview`); the 3D
 // view dims and says "갱신 중" meanwhile. Every preview is "조건 미리보기 — 계산 전": conditions,

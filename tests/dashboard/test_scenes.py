@@ -11,6 +11,7 @@ import yaml
 from dashboard import scenes as ds
 from dashboard.config import DEFAULT_EXCLUDE_DIRS
 from dashboard.files import Guard, Root
+from tests.dashboard.page_src import page_css, page_js
 from trabec.problem import scene_confirm as sc
 from trabec.problem.scene_schema import CONFIRMED_BLOCKS, CONFIRMED_IF_GIVEN
 
@@ -183,9 +184,9 @@ def test_a_mesh_it_cannot_read_is_unknown_never_confirmed(tmp_path, monkeypatch)
 
 
 def test_the_page_shows_the_badge():
-    js = (WEB / "app.js").read_text()
+    js = page_js()
     assert '"확인 필요"' in js and "pendingScenes()" in js and "sceneBlock(scenes)" in js
-    assert ".vbadge.need" in (WEB / "app.css").read_text()
+    assert ".vbadge.need" in page_css()
 
 
 def test_api_scenes(roots, tmp_path):

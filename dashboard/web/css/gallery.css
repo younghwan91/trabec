@@ -1,0 +1,43 @@
+/* gallery: loaded after app.css, whose tokens and parts it uses. */
+/* media library (media.js): project tabs, filters, run cards, tiles */
+.ptabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ptab { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 3px 10px; cursor: pointer; font-size: 13px; }
+.ptab .n { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.ptab.on { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.ptab.on .n { color: #fff; }
+.ptab.zero { opacity: .55; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; font-size: 12px; }
+.flt { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.flt select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+.runcards { display: grid; gap: 10px; }
+.runcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.rhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+.rhead b { font-size: 12px; overflow-wrap: anywhere; }
+.rhead .wt { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--muted); }
+.gal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.gal.old { margin-top: 8px; opacity: .85; }
+.tile { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); text-align: left; }
+.tile .th { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--track); border: 0; padding: 0; cursor: zoom-in; }
+.tile.vid .th { cursor: default; background: #000; }
+.tile .th img, .tile .th video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tile .th:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tile .cap { padding: 5px 8px 6px; font-size: 12px; display: grid; gap: 2px; }
+.tile .cap b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .cap .meta { display: flex; align-items: center; gap: 4px; color: var(--muted); min-height: 18px; }
+.tile .cap .big { margin-left: auto; border: 1px solid var(--line); background: transparent; border-radius: 4px; padding: 0 6px; font-size: 11px; cursor: pointer; color: var(--muted); }
+.places { font-size: 11px; border-bottom: 1px dotted var(--muted); cursor: help; }
+@media (max-width: 1180px) {
+  .gal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .gal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+dialog .media img, dialog .media video { display: block; width: 100%; height: auto; background: #000; }
+dialog .bar2 { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 14px; font-size: 13px; }
+dialog .bar2 button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+@media (max-width: 1180px) {
+  .gal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .gal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

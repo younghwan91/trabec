@@ -24,6 +24,7 @@ from dashboard.runs import collect_runs
 from dashboard.verdicts import collect_verdicts
 from tests.dashboard import test_editor_jobs as ej
 from tests.dashboard.conftest import LIVE_NOW, write_live
+from tests.dashboard.page_src import page_js
 
 # the job tests' fixtures: a git repo in tmp_path, Jobs over it with the fake `modal`
 repo, make_jobs, jobs_fake = ej.repo, ej.make_jobs, ej.jobs_fake
@@ -190,7 +191,6 @@ def test_no_editor_group_without_editor_media(roots, guard):
 # ---- the run list (app.js, run under node with a minimal DOM) ---------------------------------
 
 NODE = shutil.which("node")
-APP_JS = PKG / "web" / "app.js"
 # a DOM just big enough for app.js's `h`, `add` and `section`: elements with text, attributes and
 # children; `document.getElementById` hands out one element per id
 DOM = """
@@ -215,7 +215,7 @@ const D = {};
 
 def _app_js(*names: str) -> str:
     """The top-level `const NAME = ...` lines and `function NAME(...) {...}` blocks of app.js."""
-    src = APP_JS.read_text()
+    src = page_js()
     out = []
     for n in names:
         m = re.search(rf"^const {re.escape(n)} = .*$", src, re.M) or re.search(
@@ -285,4 +285,4 @@ console.log(JSON.stringify({{ editorOnly: runProblems(rows, now),
     assert got["editorOnly"] == []
     assert got["both"] == [["warn", "research-failed · t8-x"]]
     # wired into the 이상 여부 list
-    assert "...runProblems((D.runs && D.runs.runs) || []" in APP_JS.read_text()
+    assert "...runProblems((D.runs && D.runs.runs) || []" in page_js()

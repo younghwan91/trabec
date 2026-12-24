@@ -17,11 +17,11 @@ from dashboard import media, verdicts
 from dashboard.files import Guard, Root
 from dashboard.media import collect_media, run_label
 from dashboard.runs import collect_runs
+from tests.dashboard.page_src import page_js
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "docs" / "results" / "p0"
 MEDIA_JS = ROOT / "dashboard" / "web" / "media.js"
-APP_JS = ROOT / "dashboard" / "web" / "app.js"
 
 CONNECTED = {"components": 1, "connected": True, "reason": ""}
 FINAL = {"cases": {"hover": {"mean": 1.0, "std": 0.0}},
@@ -353,9 +353,9 @@ def test_a_folder_reads_the_same_in_gallery_run_list_and_viewer(lib, records, su
     row = rows["wt-a/build/runs/cantilever_run/history.json"]
     assert row["supplementary"] is (True if sup else None)  # the run list's badge
     assert row["design"]["path"] == "build/runs/cantilever_run/design.stl"  # the viewer opens it
-    open3d = APP_JS.read_text().split("async function open3d", 1)[1].split("\n}\n", 1)[0]
+    open3d = page_js().split("async function open3d", 1)[1].split("\n}\n", 1)[0]
     assert "flagBadges(r)" in open3d  # ... and badges from the same row field
-    flag = APP_JS.read_text().split("function flagBadges", 1)[1].split("\n}\n", 1)[0]
+    flag = page_js().split("function flagBadges", 1)[1].split("\n}\n", 1)[0]
     assert "r.supplementary ?" in flag
 
 
@@ -385,7 +385,7 @@ def test_a_runs_green_comes_from_its_own_folder_never_a_copy(lib):
     # a linked design is not the shape its folder's records checked: unknown, flagged
     assert row["linked"]["verification"] == "unknown" and row["linked"]["linked"] is True
     assert row["linked"]["design"]["path"] == "build/runs/linked/design.stl"
-    app = APP_JS.read_text()
+    app = page_js()
     assert "femFolders" not in app and "copies" not in app.split("function runVerdict", 1)[1][:600]
 
 

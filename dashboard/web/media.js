@@ -1,6 +1,6 @@
 // trabec research dashboard: the media library (그림·영상), sorted by project and run.
 // Loaded before app.js and run only through what it defines on window: renderMedia() (called by
-// app.js's render), openLb(i) (the lightbox; app.js's setupLightbox wires its buttons, keys and
+// main.js's render), openLb(i) (the lightbox; lightbox.js wires its buttons, keys and
 // swipes to it) and trabecVer (the label words, for the editor's job list). At call time it
 // uses app.js's helpers and state (h, $, section, quiet, when, isNum, mediaUrl, D, FAILED, OPEN, cur).
 // Every API value reaches the page as a text node or a checked attribute; nothing is parsed as HTML.
@@ -45,7 +45,7 @@
   const least = items => items.reduce((a, m) => (rank(m.verification) < rank(a) ? m.verification : a), "fem");
   const CARDS = 6;  // run cards drawn open per project; the rest sit under "N개 더 보기"
   const ui = { project: null, media: "all", ver: "all", wt: "all" };
-  let sig = null, LB = [];  // `cur`, the lightbox position, is app.js's (its setupLightbox reads it)
+  let sig = null, LB = [];  // `cur`, the lightbox position, is lightbox.js's
 
   const base = p => String(p || "").split("/").pop();
   const short = p => String(p || "").replace(/^build\//, "") || "build";
@@ -148,7 +148,7 @@
     LB = [];
     if (!projects.some(p => p.id === ui.project)) ui.project = (projects.find(p => p.count > 0) || projects[0] || {}).id || null;
     const p = projects.find(x => x.id === ui.project);
-    // tabs with arrow keys (app.js's tabKeys), each naming the one panel below (filters and list)
+    // tabs with arrow keys (shell.js's tabKeys), each naming the one panel below (filters and list)
     const tabId = id => "ptab-" + String(id).replace(/[^\w-]/g, "_");
     const tabs = h("div", { class: "ptabs", role: "tablist", "aria-label": "프로젝트" }, projects.map(x =>
       h("button", { type: "button", role: "tab", class: "ptab" + (x.id === ui.project ? " on" : "") + (x.count ? "" : " zero"),
@@ -207,7 +207,7 @@
     draw();
   };
 
-  function openLb(i) {  // also window.openLb: app.js's lightbox buttons, keys and swipes call it
+  function openLb(i) {  // also window.openLb: lightbox.js's buttons, keys and swipes call it
     if (!LB.length) return;
     cur = (i + LB.length) % LB.length;
     const m = LB[cur], url = mediaUrl(m.url), lb = $("lb");

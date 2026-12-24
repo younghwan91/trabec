@@ -11,13 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.dashboard.page_src import page_css, page_js
+
 WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
 
 def _decl(src: str, name: str) -> str:
-    """The top-level `function name(...) {...}` or `const name = ...;` of app.js."""
+    """The top-level `function name(...) {...}` or `const name = ...;` of the page's scripts."""
     m = re.search(rf"^(?:async )?function {name}\(.*?^\}}$", src, re.M | re.S) or re.search(
         rf"^const {name} = .*?;$", src, re.M | re.S
     )
@@ -26,7 +28,7 @@ def _decl(src: str, name: str) -> str:
 
 
 def _js(names: tuple[str, ...], expr: str):
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     code = "\n".join(_decl(src, n) for n in names) + f"\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -94,7 +96,7 @@ def test_a_linked_design_is_never_green():
     run = {"status": "ok", "returncode": 0, "converged": True, "verification": "fem",
            "linked": True, "design": {"path": "x/design.stl"}}  # fmt: skip
     assert _verdicts([run])[0][0] == "ended"
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     assert "r.linked ?" in _decl(src, "flagBadges") and "링크된 형상" in src
 
 
@@ -165,7 +167,7 @@ def test_health_headline_is_amber_with_warnings():
 def test_page_wiring():
     """The helpers are what the page draws with: the run row, the 3D badges, the live view, the
     headline and the freshness box (which names the age of state.json itself)."""
-    src = (WEB / "app.js").read_text()
+    src = page_js()
     row = _decl(src, "runRow")
     assert "runVerdict(r)" in row and '"완료"' not in row
     assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
@@ -197,7 +199,7 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
                    "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip
     for line in got:
         assert "통과" not in line and "실패" not in line
-    assert "supLine(x)" in _decl((WEB / "app.js").read_text(), "renderVerdicts")
+    assert "supLine(x)" in _decl(page_js(), "renderVerdicts")
 
 
 def test_the_editor_row_and_the_chip_colours():
@@ -207,6 +209,6 @@ def test_the_editor_row_and_the_chip_colours():
     status = re.search(r'h\("span", \{ class: "job-status num", title: ([^}]*)\}', editor)
     assert status and "reason" not in status.group(1), status
     assert 'h("span", { class: "job-why" }, st.why)' in editor
-    css = (WEB / "app.css").read_text()
+    css = page_css()
     assert ".ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }" in css
     assert not re.search(r"\.ver\.unconverged,", css)
