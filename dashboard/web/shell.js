@@ -82,7 +82,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---- views ------------------------------------------------------------------------------------------
-// One view at a time, each a tab of the rail: id -> title. Its address is "#/<id>" ("" for 개요);
+// One view at a time, each a button of the rail (a nav: every view has an address): id -> title. Its address is "#/<id>" ("" for 개요);
 // "#editor[=...]" is the editor's own and "#3d=" / "#live=" open a run's 3D view over 실행.
 const VIEWS = { overview: "개요", inbox: "내가 정할 것", runs: "실행", gallery: "그림·영상", spend: "지출", research: "연구", editor: "문제 편집" };
 let VIEW = "overview";
@@ -107,17 +107,17 @@ function showTab(name) {
   if (name === "editor" && !WHO) name = "overview";
   const at = document.activeElement, left = at && at.closest(".view, #editor");
   VIEW = name;
-  // one tab stop per tab list; arrows move within it. A phone's bar hides the rest's own tabs.
-  const stop = SHELL_PHONE.matches && SHELL_REST.includes(name) ? "overview" : name;
   for (const v of Object.keys(VIEWS)) {
     const on = v === name, tab = $("tab-" + v);
     $(v === "editor" ? "editor" : "view-" + v).hidden = !on;
-    tab.setAttribute("aria-selected", String(on));
-    tab.tabIndex = v === stop ? 0 : -1;
+    on ? tab.setAttribute("aria-current", "page") : tab.removeAttribute("aria-current");
   }
   $("research").hidden = name === "editor";
   $("view-title").textContent = VIEWS[name];
-  $("more-open").toggleAttribute("data-on", SHELL_REST.includes(name));
+  const rest = SHELL_REST.includes(name), more = $("more-open");
+  more.toggleAttribute("data-on", rest);  // a phone's bar has the rest behind 더보기
+  rest ? more.setAttribute("aria-current", "true") : more.removeAttribute("aria-current");
+  navStop();
   renderTitle(shellNow());
   if (left && left.hidden) $("view-title").focus({ preventScroll: true });  // the pressed control went with its view
   document.body.dataset.tab = name;
@@ -141,20 +141,34 @@ function skipToView() {
   if (!first) view.tabIndex = -1;
   (first || view).focus();
 }
-// Arrow keys, Home and End within any tab list (the rail's views, the media library's project
-// tabs): the next visible tab is selected (clicked) and focused. A list drawn again by the click
-// keeps its tab ids, so the focus finds the new element.
-const TAB_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
-function tabKeys(e) {
-  const tab = e.target && e.target.closest && e.target.closest('[role="tab"]');
-  if (!tab || !TAB_KEYS.has(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
-  const list = tab.closest('[role="tablist"]');
-  const tabs = list ? [...list.querySelectorAll('[role="tab"]')].filter(t => t.getClientRects().length && !t.disabled) : [];
-  const i = tabs.indexOf(tab);
-  if (i < 0 || tabs.length < 2) return;
-  const j = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
+// The rail is one tab stop: the shown view's button (or 더보기, which holds it), and while the focus is in the
+// rail the one that has it. Arrow keys, Home and End only move the focus; Enter or a click opens, so one Back
+// undoes one opened view.
+const navItems = () => [...document.querySelectorAll("#tabs > button, #more-open")];
+function navStop(el = navItems().find(b => b === document.activeElement)) {
+  const shown = SHELL_PHONE.matches && SHELL_REST.includes(VIEW) ? $("more-open") : $("tab-" + VIEW);
+  for (const b of navItems()) b.tabIndex = b === (el || shown) ? 0 : -1;
+}
+function navKeys(e) {
+  const next = keyStep(navItems(), e.target.closest("button"), e);
+  if (next) next.focus();
+}
+// The control of `all` that an arrow key, Home or End leads to from `el`, or null.
+const STEP_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
+function keyStep(all, el, e) {
+  if (!STEP_KEYS.has(e.key) || e.altKey || e.ctrlKey || e.metaKey) return null;
+  const seen = all.filter(t => t.getClientRects().length && !t.disabled), i = seen.indexOf(el), n = seen.length;
+  if (i < 0 || n < 2) return null;
   e.preventDefault();
-  const next = tabs[j], id = next.id;
+  return seen[e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1) + n) % n];
+}
+// The same keys within a tab list (the media library's project tabs): the next visible tab is selected (clicked) and focused. A list drawn again by the click
+// keeps its tab ids, so the focus finds the new element.
+function tabKeys(e) {
+  const tab = e.target && e.target.closest && e.target.closest('[role="tab"]'), list = tab && tab.closest('[role="tablist"]');
+  const next = list && keyStep([...list.querySelectorAll('[role="tab"]')], tab, e);
+  if (!next) return;
+  const id = next.id;
   next.click();
   const now = (id && document.getElementById(id)) || next;
   if (now.focus) now.focus();
@@ -166,6 +180,10 @@ async function setupTabs() {
     $("tab-" + v).addEventListener("click", () => goTo(v));
     $("tab-" + v).append(h("kbd", { class: "go", "aria-hidden": "true" }, VIEW_KEYS[v]));
   }
+  const nav = $("tabs").parentElement;
+  nav.addEventListener("keydown", navKeys);
+  nav.addEventListener("focusin", e => navStop(e.target.closest("button")));
+  nav.addEventListener("focusout", e => { if (!nav.contains(e.relatedTarget)) navStop(); });
   SHELL_PHONE.addEventListener("change", () => { layerShut($("more")); showTab(VIEW); });
   $("refresh").addEventListener("click", refreshByHand);
   $("more-open").addEventListener("click", openMore);

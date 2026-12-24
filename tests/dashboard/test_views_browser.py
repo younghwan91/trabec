@@ -297,7 +297,32 @@ def focus_flows() -> dict[str, list[list[str]]]:
     on = "document.activeElement"
     silent = "!document.querySelector(':is([role=status], [aria-live=polite]) .ago')"
     title = f"{on} === $('view-title')"
+    press = (
+        "window.press = (...keys) => { for (const key of keys) document.activeElement"
+        ".dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) }; "
+        "window.shown = () => [...document.querySelectorAll('nav [aria-current=page]')]"
+        ".map(b => b.id.slice(4)).join(); window.stops = () => stopsIn($('tabs').parentElement)"
+        ".map(b => b.id.slice(4)).join()"
+    )
     return {
+        "the views as a nav": [
+            ["one stop, the shown view", f"{press}; goTo('runs'); goTo('overview')",
+             "shown() === 'overview' && stops() === 'overview'"],
+            ["three arrows open nothing and add no history entry",
+             "window.n = history.length; $('tab-overview').focus(); "
+             "press('ArrowDown', 'ArrowDown', 'ArrowDown')",
+             f"{on} === $('tab-gallery') && stops() === 'gallery' && VIEW === 'overview' && "
+             "shown() === 'overview' && history.length === n && !HIST.moving"],
+            ["the stop is the shown view again once the focus has left", "$('refresh').focus()",
+             "stops() === 'overview'"],
+            ["Home and End", "$('tab-runs').focus(); press('Home'); window.first = "
+             "document.activeElement.id; press('End')",
+             f"first === 'tab-overview' && {on} === $('tab-research') && VIEW === 'overview'"],
+            ["a press opens it, one entry", f"{on}.click()",
+             "VIEW === 'research' && shown() === 'research' && history.length === n + 1"],
+            ["one Back undoes it", "history.back()",
+             f"VIEW === 'overview' && shown() === 'overview' && stops() === {on}.id.slice(4)"],
+        ],
         "the focus in the shell and the overview": [
             ["two questions wait", f"goTo('overview'); {ask} = {asks}; {draw}",
              f"document.querySelectorAll('[data-f^=\"wait:q\"]').length === 2 && {silent}"],
