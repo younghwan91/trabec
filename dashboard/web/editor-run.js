@@ -1,5 +1,5 @@
 // The pure functions of the editor's confirm window and job list (editor.js): how far the window
-// was read, the digest in cells, what to do about a refusal, a job's timeline, its cost against its
+// was read, the digest in cells, what to do about a refusal, a job's stages, its cost against its
 // cap, its reason in plain words, and the small convergence curve. They only word and measure what
 // the server sent: no check of the run path lives here (those are editor-form.js's and the
 // server's). No DOM; tests/dashboard/test_editor_run_js.py runs this file under node.
@@ -57,17 +57,15 @@ export const sameRunText = job => `이 조건은 작업 #${Number(job.id)}${/[03
 // ---- the job list ------------------------------------------------------------------------------
 export const STAGES = ["대기", "준비", "실행", "끝"];
 
-// The four stages of a job, each "done" | "now" | "end" | "skip". An ended job that never reached
-// a run (cancelled in the queue, refused by the budget, failed while preparing) skips the stages it
-// did not enter: only its result folder, live frames or files say that it ran.
+// A job that waits or is under way: its row stands above the ended ones and shows its stages.
+const GOING = ["queued", "submitting", "running"];
+export const jobGoing = job => GOING.includes(job.state);
+// The list's order: what waits or runs first, each part as the server sent it (newest first).
+export const jobOrder = jobs => [...jobs.filter(jobGoing), ...jobs.filter(j => !jobGoing(j))];
+// The four stages of such a job, each "done" | "now" | "next"; null once it ended: its mark says how.
 export function jobStages(job) {
-  const s = job.state;
-  if (s === "queued") return ["now", "skip", "skip", "skip"];
-  if (s === "submitting") return ["done", "now", "skip", "skip"];
-  if (s === "running") return ["done", "done", "now", "skip"];
-  const ran = !!(job.out_dir || job.live || (job.files && Object.keys(job.files).length)) || s === "done" || s === "refused";
-  if (ran) return ["done", "done", "done", "end"];
-  return ["done", s === "cancelled" || s === "budget_refused" ? "skip" : "done", "skip", "end"];
+  const at = GOING.indexOf(job.state);
+  return at < 0 ? null : STAGES.map((_, i) => i < at ? "done" : i === at ? "now" : "next");
 }
 
 // The tone of a job's state mark (ui.js's `mark`): green for a design FEM verified and nothing else.
@@ -85,13 +83,11 @@ export function jobSeconds(job) {
   return Number.isFinite(a) && Number.isFinite(b) && b >= a ? (b - a) / 1000 : null;
 }
 
-// {cap, percent, over, held}: what the job spent, or (`held`) what it keeps reserved while it is
-// active, against its cap; null without a cap or an amount.
-export function jobCost(job) {
+// {percent, over}: what an ended job spent of its cap; null without a cap or an amount.
+export function jobSpent(job) {
   const cap = job.run && job.run.max_usd;
-  const used = finite(job.usd) ? job.usd : finite(job.reserved_usd) && job.reserved_usd > 0 ? job.reserved_usd : null;
-  if (!(finite(cap) && cap > 0) || used === null) return null;
-  return { cap, percent: Math.min(100, used / cap * 100), over: used > cap, held: !finite(job.usd) };
+  if (!(finite(cap) && cap > 0 && finite(job.usd))) return null;
+  return { percent: Math.round(job.usd / cap * 100), over: job.usd > cap };
 }
 
 // The parts of jobStatus grouped by the place they take in a row, [[slot, [text, ...]], ...]: the

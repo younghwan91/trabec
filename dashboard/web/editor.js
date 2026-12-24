@@ -1724,8 +1724,6 @@ const labelTip = k => window.trabecVer ? window.trabecVer.tip(k) : "";
 const liveQuery = id => "?run=" + encodeURIComponent(id);
 const fileUrl = u => typeof u === "string" && u.startsWith("/files/") && !u.includes("..") ? u : null;
 
-const PAST_CURVES = 8;  // the newest ended jobs whose curve the list shows
-const curveAsked = new Set();
 const openWhy = new Set();  // jobs whose raw reason the reader opened, kept across redraws
 const drawnRows = new Map();  // job id -> {key, el}: a row is redrawn only when what it shows changed
 
@@ -1753,11 +1751,6 @@ async function loadJobs() {
   S.jobs = res.body.jobs.filter(j => j && typeof j.id === "string" && JOB_ID.test(j.id));
   const errs = Array.isArray(res.body.errors) ? res.body.errors : [];
   if (errs.length) { box.textContent = "대기열 기록: " + errs[errs.length - 1]; box.hidden = false; }
-  for (const j of S.jobs.filter(x => x.live && !F.ACTIVE_JOB.has(x.state)).slice(0, PAST_CURVES)) {
-    if (S.curves.has(j.id) || curveAsked.has(j.id)) continue;
-    curveAsked.add(j.id);  // an ended job's curve no longer changes: read once
-    loadCurve(j);
-  }
   for (const j of S.jobs) {
     if (j.draft && DRAFT_ID.test(j.draft)) askTemplate(j.draft);
     if (j.live && (F.ACTIVE_JOB.has(j.state) || (S.job && S.job.id === j.id && !S.curves.has(j.id)))) loadCurve(j);
@@ -1828,7 +1821,7 @@ function renderJobs() {
     ? { id: at.closest(".job").dataset.job, act: at.dataset.act } : null;
   const ids = new Set(S.jobs.map(j => j.id));
   for (const id of drawnRows.keys()) if (!ids.has(id)) drawnRows.delete(id);
-  const rows = S.jobs.map(j => {
+  const rows = R.jobOrder(S.jobs).map(j => {
     const note = rowNote(j), now = Date.now();
     const st = F.jobStatus(j, labelWord, S.curves.get(j.id) || null, now), curve = S.curves.get(j.id);
     const key = JSON.stringify([j, st, S.templateOf.get(j.draft) || null, curve ? [curve.last_step, curve.rows] : null,
@@ -1846,11 +1839,10 @@ function renderJobs() {
   }
 }
 
-// 대기, 준비, 실행, 끝 as cells; while it runs, the third fills with its steps of the most allowed.
+// 대기, 준비, 실행, 끝 as cells while a job waits or runs; the third fills with its steps of the most allowed.
 function jobTimeline(j) {
-  const curve = S.curves.get(j.id), most = j.run && j.run.max_iter;
+  const curve = S.curves.get(j.id), most = j.run && j.run.max_iter, word = { done: "지남", now: "지금" };
   const share = j.state === "running" && curve && Number.isInteger(curve.last_step) && most > 0 ? Math.min(100, curve.last_step / most * 100) : null;
-  const word = { done: "지남", now: "지금", end: "끝남", skip: "거치지 않음" };
   return h("ol", { class: "job-steps", "aria-label": "진행" }, R.jobStages(j).map((s, i) => {
     const fill = h("i");
     if (s === "now" && i === 2) fill.style.width = (share ?? 0) + "%";
@@ -1859,11 +1851,11 @@ function jobTimeline(j) {
   }));
 }
 function jobSpark(j) {
-  const c = R.curveShape(S.curves.get(j.id), 120, 28);
+  const c = R.curveShape(S.curves.get(j.id), 96, 28);
   if (!c) return null;
-  const pic = svgEl("svg", { viewBox: "0 0 120 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, 반복 ${c.last}회에서 ${c.now.toFixed(3)}` });
-  pic.append(svgEl("path", { d: c.d }), svgEl("rect", { x: Math.min(115, c.x - 2.5), y: c.y - 2.5, width: 5, height: 5 }));
-  return h("span", { class: "job-curve num", title: `J/J0 · 반복 ${c.first}–${c.last}` }, pic, F.ACTIVE_JOB.has(j.state) ? null : `J/J0 ${c.now.toFixed(3)}`);
+  const pic = svgEl("svg", { viewBox: "0 0 96 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, 반복 ${c.last}회에서 ${c.now.toFixed(3)}` });
+  pic.append(svgEl("path", { d: c.d }), svgEl("rect", { x: Math.min(91, c.x - 2.5), y: c.y - 2.5, width: 5, height: 5 }));
+  return h("span", { class: "job-curve", title: `J/J0 · 반복 ${c.first}–${c.last}` }, pic);
 }
 function jobWhy(j, why) {
   const w = failureWords(why);  // ui.js: the run drawer says the same
@@ -1874,38 +1866,45 @@ function jobWhy(j, why) {
   return h("div", { class: "job-why" }, h("p", null, `${w.text} ${w.next}`), raw);
 }
 
+// A row reads like one of 실행: the mark, the name over its second line, what is under way or why it
+// ended, one figure for the cost, what to do. Pressed anywhere it opens what its name opens.
 function jobRow(j, st, note) {
-  const tpl = S.templateOf.get(j.draft);
+  const tpl = S.templateOf.get(j.draft), going = R.jobGoing(j);
   const design = j.files && fileUrl(j.files["design.stl"]);
   const canLive = !!j.live && st.active, canShow = canLive || !!design;
   const run = runOfJob(j), no = `작업 #${Number(j.id)}`;
   // the name 실행 gives the run (runs.js), of the run itself once its record names a problem
   const title = runTitle(run && run.example ? run : { example: tpl || j.draft || "—", h_mm: j.run && isNum(j.run.h_mm) ? j.run.h_mm : null });
   const [name, hmm] = title.split(/ · (?=h )/);
-  const actions = [];
-  const asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
-  if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} 중지` }));
-  else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: asking, "aria-label": `${no}, ${title} 취소` }));
-  if (run) actions.push(button("실행 기록", () => openRun(run), { class: "btn", "data-act": "run", title: "J/J0, 수렴 곡선, 비용과 파일", "aria-label": `${no}, ${title} 실행 기록 보기` }));
-  if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => openJob(j.id), { class: "btn", "data-act": "show", "aria-label": `${no}, ${title} ${canLive ? "실시간 보기" : "3D 보기"}` }));
-  const shown = S.job && S.job.id === j.id;
-  const cost = R.jobCost(j), took = st.active || j.state === "queued" ? null : R.jobSeconds(j);
-  const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, tabindex: "-1", role: "group", "aria-label": `${no}, ${title}, ${st.parts[0]}`, "aria-current": shown ? "true" : null },
+  const actions = [], asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
+  if (going) {
+    const word = j.state === "queued" ? "취소" : "중지";
+    actions.push(btn(j.stopping ? "중지하는 중" : word, () => cancelJob(j), { "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} ${word}` }));
+  }
+  if (canLive) actions.push(btn("실시간 보기", () => openJob(j.id), { "data-act": "show", "aria-label": `${no}, ${title} 실시간 보기` }));
+  else if (canShow) actions.push(btn("3D 보기", () => openJob(j.id), { "data-act": "show", "aria-label": `${no}, ${title} 3D 보기` }));
+  const open = run ? () => openRun(run) : canShow ? () => openJob(j.id) : null;
+  const shown = S.job && S.job.id === j.id, cap = j.run && j.run.max_usd;
+  const spent = going ? null : R.jobSpent(j), took = going ? null : R.jobSeconds(j);
+  const titles = { state: j.state === "done" ? labelTip(j.label || "unknown") : null, cost: spent ? `상한 ${cap.toFixed(3)} USD의 ${spent.percent}%` : null };
+  const row = h("div", { class: "job" + (shown ? " shown" : "") + (open ? " opens" : ""), "data-job": j.id, tabindex: "-1", role: "group", "aria-label": `${no}, ${title}, ${st.parts[0]}`, "aria-current": shown ? "true" : null,
+    onclick: e => { if (open && !e.target.closest("button, details") && getSelection().isCollapsed) open(); } },
     h("div", { class: "job-head" },
-      h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !run && !canShow, onclick: () => run ? openRun(run) : openJob(j.id),
+      h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !open, onclick: open,
         title: run ? "실행 기록을 봅니다" : canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
       h("span", { class: "job-when num" }, `${no} · 판 r${j.rev ?? "—"}`, st.active ? null : " · ",  // an active job's line says how long it has run
         st.active ? null : h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
-        took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
+        took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)}`))),
     // one line of text ("상태 · … · … USD"), its parts placed in the row's columns by css; a done
-    // job's tooltip explains its label, any other job's reason is the text under the row
+    // job's tooltip explains its label, any other job's reason is the text in the row
     h("span", { class: "job-status num" }, R.statusSlots(st.parts).map(([slot, texts], i) => [i ? h("span", { class: "sep" }, " · ") : null,
-      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, i === 0 ? mark(texts.join(" · "), R.jobTone(j)) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
-    jobTimeline(j),
-    cost ? h("span", { class: "job-cap num" }, meter(cost), `상한 ${cost.cap.toFixed(3)}`) : null,
-    jobSpark(j),
-    h("span", { class: "job-actions" }, actions),
+      h("span", { class: "job-" + slot + (slot === "cost" && spent && spent.over ? " over" : ""), title: titles[slot] }, i === 0 ? mark(texts.join(" · "), R.jobTone(j), { small: true }) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
+    going ? jobTimeline(j) : null,
+    going && isNum(cap) ? h("span", { class: "job-cap num" }, `상한 ${cap.toFixed(3)}`) : null,  // the money it holds; an ended job has its cost
+    going ? jobSpark(j) : null,
     st.why ? jobWhy(j, st.why) : null,
+    actions.length ? h("span", { class: "job-actions" }, actions) : null,
+    open ? chevron() : null,
     note ? h("p", { class: "job-msg" }, note) : null);
   row.dataset.state = j.state;
   row.dataset.label = j.label || "";
@@ -1915,11 +1914,6 @@ function jobRow(j, st, note) {
 function costText(text) {
   const i = text.indexOf(" (");
   return i < 0 ? text : [text.slice(0, i), " ", h("small", null, text.slice(i + 1))];
-}
-function meter(cost) {
-  const i = h("i", { class: cost.over ? "bad" : cost.held ? "held" : null });  // held: reserved, not spent
-  i.style.width = cost.percent + "%";
-  return h("span", { class: "bar thin", title: `상한의 ${Math.round(cost.percent)}%` }, i);
 }
 
 // A row's note (a request just made, or its refusal) lasts while the job stays in the state it
@@ -2198,13 +2192,16 @@ function skeleton() {
         h("div", { class: "ed-curve", id: "ed-curve", hidden: true }),
         h("div", { class: "ed-summary", id: "ed-summary" }),
         h("p", { class: "foot", id: "ed-view-foot" }, PREVIEW_FOOT))),
-    h("section", { class: "card ed-jobs", id: "ed-jobs", "aria-label": "작업" },
+    h("section", { class: "ed-jobs", id: "ed-jobs", "aria-label": "작업" },
       h("h2", null, "작업 ", h("span", { class: "muted", id: "ed-jobs-sum" })),
       h("p", { class: "ferr", id: "ed-jobs-err", hidden: true }),
-      h("div", { class: "ed-job-list", id: "ed-job-list" }, h("p", { class: "muted note" }, "작업 목록을 불러오는 중입니다."))),
+      h("div", { class: "card ed-job-list", id: "ed-job-list" }, h("p", { class: "muted note" }, "작업 목록을 불러오는 중입니다."))),
     h("p", { class: "ed-note", id: "ed-note" }, NOT_EVIDENCE),
   ];
 }
+
+// Every stage this file made reads the new colours, the confirm window's too, open or not.
+function rethemeStages() { for (const v of [S.viewer, S.cfViewer]) if (v) v.theme(); }
 
 export async function mount(root, who) {
   S.root = root;
@@ -2214,10 +2211,9 @@ export async function mount(root, who) {
   renderHead();  // no draft yet: nothing to list or revert
   try { S.viewer = new Viewer(S.stage); }
   catch (e) { S.stage.replaceChildren(h("div", { class: "v3d-msg err" }, "3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL을 쓸 수 없습니다.")); }
-  const retheme = () => { if (S.viewer) S.viewer.theme(); };
   const theme = $("theme");
-  if (theme) theme.addEventListener("click", retheme);
-  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
+  if (theme) theme.addEventListener("click", rethemeStages);
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rethemeStages);
 
   setInterval(() => { if (!root.hidden) loadBudget(); }, BUDGET_MS);
   setInterval(() => { if (!root.hidden) loadJobs(); }, JOBS_MS);
