@@ -86,7 +86,7 @@ async function ensureViewer() {
   if (VIEWER) return VIEWER;
   const mod = await import("./viewer3d.js");
   try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed }); }
-  catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL 을 쓸 수 없습니다."); }
+  catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL을 쓸 수 없습니다."); }
   VIEWER.called(v3dName(V3D_WHO));
   v3dOrder();
   return VIEWER;
@@ -177,7 +177,7 @@ function setLayerButtons(info) {
     b.hidden = !info.has[k];  // a layer these conditions do not have is no choice
     b.disabled = !info.has[k] || !!refused;
     b.setAttribute("aria-pressed", String(VIEWER.drawn(k)));
-    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}칸으로 많아 그리지 않았습니다.` : "";
+    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}개로 너무 많아 그리지 않았습니다.` : "";
   }
   v3dLayers();
 }
@@ -206,6 +206,13 @@ function v3dTools(on) {  // what needs a drawn part
 function v3dFacts(rows) {
   fill($("v3d-foot"), rows.filter(Boolean).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
 }
+// The mark of a run's own state (key: a key of media.js VER). A failed or refused run left no status about its
+// shape, so its tooltip is the drawer's sentence (run-detail.js runSay), not the gallery's for a written one.
+function verChipOf(r, key, small) {
+  const chip = verChip(key, small);
+  if (["failed", "refused"].includes(runVerdict(r))) chip.title = runSay(r);
+  return chip;
+}
 async function open3d(r, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
   const dlg = $("v3d");
   stopLive();
@@ -213,7 +220,7 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   const nr = notResult(r);
   // what the run's records say about the shape, good or bad (notResult: null for a result or a flagged run)
   const flags = flagBadges(r);
-  v3dBlank(runTitle(r), runName(r), [nr ? verChip(nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
+  v3dBlank(runTitle(r), runName(r), [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
   $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);
@@ -284,7 +291,7 @@ function v3dCutShow(cut) {
   const lo = box.min.getComponent(cut.axis), hi = box.max.getComponent(cut.axis);
   at.min = "0"; at.max = String(hi - lo); at.step = String((hi - lo) / 200);  // mm from the part's own edge, as the words beside it
   at.value = String(cut.at - lo);
-  const cell = v3dCell(), far = cell ? `한 칸(${v3dMm(cell)} mm)` : "조금";
+  const cell = v3dCell(), far = cell ? `한 셀(${v3dMm(cell)} mm)` : "조금";
   for (const [id, word, end] of [["v3d-cut-less", "앞으로", lo], ["v3d-cut-more", "뒤로", hi]]) {
     $(id).title = `${far} ${word}`;
     $(id).setAttribute("aria-label", `단면을 ${far} ${word}`);
@@ -352,7 +359,7 @@ command({ id: "v3d.zoom", label: "확대, 축소", layer: "v3d", key: ["+", "-"]
 command({ id: "v3d.views", label: V3D_VIEWS.map(v => v[1]).join(", "), layer: "v3d", key: V3D_VIEWS.map((_, i) => String(i + 1)),
   run: key => { if (!$("v3d-reset").disabled) VIEWER.fit(V3D_VIEWS[key - 1][0]); } });
 command({ id: "v3d.reset", label: "처음 시점으로, 단면 없이", layer: "v3d", key: "0", run: v3dPress });
-command({ id: "v3d.legend", label: "범례 안에서 옮기기", layer: "v3d", key: ["ArrowUp", "ArrowDown", "Home", "End"] });
+command({ id: "v3d.legend", label: "범례 항목 옮겨 가기", layer: "v3d", key: ["ArrowUp", "ArrowDown", "Home", "End"] });
 
 // "#3d=<run id>", for ui.js layerAddress: null while the run list is still loading. A link opens the
 // run's drawer first, so closing the shape leads to its run; Forward and a reload have their own drawer.

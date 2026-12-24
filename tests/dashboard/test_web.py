@@ -153,7 +153,7 @@ def test_viewer_dialog_is_in_the_page(client):
     for el in ("v3d", "v3d-stage", "v3d-loads", "v3d-supports", "v3d-uncertainty", "v3d-solid",
                "v3d-void", "v3d-heat", "v3d-reset", "v3d-close", "v3d-badges"):  # fmt: skip
         assert f'id="{el}"' in page, el
-    for word in (">하중<", ">지지<", ">불확실성<", ">고체<", ">비움<", ">열<", ">시점 초기화<"):
+    for word in (">하중<", ">지지<", ">불확실성<", ">고체<", ">비움<", ">열<", ">처음 시점으로<"):
         assert word in page, word
 
 

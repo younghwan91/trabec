@@ -516,6 +516,26 @@ def key_flows() -> dict[str, list[list[str]]]:
     return out
 
 
+TINY = "a picture at 400 % zoom"
+
+
+def tiny_flow() -> list[list[str]]:
+    """The picture has the room; what else its window can do is in 더보기, in words."""
+    sheet = "[...$('tools').querySelectorAll('.lb-more-list button')].map(b => b.textContent)"
+    return [
+        ["a picture", "goTo('gallery'); document.querySelector('#media .g-pic').click()",
+         "$('lb').open && !!document.querySelector('.lb-view')"],
+        ["it has the width", "", "$('lb-media').clientWidth > 320 && "
+         "$('lb-media').clientHeight > 170"],
+        ["whose it is stays in sight", "",
+         "$('lb-cap').querySelector('.ver').getBoundingClientRect().bottom <= "
+         "$('lb-media').getBoundingClientRect().top"],
+        ["the rest in 더보기", "document.querySelector('.lb-more').click()",
+         f"$('tools').open && "
+         f"['실행 기록', '다음 그림', '자세히'].every(w => {sheet}.includes(w))"],
+    ]  # fmt: skip
+
+
 # Every size at which something stands at the page's foot or top: 200 % and 400 % zoom.
 STOP_VIEWS = ("overview", "inbox", "runs", "gallery", "spend", "research")
 STOP_SIZES = ((720, 500), (360, 250))
@@ -544,6 +564,7 @@ def walk(base: str) -> dict[str, dict]:
     names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
     jobs += [{**page, "key": f"names at {w}", "steps": names, "width": w, "phone": w < 1100}
              for w in NAME_WIDTHS]  # fmt: skip
+    jobs.append({**page, "key": TINY, "steps": tiny_flow(), "width": 360, "height": 250})
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
     acts = ["run", "compare", "cut", "palette", "more", "picture"]
@@ -582,6 +603,10 @@ def test_the_keyboard(report, name):
     """With a layer open Page Down once ran the list under it away, and a pressed control that went
     away took the focus along to the top of the page."""
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+def test_a_picture_at_400_percent_zoom_has_the_room(report):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, TINY)
 
 
 STOP_PAGES = [f"{v} at {w}" for v in STOP_VIEWS for w, _ in STOP_SIZES]
