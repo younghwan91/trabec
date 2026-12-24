@@ -131,7 +131,6 @@ async function load() {
   if (got.some(g => g.status === "fulfilled")) lastOk = Date.now();
   render();
   layerFollow();
-  if (typeof openFromHash === "function") openFromHash();  // until view3d.js opens through layerAddress
 }
 
 // A section shows its own quiet error; one broken section never stops the others.

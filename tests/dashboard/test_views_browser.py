@@ -148,6 +148,26 @@ def flows() -> dict[str, list[list[str]]]:
          f"{title} === 'one' && location.hash === '#t=1' && $('drawer-body').scrollTop === 700"],
         ["its X closes the drawer", "$('drawer-close').click()", f"{SHUT} && location.hash === ''"],
     ]  # fmt: skip
+    shape = "window.r = D.runs.runs.find(x => x.design && !x.design.too_large)"
+    freed = "document.querySelectorAll('#v3d canvas').length === 1 && VIEWER.renderer.info.memory.geometries === 0"  # noqa: E501
+    out["a shape and what it was opened from"] = [
+        ["a picture", "goTo('gallery'); document.querySelector('#media .g-pic').click()",
+         "$('lb').open"],
+        ["its run, then the shape", f"{shape}; window.was = location.hash; openRun(r); open3d(r)",
+         "$('v3d').open && $('drawer').open && location.hash.startsWith('#3d=') && VIEWER"],
+        ["Back leads to the run", "history.back()", "!$('v3d').open && $('drawer').open"],
+        ["and to the picture", "history.back()",
+         "!$('drawer').open && $('lb').open && location.hash === was"],
+        ["X leads there too", "open3d(r); setTimeout(() => $('v3d-close').click(), 50)",
+         "!$('v3d').open && $('lb').open && location.hash === was"],
+        ["a closed shape is freed", "", freed],
+        ["a link", "location.hash = '#3d=' + encodeURIComponent(r.id)", "$('v3d').open"],
+        ["leads to its run", "history.back()",
+         "!$('v3d').open && $('drawer').open && VIEW === 'runs'"],
+        ["then to the list", "history.back()", f"{SHUT} && location.hash === '#/runs'"],
+        ["a link to a run that is gone", "location.hash = '#3d=lab%2Fnone'",
+         f"{SHUT} && location.hash === '#/runs' && $('v3d-gone').textContent.includes('lab/none')"],
+    ]  # fmt: skip
     # pointer-events is off on a toast, so that it never takes a press: on for the look
     top = """(() => {
       const t = document.querySelector(".toast");
@@ -176,7 +196,10 @@ def walk(base: str) -> dict[str, dict]:
     return {p["key"]: p for p in pages}
 
 
-@pytest.mark.parametrize("name", [*LAYERS, "own", "a step inside the drawer", "toast"])
+OTHERS = ("own", "a step inside the drawer", "a shape and what it was opened from", "toast")
+
+
+@pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
 def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
     if name in LAYERS and not _due(name):
         pytest.skip(f"{LAYERS[name][0]} does not open it through layer() yet")
