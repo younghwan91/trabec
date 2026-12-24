@@ -3,28 +3,88 @@
 "use strict";
 
 // ---- the top line: freshness --------------------------------------------------------------
-function renderFresh() {
-  const el = $("fresh"), box = $("fresh-box");
-  if (!lastOk) {
-    box.className = "fresh stale";
-    el.replaceChildren(h("span", { class: "dot" }), h("b", null, "연결 안 됨"));
-    return;
-  }
-  const s = Math.round((Date.now() - lastOk) / 1000), stale = s > STALE_S;
-  box.className = "fresh" + (stale ? " stale" : "");
-  // "화면 갱신" is this page's last answer; the progress, lanes and decisions are as old as
-  // state.json's own updated_at, said on the next line (amber once it is STALE_H hours old)
-  const at = D.state && D.state.data ? D.state.data.updated_at : null;
-  fill(el, h("span", { class: "dot" }), h("b", { class: "num" }, `화면 갱신 ${s}초 전`), h("br"),
-    at ? h("span", { class: isStale(at) ? null : "muted", style: isStale(at) ? "color:var(--warn-ink)" : null, title: "state.json 의 updated_at" }, "진행 기록 ", when(at), " · ") : null,
-    h("span", { class: "muted" }, stale ? "서버 응답 없음" : "화면은 30초마다 자동 갱신"));
+const SHELL_T0 = Date.now();
+const SHELL_WAKE_S = 10;
+const SHELL_CLOCK = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
+let shellTick = SHELL_T0, shellWoke = SHELL_T0, shellBand = "", shellBackUntil = 0;
+// How current the page is. {now, lastOk, since: the page's start, woke: when the computer or the
+// tab last woke, failed: the latest request of every endpoint failed} -> {key: "wait" | "ok" |
+// "lost", band: tell it across the view}. A page that just woke gets SHELL_WAKE_S to ask again
+// before its old age counts as a lost server.
+function freshState({ now, lastOk, since, woke, failed }) {
+  const old = now - (lastOk || since) > STALE_S * 1000 && now - woke > SHELL_WAKE_S * 1000;
+  if (old || (failed && !lastOk)) return { key: "lost", band: true };
+  return { key: failed ? "lost" : lastOk ? "ok" : "wait", band: false };
 }
+function shellNow() {
+  return freshState({ now: Date.now(), lastOk, since: SHELL_T0, woke: shellWoke, failed: ENDPOINTS.every(k => FAILED[k]) });
+}
+const shellTime = ms => (Date.now() - ms < DAY ? SHELL_CLOCK : KST).format(new Date(ms));
+// In steps of ten seconds: a number that ticks every second draws the eye for nothing.
+const shellAge = ms => ms < 10000 ? "방금" : ms < 60000 ? Math.floor(ms / 10000) * 10 + "초 전" : Math.round(ms / 60000) + "분 전";
+// Called every second and after every load: only words that changed are written.
+function renderFresh() {
+  const now = Date.now();
+  if (now - shellTick > SHELL_WAKE_S * 1000 && !document.hidden) { shellWoke = now; refreshNow(); }
+  shellTick = now;
+  const el = $("fresh"), box = $("fresh-box"), s = shellNow();
+  if (!el.firstChild) {
+    box.title = "화면은 30초마다 자동으로 새로 고칩니다.";
+    fill(el, h("span", { class: "rec", id: "fresh-rec" }), h("span", { class: "dot" }), h("b", { id: "fresh-word" }), h("span", { class: "num", id: "fresh-age" }));
+  }
+  box.dataset.state = s.key;
+  shellText($("fresh-word"), { wait: "연결 중", ok: "연결됨", lost: "끊김" }[s.key]);
+  shellText($("fresh-age"), !lastOk ? "" : s.key === "lost" ? shellTime(lastOk) + "부터" : shellAge(now - lastOk));
+  // the page may be current while the record it shows (state.json's updated_at) is not
+  const at = D.state && D.state.data ? D.state.data.updated_at : null, rec = $("fresh-rec");
+  rec.hidden = !at;
+  rec.classList.toggle("old", isStale(at));
+  if (rec.dataset.at !== String(at)) { rec.dataset.at = String(at); fill(rec, "진행 기록 ", when(at)); }
+  renderBand(s);
+  renderTitle(s);
+}
+function shellText(el, text) { if (el.textContent !== text) el.textContent = text; }
+// One band across the view while the server is silent, and a short word when it is back.
+function renderBand(s) {
+  const now = Date.now();
+  if (s.key === "ok" && shellBand.startsWith("lost")) shellBackUntil = now + 5000;
+  const key = s.band ? "lost" + (lastOk || 0) : s.key === "ok" && now < shellBackUntil ? "back" : s.key === "ok" ? "" : shellBand;
+  if (key === shellBand) return;
+  shellBand = key;
+  const el = $("offline");
+  el.hidden = !key;
+  el.dataset.state = key === "back" ? "back" : "lost";
+  if (!key) return;
+  if (key === "back") { fill(el, glyph("check"), h("p", null, h("b", null, "다시 연결됐습니다."), " 화면은 최신 내용입니다.")); return; }
+  fill(el, glyph("alert"), h("p", null, h("b", null, lastOk ? "서버가 응답하지 않습니다." : "서버에 연결하지 못했습니다."), " ",
+    lastOk ? `화면은 ${shellTime(lastOk)}에 받은 내용입니다.` : "대시보드 서버가 켜져 있는지, 사설망에 연결돼 있는지 확인해 주세요."),
+  btn("다시 연결", refreshNow));
+}
+// The reader's own refresh. A request that hangs (the network dropped) blocks the next for 10 s only.
+let shellBusy = 0;
+async function refreshNow() {
+  if (Date.now() - shellBusy < 10000) return;
+  const mine = shellBusy = Date.now(), b = $("refresh");
+  b.setAttribute("aria-busy", "true");
+  const free = () => { if (shellBusy === mine) { shellBusy = 0; b.removeAttribute("aria-busy"); } };
+  setTimeout(free, 10000);
+  try { await Promise.all([load(), loadLive()]); } finally { free(); }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || (lastOk && Date.now() - lastOk < REFRESH_MS)) return;
+  shellTick = shellWoke = Date.now();
+  refreshNow();
+});
 
 // ---- views ------------------------------------------------------------------------------------------
 // One view at a time, each a tab of the rail: id -> title. Its address is "#/<id>" ("" for 개요);
 // "#editor[=...]" is the editor's own and "#3d=" / "#live=" open a run's 3D view over 실행.
 const VIEWS = { overview: "개요", inbox: "내가 정할 것", runs: "실행", gallery: "그림·영상", spend: "지출", research: "연구", editor: "문제 편집" };
 let VIEW = "overview";
+// g, then the letter, goes to the view (palette.js). A phone's bar holds five views; SHELL_REST
+// are in its 더보기 sheet.
+const VIEW_KEYS = { overview: "o", inbox: "i", runs: "r", gallery: "m", spend: "s", research: "v", editor: "e" };
+const SHELL_REST = ["research", "editor"], SHELL_PHONE = matchMedia("(max-width: 900px)");
 function viewOf(hash) {
   if (/^#editor(=|$)/.test(hash)) return "editor";
   if (/^#(3d|live)=/.test(hash)) return "runs";
@@ -40,14 +100,18 @@ let EDITOR = null, WHO = null;
 function showTab(name) {
   if (name === "editor" && !WHO) name = "overview";
   VIEW = name;
+  // one tab stop per tab list; arrows move within it. A phone's bar hides the rest's own tabs.
+  const stop = SHELL_PHONE.matches && SHELL_REST.includes(name) ? "overview" : name;
   for (const v of Object.keys(VIEWS)) {
     const on = v === name, tab = $("tab-" + v);
     $(v === "editor" ? "editor" : "view-" + v).hidden = !on;
     tab.setAttribute("aria-selected", String(on));
-    tab.tabIndex = on ? 0 : -1;  // one tab stop per tab list; arrows move within it
+    tab.tabIndex = v === stop ? 0 : -1;
   }
   $("research").hidden = name === "editor";
   $("view-title").textContent = VIEWS[name];
+  $("more-open").toggleAttribute("data-on", SHELL_REST.includes(name));
+  renderTitle(shellNow());
   document.body.dataset.tab = name;
   if (name === "editor" && !EDITOR) {
     EDITOR = import("./editor.js").then(m => m.mount($("editor"), WHO)).catch(err => {
@@ -71,7 +135,7 @@ function tabKeys(e) {
   const tab = e.target && e.target.closest && e.target.closest('[role="tab"]');
   if (!tab || !TAB_KEYS.has(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
   const list = tab.closest('[role="tablist"]');
-  const tabs = list ? [...list.querySelectorAll('[role="tab"]')].filter(t => !t.hidden && !t.disabled) : [];
+  const tabs = list ? [...list.querySelectorAll('[role="tab"]')].filter(t => t.getClientRects().length && !t.disabled) : [];
   const i = tabs.indexOf(tab);
   if (i < 0 || tabs.length < 2) return;
   const j = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
@@ -84,7 +148,14 @@ function tabKeys(e) {
 document.addEventListener("keydown", tabKeys);
 async function setupTabs() {
   for (const el of document.querySelectorAll("[data-glyph]")) fill(el, glyph(el.dataset.glyph));
-  for (const v of Object.keys(VIEWS)) $("tab-" + v).addEventListener("click", () => goTo(v));
+  for (const v of Object.keys(VIEWS)) {
+    $("tab-" + v).addEventListener("click", () => goTo(v));
+    $("tab-" + v).append(h("kbd", { class: "go", "aria-hidden": "true" }, VIEW_KEYS[v]));
+  }
+  SHELL_PHONE.addEventListener("change", () => { $("more").close(); showTab(VIEW); });
+  $("refresh").addEventListener("click", refreshNow);
+  $("more-open").addEventListener("click", openMore);
+  $("more").addEventListener("click", e => { if (e.target === $("more")) $("more").close(); });
   addEventListener("popstate", () => showTab(viewOf(location.hash)));
   showTab(viewOf(location.hash));
   let r;
@@ -96,25 +167,73 @@ async function setupTabs() {
     if (viewOf(location.hash) === "editor") showTab("editor");
   }
 }
-// The numbers beside the rail's names: what waits for the reader, never a total.
+// The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
+const SHELL_N = { bad: 0, wait: 0 };
 function renderCounts() {
-  const n = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length + pendingScenes().length;
-  const el = $("n-inbox");
-  el.hidden = !n;
-  el.textContent = String(n);
+  SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length + pendingScenes().length;
+  try { SHELL_N.bad = problems().filter(p => p.level === "bad").length; } catch (e) { SHELL_N.bad = 0; }
+  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "vh" }, before + " "), String(n), h("span", { class: "vh" }, "건")); };
+  put("n-overview", SHELL_N.bad, "고장");
+  put("n-inbox", SHELL_N.wait, "대기");
+  palNews();
+  renderTitle(shellNow());
+}
+// The browser tab: what waits or is broken, then where the reader is.
+function pageTitle(view, n, lost) {
+  return (lost ? "끊김 · " : n ? `(${n}) ` : "") + view + " · trabec";
+}
+function renderTitle(s) {
+  const t = pageTitle(VIEWS[VIEW], SHELL_N.bad + SHELL_N.wait, s.key === "lost");
+  if (document.title !== t) document.title = t;
+}
+// The phone's sheet: the views its bar has no place for, the theme, and the record's age.
+function openMore() {
+  const d = $("more"), at = D.state && D.state.data ? D.state.data.updated_at : null;
+  fill($("more-body"),
+    h("div", { class: "sheet-views" }, SHELL_REST.filter(v => !$("tab-" + v).hidden).map(v =>
+      h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { d.close(); goTo(v); } }, glyph(v), VIEWS[v]))),
+    h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),
+    at ? h("div", { class: "sheet-row" }, h("span", null, "진행 기록"), h("span", { class: "num" + (isStale(at) ? " old" : "") }, when(at))) : null);
+  d.showModal();
+  d.focus();
 }
 
 // ---- theme ---------------------------------------------------------------------------------------
-const THEMES = ["auto", "light", "dark"], THEME_LAB = { auto: "테마 자동", light: "밝게", dark: "어둡게" };
+const THEMES = ["auto", "light", "dark"], THEME_LAB = { auto: "시스템", light: "밝게", dark: "어둡게" };
+const THEME_GLYPH = { auto: "auto", light: "sun", dark: "moon" };
+const themeNow = () => document.documentElement.dataset.theme || "auto";
+function setTheme(t) {
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  try { t === "auto" ? localStorage.removeItem("trabec-theme") : localStorage.setItem("trabec-theme", t); } catch (e) { /* private mode */ }
+  showTheme();
+  $("theme").dispatchEvent(new Event("click"));  // the 3D views read the new colours (view3d.js, editor.js)
+}
+function showTheme() {
+  const t = themeNow(), b = $("theme-open");
+  fill(b, glyph(THEME_GLYPH[t]));
+  b.title = "테마: " + THEME_LAB[t];
+  b.setAttribute("aria-label", b.title);
+  for (const x of $("theme-menu").children) x.setAttribute("aria-checked", String(x.dataset.v === t));
+}
 function setupTheme() {
-  const btn = $("theme");  // (shadows ui.js's btn)
-  const show = t => { fill(btn, glyph({ auto: "auto", light: "sun", dark: "moon" }[t]), h("span", { class: "lab" }, THEME_LAB[t])); };
-  let t = document.documentElement.dataset.theme || "auto";
-  show(t);
-  btn.addEventListener("click", () => {
-    t = THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
-    if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-    try { t === "auto" ? localStorage.removeItem("trabec-theme") : localStorage.setItem("trabec-theme", t); } catch (e) { /* private mode */ }
-    show(t);
+  const box = $("theme"), b = $("theme-open"), menu = $("theme-menu");
+  const show = (on, focus) => {
+    menu.hidden = !on;
+    b.setAttribute("aria-expanded", String(on));
+    if (on) menu.querySelector('[aria-checked="true"]').focus(); else if (focus) b.focus();
+  };
+  fill(menu, THEMES.map(t => h("button", { type: "button", role: "menuitemradio", tabindex: "-1", "data-v": t,
+    onclick: () => { setTheme(t); show(false, true); } }, glyph(THEME_GLYPH[t]), THEME_LAB[t], h("span", { class: "on" }, glyph("check")))));
+  showTheme();
+  b.addEventListener("click", () => show(menu.hidden));
+  b.addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); show(true); } });
+  menu.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); show(false, true); return; }
+    const all = [...menu.children], i = all.indexOf(document.activeElement);
+    const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    all[(j + all.length) % all.length].focus();
   });
+  box.addEventListener("focusout", e => { if (!menu.hidden && !box.contains(e.relatedTarget)) show(false); });
 }
