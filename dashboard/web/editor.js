@@ -782,7 +782,7 @@ function stopReasons() {
   // the 3D view shows a job, the form the draft: run only what the view shows (UX-11)
   if (S.job) stop(`지금 3D 보기는 작업 #${Number(S.job.id)}입니다.`, ["편집 중인 판 보기", () => showDraft()]);
   if (S.who && S.who.allowed === false) stop("이 로그인은 편집기로 실행할 수 없습니다.");
-  if (S.passkey && Array.isArray(S.passkey.devices) && !S.passkey.devices.length) stop("등록된 패스키가 없습니다.", ["패스키 등록", () => $("ed-enroll").click()]);
+  if (S.passkey && Array.isArray(S.passkey.devices) && !S.passkey.devices.length) stop("등록된 패스키가 없습니다.");  // the link to add one is under it
   if (S.local.size) stop("고칠 칸이 있습니다.", ["그 칸으로", goError]);
   else if (S.version !== S.committed && S.root.dataset.state === "error") stop("화면의 조건이 아직 저장되지 않았습니다.", errorShown() ? ["이유 보기", goError] : null);
   else if (S.version !== S.committed) wait("조건을 저장하는 중입니다.");
@@ -799,7 +799,7 @@ function stopReasons() {
   if (!(Number.isInteger(S.run.max_iter) && S.run.max_iter >= 1 && S.run.max_iter <= F.MAX_ITER)) stop(`최대 단계는 1–${F.MAX_ITER}여야 합니다.`, ["그 칸으로", () => goField("f-iter")]);
   const key = `${S.rev}@${S.run.h_mm}`;
   if (S.root.dataset.state === "updating") wait("미리보기를 갱신하는 중입니다.");
-  else if (!(S.preview && S.preview.ok && S.previewKey === key)) stop(`판 r${S.rev ?? "—"}, h ${g(S.run.h_mm)} mm에서 통과한 미리보기가 없습니다.`, errorShown() ? ["이유 보기", goError] : null);
+  else if (S.draft && !(S.preview && S.preview.ok && S.previewKey === key)) stop(`판 r${S.rev ?? "—"}, h ${g(S.run.h_mm)} mm에서 통과한 미리보기가 없습니다.`, errorShown() ? ["이유 보기", goError] : null);
   return out;
 }
 const errorShown = () => S.root.querySelector(".ed-form .ferr:not([hidden]), .ed-head .ferr:not([hidden])");
@@ -1770,6 +1770,7 @@ async function begin() {
     else failed(tpl, "template");
     $("ed-form").replaceChildren(emptyState("출발점이 없습니다", tpl.ok ? "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요."
       : tpl.offline ? "대시보드에 닿으면 다시 불러옵니다." : "잠시 뒤 다시 시도해 주세요.", tpl.ok || tpl.offline ? null : button("다시 시도", () => begin())));
+    if (S.viewer) S.viewer.message("출발점이 있어야 조건을 그립니다.", "note");
     if (tpl.offline) retryStart(begin);
     return;
   }
