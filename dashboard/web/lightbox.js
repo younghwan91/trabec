@@ -1,27 +1,327 @@
-// trabec research dashboard: the lightbox around media.js's gallery.
-// A classic script of the page, loaded in index.html's order; it shares app.js's helpers and state.
+// trabec research dashboard: one picture or video of the gallery at full size, or two pictures side
+// by side. media.js draws the library and hands over entries ({m, r, v}: a file, its run, its state).
+// A classic script of the page, loaded in index.html's order; it shares app.js's and ui.js's helpers.
 "use strict";
 
-// ---- 그림·영상 + lightbox -----------------------------------------------------------------------
-let cur = 0;  // lightbox position; media.js draws the library and defines renderMedia and openLb
-function setupLightbox() {
+// ---- pure helpers (tests/dashboard/test_gallery_js.py runs them under node) ----------------------
+const LB_MAX = 16;  // times the fitted size
+// The view {s, x, y}: scale and offset (px) of a picture fitted into the middle of its pane. Zooms
+// by k and keeps the point (px, py), measured from the pane's middle, under the pointer.
+function lbZoom(v, k, px, py) {
+  const s = Math.min(LB_MAX, Math.max(1, v.s * k)), r = s / v.s;
+  return { s, x: px - (px - v.x) * r, y: py - (py - v.y) * r };
+}
+// Keeps the picture (w x h when fitted) covering its pane (pw x ph), or centred where it is smaller.
+function lbClamp(v, w, h, pw, ph) {
+  const mx = Math.max(0, (w * v.s - pw) / 2), my = Math.max(0, (h * v.s - ph) / 2);
+  return { s: v.s, x: Math.min(mx, Math.max(-mx, v.x)), y: Math.min(my, Math.max(-my, v.y)) };
+}
+// "#/gallery/<id>" opens a picture, "#/gallery/<id>~<id>" two side by side; else null.
+function lbIds(hash) {
+  const m = /^#\/gallery\/([0-9a-f]{8,128})(?:~([0-9a-f]{8,128}))?$/.exec(hash);
+  return m ? [m[1], m[2]].filter(Boolean) : null;
+}
+
+const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, pushed: false, strip: null };
+// LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
+
+// ---- open, move, compare, close --------------------------------------------------------------------
+// options: other (an entry to compare with), play (start the video), linked (the address is already
+// this picture's: opened from a link or by the browser's back and forward)
+function openLb(entry, list, { other = null, play = false, linked = false } = {}) {
+  LB.list = list;
+  LB.on = other ? [entry, other] : [entry];
+  LB.at = other ? 1 : 0;
+  LB.infoTwo = false;
   const lb = $("lb");
-  lb.addEventListener("click", e => { if (e.target === lb) lb.close(); });
-  lb.addEventListener("close", () => $("lb-media").replaceChildren());
-  $("lb-close").addEventListener("click", () => lb.close());
-  $("lb-prev").addEventListener("click", () => openLb(cur - 1));
-  $("lb-next").addEventListener("click", () => openLb(cur + 1));
-  document.addEventListener("keydown", e => {
-    if (!lb.open) return;
-    if (e.key === "ArrowLeft") openLb(cur - 1);
-    if (e.key === "ArrowRight") openLb(cur + 1);
+  if (!lb.open) {
+    LB.pushed = !linked;
+    if (!linked) try { history.pushState(null, "", lbAddress()); } catch (e) { LB.pushed = false; }
+    lb.showModal();
+    lbStage(play);
+    $("lb-media").focus({ preventScroll: true });
+  } else lbStage(play);
+}
+const lbAddress = () => viewUrl("gallery") + "/" + LB.on.map(e => e.m.id).join("~");
+const lbIndex = e => LB.list.findIndex(x => x.m.id === e.m.id);
+function lbShow(entry) {  // in the active place; the other picture of a comparison stays
+  if (LB.on.length > 1 && (entry.m.media !== "image" || LB.on[1 - LB.at].m.id === entry.m.id)) return;
+  LB.on[LB.at] = entry;
+  lbStage();
+}
+function lbStep(d) {
+  const n = LB.list.length, two = LB.on.length > 1;
+  let i = lbIndex(LB.on[LB.at]);
+  if (i < 0) i = d > 0 ? -1 : n;  // an older version is not in the list: enter it from its end
+  for (let k = 0; k < n; k++) {
+    i = (i + d + n) % n;
+    const e = LB.list[i];
+    if (!two || (e.m.media === "image" && e.m.id !== LB.on[1 - LB.at].m.id)) return lbShow(e);
+  }
+}
+function lbCompare(other = null) {  // on: with `other` or the likeliest partner; off: the active one stays
+  if (LB.on.length > 1 && !other) { LB.on = [LB.on[LB.at]]; LB.at = 0; return lbStage(); }
+  const e = LB.on[LB.at], i = lbIndex(e), older = galleryOlder(e);
+  const o = other || (i < 0 ? LB.list.find(x => x.m.media === "image") : galleryPartner(LB.list, i, older));
+  if (!o) return;
+  LB.on = [e, o];
+  LB.at = 1;
+  LB.infoTwo = false;
+  lbStage();
+}
+function lbFromAddress() {  // called with the first list, and on back and forward
+  const ids = lbIds(location.hash), lb = $("lb");
+  if (!ids) { if (lb.open) lb.close(); return; }
+  if (!D.media) return;
+  const a = galleryFind(ids[0], true), b = ids[1] ? galleryFind(ids[1]) : null;
+  if (!a) {
+    try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
+    if (lb.open) lb.close();
+    return toast("이 주소의 그림을 찾지 못했습니다. 지워졌거나 오래된 파일입니다.");
+  }
+  openLb(a.entry, a.list, { other: b && b.entry, linked: true });
+}
+
+// ---- the stage -----------------------------------------------------------------------------------------
+const LB_FROM = { path: "폴더나 파일 이름", recording: "영상의 기록 파일", provenance: "영상의 출처 파일" };  // else the record's own file name
+const lbTitle = e => galleryBase(e.m.path).replace(/\.\w+$/, "");
+function lbWho(e) {
+  return [h("b", null, lbTitle(e)), h("span", { class: "muted lb-run" }, galleryRunName(e.r.folder).name), trabecVer.chip(e.m.verification)];
+}
+function lbPane(e, i, two, play) {
+  const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
+  const gone = () => fill(box, h("p", { class: "muted" }, "파일을 불러오지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."));
+  if (!url) gone();
+  else if (e.m.media === "video") {
+    const v = h("video", { src: url + "#t=0.5", controls: true, playsinline: true, loop: true, preload: "metadata", muted: true });
+    v.muted = true;
+    v.addEventListener("error", gone);
+    const rate = () => { v.playbackRate = Number(pref("gallery.rate", 1)) || 1; };
+    const start = () => { if (v.currentTime <= 0.6) v.currentTime = 0; v.play().catch(() => { /* the controls stay */ }); };
+    const big = h("button", { type: "button", class: "lb-play", "aria-label": "재생", onclick: start }, glyph("play"));
+    v.addEventListener("loadedmetadata", rate);
+    v.addEventListener("play", () => { rate(); big.remove(); });
+    add(box, [v, big]);
+    if (play) start();
+  } else {
+    const img = h("img", { src: url, alt: `${lbTitle(e)}, ${trabecVer.word(e.m.verification)}`, draggable: "false" });
+    img.addEventListener("load", () => { lbApply(); lbInfo(); });
+    img.addEventListener("error", gone);
+    box.append(img);
+  }
+  return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "aria-pressed": String(i === LB.at),
+    title: "아래 목록과 화살표가 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
+}
+function lbStage(play = false) {
+  const two = LB.on.length > 1, e = LB.on[LB.at], stage = $("lb-media"), video = !two && e.m.media === "video";
+  LB.view = { s: 1, x: 0, y: 0 };
+  stage.dataset.two = String(two);
+  fill(stage, LB.on.map((x, k) => lbPane(x, k, two, play)));
+  fill($("lb-cap"), two ? h("b", null, "두 그림 비교") : lbWho(e));
+  const t = LB.tools;
+  t.compare.hidden = video || LB.list.filter(x => x.m.media === "image").length + galleryOlder(e).length < 2;
+  t.compare.setAttribute("aria-pressed", String(two));
+  const url = mediaUrl(e.m.url);
+  t.download.hidden = two || !url;
+  if (url) { t.download.href = url; t.download.download = `${galleryRunName(e.r.folder).name}-${galleryBase(e.m.path)}`; }
+  fill(LB.zoom, video
+    ? segmented("재생 속도", [0.25, 0.5, 1, 2, 4].map(x => [x, x + "×"]), pref("gallery.rate", 1), x => { setPref("gallery.rate", Number(x)); for (const v of stage.querySelectorAll("video")) v.playbackRate = Number(x); })
+    : [btn("축소 (−)", () => lbZoomBy(1 / 1.5), { quiet: true, class: "icon", title: "축소 (−)", "aria-label": "축소" }), LB.scale, btn("확대 (+)", () => lbZoomBy(1.5), { quiet: true, class: "icon", title: "확대 (+)", "aria-label": "확대" }), LB.fit]);
+  if (!video) { const b = LB.zoom.querySelectorAll(".icon"); fill(b[0], "−"); fill(b[1], "+"); }
+  lbApply();
+  lbInfo();
+  lbStrip();
+  try { history.replaceState(history.state, "", lbAddress()); } catch (err) { /* sandbox */ }
+}
+function lbActive(i) {
+  if (LB.at === i) return;
+  LB.at = i;
+  $("lb-media").querySelectorAll(".lb-who").forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+  lbStrip();
+}
+
+// ---- zoom and pan: one view for every picture on the stage ---------------------------------------------
+function lbFitted() {  // the pane's size and the largest fitted picture in it
+  const out = { w: 0, h: 0, pw: 1, ph: 1, nat: 1 };
+  for (const img of $("lb-media").querySelectorAll(".lb-view img")) {
+    const pw = img.parentElement.clientWidth, ph = img.parentElement.clientHeight;
+    if (!img.naturalWidth || !pw) continue;
+    const f = Math.min(pw / img.naturalWidth, ph / img.naturalHeight);
+    Object.assign(out, { pw, ph, w: Math.max(out.w, img.naturalWidth * f), h: Math.max(out.h, img.naturalHeight * f), nat: Math.max(out.nat, 1 / f) });
+  }
+  return out;
+}
+function lbApply() {
+  const f = lbFitted();
+  LB.view = lbClamp(LB.view, f.w, f.h, f.pw, f.ph);
+  const { s, x, y } = LB.view;
+  for (const img of $("lb-media").querySelectorAll(".lb-view img")) img.style.transform = s === 1 ? "" : `translate(${x}px, ${y}px) scale(${s})`;
+  $("lb-media").dataset.zoomed = String(s > 1);
+  fill(LB.scale, s.toFixed(1) + "×");
+  LB.fit.disabled = s === 1;
+}
+function lbZoomBy(k, x = 0, y = 0) { LB.view = lbZoom(LB.view, k, x, y); lbApply(); }
+function lbReset() { LB.view = { s: 1, x: 0, y: 0 }; lbApply(); }
+function setupZoom(stage) {
+  const down = new Map();  // pointer id -> last {x, y}
+  let start = null, tap = null, pinched = false;
+  const view = e => e.target.closest && e.target.closest(".lb-view");
+  const from = (el, x, y) => { const r = el.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
+  const picture = el => el && el.querySelector("img");
+  stage.addEventListener("wheel", e => {
+    const el = view(e);
+    if (!picture(el)) return;
+    e.preventDefault();
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    lbZoomBy(Math.exp(-Math.max(-240, Math.min(240, px)) * (e.ctrlKey ? 0.01 : 0.0022)), ...from(el, e.clientX, e.clientY));
+  }, { passive: false });
+  stage.addEventListener("pointerdown", e => {
+    const el = view(e);
+    if (!picture(el) || e.button > 0) return;
+    if (!down.size) { start = { el, x: e.clientX, y: e.clientY, t: e.timeStamp }; pinched = false; }
+    else pinched = true;
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
   });
-  // phones: swipe left/right inside the lightbox
-  let x0 = null;
-  lb.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, { passive: true });
-  lb.addEventListener("touchend", e => {
-    if (x0 == null) return;
-    const dx = e.changedTouches[0].clientX - x0; x0 = null;
-    if (Math.abs(dx) > 50) openLb(cur + (dx < 0 ? 1 : -1));
+  stage.addEventListener("pointermove", e => {
+    const was = down.get(e.pointerId);
+    if (!was) return;
+    const now = { x: e.clientX, y: e.clientY };
+    if (down.size === 2) {
+      const o = [...down].find(([id]) => id !== e.pointerId)[1];
+      const k = Math.hypot(now.x - o.x, now.y - o.y) / Math.max(1, Math.hypot(was.x - o.x, was.y - o.y));
+      LB.view = lbZoom(LB.view, k, ...from(start.el, (now.x + o.x) / 2, (now.y + o.y) / 2));
+      LB.view.x += (now.x - was.x) / 2; LB.view.y += (now.y - was.y) / 2;
+      lbApply();
+    } else if (LB.view.s > 1) {
+      LB.view.x += now.x - was.x; LB.view.y += now.y - was.y;
+      lbApply();
+    }
+    down.set(e.pointerId, now);
   });
+  const up = e => {
+    if (!down.delete(e.pointerId) || down.size || !start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y, s = start;
+    start = null;
+    if (pinched || e.type === "pointercancel") return;
+    if (Math.hypot(dx, dy) < 8) {
+      if (LB.on.length > 1) lbActive([...stage.querySelectorAll(".lb-view")].indexOf(s.el));
+      if (tap && e.timeStamp - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30) {  // twice: real pixels, or back
+        tap = null;
+        if (LB.view.s > 1) lbReset(); else lbZoomBy(Math.max(2, lbFitted().nat), ...from(s.el, e.clientX, e.clientY));
+      } else tap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    } else if (LB.view.s === 1 && e.pointerType !== "mouse" && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) lbStep(dx < 0 ? 1 : -1);
+  };
+  stage.addEventListener("pointerup", up);
+  stage.addEventListener("pointercancel", up);
+  addEventListener("resize", () => { if ($("lb").open) lbApply(); });
+}
+
+// ---- details and the filmstrip ----------------------------------------------------------------------------
+function lbDetails(e) {
+  const m = e.m, img = [...$("lb-media").querySelectorAll(".lb-view")][LB.on.indexOf(e)];
+  const pic = img && img.querySelector("img"), px = pic && pic.naturalWidth ? `${pic.naturalWidth} × ${pic.naturalHeight}` : null;
+  const row = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : null;
+  const older = m.media === "image" ? galleryOlder(e) : [];
+  return h("div", { class: "lb-one" },
+    LB.on.length > 1 ? h("h3", null, lbTitle(e), " ", h("span", { class: "muted" }, galleryRunName(e.r.folder).name)) : null,
+    // the scope of the label as text: a phone has no hover for the chip's tooltip
+    trabecVer.chip(m.verification), h("p", null, trabecVer.tip(m.verification)),
+    h("dl", null,
+      row("판정 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryKind(m.kind)),
+      row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [KST.format(new Date(m.file_mtime)), " · ", when(m.file_mtime)]),
+      row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
+      row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
+      m.places > 1 ? row("같은 파일", (m.copies || []).map(c => h("div", { class: "mono" }, `${c.root}/${c.path}`))) : null),
+    older.length && LB.on.length < 2 ? h("div", { class: "lb-old" }, h("h3", null, "이전 판"), older.map(o =>
+      btn("비교: " + galleryBase(o.m.path), () => lbCompare(o)))) : null);
+}
+function lbInfo() {
+  const open = LB.on.length > 1 ? LB.infoTwo : LB.info;  // two pictures need the width: folded at first
+  $("lb-info").hidden = !open;
+  LB.tools.info.setAttribute("aria-expanded", String(open));
+  if (open) fill($("lb-info"), LB.on.map(lbDetails));
+}
+function lbStrip() {
+  const strip = $("lb-strip"), at = lbIndex(LB.on[LB.at]);
+  LB.walk.hidden = LB.list.length < 2;
+  fill(LB.count, at < 0 ? "이전 판" : `${at + 1} / ${LB.list.length}`);
+  strip.hidden = LB.list.length < 2;
+  if (LB.strip !== LB.list) {
+    LB.strip = LB.list;
+    fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
+      title: `${lbTitle(e)} · ${galleryRunName(e.r.folder).name} · ${trabecVer.word(e.m.verification)}`,
+      "aria-label": `${lbTitle(e)}, ${galleryRunName(e.r.folder).name}, ${trabecVer.word(e.m.verification)}`, onclick: () => lbShow(e) },
+      galleryThumb(e.m), h("i", { class: "lb-dot " + e.m.verification }))));
+  }
+  const two = LB.on.length > 1;
+  let active = null;
+  for (const [i, b] of [...strip.children].entries()) {
+    const k = LB.on.findIndex(e => e.m.id === b.dataset.id);
+    b.disabled = two && LB.list[i].m.media !== "image";
+    b.classList.toggle("on", k >= 0);
+    if (k === LB.at) { b.setAttribute("aria-current", "true"); active = b; } else b.removeAttribute("aria-current");
+  }
+  if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+}
+async function lbCopy(b) {
+  const text = location.href;
+  let ok = false;
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { /* below */ }
+  if (!ok) {  // an http page has no clipboard: the old way, inside the dialog so that it can take the focus
+    const t = h("textarea", { "aria-hidden": "true", class: "lb-paste" });
+    t.value = text;
+    $("lb").append(t);
+    t.select();
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    t.remove();
+    b.focus();
+  }
+  fill(b, glyph(ok ? "check" : "link"), h("span", { class: "lab" }, ok ? "복사했습니다" : "주소창에서 복사하세요"));
+  setTimeout(() => fill(b, glyph("link"), h("span", { class: "lab" }, "링크")), 2200);
+}
+
+function setupLightbox() {
+  const lb = $("lb"), stage = $("lb-media");
+  const tool = (icon, label, title, fn, attrs = {}) => {
+    const b = btn("", fn, { quiet: true, title, "aria-label": title, ...attrs });
+    return fill(b, glyph(icon), h("span", { class: "lab" }, label));
+  };
+  LB.info = pref("gallery.info", innerWidth >= 1024);
+  LB.scale = h("span", { class: "num lb-scale", "aria-live": "polite" });
+  LB.fit = btn("맞춤", lbReset, { quiet: true, title: "화면에 맞춤 (0)" });
+  LB.tools = {
+    compare: tool("compare", "비교", "다른 그림과 나란히 비교 (C)", () => lbCompare()),
+    link: tool("link", "링크", "이 화면의 주소 복사", e => lbCopy(e.currentTarget)),
+    download: fill(h("a", { class: "btn quiet-btn", title: "파일 내려받기", "aria-label": "파일 내려받기" }), glyph("download"), h("span", { class: "lab" }, "내려받기")),
+    info: tool("info", "자세히", "자세히 (I)", () => {
+      if (LB.on.length > 1) LB.infoTwo = !LB.infoTwo;
+      else { LB.info = !LB.info; setPref("gallery.info", LB.info); }
+      lbInfo();
+      lbApply();
+    }, { "aria-controls": "lb-info" }),
+    close: btn("닫기", () => lb.close(), { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)" }),
+  };
+  fill($("lb-tools"), Object.values(LB.tools));
+  LB.count = h("span", { class: "num lb-count" });
+  LB.walk = h("div", { class: "lb-walk" }, btn("이전 (←)", () => lbStep(-1), { icon: "left", iconOnly: true }), LB.count, btn("다음 (→)", () => lbStep(1), { icon: "right", iconOnly: true }));
+  LB.zoom = h("div", { class: "lb-zoom" });
+  fill($("lb-ctl"), LB.walk, LB.zoom);
+  setupZoom(stage);
+  lb.addEventListener("close", () => {
+    fill(stage);  // a video stops with its element
+    if (!lbIds(location.hash)) return;  // closed by the browser's back
+    if (LB.pushed) history.back();
+    else try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
+  });
+  lb.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "VIDEO") return;
+    const run = { ArrowLeft: () => lbStep(-1), ArrowRight: () => lbStep(1), "+": () => lbZoomBy(1.5), "=": () => lbZoomBy(1.5), "-": () => lbZoomBy(1 / 1.5), 0: lbReset,
+      c: () => LB.tools.compare.hidden || lbCompare(), i: () => LB.tools.info.click() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!run) return;
+    e.preventDefault();
+    run();
+  });
+  addEventListener("popstate", lbFromAddress);
+  command({ id: "gallery.search", label: "그림 찾기", view: "gallery", key: "/", run: () => gallerySearch() });
 }

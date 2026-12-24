@@ -18,45 +18,46 @@
 <body>
 <div class="wrap enroll-wrap">
   <header class="en-header">
-    <div class="brand"><h1>trabec <small>문제 편집 · 패스키 등록</small></h1></div>
-    <span></span>
-    <a class="ed-btn" href="/#editor">편집기로 돌아가기</a>
+    <div><h1>패스키 등록</h1><p>편집기에서 실행을 확인할 때 이 기기의 Windows Hello를 씁니다.</p></div>
+    <a class="btn" href="/#editor">편집기로 돌아가기</a>
   </header>
   <main class="enroll" id="enroll" data-state="loading">
-    <section class="card en-intro" id="en-intro">
-      <h2>Windows Hello 패스키 등록</h2>
-      <ol>
-        <li>대시보드가 도는 컴퓨터의 터미널에서 <code class="mono">uv run --extra dashboard python -m dashboard enroll</code>을
-          실행합니다. 10분 동안 한 번 쓸 수 있는 등록 코드(XXXX-XXXX)가 나옵니다.</li>
-        <li>아래에 그 코드와 이 기기의 이름을 적고 [Windows Hello로 등록]을 누릅니다. 지문·얼굴·PIN으로 확인합니다.</li>
-        <li>이미 등록된 패스키가 있으면, 새 기기는 기존 패스키로 먼저 확인한 뒤에만 등록됩니다.</li>
-      </ol>
-      <p class="muted">서버는 공개키만 저장소 밖(설정의 editor.passkey_dir)에 둡니다. 실행 확인은 이 패스키로만 합니다.</p>
-    </section>
     <p class="ed-banner" id="en-banner" role="status" hidden></p>
-    <section class="card en-devices" aria-labelledby="en-devices-h">
+    <div class="card en-flow">
+      <section class="en-step" id="en-intro">
+        <h2>등록 코드 만들기</h2>
+        <p>대시보드가 도는 컴퓨터의 터미널에서 실행합니다. 10분 동안 한 번 쓸 수 있는 코드가 나옵니다.</p>
+        <div class="en-cmd"><code class="mono" id="en-cmd">uv run --extra dashboard python <span>-m dashboard enroll</span></code><button type="button" class="btn" id="en-copy">복사</button></div>
+      </section>
+      <section class="en-step" id="en-step-confirm" hidden>
+        <h2>기존 패스키로 먼저 확인</h2>
+        <p>이미 등록된 기기가 있으면 그 패스키의 확인이 있어야 새 기기를 더할 수 있습니다. 확인은 2분 동안 유효합니다.</p>
+        <button type="button" class="btn primary" id="en-confirm">기존 패스키로 확인</button>
+        <p class="cf-msg" id="en-confirm-msg" role="status" aria-live="polite"></p>
+      </section>
+      <form class="en-step" id="en-form" novalidate>
+        <h2 id="en-form-title">이 기기 등록</h2>
+        <div class="en-fields">
+          <label>등록 코드
+            <input class="en-input en-code" id="en-code" name="code" autocomplete="off" autocapitalize="characters"
+              spellcheck="false" maxlength="11" placeholder="XXXX-XXXX" aria-describedby="en-code-err">
+            <span class="ferr" id="en-code-err" role="alert" hidden></span></label>
+          <label>기기 이름
+            <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" placeholder="예: 집 Windows PC" aria-describedby="en-name-err">
+            <span class="ferr" id="en-name-err" role="alert" hidden></span></label>
+        </div>
+        <button type="submit" class="btn primary" id="en-go">Windows Hello로 등록</button>
+        <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>
+        <a class="btn primary" id="en-done" href="/#editor">편집기로 가기</a>
+        <button type="button" class="btn" id="en-retry">다시 시도</button>
+      </form>
+    </div>
+    <section class="en-devices" aria-labelledby="en-devices-h">
       <h2 id="en-devices-h">등록된 기기</h2>
       <ul class="en-list" id="en-devices"></ul>
-      <p class="muted" id="en-devices-note">불러오는 중입니다…</p>
+      <p class="muted" id="en-devices-note">불러오는 중입니다.</p>
+      <p class="muted">서버는 공개키만 저장소 밖(<span class="mono">editor.passkey_dir</span>)에 둡니다.</p>
     </section>
-    <section class="card en-step" id="en-step-confirm" hidden>
-      <h2>1. 기존 패스키로 먼저 확인</h2>
-      <p class="muted">두 번째 기기를 등록하려면 이미 등록된 패스키의 확인이 있어야 합니다. 확인은 2분 동안 유효합니다.</p>
-      <button type="button" class="ed-run" id="en-confirm">기존 패스키로 확인</button>
-      <p class="cf-msg" id="en-confirm-msg" role="status" aria-live="polite"></p>
-    </section>
-    <form class="card en-step en-form" id="en-form" novalidate>
-      <h2 id="en-form-title">새 패스키 등록</h2>
-      <label class="fld"><span class="lab">등록 코드</span>
-        <input class="en-input en-code" id="en-code" name="code" autocomplete="off" autocapitalize="characters"
-          spellcheck="false" maxlength="11" placeholder="XXXX-XXXX">
-        <span class="ferr" id="en-code-err" role="alert" hidden></span></label>
-      <label class="fld"><span class="lab">기기 이름</span>
-        <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" placeholder="예: 집 Windows PC">
-        <span class="ferr" id="en-name-err" role="alert" hidden></span></label>
-      <button type="submit" class="ed-run" id="en-go">Windows Hello로 등록</button>
-      <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>
-    </form>
   </main>
 </div>
 </body>

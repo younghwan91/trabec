@@ -1,0 +1,246 @@
+// trabec research dashboard: one run in the side drawer, and two to four runs compared.
+// A classic script of the page, loaded right after runs.js, whose words for a run it uses.
+"use strict";
+
+// ---- the words ---------------------------------------------------------------------------------------
+// The verdict in a sentence or two: what happened, and whether the design counts as a result.
+function runSay(r) {
+  const v = runVerdict(r), split = r.refused ? refusedText(r.refused) : null;
+  const refused = split && (split === r.refused ? "출력 검사가 0/1 설계를 거부했습니다." : `출력 검사가 0/1 설계를 거부했습니다. ${split}입니다.`.replace("있음입니다", "있습니다"));
+  const limit = { max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한" }[r.stopped_by];
+  if (v === "failed") {
+    if (refused) return refused + (limit && unconverged(r) ? ` ${limit}에 걸려 수렴하지도 않았습니다.` : "") + " 결과가 아닙니다.";
+    return r.returncode == null ? "종료 코드를 남기지 못하고 끊겼습니다. 제한 시간을 넘겼거나 강제로 종료된 실행입니다. 결과가 아닙니다."
+      : `오류로 끝났습니다. 종료 코드는 ${r.returncode}입니다. 결과가 아닙니다.`;
+  }
+  if (v === "refused") return refused + " 결과가 아닙니다.";
+  if (v === "unconverged") return (limit ? `수렴하기 전에 ${limit}에 걸려 멈췄습니다.` : "수렴하지 않은 채 끝났습니다.") + " 결과가 아닙니다.";
+  if (v === "result") return "수렴했고, 0/1 설계가 FEM 확인을 통과했습니다.";
+  if (v === "unknown") return "종료 기록이 없는 로컬 실행입니다. 결과인지 알 수 없습니다.";
+  if (r.supplementary) return "실행은 끝났습니다. 설계는 끊어진 곳을 이어 붙인 보조 결과이며, 최적화가 낸 결과가 아닙니다.";
+  if (r.synthetic) return "실행은 끝났습니다. 합성 데이터로 만든 설계라서 결과가 아닙니다.";
+  if (r.unverified) return "실행은 끝났습니다. 대리모델만 거치고 FEM으로 확인하지 않아 결과가 아닙니다.";
+  if (r.linked) return "실행은 끝났습니다. 설계 파일이 다른 곳을 가리키는 링크라서 확인된 형상인지 알 수 없습니다.";
+  return r.design ? "실행은 끝났습니다. 이 설계를 FEM으로 확인한 기록이 없어 결과로 보지 않습니다." : "실행은 정상으로 끝났습니다. 남긴 설계는 없습니다.";
+}
+// How much J/J0 still moved over the last tenth of the iterations, in percent; null without enough points.
+function runTail(curve) {
+  const pts = (curve || []).filter(p => p && isNum(p.j_ratio) && isNum(p.iteration)), last = pts[pts.length - 1];
+  if (pts.length < 10) return null;
+  const from = pts.findLast(p => p.iteration <= last.iteration * 0.9);
+  return from && from.j_ratio > 0 ? (last.j_ratio / from.j_ratio - 1) * 100 : null;
+}
+// The command's flags: "--h 3 --live" -> {"--h": "3", "--live": "켬"}; a repeated flag keeps every value.
+function runFlags(args) {
+  const out = {}, a = (args || []).map(String);
+  for (let i = 0; i < a.length; i++) {
+    if (!a[i].startsWith("--")) continue;
+    const [flag, inline] = a[i].split(/=(.*)/s), next = a[i + 1];
+    const v = inline ?? (next != null && !/^--?[a-z]/i.test(next) ? a[++i] : "켬");
+    out[flag] = out[flag] ? out[flag] + ", " + v : v;
+  }
+  return out;
+}
+const shellWord = a => /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replaceAll("'", "'\\''") + "'";
+const runStop = r => { const by = r.converged_by || r.stopped_by; return by ? STOP[by] || by : null; };
+const runCost = r => isNum(r.batch_usd) ? `${fmtUsd(r.batch_usd, 4)} USD${r.batch_usd_estimate ? " (추정)" : ""}${r.batch_cases > 1 ? `, 묶음 ${r.batch_cases}건 전체` : ""}` : null;
+
+// ---- the chart: J/J0 over iterations ---------------------------------------------------------------------
+// {lo, hi, ticks} of the J/J0 axis. Linear starts at 0; log runs between the 1-2-5 steps around the data.
+function curveAxis(lo, hi, log) {
+  if (!log) {
+    const raw = hi / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find(m => m * mag >= raw) * mag;
+    const n = Math.ceil(hi / step - 1e-9);
+    return { lo: 0, hi: n * step, ticks: Array.from({ length: n + 1 }, (_, i) => Number((i * step).toPrecision(6))) };
+  }
+  const steps = [];
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) steps.push(Number((m * 10 ** e).toPrecision(3)));
+  const a = steps.findLastIndex(v => v <= lo * (1 + 1e-9)), b = steps.findIndex((v, i) => i > a && v >= hi * (1 - 1e-9));
+  const all = steps.slice(a, b + 1), ticks = all.length > 8 ? all.filter(v => /^[0.]*1[0]*$/.test(String(v))) : all;
+  return { lo: all[0], hi: all[all.length - 1], ticks };
+}
+// Heights for end letters: each at its line's end, pushed apart to `gap` and kept inside [top, bottom].
+function spreadLabels(ys, gap, top, bottom) {
+  const order = ys.map((y, i) => [y, i]).sort((a, b) => a[0] - b[0]), out = [];
+  let at = -Infinity;
+  for (const [y, i] of order) out[i] = at = Math.max(y, at + gap, top);
+  let limit = bottom;
+  for (const [, i] of order.reverse()) { out[i] = Math.min(out[i], limit); limit = out[i] - gap; }
+  return out;
+}
+// The curves of `lines` [{r, slot}] in `host`, redrawn to the host's own width. onread(iteration | null)
+// says where the reader points; a run that is no result is dashed.
+function runChart(host, lines, onread) {
+  const H = 280, L = 44, T = 12, B = 28, many = lines.length > 1, R = many ? 34 : 12;
+  const data = lines.map(l => ({ ...l, pts: l.r.curve.filter(p => p && isNum(p.j_ratio) && isNum(p.iteration)) })).filter(l => l.pts.length > 1);
+  const far = Math.max(1, ...data.map(l => l.pts[l.pts.length - 1].iteration)), stops = [...new Set(data.flatMap(l => l.pts.map(p => p.iteration)))].sort((a, b) => a - b);
+  let log = pref("runs.log", true) === true, at = null, W = 0, mark = null, X = null, Y = null, el = null;
+  const read = k => {
+    at = k == null ? null : Math.max(0, Math.min(stops.length - 1, k));
+    const it = at == null ? null : stops[at];
+    if (mark) {
+      mark.replaceChildren();
+      if (it != null) {
+        mark.append(svg("path", { d: `M${X(it)} ${T}V${H - B}`, class: "cross" }));
+        for (const l of data) { const p = curvePoint(l.pts, it); if (p) mark.append(svg("rect", { x: X(p.iteration) - 4, y: Y(p.j_ratio) - 4, width: 8, height: 8, class: "dot k" + l.slot })); }
+      }
+    }
+    if (el) {
+      const words = data.map(l => { const p = curvePoint(l.pts, it ?? far); return (many ? "ABCD"[l.slot] + " " : "") + (p ? p.j_ratio.toFixed(3) : "—"); }).join(", ");
+      el.setAttribute("aria-valuenow", it ?? far);
+      el.setAttribute("aria-valuetext", `${it ?? far}회, J/J0 ${words}`);
+    }
+    onread(it);
+  };
+  const draw = () => {
+    const had = el && el === document.activeElement;
+    const vals = data.flatMap(l => l.pts.map(p => p.j_ratio)).filter(v => !log || v > 0);
+    const ax = curveAxis(Math.min(...vals), Math.max(...vals), log), f = log ? Math.log : v => v;
+    X = v => L + v / far * (W - L - R);
+    Y = v => T + (f(ax.hi) - f(Math.max(v, log ? ax.lo : 0))) / (f(ax.hi) - f(ax.lo)) * (H - T - B);
+    el = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "runs-chart", tabindex: 0, role: "slider", "aria-label": "수렴 곡선, 좌우 화살표로 읽기", "aria-valuemin": 0, "aria-valuemax": far });
+    const text = (x, y, anchor, t) => { const n = svg("text", { x, y, "text-anchor": anchor }); n.textContent = t; return n; };
+    for (const v of ax.ticks) el.append(svg("path", { d: `M${L} ${Y(v)}H${W - R}`, class: v === ax.lo ? "axis" : "grid" }), text(L - 8, Y(v) + 4, "end", String(v)));
+    const xs = curveAxis(0, far, false).ticks.filter(v => v <= far && Number.isInteger(v));
+    for (const v of xs) el.append(text(X(v), H - 8, v === 0 ? "start" : "middle", v === xs[xs.length - 1] ? v + "회" : String(v)));
+    const ends = data.map(l => l.pts[l.pts.length - 1]);
+    data.forEach((l, i) => el.append(svg("path", { d: l.pts.map((p, j) => (j ? "L" : "M") + X(p.iteration).toFixed(1) + " " + Y(p.j_ratio).toFixed(1)).join(""),
+      class: `line k${l.slot}${runVerdict(l.r) === "result" ? "" : " no"}` }),
+      svg("rect", { x: X(ends[i].iteration) - 4, y: Y(ends[i].j_ratio) - 4, width: 8, height: 8, class: "dot k" + l.slot })));
+    // a letter at each line's end: in the margin for the lines that reach it, above the mark otherwise
+    const name = i => "ABCD"[data[i].slot], edge = data.map((l, i) => i).filter(i => X(ends[i].iteration) > W - R - 24);
+    if (many) data.forEach((l, i) => { if (!edge.includes(i)) el.append(text(X(ends[i].iteration), Y(ends[i].j_ratio) - 10, "middle", name(i))); });
+    if (many) spreadLabels(edge.map(i => Y(ends[i].j_ratio)), 16, T + 6, H - B - 4).forEach((y, k) => el.append(
+      svg("path", { d: `M${X(ends[edge[k]].iteration) + 6} ${Y(ends[edge[k]].j_ratio)}L${W - R + 12} ${y}`, class: "lead" }), text(W - R + 16, y + 4, "start", name(edge[k]))));
+    mark = svg("g", {});
+    el.append(mark);
+    const near = e => { const b = el.getBoundingClientRect(), it = (e.clientX - b.left - L) / (W - L - R) * far; read(stops.reduce((m, v, i) => Math.abs(v - it) < Math.abs(stops[m] - it) ? i : m, 0)); };
+    el.addEventListener("pointermove", near);
+    el.addEventListener("pointerdown", near);
+    el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") read(null); });
+    el.addEventListener("blur", () => read(null));
+    el.addEventListener("keydown", e => {
+      const n = stops.length, step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -n, End: n }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      read((at ?? n - 1) + step);
+    });
+    fill(box, el);
+    if (had) el.focus();
+    read(at);
+  };
+  const box = h("div", { class: "plot" });
+  fill(host, h("div", { class: "runs-scale" }, h("span", { class: "muted" }, "세로 J/J0, 가로 반복"),
+    segmented("세로축", [["log", "로그"], ["lin", "선형"]], log ? "log" : "lin", v => { log = v === "log"; setPref("runs.log", log); draw(); })), box);
+  const watch = new ResizeObserver(() => { const w = Math.round(box.clientWidth); if (w && w !== W) { W = w; draw(); } });
+  watch.observe(box);
+  return () => watch.disconnect();
+}
+// The curve's point at an iteration: the last one at or before it; null past the curve's end.
+function curvePoint(pts, it) {
+  return it > pts[pts.length - 1].iteration ? null : pts.findLast(p => p.iteration <= it) || null;
+}
+
+// ---- the drawer --------------------------------------------------------------------------------------------
+let runDrawerEnd = null;  // stops the open chart's size watch
+function runDrawer(title, body, back) {
+  if (runDrawerEnd) runDrawerEnd();
+  runDrawerEnd = null;
+  $("drawer").classList.add("runs-wide");
+  openDrawer(title, body, () => {
+    if (runDrawerEnd) runDrawerEnd();
+    runDrawerEnd = null;
+    $("drawer").classList.remove("runs-wide");
+    // the row may have been drawn again meanwhile: the focus goes to the one there now
+    const el = back && document.querySelector(`[data-f="${CSS.escape(back)}"]`);
+    if (el) el.focus({ preventScroll: true });
+  });
+}
+// The clipboard needs https or localhost; elsewhere the text is selected for Ctrl+C.
+async function copyRunText(text, el) {
+  try { await navigator.clipboard.writeText(text); toast("복사했습니다"); } catch (e) {
+    getSelection().selectAllChildren(el);
+    toast("선택했습니다. Ctrl+C로 복사하십시오.");
+  }
+}
+function runFacts(rows) {
+  return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))));
+}
+function openRun(r) {
+  const back = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
+  const result = runVerdict(r) === "result", chip = runChip(r), end = runEnd(r), tail = runTail(r.curve), curve = (r.curve || []).filter(p => p && isNum(p.j_ratio));
+  const fig = h("b", { class: result ? null : "no" }), where = h("span", { class: "muted num" }), host = h("div");
+  const read = it => {
+    const p = it == null ? null : curvePoint(curve, it);
+    fill(fig, (p ? p.j_ratio : end).toFixed(3));
+    fill(where, p ? `J/J0, ${p.iteration}회` : curve.length ? `J/J0, 마지막 ${curve[curve.length - 1].iteration}회` : "J/J0, 최종 기록");
+  };
+  const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
+  const record = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : null;
+  const path = (k, v) => { if (!v) return null; const el = h("code", { class: "mono" }, v); return h("div", null, h("dt", null, k), h("dd", null, el, btn(`${k} 경로 복사`, () => copyRunText(v, el), { icon: "copy", iconOnly: true, quiet: true }))); };
+  const d3 = r.design && mediaUrl(r.design.url);
+  const pick = () => { const on = RUNS_UI.picked.some(p => p.id === r.id); return [on, on ? "비교에서 빼기" : "비교에 담기"]; };
+  const picker = btn(pick()[1], () => { runsPick(r.id); const [on, word] = pick(); picker.textContent = word; toast(on ? `비교에 담았습니다 (${RUNS_UI.picked.length}건)` : "비교에서 뺐습니다"); },
+    { disabled: !pick()[0] && RUNS_UI.picked.length >= RUNS_PICK_MAX });
+  runDrawer(runTitle(r), h("div", { class: "runs-detail" },
+    h("div", { class: "say" }, h("div", { class: "marks" }, runState(r), r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip) : null),
+      h("p", null, runSay(r)),
+      r.refused || r.error_tail ? h("pre", { class: "mono" }, [r.refused, r.error_tail].filter(Boolean).join("\n")) : null,
+      h("div", { class: "acts" }, d3 ? btn(r.design.too_large ? "3D 보기 (50 MB 초과)" : "3D 보기", () => open3d(r), { icon: "cube", primary: true, disabled: r.design.too_large }) : null, curve.length > 1 ? picker : null)),
+    isNum(end) ? h("div", { class: "fig" }, fig, where) : null,
+    curve.length > 1 ? host : null,
+    runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
+      ["마지막 10% 구간의 변화", tail == null ? null : `${tail > 0 ? "+" : "−"}${Math.abs(tail).toFixed(1)}%`],
+      ["최종 기록 J/J0", isNum(r.j_ratio) && curve.length && r.j_ratio.toFixed(3) !== end.toFixed(3) ? r.j_ratio.toFixed(3) : null],
+      ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
+      ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", when(r.started_at)]]),
+    args ? [h("div", { class: "sub-h" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true })), h("div", { class: "sunken cmd" }, cmd)] : null,
+    h("div", { class: "sub-h" }, h("h3", null, "파일")),
+    h("dl", { class: "runs-paths" }, path("실행 기록", record), path("수렴 기록", r.history), path("설계", r.design && r.design.path), path("조건", r.scene && r.scene.path)),
+    r.copies && r.copies.length ? h("p", { class: "foot" }, `다른 작업 폴더에 같은 실행의 사본이 ${r.copies.length}건 있습니다.`) : null), back);
+  if (isNum(end)) read(null);
+  if (curve.length > 1) runDrawerEnd = runChart(host, [{ r, slot: result ? 0 : 3 }], read);  // grey unless it is a result, as in the list
+}
+
+// ---- comparing two to four runs ----------------------------------------------------------------------------
+// [label, [text per run]] of every property; the flags of the commands follow the properties.
+function compareRows(rs) {
+  const flags = rs.map(r => runFlags(r.args)), of = (k, f) => [k, rs.map(r => f(r) ?? "—")];
+  return [of("문제", runTitle), of("실행 이름", runName), of("J/J0, 곡선 끝", r => isNum(runEnd(r)) ? runEnd(r).toFixed(3) : null),
+    of("J/J0, 최종 기록", r => isNum(r.j_ratio) ? r.j_ratio.toFixed(3) : null), of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
+    of("반복", r => r.iterations == null ? null : r.iterations + "회"), of("멈춘 이유", runWhy), of("장치", device), of("장소", r => RUN_PLACES[runTrait(r, "place")]),
+    of("시간", r => fmtSecs(r.seconds)), of("비용", runCost),
+    ...[...new Set(flags.flatMap(Object.keys))].map(k => [k, flags.map(f => f[k] ?? "—")])];
+}
+// Why the J/J0 of these runs cannot be ranked against each other, or null.
+function compareCaveat(rs) {
+  if (new Set(rs.map(runTitle)).size > 1) return "문제나 h가 달라 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주십시오.";
+  const j0 = rs.map(r => r.J0).filter(isNum);
+  return j0.length < rs.length || Math.max(...j0) / Math.min(...j0) > 1.01 ? "J0가 다르거나 기록되지 않아 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주십시오." : null;
+}
+function openCompare() {
+  const lines = RUNS_UI.picked.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
+  const drawn = lines.filter(l => (l.r.curve || []).length > 1), host = h("div"), at = h("span", { class: "muted num" });
+  const vals = lines.map(l => h("td", { class: "num val" + (runVerdict(l.r) === "result" ? "" : " no") }));
+  const read = it => {
+    fill(at, it == null ? "J/J0, 곡선 끝" : `J/J0, ${it}회`);
+    lines.forEach((l, i) => { const c = l.r.curve || [], p = c.length > 1 ? it == null ? c[c.length - 1] : curvePoint(c, it) : null; fill(vals[i], p ? p.j_ratio.toFixed(3) : "—"); });
+  };
+  const rows = compareRows(rs), differs = rows.filter(([, v]) => new Set(v).size > 1), same = rows.filter(([, v]) => new Set(v).size === 1 && v[0] !== "—");
+  const caveat = compareCaveat(rs);
+  runDrawer(`실행 ${lines.length}건 비교`, h("div", { class: "runs-detail" },
+    caveat ? h("p", { class: "caveat" }, caveat) : null,
+    h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "val" }, at))),
+      h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result"; return h("tr", null, h("td", null, runKey(l.slot)),
+        h("td", { class: "stroke" }, (l.r.curve || []).length > 1 ? h("i", { class: `k${l.slot}${no ? " no" : ""}` }) : null),
+        h("td", null, h("b", null, runTitle(l.r)), " ", h("span", { class: "muted" }, runName(l.r)), h("div", { class: "marks" }, runState(l.r), flagBadges(l.r), no ? h("span", { class: "muted" }, "결과 아님") : null)), vals[i]); }))),
+    drawn.length ? host : h("p", { class: "muted" }, "고른 실행에는 수렴 곡선이 없습니다."),
+    drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
+    h("div", { class: "sub-h" }, h("h3", null, "다른 점")),
+    h("div", { class: "scroll", tabindex: 0, role: "group", "aria-label": "다른 점 표" }, h("table", { class: "runs-diff", style: `--n:${lines.length}` }, h("thead", null, h("tr", null, h("td"), lines.map(l => h("th", { scope: "col" }, runKey(l.slot))))),
+      h("tbody", null, h("tr", null, h("th", { scope: "row" }, "상태"), rs.map(r => h("td", null, runState(r), runVerdict(r) === "result" ? null : h("div", { class: "muted" }, "결과 아님")))),
+        differs.map(([k, v]) => h("tr", null, h("th", { scope: "row", class: k.startsWith("--") ? "mono" : null }, k), v.map(x => h("td", { class: "num" }, x))))))),
+    same.length ? h("p", { class: "foot" }, "같은 점: ", same.map(([k, v]) => `${k} ${v[0]}`).join(", ")) : null), "bar|go");
+  read(null);
+  if (drawn.length) runDrawerEnd = runChart(host, drawn, read);
+}

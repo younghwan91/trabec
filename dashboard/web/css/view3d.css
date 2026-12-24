@@ -1,47 +1,173 @@
-/* view3d: loaded after app.css, whose tokens and parts it uses. */
-dialog.v3d { width: min(1280px, calc(100% - 24px)); }
-.v3d-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
-.v3d-title { font-size: 14px; min-width: 0; }
+/* view3d: loaded after app.css, whose tokens and parts it uses. The stage, its legend and its labels
+   are also the editor's and the confirmation window's; what belongs to the full-window view alone
+   is under .v3d. */
+
+/* ---- the stage, wherever it stands ---- */
 .v3d-tools { display: flex; gap: 6px; flex-wrap: wrap; }
-.v3d-tools button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 13px; }
+.v3d-tools button { border: 1px solid var(--line); background: transparent; border-radius: var(--r-2); padding: 3px 10px; cursor: pointer; font-size: var(--fs-2); }
 .v3d-tools .tog[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .v3d-tools .tog:disabled { opacity: .45; cursor: not-allowed; background: transparent; color: var(--muted); border-color: var(--line); }
-.v3d-stage { --v3d-bg: var(--track); position: relative; height: min(68vh, 720px); background: var(--v3d-bg); overflow: hidden; touch-action: none;
+.v3d-stage { --v3d-bg: var(--bg); position: relative; height: min(68vh, 720px); background: var(--v3d-bg); overflow: hidden; touch-action: none;
   container: v3d / inline-size; }
-.v3d-canvas { display: block; width: 100%; height: 100%; }
-.v3d-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-.v3d-legend { position: absolute; top: 12px; right: 12px; max-width: 46%; padding: 8px 10px; border-radius: 8px; font-size: 12px;
-  background: color-mix(in srgb, var(--card) 82%, transparent); color: var(--fg); pointer-events: none; }
-.v3d-legend .row { display: flex; align-items: center; gap: 6px; line-height: 1.5; }
-.v3d-legend .row svg { flex: none; }
-.v3d-legend .note { color: var(--muted); font-size: 11px; margin-top: 2px; }
-.v3d-legend .row + .note { margin-top: 6px; }
-/* the attribution keeps to the left half: the legend owns the right (no overlap) */
-.v3d-credits { position: absolute; left: 12px; bottom: 10px; max-width: calc(54% - 24px); font-size: 11px; color: var(--muted); pointer-events: none;
-  padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--card) 70%, transparent); }
+.v3d-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.v3d-canvas:active { cursor: grabbing; }
+.v3d-canvas:focus-visible { outline-offset: -2px; }
+
+.v3d-legend { position: absolute; top: var(--s-3); right: var(--s-3); width: max-content; max-width: min(46%, 264px); max-height: calc(100% - 24px); overflow: auto;
+  padding: var(--s-1); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-1); }
+.v3d-legend-tog { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: calc(var(--control) - 6px); padding: 0 var(--s-2); border: 0;
+  border-radius: var(--r-1); background: transparent; color: var(--muted); font-size: var(--fs-1); font-weight: 600; text-align: left; cursor: pointer; }
+.v3d-legend-tog::after { content: ""; width: 6px; height: 6px; margin: 0 2px 3px auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.v3d-legend-tog[aria-expanded="true"]::after { margin-bottom: -3px; transform: rotate(-135deg); }
+.v3d-legend-tog:hover, .v3d-legend .row:hover { background: var(--sunken); }
+/* .row is a grid with a top margin on the page (app.css); here it is one line of the key */
+.v3d-legend .row { display: flex; align-items: flex-start; gap: var(--s-2); width: 100%; margin: 0; padding: 3px var(--s-2); border: 0; border-radius: var(--r-1);
+  background: transparent; font-size: var(--fs-1); line-height: 18px; text-align: left; cursor: pointer; }
+.v3d-legend .row[aria-pressed="true"] { background: var(--accent-soft); }
+.v3d-legend .row svg { flex: none; margin-top: 2px; }
+.v3d-legend .t { flex: 1; display: grid; grid-template-columns: 1fr auto; column-gap: var(--s-3); min-width: 0; }
+.v3d-legend .am { text-align: right; white-space: nowrap; }
+.v3d-legend .sure { grid-column: 1 / -1; color: var(--muted); }
+.v3d-legend .note { padding: 0 var(--s-2); color: var(--muted); line-height: 18px; }
+.v3d-legend .row + .note { margin-top: var(--s-1); padding-top: var(--s-1); border-top: 1px solid var(--line); }
+.v3d-legend .note:last-child { padding-bottom: var(--s-1); }
+.v3d-legend.shut .v3d-legend-body { display: none; }
+@media (pointer: coarse) { .v3d-legend-tog, .v3d-legend .row { min-height: var(--control); align-items: center; } }
+
+.v3d-credits { position: absolute; left: var(--s-3); bottom: var(--s-3); max-width: calc(54% - 24px); font-size: var(--fs-1); color: var(--muted); pointer-events: none; }
 .v3d-credits:empty { display: none; }
-.v3d-legend-tog { display: none; pointer-events: auto; border: 1px solid var(--line); background: var(--card); color: var(--fg);
-  border-radius: 6px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
 /* a narrow stage (a phone): the legend folds into its button, opened on demand */
 @container v3d (max-width: 560px) {
-  .v3d-legend { max-width: 75%; padding: 4px 6px; }
-  .v3d-legend-tog { display: block; margin-left: auto; }
-  .v3d-legend.open .v3d-legend-tog { margin-bottom: 4px; }
-  .v3d-legend:not(.open) { background: transparent; padding: 0; }
+  .v3d-legend { max-width: 75%; }
   .v3d-legend:not(.open) .v3d-legend-body { display: none; }
   .v3d-credits { max-width: calc(100% - 24px); }
 }
-.v3d-labels { position: absolute; inset: 0; pointer-events: none; }
-.v3d-label { position: absolute; left: 0; top: 0; font-size: 11px; font-weight: 700; white-space: nowrap; padding: 0 4px; border-radius: 4px;
-  background: color-mix(in srgb, var(--card) 85%, transparent); border-left: 3px solid; color: var(--fg); }
-.v3d-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80%; text-align: center; font-size: 14px;
-  padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--card) 88%, transparent); color: var(--muted); }
-.v3d-msg.note, .v3d-msg.err { top: auto; bottom: 12px; transform: translateX(-50%); }
-.v3d-msg.note { font-weight: 700; color: var(--fg); }
+.v3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.v3d-label { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; padding: 0 4px; border-radius: var(--r-1); font-size: var(--fs-1); line-height: 18px;
+  font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--card); color: var(--fg); }
+.v3d-label::before { content: ""; width: 7px; height: 7px; background: var(--c); }
+.v3d-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(80%, 44ch); text-align: center; font-size: var(--fs-3);
+  padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); color: var(--muted); }
+.v3d-msg.note, .v3d-msg.err { top: auto; bottom: var(--s-3); transform: translateX(-50%); }
+.v3d-msg.note { color: var(--fg); }
 .v3d-msg.err { color: var(--bad-ink); font-weight: 600; }
 .v3d-msg.hidden, .v3d-legend.hidden { display: none; }
-.v3d-foot { padding: 8px 14px 12px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.v3d-live { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 14px 10px; font-size: 13px; }
-.v3d-live .stat { min-width: 0; overflow-wrap: anywhere; }
-.v3d-thr { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; color: var(--muted); }
+.v3d-thr { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-1); color: var(--muted); }
 .v3d-thr input { width: 140px; accent-color: var(--accent); }
+
+/* ---- the full-window view ---- */
+dialog.v3d { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; overflow: hidden; }
+dialog.v3d:focus { outline: none; }
+.v3d-frame { position: relative; width: 100%; height: 100%; background: var(--bg); color: var(--fg); }
+.v3d .v3d-stage { position: absolute; inset: 0; height: auto; }
+.v3d input[type="range"] { accent-color: var(--accent); min-height: var(--control); margin: 0; }
+.v3d .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.v3d [data-glyph] { display: contents; }
+
+/* what it is, how large, what is shown: the left edge */
+.v3d-side { position: absolute; left: calc(var(--s-5) - 8px); top: calc(var(--s-4) - 4px); width: 248px; padding: 4px 8px; max-height: calc(100% - 120px); overflow: auto; scrollbar-width: thin; }
+.v3d-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
+.v3d-title b { font-size: var(--fs-5); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
+.v3d-title #v3d-badges { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
+.v3d-more { margin-top: var(--s-1); font-size: var(--fs-2); }
+.v3d-more summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); min-height: 28px; color: var(--muted); cursor: pointer; list-style: none; }
+@media (pointer: coarse) { .v3d-more summary { min-height: var(--control); } }
+.v3d-more summary::-webkit-details-marker { display: none; }
+.v3d-more #v3d-size { color: var(--fg); }
+.v3d-more .lab { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.v3d-more dl { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--s-3); margin: var(--s-1) 0 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2);
+  background: var(--card); font-size: var(--fs-1); }
+.v3d-more dt { color: var(--muted); }
+.v3d-more dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.v3d-layers { display: grid; justify-items: start; margin-top: var(--s-4); }
+.v3d-layers .tog { display: inline-flex; align-items: center; gap: var(--s-2); min-height: calc(var(--control) - 4px); margin-left: calc(-1 * var(--s-2)); padding: 0 var(--s-2); border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--fg); font-size: var(--fs-2); cursor: pointer; }
+.v3d-layers .tog:hover { background: var(--sunken); }
+.v3d-layers .tog[aria-pressed="false"] { color: var(--muted); }
+.v3d-layers .tog:disabled { cursor: not-allowed; text-decoration: line-through; }
+/* the key: filled while the layer is drawn, an outline while it is off. The colours are
+   scene-geom.js's: the first load case, the pads, the kept and the void cells, heat */
+.v3d-layers .key { width: 18px; height: 12px; fill: var(--k, currentColor); stroke: var(--k, currentColor); stroke-width: 1.5; }
+.v3d-layers .tog[aria-pressed="false"] .key { fill: none; stroke: var(--line-strong); }
+#v3d-loads { --k: rgb(237 92 13); }
+#v3d-uncertainty { --k: rgb(237 92 13); }
+#v3d-uncertainty .key { fill-opacity: .3; }
+#v3d-supports { --k: var(--muted); }
+#v3d-solid { --k: rgb(153 156 163); }
+#v3d-void { --k: rgb(219 61 61); }
+#v3d-void .key { fill: none; }
+#v3d-heat { --k: rgb(230 56 26); }
+
+/* leave with something, or leave: the top right */
+.v3d-top { position: absolute; right: var(--s-4); top: var(--s-3); display: flex; align-items: center; gap: var(--s-1); }
+.v3d-top .btn { border-color: transparent; background: transparent; }
+.v3d-top .btn:hover { background: var(--sunken); }
+.v3d .v3d-legend.shut { width: max-content; }
+.v3d-say { padding: 0 var(--s-2); font-size: var(--fs-2); }
+.v3d-say:empty { display: none; }
+/* one width from the start: the part is fitted beside it before its last note is known */
+.v3d .v3d-legend { top: 56px; right: var(--s-4); width: 264px; max-width: none; max-height: calc(100% - 132px); }
+
+/* turn it, cut it: the bottom middle, under the part */
+.v3d-bottom { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); display: grid; justify-items: center; gap: var(--s-2); max-width: calc(100% - 16px); }
+.v3d-views { display: flex; gap: var(--s-2); }
+.v3d-cut { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); }
+.v3d-cut input { width: 240px; }
+.v3d-cut output { min-width: 60px; text-align: right; }
+.v3d .v3d-credits { left: auto; right: var(--s-4); bottom: var(--s-4); max-width: 300px; text-align: right; }
+.v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: 72px; }
+.v3d-hud { position: absolute; left: var(--s-5); bottom: var(--s-4); display: flex; align-items: flex-end; gap: var(--s-3); color: var(--muted); font-size: var(--fs-1); pointer-events: none; }
+.v3d-axes { width: 56px; height: 56px; }
+.v3d-axes line { stroke: var(--line-strong); stroke-width: 1.5; }
+.v3d-axes text { fill: var(--muted); font-size: 12px; }
+.v3d-scale { display: grid; gap: 2px; padding-bottom: 2px; pointer-events: auto; }
+.v3d-scale i { display: block; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px; }
+
+/* a running optimisation: where it stands, and what the slider leaves out */
+.v3d-live { display: grid; gap: var(--s-2); margin-top: var(--s-3); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
+.v3d-live .stat { display: grid; font-size: var(--fs-2); overflow-wrap: anywhere; }
+.v3d-live .stat b { font-size: var(--fs-6); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
+.v3d-curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+.v3d-curve path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.v3d-curve rect { fill: var(--accent); }
+.v3d-curve span { font-size: var(--fs-1); color: var(--muted); }
+.v3d-dens { display: grid; font-size: var(--fs-2); }
+.v3d-dens > span { display: flex; justify-content: space-between; }
+.v3d-dens output { font-weight: 600; }
+.v3d-dens input { width: 100%; }
+.v3d-live .hint { margin: 0; font-size: var(--fs-1); color: var(--muted); }
+/* the badge heads the live panel; the title's twin is only for the saved picture */
+.v3d[data-mode="live"] #v3d-badges { display: none; }
+
+@media (max-width: 760px) {
+  .v3d-side { left: var(--s-3); right: var(--s-3); top: var(--s-2); width: auto; padding: 0; max-height: 60%; overflow: visible; pointer-events: none; }
+  .v3d-side > * { pointer-events: auto; }
+  .v3d-title { min-height: var(--control); padding-right: 132px; }
+  #v3d-full { display: none; }  /* the window is the screen already */
+  .v3d-title b { font-size: var(--fs-4); }
+  .v3d-layers { display: flex; flex-wrap: wrap; margin-top: 0; }
+  .v3d-layers .tog { min-height: var(--control); margin: 0; padding: 0 6px; }
+  .v3d-legend.open ~ .v3d-hud { display: none; }
+  .v3d-layers .tog:first-child { margin-left: -6px; }
+  .v3d-top { right: var(--s-1); top: var(--s-2); gap: 0; }
+  .v3d-say { position: absolute; right: var(--s-2); top: 100%; width: max-content; padding: 2px var(--s-2); border-radius: var(--r-1); background: var(--fg); color: var(--bg); z-index: 1; }
+  .v3d .v3d-legend, .v3d .v3d-legend.shut { width: max-content; max-width: 264px; }
+  .v3d-frame:has(.v3d-cut:not([hidden])) :is(.v3d-legend, .v3d-hud, .v3d-msg.note, .v3d-msg.err) { bottom: 134px; }
+  .v3d .v3d-legend { padding: 0; top: auto; bottom: 76px; right: var(--s-3); max-height: 50%; }
+  .v3d-bottom { bottom: var(--s-3); }
+  .v3d-views { gap: 6px; }
+  .v3d-views .seg button { min-width: 40px; padding: 0 var(--s-2); }
+  .v3d-cut { gap: var(--s-2); }
+  .v3d-cut input { width: 100px; }
+  .v3d-hud { left: var(--s-3); bottom: 72px; }
+  .v3d-axes { width: 44px; height: 44px; }
+  .v3d .v3d-credits { display: none; }
+  .v3d-live { grid-template-columns: 1fr 1fr; padding: var(--s-2) var(--s-3); gap: 0 var(--s-3); }
+  .v3d-live #v3d-live-badge { grid-column: 1 / -1; }
+  .v3d-live .stat, .v3d-live .v3d-curve { margin-top: var(--s-1); }
+  .v3d-dens { grid-column: 1 / -1; grid-template-columns: auto 1fr; align-items: center; gap: var(--s-3); }
+  .v3d-dens > span { gap: var(--s-2); }
+  .v3d-live .stat b { font-size: var(--fs-5); }
+  .v3d-live .hint { grid-column: 1 / -1; }
+  .v3d-live .hint span { display: none; }
+}

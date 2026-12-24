@@ -70,37 +70,71 @@
 /* the 7-day new-passkey warning: kept (a security notice), in one compact line where it fits */
 .ed-banner { margin: 0 0 10px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--warn); color: var(--warn-ink);
   background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12px; font-weight: 600; line-height: 1.4; }
-.ed-curve { padding: 8px 14px 0; }
-.ed-curve-head { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
-.ed-curve svg { display: block; width: 100%; height: 90px; background: var(--track); border-radius: 6px; }
-.ed-jobs { margin-top: 16px; }
-.ed-jobs h2 { margin: 0 0 8px; font-size: 15px; }
-.ed-jobs h2 .muted { font-weight: 400; font-size: 12px; }
-.ed-job-list { display: grid; gap: 4px; }
-.ed-job-list .job { display: grid; grid-template-columns: minmax(150px, max-content) 1fr auto; gap: 4px 12px; align-items: center;
-  padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; font-size: 13px; }
-.ed-job-list .job.shown { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.ed-job-list .job[data-state="running"] .job-status, .ed-job-list .job[data-state="submitting"] .job-status { color: var(--warn-ink); font-weight: 600; }
-.ed-job-list .job-title { border: 0; background: transparent; padding: 0; text-align: left; font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
-.ed-job-list .job-title:disabled { cursor: default; color: var(--muted); }
-.ed-job-list .job-status { min-width: 0; overflow-wrap: anywhere; }
-.ed-job-list .job-actions { display: flex; gap: 6px; }
-.ed-job-list .job-actions .v3d-btn { margin-left: 0; }
-.ed-job-list .job-msg { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.ed-curve { padding: var(--s-3) var(--s-4) 0; font-size: var(--fs-1); color: var(--muted); }
+.ed-curve p { margin: 0; }
+.ed-curve-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ed-curve-head b { font-size: var(--fs-4); font-weight: 650; color: var(--fg); }
+.ed-curve-plot { position: relative; height: 90px; margin-top: var(--s-1); padding-left: 5ch; border-block: 1px solid var(--line); }
+.ed-curve-plot .hi, .ed-curve-plot .lo { position: absolute; left: 0; line-height: 1; }
+.ed-curve-plot .hi { top: 4px; }
+.ed-curve-plot .lo { bottom: 4px; }
+.ed-curve-plot .area { position: relative; height: 100%; margin-right: 4px; }
+.ed-curve-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ed-curve-plot .now { position: absolute; width: 7px; height: 7px; margin: -3.5px; background: var(--accent); }
+.ed-curve-axis { display: flex; justify-content: space-between; padding: 2px 4px 0 5ch; }
+/* ---- the job list ---- */
+.ed-jobs { margin-top: var(--s-4); }
+.ed-jobs h2 { margin: 0 0 var(--s-2); }
+/* columns: what ran | how it stands | its stages | its curve | its cost | what to do */
+.ed-job-list .job { --tone: var(--fg); --mark: var(--accent); display: grid; gap: 2px var(--s-5); align-items: start; padding: var(--s-3) var(--s-2); border-top: 1px solid var(--line); font-size: var(--fs-2);
+  grid-template-columns: 184px minmax(0, 1fr) 176px 120px 116px 152px;
+  grid-template-areas: "head state steps curve cost acts" "head facts steps curve cap acts" "head why why why why why" "head msg msg msg msg msg"; }
+.ed-job-list .job.shown { background: var(--accent-soft); }
+.job-head { grid-area: head; align-self: start; display: grid; justify-items: start; }
+.job-when { font-size: var(--fs-1); color: var(--muted); }
+.job-title { border: 0; background: transparent; padding: 0; text-align: left; font-size: var(--fs-2); font-weight: 650; color: var(--fg); cursor: pointer; }
+.job-title:hover:not(:disabled) { color: var(--accent); }
+.job-title:disabled { cursor: default; }
+/* one line of text for a screen reader; its parts sit in the row's columns */
+.job-status { display: contents; }
+.job-status .sep { display: none; }
+.job-state { grid-area: state; font-size: var(--fs-3); font-weight: 650; color: var(--tone); }
+.job-facts { grid-area: facts; color: var(--muted); }
+.job-cost { grid-area: cost; font-weight: 650; text-align: right; }
+.job-cost small { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.job-cap { grid-area: cap; display: grid; gap: 3px; font-size: var(--fs-1); color: var(--muted); text-align: right; }
+.job-cap .held { background: color-mix(in srgb, var(--accent) 45%, var(--track)); }
+.job-actions { grid-area: acts; display: flex; justify-content: flex-end; gap: var(--s-2); }
+.job-actions .v3d-btn { margin-left: 0; font-size: var(--fs-2); font-weight: 550; padding: 0 var(--s-3); border-radius: var(--r-2); }
+.job-why { grid-area: why; margin: var(--s-1) 0 0; max-width: 80ch; }
+.job-why p { margin: 0; }
+.job-why summary { display: inline-block; padding: 2px 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.job-why code { display: block; padding: var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--r-2); overflow-wrap: anywhere; }
+.job-msg { grid-area: msg; margin: var(--s-1) 0 0; color: var(--accent); }
+.job-curve { grid-area: curve; display: grid; gap: 2px; font-size: var(--fs-1); color: var(--muted); }
+.job-spark { display: block; width: 120px; height: 28px; overflow: visible; }
+.job-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.job-spark rect { fill: var(--accent); }
+/* the stages as cells: behind, now (it fills with its steps), never entered */
+.job-steps { grid-area: steps; list-style: none; display: grid; grid-template-columns: 1fr 1fr 2.4fr 1fr; gap: 3px; margin: 0; padding: 6px 0 0; font-size: 11px; color: var(--muted); }
+.job-steps .cell { display: block; height: 8px; margin-bottom: 3px; background: var(--track); overflow: hidden; }
+.job-steps .cell i { display: block; height: 100%; }
+.job-steps li[data-s="done"] .cell { background: color-mix(in srgb, var(--accent) 45%, var(--track)); }
+.job-steps li[data-s="now"] .cell { outline: 1px solid var(--accent); outline-offset: -1px; }
+.job-steps li[data-s="now"] .cell i { background: var(--accent); }
+.job-steps li[data-s="now"] { color: var(--fg); font-weight: 650; }
+.job-steps li[data-s="end"] .cell { background: var(--mark); }
 /* how a job ended, at a glance: failed red, other non-result ends amber; a done job by its label */
-.ed-job-list .job[data-state="failed"] .job-status, .ed-job-list .job[data-state="aborted"] .job-status { color: var(--bad-ink); font-weight: 600; }
-.ed-job-list .job[data-state="refused"] .job-status, .ed-job-list .job[data-state="stopped"] .job-status,
-.ed-job-list .job[data-state="budget_refused"] .job-status { color: var(--warn-ink); font-weight: 600; }
-.ed-job-list .job[data-state="done"][data-label="fem"] .job-status, .ed-job-list .job[data-state="done"][data-label="fem_final"] .job-status { color: var(--good-ink); font-weight: 600; }
-.ed-job-list .job[data-state="done"][data-label="unverified"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="unconverged"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="refused"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="check_failed"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="reference_refused"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="mass_refused"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="not_a_result"] .job-status,
-.ed-job-list .job[data-state="done"][data-label="aborted"] .job-status { color: var(--warn-ink); }
-.ed-job-list .job-why { grid-column: 1 / -1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ed-job-list .job[data-state="queued"], .ed-job-list .job[data-state="cancelled"] { --tone: var(--muted); --mark: var(--line-strong); }
+.ed-job-list .job[data-state="running"], .ed-job-list .job[data-state="submitting"] { --tone: var(--warn-ink); }
+.ed-job-list .job[data-state="failed"], .ed-job-list .job[data-state="aborted"] { --tone: var(--bad-ink); --mark: var(--bad); }
+.ed-job-list .job[data-state="refused"], .ed-job-list .job[data-state="stopped"], .ed-job-list .job[data-state="budget_refused"] { --tone: var(--warn-ink); --mark: var(--warn); }
+.ed-job-list .job[data-state="done"] { --tone: var(--warn-ink); --mark: var(--warn); }
+.ed-job-list .job[data-state="done"][data-label="fem"], .ed-job-list .job[data-state="done"][data-label="fem_final"] { --tone: var(--good-ink); --mark: var(--good); }
+@media (max-width: 1240px) {
+  .ed-job-list .job { grid-template-columns: 160px minmax(0, 1fr) 190px 116px;
+    grid-template-areas: "head state steps cost" "head facts curve cap" "head why why why" "head msg msg msg" "acts acts acts acts"; }
+}
 /* fixed at the bottom of the editor: an editor run is never evidence for a research verdict */
 .ed-note { position: sticky; bottom: 0; z-index: 2; margin: 16px 0 0; padding: 6px 12px; text-align: center; font-size: 12px; font-weight: 700;
   color: var(--fg); background: var(--card); border-top: 1px solid var(--line); }
@@ -109,5 +143,7 @@
   /* one column: the form, the preview, then the money and the run button */
   .ed-form, .ed-view, .ed-runbar { grid-column: auto; grid-row: auto; }
   .ed-runbar { position: static; box-shadow: none; }
-  .ed-job-list .job { grid-template-columns: 1fr; }
+  .ed-job-list .job { gap: var(--s-1) var(--s-4); padding: var(--s-4) 0; grid-template-columns: minmax(0, 1fr) 124px;
+    grid-template-areas: "head cost" "state cap" "facts facts" "steps steps" "why why" "msg msg" "curve acts"; }
+  .job-actions { flex-wrap: wrap; }
 }

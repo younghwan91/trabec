@@ -1,0 +1,116 @@
+"""The 3D view's own arithmetic under node: the camera that fits the part beside the panels, the
+section (also through a running density), the scale mark, the links that carry a view, and the J
+curve. Skipped without node."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.dashboard.page_src import WEB, page_js
+from tests.dashboard.test_status_js import _decl, _js
+
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
+
+
+def run_module(name: str, expr: str, tmp_path: Path):
+    script = tmp_path / "m.cjs"
+    script.write_text(
+        "(async () => { const M = await import(process.argv[2]);"
+        f" console.log(JSON.stringify({expr})); }})();"
+    )
+    out = subprocess.run([NODE, str(script), (WEB / name).as_uri()], capture_output=True,
+                         text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.parametrize("preset", ["iso", "front", "side", "top"])
+def test_the_first_view_fits_every_point_and_touches_the_edge(preset, tmp_path):
+    """A part with a long arrow on one side: every point is inside the frame, and the frame is
+    filled in one direction (no farther away than needed)."""
+    expr = """(() => {
+      const pts = [];
+      for (const x of [0, 60]) for (const y of [0, 20]) pts.push([x, y, 0], [x, y, 10]);
+      pts.push([110, 10, 5]);
+      const target = [30, 10, 5], dir = M.direction(...M.PRESETS[%s]), tx = 0.3, ty = 0.2;
+      const f = M.fitFrame(pts, target, dir, tx, ty);
+      const n = Math.hypot(dir[0], dir[1]), r = [-dir[1] / n, dir[0] / n, 0];
+      const u = [-dir[2] * r[1], dir[2] * r[0], dir[0] * r[1] - dir[1] * r[0]];  // dir x r
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      let mx = 0, my = 0;
+      for (const p of pts) {
+        const q = p.map((v, i) => v - target[i]), w = f.dist - dot(q, dir);
+        mx = Math.max(mx, Math.abs(dot(q, r) / w - f.x) / tx);
+        my = Math.max(my, Math.abs(dot(q, u) / w - f.y) / ty);
+      }
+      if (!(f.dist > 80) && dir[0] > 0.9) return { fill: Infinity, nearer: false };
+      const centred = M.fitDistance(pts, target, dir, tx, ty);
+      return { fill: Math.max(mx, my), nearer: f.dist <= centred + 1e-9 };
+    })()"""
+    got = run_module("scene-geom.js", expr % json.dumps(preset), tmp_path)
+    assert got["nearer"] and got["fill"] <= 1 + 1e-3
+    if preset != "side":  # there the arrow points at the reader: the lens keeps clear of its tip
+        assert got["fill"] == pytest.approx(1, abs=1e-3)
+
+
+def test_scale_lengths_and_section_cells(tmp_path):
+    got = run_module("scene-geom.js", """({
+      nice: [137, 50, 49, 0.3, 1, 0].map(M.niceLength),
+      low: M.cutCells(10, 0, 2, 9, -1), high: M.cutCells(10, 0, 2, 9, 1),
+      ends: [M.cutCells(10, 0, 2, -5, -1), M.cutCells(10, 0, 2, 99, 1)]
+    })""", tmp_path)  # fmt: skip
+    assert got["nice"] == [100, 50, 20, 0.2, 1, 0]
+    assert got["low"][1] == got["high"][0]  # the two sides share no cell and miss none
+    assert got["ends"] == [[0, 1], [9, 10]]  # one layer always stays
+
+
+def test_a_section_shows_the_inside_of_a_running_density(tmp_path):
+    """A full 5 x 5 x 5 block: whole, its 27 inner cells are left out; cut in the middle, the cut
+    face is drawn cell by cell, inner ones too, and nothing beyond the cut is."""
+    got = run_module("live-geom.js", """(() => {
+      const rho = new Uint8Array(125).fill(255), s = [5, 5, 5];
+      const cut = { axis: 0, from: 0, to: 3 };
+      return [M.surfaceCells(rho, s, 0.5), M.surfaceCells(rho, s, 0.5, cut)].map(a => [...a]);
+    })()""", tmp_path)  # fmt: skip
+    whole, cut = got
+    assert len(whole) == 125 - 27 and 2 * 25 + 12 not in whole
+    assert 2 * 25 + 12 in cut and max(cut) < 75
+    assert len([q for q in cut if q // 25 == 2]) == 25
+
+
+def test_a_copied_link_opens_the_same_view():
+    names = ("LAYERS", "parseViewHash", "v3dShareHash")
+    base = "#3d=lab%2Fa%26b&layers=loads,void"
+    cut = {"axis": 2, "keep": 1, "at": -3.456}
+    link = _js(names, f"v3dShareHash({json.dumps(base)}, [-60, 28.04, 0.5], {json.dumps(cut)})")
+    want = {"id": "lab/a&b", "layers": ["loads", "void"], "cam": [-60, 28, 0.5],
+            "cut": {"axis": 2, "keep": 1, "at": -3.46}}  # fmt: skip
+    assert _js(names, f"parseViewHash({json.dumps(link)})") == want
+    encoded = link.replace("+", "%2B").replace("cam=-60.0,", "cam=-60.0%2C")
+    assert _js(names, f"parseViewHash({json.dumps(encoded)})") == want
+    plain = {"id": "x", "layers": None, "cam": None, "cut": None}
+    assert _js(names, 'parseViewHash("#3d=x")') == plain
+    assert _js(names, 'parseViewHash("#3d=x&cam=a,b,c&cut=w+1")') == plain
+    assert _js(names, 'parseViewHash("#/runs")') is None
+
+
+def test_the_running_curve():
+    names = ("isNum", "liveCurvePath")
+    got = _js(names, "liveCurvePath([[0, 2], [5, 1.5], [10, 1]], 2, 100, 40)")
+    assert got["d"] == "M0.0 0.0L50.0 20.0L100.0 40.0"
+    assert got["end"] == [100, 40] and got["now"] == 0.5 and got["to"] == 10
+    assert _js(names, "liveCurvePath([[0, 2]], 2, 100, 40)") is None  # one step is no curve
+
+
+def test_the_saved_picture_carries_every_badge():
+    """A shape that is no result says so in the PNG too: the picture draws each badge of the title,
+    and a live view keeps its badge there."""
+    src = page_js()
+    assert '$("v3d-badges").children' in _decl(src, "v3dPicture")
+    assert "v3dPicture()" in _decl(src, "v3dSave")
+    assert re.search(r'\$\("v3d-badges"\)\.replaceChildren\(liveBadgeEl\(', _decl(src, "openLive"))

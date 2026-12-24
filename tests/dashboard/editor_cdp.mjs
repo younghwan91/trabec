@@ -507,7 +507,7 @@ try {
     // the shown job turns into its result by itself once it is done
     st.result = await untilView(v => v.mode === "result" && v.layers.includes("loads") && !v.msg.includes("불러오는 중"), 20000);
     st.runList = await evaluate(`(() => {
-      const ids = el => [...el.querySelectorAll(".run")].map(r => (r.querySelector(".meta span[title]") || {}).title || null);
+      const ids = el => [...el.querySelectorAll(".run")].map(r => r.dataset.id);
       const group = document.querySelector('#runs [data-group="editor"]'), editor = group ? ids(group) : [];
       return { editor, research: ids(document.getElementById("runs")).filter(i => !editor.includes(i)),
         groupHead: group ? group.querySelector("h3").textContent : null,

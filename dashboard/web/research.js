@@ -1,60 +1,54 @@
-// trabec research dashboard: 연구: the lanes of work and the verdicts Q1-Q4.
+// trabec research dashboard: 연구: the verdicts Q1-Q4 with their evidence, and the lanes of work.
 // A classic script of the page, loaded in index.html's order; it shares app.js's helpers and state.
 "use strict";
 
-// ---- 작업 갈래 ----------------------------------------------------------------------------------
-const LANE = {
-  fixing: ["수정", "--s-fixing", 0], blocked: ["막힘", "--s-blocked", 0], review: ["검토", "--s-review", 1],
-  waiting_merge: ["머지 대기", "--s-merge", 2], in_progress: ["진행", "--s-progress", 3], queued: ["대기", "--s-queued", 4],
-  done: ["완료", "--s-done", 5],
-};
-const PR_STATE = { open: "열림", draft: "초안", merged: "머지됨", closed: "닫힘" };
-function renderLanes() {
-  if (!D.state || !D.state.data) {
-    section("lanes", "작업 갈래", null, quiet("state") || h("p", { class: "quiet" }, "state.json 을 읽지 못했습니다."));
-    return;
+// ---- both panels: drawn again only when their data changed -------------------------------------------
+const RESEARCH_SIG = {};  // panel id -> what it was last drawn from
+// The 30 s refresh leaves an unchanged panel alone. A changed one gets new contents in `body`; the
+// focus goes back to the control with the same data-f, and app.js keeps the open details (data-k).
+function researchDraw(id, body, data, draw) {
+  const sig = JSON.stringify(data);
+  if (RESEARCH_SIG[id] === sig && body.childNodes.length) return;
+  const at = body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  delete RESEARCH_SIG[id];  // a draw that throws is tried again
+  fill(body, draw());
+  RESEARCH_SIG[id] = sig;
+  if (at) for (const el of body.querySelectorAll("[data-f]")) if (el.dataset.f === at) { el.focus({ preventScroll: true }); break; }
+}
+// The panel's heading, its quiet count and its body, built once (again if app.js put an error there).
+function researchPanel(id, title, tool) {
+  const el = $(id);
+  let body = el.querySelector(".rs-body");
+  if (!body) {
+    body = h("div", { class: "rs-body" });
+    fill(el, h("div", { class: "rs-head" }, h("h2", null, title, h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
   }
-  const prList = (D.prs && D.prs.prs) || [];
-  const byNum = new Map(prList.map(p => [p.number, p])), byHead = new Map(prList.map(p => [p.head, p]));
-  const rank = l => (LANE[l.status] || [, , 9])[2];
-  const lanes = (D.state.data.lanes || []).slice().sort((a, b) =>
-    rank(a) - rank(b) || (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
-  const row = l => {
-    const s = LANE[l.status] || [l.status, "--s-done"];
-    const pr = (l.pr != null && byNum.get(l.pr)) || (l.branch && byHead.get(l.branch)) || null;
-    const chip = h("span", { class: "chip" }, s[0]);
-    chip.style.setProperty("--c", `var(${s[1]})`);
-    let prTag = null;
-    if (pr) {
-      const label = `PR #${pr.number} ${PR_STATE[pr.state] || pr.state}`;
-      const href = safeHref(pr.url);
-      prTag = href ? h("a", { class: "pr", href, target: "_blank", rel: "noopener noreferrer" }, label) : h("span", { class: "pr" }, label);
-    } else if (l.pr != null) prTag = h("span", { class: "pr" }, `PR #${l.pr}`);
-    return h("div", { class: "lane" },
-      h("span", null, chip),
-      h("div", { style: "min-width:0" },
-        h("div", { class: "nm" }, `${l.id} · ${l.name}`, l.phase ? h("span", { class: "tag" }, l.phase) : null, prTag),
-        h("div", { class: "sm", title: l.summary }, l.summary)),
-      h("div", { class: "next" }, l.next || "—"),
-      h("div", { class: "when" }, when(l.updated_at)));
-  };
-  const active = lanes.filter(l => l.status !== "done" && l.status !== "queued").length;
-  const counts = Object.entries(LANE).map(([k, v]) => [v[0], lanes.filter(l => l.status === k).length]).filter(c => c[1]);
-  section("lanes", "작업 갈래", ` ${active}개 진행 중` + counts.map(c => ` · ${c[0]} ${c[1]}`).join(""), [
-    quiet("state"),
-    FAILED.prs ? h("p", { class: "quiet" }, "PR 정보를 불러오지 못해 PR 표시는 비어 있을 수 있습니다.") : null,
-    lanes.length ? h("div", { class: "lanes" }, more("lanes", lanes, row, "개 더 보기")) : h("p", { class: "muted" }, "갈래 없음")]);
+  return { body, count: text => { el.querySelector(".rs-count").textContent = text; } };
 }
 
-// ---- 판정 Q1–Q4 ---------------------------------------------------------------------------------
-const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data
-  Q1: ["더 빠른가", "확인 시간 중앙값이 가장 강한 FEM 기준선보다 2배 이상 빠름"],
-  Q2: ["품질 손실", "평가 변형 80 % 이상에서 컴플라이언스 차이 2 % 이하"],
-  Q3: ["불확실성 신호", "순위 상관 0.5 이상, 나쁜 단계 80 % 이상 포착, 고정 주기보다 나음"],
-  Q4: ["하중 불확실성", "겹침 0.9 미만, 안 쓴 하중 표본에서 평균+kσ 가 흩어짐보다 낮음"],
+// A failed request in the reader's words; the cause is in the tooltip and in 이상 여부.
+function researchQuiet(k, what) {
+  return FAILED[k] ? h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` }, D[k]
+    ? `${what} 새로 불러오지 못해 마지막으로 받은 내용을 보여 줍니다.` : `${what} 불러오지 못했습니다. 30초마다 다시 시도합니다.`) : null;
+}
+
+// ---- 연구 질문 Q1–Q4 --------------------------------------------------------------------------------
+const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data: question, criterion, what answers it
+  Q1: ["FEM만 쓸 때보다 빠릅니까?", "확인 시간 중앙값이 가장 강한 FEM 기준선보다 2배 이상 빠름",
+    "같은 문제를 혼합 루프와 가장 강한 FEM 기준선으로 풀어 확인 시간을 비교해야 합니다."],
+  Q2: ["빨라져도 품질을 지킵니까?", "평가 변형의 80\u00a0% 이상에서 컴플라이언스 차이 2\u00a0% 이하",
+    "평가 변형마다 혼합 루프와 FEM 기준선의 컴플라이언스를 비교해야 합니다."],
+  Q3: ["불확실성 신호를 믿을 수 있습니까?", "순위 상관 0.5 이상, 나쁜 단계 80\u00a0% 이상 포착, 고정 주기보다 나음",
+    "단계마다 불확실성 신호와 실제 오차를 함께 재고, 고정 주기로 확인한 결과와 비교해야 합니다."],
+  Q4: ["하중 불확실성을 넣으면 설계가 나아집니까?", "겹침 0.9 미만이고 이득이 산포의 2배 초과. σ 하나라도 만족하면 통과",
+    "하중 방향을 고정한 설계와 방향의 불확실성(σ)을 넣은 설계를 같은 하중 표본으로 비교해야 합니다."],
 };
 const VLAB = { pass: "통과", fail: "실패", none: "아직 없음", incomplete: "진행 중", unknown: "판독 불가" };
 const VCLS = new Set(Object.keys(VLAB));
+const VWHY = {  // why a question with a record still has no answer
+  incomplete: "아직 판정이 아닙니다. 실행이 멈췄거나 대조 실험이 남아 있습니다.",
+  unknown: "기록에 통과 여부가 없어 판정할 수 없습니다.",
+};
 // A supplementary result is never a verdict: how it compares with the criterion, as a reference.
 const SUP_VLAB = { pass: "기준 충족(참고)", fail: "기준 미달(참고)" };
 function supLine(x) {
@@ -69,28 +63,173 @@ function sigmaEvidence(sigmas) {
   return Object.entries(sigmas).map(([s, v]) => v && v.invalid ? `σ ${s}° 무효`
     : `σ ${s}° IoU ${f(v && v.iou, 2)} · 이득 ${f(v && v.gain, 3)} · 산포 ${f(v && v.scatter, 3)}`);
 }
-
-function renderVerdicts() {
-  if (!D.verdicts || !Array.isArray(D.verdicts.verdicts)) { section("verdicts", "판정 Q1–Q4", null, quiet("verdicts") || h("p", { class: "quiet" }, "판정 형식이 맞지 않습니다.")); return; }
-  const vs = D.verdicts.verdicts, n = s => vs.filter(v => v.status === s).length;
-  section("verdicts", "판정 Q1–Q4", ` 통과 ${n("pass")} · 실패 ${n("fail")} · 없음 ${n("none")}`, [
-    quiet("verdicts"),
-    h("div", { class: "qgrid" }, vs.map(v => {
-      // the headline is never a supplementary result (a repaired 0/1 cut): those get a badge line
-      const rs = v.results || [], r = rs.find(x => !x.supplementary), q = QDEF[v.question];
-      const sup = rs.filter(x => x.supplementary);
-      const ev = r ? [r.example && `${r.example}${r.h_mm != null ? " h " + r.h_mm + " mm" : ""}`,
-        r.passed_sigmas && r.passed_sigmas.length ? "통과 σ " + r.passed_sigmas.join(", ") + "°" : null,
-        ...sigmaEvidence(r.sigmas), r.error].filter(Boolean).join(" · ") : "";
-      return h("div", { class: "q" },
-        h("div", { class: "top" }, h("span", { class: "id" }, v.question),
-          h("span", { class: "vchip " + (VCLS.has(v.status) ? v.status : "unknown") }, VLAB[v.status] || v.status)),
-        h("div", { style: "font-weight:600;font-size:13px" }, q ? q[0] : ""),
-        h("div", { class: "crit" }, q ? q[1] : ""),
-        r ? h("div", { class: "ev", title: r.root && r.path ? r.root + "/" + r.path : null }, ev || "—", " ", h("span", { class: "muted" }, "· ", when(r.file_mtime))) : null,
-        sup.map(x => h("div", { class: "ev sup", title: [x.label, x.root && x.path ? x.root + "/" + x.path : null].filter(Boolean).join("\n") || null },
-          h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x),
-          " ", h("span", { class: "muted" }, "· ", when(x.file_mtime)))));
-    })),
-    h("p", { class: "foot" }, "판정 파일(q1.json–q4.json)이 있을 때만 표시합니다. 기준은 설계서에 고정입니다. 연결 보정한 0/1 설계의 결과는 보조 결과로만 표시하고 판정에 쓰지 않습니다.")]);
+// The same numbers as meters: Q4's rule per sigma is iou < 0.9 and gain > 2 x scatter. Every gain and
+// its limit share one scale (`top`), so the rows compare; a gain below zero has an empty meter.
+const IOU_LIMIT = 0.9, GAIN_OVER_SCATTER = 2;
+function sigmaMeters(sigmas) {
+  const rows = Object.entries(sigmas && typeof sigmas === "object" ? sigmas : {}).map(([s, v]) => ({ s, ...(v || {}) }));
+  const limit = r => isNum(r.scatter) ? r.scatter * GAIN_OVER_SCATTER : null;
+  const top = Math.max(0.1, ...rows.flatMap(r => [r.gain, limit(r)]).filter(isNum));
+  return rows.map(r => r.invalid ? { s: r.s, invalid: (r.invalid && r.invalid.reason) || true } : {
+    s: r.s, iou: r.iou, gain: r.gain, scatter: r.scatter, pass: r.pass,
+    iouAt: ratio(r.iou, 1), gainAt: ratio(r.gain, top), limitAt: ratio(limit(r), top) });
 }
+const researchPct = v => isNum(v) ? (v * 100).toFixed(1) : "—";
+// A small scatter is not zero.
+const researchSpread = v => isNum(v) && v > 0 && v < 0.0005 ? "<0.1" : researchPct(v);
+function researchMeter(at, limitAt) {
+  const m = h("div", { class: "rs-meter", "aria-hidden": "true" }, bar(at));
+  if (limitAt != null) m.append(h("i", { class: "rs-limit", style: `left:${Math.min(100, limitAt)}%` }));
+  return m;
+}
+const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h ${r.h_mm} mm` : null].filter(Boolean).join(" · ");
+const researchFile = r => r.root && r.path ? r.root + "/" + r.path : null;
+
+function researchEvidence(r) {
+  const rows = sigmaMeters(r.sigmas), reasons = [...new Set(rows.map(x => x.invalid).filter(x => typeof x === "string"))];
+  const cell = (text, unit, meter) => h("td", null, h("div", { class: "rs-val" }, meter, h("span", { class: "num" }, text, unit ? h("small", null, unit) : null)));
+  return [
+    h("p", { class: "rs-src", title: researchFile(r) }, h("b", null, researchProblem(r)), " ", h("span", { class: "muted" }, when(r.file_mtime))),
+    VWHY[r.status] ? h("p", { class: "rs-why" }, VWHY[r.status]) : null,
+    r.error ? h("p", { class: "err" }, String(r.error)) : null,
+    rows.length ? h("table", { class: "rs-ev" },
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "σ"),
+        h("th", { scope: "col" }, "겹침 IoU", h("span", { class: "rs-key" }, "0.9 미만")),
+        h("th", { scope: "col" }, "이득", h("span", { class: "rs-key" }, "산포의 2배 초과")),
+        h("th", { scope: "col", class: "r" }, "산포"), h("th", { scope: "col", class: "r" }, "기준"))),
+      h("tbody", null, rows.map(x => h("tr", null, h("th", { scope: "row", class: "num" }, x.s + "°"),
+        x.invalid ? [h("td", { colspan: 3, class: "muted" }, "설계를 평가하지 못했습니다"), h("td", { class: "r" }, "무효")] : [
+          cell(isNum(x.iou) ? x.iou.toFixed(2) : "—", null, researchMeter(x.iouAt, IOU_LIMIT * 100)),
+          cell(researchPct(x.gain), " %", researchMeter(x.gainAt, x.limitAt)),
+          h("td", { class: "r num" }, researchSpread(x.scatter), h("small", null, " %")),
+          h("td", { class: "r" }, x.pass === true ? "충족" : x.pass === false ? "미달" : "—")])))) : null,
+    reasons.map(t => h("p", { class: "rs-reason mono" }, t))];
+}
+// Records behind the newest one: they do not decide the question, so their words carry no colour.
+function researchPast(q, rs) {
+  if (!rs.length) return null;
+  const key = "past-" + q, rows = rs.map(r => new Map(sigmaMeters(r.sigmas).map(x => [x.s, x])));
+  const cols = [...new Set(rows.flatMap(m => [...m.keys()]))].sort((a, b) => a - b);
+  const num = x => !x ? "—" : x.invalid ? "무효" : `${researchPct(x.gain)} ± ${researchSpread(x.scatter)}`;
+  const d = h("details", { class: "more rs-old", "data-k": key }, h("summary", { "data-f": key }, `이전 기록 ${rs.length}개`),
+    h("p", { class: "rs-note" }, "판정은 가장 최근 기록만 따릅니다. 수치는 이득 ± 산포(%)입니다."),
+    h("table", { class: "rs-ev rs-past" },
+      h("thead", null, h("tr", null, ["문제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"))),
+      h("tbody", null, rs.map((r, i) => h("tr", { title: [researchFile(r), ...sigmaEvidence(r.sigmas)].filter(Boolean).join("\n") || null },
+        h("th", { scope: "row" }, researchProblem(r)), h("td", null, VLAB[r.status] || r.status),
+        cols.map(c => h("td", { class: "r num", "data-s": `σ ${c}°` }, num(rows[i].get(c)))), h("td", { class: "r muted" }, when(r.file_mtime)))))));
+  if (OPEN.has(key)) d.open = true;
+  return d;
+}
+function researchQuestion(v) {
+  // the evidence is never a supplementary result (a repaired 0/1 cut): those get a badge line
+  const rs = v.results || [], main = rs.filter(x => !x.supplementary), sup = rs.filter(x => x.supplementary);
+  const q = QDEF[v.question] || [v.question, "", ""];
+  return h("article", { class: "rs-q" + (main.length ? " has" : ""), "aria-labelledby": "rs-" + v.question },
+    h("div", { class: "rs-verdict" }, h("span", { class: "rs-id" }, v.question),
+      h("span", { class: v.status === "none" ? "vchip" : "vchip " + (VCLS.has(v.status) ? v.status : "unknown") }, VLAB[v.status] || v.status)),
+    h("div", { class: "rs-ask" }, h("h3", { id: "rs-" + v.question }, q[0]),
+      h("p", null, h("span", { class: "rs-lab" }, "통과 기준"), q[1])),
+    h("div", { class: "rs-proof" },
+      main.length ? researchEvidence(main[0]) : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), q[2]),
+      sup.map(x => h("p", { class: "rs-sup", title: [x.label, researchFile(x)].filter(Boolean).join("\n") || null },
+        h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x), " ", h("span", { class: "muted" }, when(x.file_mtime))))),
+    researchPast(v.question, main.slice(1)));
+}
+function renderVerdicts() {
+  const p = researchPanel("verdicts", "연구 질문"), data = D.verdicts, vs = data && Array.isArray(data.verdicts) ? data.verdicts : null;
+  p.count(vs ? `${vs.length}개 중 ${vs.filter(v => v.status === "pass" || v.status === "fail").length}개 판정` : "");
+  const errors = (data && data.errors) || [];
+  researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts], () => [
+    researchQuiet("verdicts", "판정을"),
+    errors.length ? h("p", { class: "quiet" }, `판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
+    vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다."))
+      : FAILED.verdicts ? null : h("p", { class: "quiet" }, "판정 기록의 형식이 맞지 않습니다. 대시보드를 최신 버전으로 다시 시작하세요.")]);
+}
+
+// ---- 작업 갈래 ----------------------------------------------------------------------------------
+const LANE = {  // what is stuck comes first
+  blocked: ["막힘", "--s-blocked", 0], fixing: ["수정", "--s-fixing", 1], review: ["검토", "--s-review", 2],
+  waiting_merge: ["머지 대기", "--s-merge", 3], in_progress: ["진행", "--s-progress", 4], queued: ["대기", "--s-queued", 5],
+  done: ["완료", "--s-done", 6],
+};
+const PR_STATE = { open: "열림", draft: "초안", merged: "머지됨", closed: "닫힘" };
+const NO_PHASE = "단계 없음";
+// The lanes in groups [{ key, name, lanes }], the newest first in each state. By phase, the phases
+// keep the order of the plan and the lanes that name none (or an unknown one) come last.
+function laneGroups(lanes, by, phases) {
+  const rank = l => (LANE[l.status] || [, , 5.5])[2];
+  const sorted = lanes.slice().sort((a, b) => rank(a) - rank(b) || (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
+  const groups = new Map(by === "phase" ? phases.map(p => [p.id, { key: p.id, name: p.name, lanes: [] }]) : []);
+  for (const l of sorted) {
+    const key = by === "phase" ? l.phase || NO_PHASE : l.status;
+    if (!groups.has(key)) groups.set(key, { key, name: null, lanes: [] });
+    groups.get(key).lanes.push(l);
+  }
+  const out = [...groups.values()], none = out.findIndex(g => g.key === NO_PHASE);
+  if (none >= 0) out.push(...out.splice(none, 1));
+  return out;
+}
+function laneChip(status) {
+  const s = LANE[status] || [status, "--s-done"];
+  return h("span", { class: "chip", style: `--c:var(${s[1]})` }, s[0]);
+}
+function lanePr(l, prs) {
+  const pr = (l.pr != null && prs.find(p => p.number === l.pr)) || (l.branch && prs.find(p => p.head === l.branch)) || null;
+  if (!pr) return l.pr != null ? h("span", null, `PR #${l.pr}`) : null;
+  const label = `PR #${pr.number} ${PR_STATE[pr.state] || pr.state}`, href = safeHref(pr.url);
+  return href ? h("a", { href, target: "_blank", rel: "noopener noreferrer", title: pr.title, "data-f": "pr-" + l.id }, label) : h("span", null, label);
+}
+function laneRow(l, by, prs) {
+  return h("li", { class: "rs-lane", id: "lane-" + l.id, tabindex: "-1", "data-f": "lane-" + l.id },
+    h("div", { class: "rs-what" }, h("div", { class: "rs-name" }, by === "phase" ? laneChip(l.status) : null, h("span", { class: "rs-lid" }, l.id), h("b", null, l.name)),
+      h("p", null, l.summary)),
+    l.status === "done" && /^[-–—]?$/.test(l.next || "") ? h("span") : h("p", { class: "rs-next" }, h("span", { class: "rs-lab" }, "다음"), l.next || "정해지지 않았습니다"),
+    h("div", { class: "rs-meta", title: l.branch || l.worktree || null }, when(l.updated_at), by === "phase" ? null : h("span", null, l.phase || NO_PHASE), lanePr(l, prs)));
+}
+function laneGroup(g, by, prs) {
+  const open = by === "phase" ? g.lanes.filter(l => l.status !== "done") : g.key === "done" ? [] : g.lanes;
+  const done = g.lanes.filter(l => l.status === "done"), key = "lanes-done-" + (by === "phase" ? g.key : "all");
+  const list = ls => h("ul", { class: "rs-lanes" }, ls.map(l => laneRow(l, by, prs)));
+  const fold = done.length ? h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `완료한 갈래 ${done.length}개`), list(done)) : null;
+  if (fold && OPEN.has(key)) fold.open = true;
+  const head = by === "phase" ? [h("b", null, g.key), g.name ? h("span", { class: "muted" }, g.name) : null]
+    : [laneChip(g.key), h("span", { class: "num muted" }, g.lanes.length)];
+  return h("section", { class: "rs-group" }, h("h3", null, head),
+    h("div", null, open.length ? list(open) : null, fold, g.lanes.length ? null : h("p", { class: "muted" }, "갈래가 없습니다.")));
+}
+// Which phase the work is in: one cell per open lane under its phase; a cell leads to its lane.
+function laneMap(lanes, phases) {
+  return h("div", { class: "rs-map", role: "group", "aria-label": "단계별 갈래" }, laneGroups(lanes, "phase", phases).map(g => {
+    const open = g.lanes.filter(l => l.status !== "done"), done = g.lanes.length - open.length;
+    return h("div", null, h("div", { class: "rs-phase", title: g.name }, h("b", null, g.key), g.name ? h("span", null, g.name) : null),
+      h("div", { class: "rs-cells" }, open.map(l => {
+        const s = LANE[l.status] || [l.status, "--s-done"];
+        return h("button", { type: "button", style: `--c:var(${s[1]})`, title: `${l.name} · ${s[0]}`, "aria-label": `${l.id} ${l.name}, ${s[0]}`, "data-f": "cell-" + l.id,
+          onclick: () => { const row = $("lane-" + l.id); if (row) { row.scrollIntoView({ block: "center" }); row.focus({ preventScroll: true }); } } }, l.id);
+      }), done ? h("span", { class: "muted num" }, `완료 ${done}`) : null, g.lanes.length ? null : h("span", { class: "muted" }, "갈래 없음")));
+  }));
+}
+function laneSwitch() {
+  return segmented("갈래 묶기", [["status", "상태별"], ["phase", "단계별"]], pref("research.group", "status"), v => { setPref("research.group", v); renderLanes(); });
+}
+function renderLanes() {
+  const p = researchPanel("lanes", "작업 갈래", laneSwitch), st = D.state && D.state.data;
+  const lanes = (st && st.lanes) || [], phases = (st && st.phases) || [], prs = (D.prs && D.prs.prs) || [];
+  const by = pref("research.group", "status") === "phase" ? "phase" : "status";
+  const dropped = ((D.state && D.state.warnings) || []).filter(w => /^lanes\[/.test(w)).length;
+  const noPrs = !!(FAILED.prs || (D.prs && D.prs.error)), left = lanes.filter(l => l.status !== "done").length;
+  p.count(lanes.length ? `${left}개 남음` : "");
+  $("lanes").querySelector(".seg").hidden = !lanes.length;
+  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state], () => [
+    researchQuiet("state", "진행 기록을"),
+    !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.")) : [
+      dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
+      noPrs && lanes.length ? h("p", { class: "quiet" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
+      lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
+        : emptyState("작업 갈래가 없습니다", "에이전트가 일을 시작하면 갈래마다 상태와 다음 할 일을 보여 줍니다.")]]);
+}
+command({ id: "research.group", label: "작업 갈래 묶음 바꾸기", view: "research", run: () => {
+  const b = $("lanes").querySelector('.seg [aria-checked="false"]');
+  if (b) b.click();
+} });
