@@ -1063,8 +1063,9 @@ function stopReasons() {
   return out;
 }
 const errorShown = () => S.root.querySelector(".ed-form .ferr:not([hidden]):not(#f-usd-err), .ed-head .ferr:not([hidden])");
+// (With the whole server lost the band over the view has said it: app.js serverLost.)
 // The reason shown at a field, once more as a sentence: its Korean line, not the engine's under it.
-const errorText = () => { const e = errorShown(); return e ? " " + sentence(errorLine(e)) : ""; };
+const errorText = () => { const e = errorShown(); return e && !(S.tries && S.tries.offline && serverLost()) ? " " + sentence(errorLine(e)) : ""; };
 const errorGo = () => S.tries ? ["다시 시도", retryNow] : errorShown() ? ["이유 보기", goError] : null;
 function goError() { const e = errorShown(); if (e) goField(e.id.replace(/-err$/, "")); }
 // The job these very conditions already are, or null: an edit, saved or not, makes them others.
