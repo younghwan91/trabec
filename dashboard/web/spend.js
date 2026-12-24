@@ -29,7 +29,7 @@ function phaseRows(s = D.spend) {
 
 // ---- what the view says and draws (pure; tests/dashboard/test_spend_js.py) ------------------------
 const SPEND_WARN = 80;  // % of a cap from which the page says so
-const spendLevel = r => r == null ? null : r >= 100 ? "bad" : r >= SPEND_WARN ? "warn" : null;
+const spendLevel = r => r == null ? null : r > 100 ? "bad" : r >= SPEND_WARN ? "warn" : null;
 // One sentence per cap that is nearly or fully used. A phase's cap comes from the dashboard's
 // configuration; when the ledger names another one the sentence says so, for the reader to settle.
 function spendAlerts(total, rows) {

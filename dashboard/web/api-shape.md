@@ -496,9 +496,10 @@ fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
 
 The page computes this itself, so the API has no health endpoint.
 - **고장**: a failed endpoint (other than `prs`), `state.ok == false`, a non-empty `errors` list
-  in runs, spend or verdicts, or total spend above `cap_usd`.
+  in runs, spend or verdicts, total spend above `cap_usd`, or a phase above its cap. When no
+  endpoint answers, that is one 고장 (the server is lost), dated from the last answer.
 - **주의**: a run in the last 24 h with `status == "failed"` or a non-null `refused`, a
-  `warnings` line from state or runs, a phase at 80 % or more of its cap, a `ledger.error`, or a `prs.error`.
+  `warnings` line from state or runs, a phase at 80-100 % of its cap, a `ledger.error`, or a `prs.error`.
 
 ## Asked of the backend
 
