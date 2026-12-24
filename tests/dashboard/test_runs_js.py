@@ -265,7 +265,7 @@ def test_end_letters_keep_apart_inside_the_plot():
 def test_a_run_that_is_no_result_is_drawn_as_none():
     """The list's curve, the chart's line, the legend and the comparison all ask runVerdict."""
     src = page_js()
-    assert 'spark(runCurve(r), { result: v === "result" })' in src
+    assert 'spark(runCurve(r), { result: v === "result", ' in src
     assert 'runVerdict(l.r) === "result" ? "" : " no"' in src
     assert src.count('"결과 아님"') >= 2
 
@@ -386,3 +386,60 @@ def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger(
     src = page_js()
     for chart in ("readCurve(s, ", "readCurve(box, ", "readCurve(plot, "):
         assert chart in src  # the small curves, a run's chart and the spend over time
+
+
+HEARD = (*WORDS, "FLAG_WORD", "runCalled", "runStateWords", "runHeard")
+
+
+def test_a_run_is_heard_with_its_folder_and_never_as_a_result_it_is_not():
+    """A row's header, a curve and the button that opens the run say what the marks beside them
+    show. A run that left no shape has nothing to mistake for a result: its state is enough."""
+    runs = [
+        _run("ok", 0.04, out_dir="rec-c2"),
+        _run("limit", 0.05, out_dir="rec-c1", converged=False, stopped_by="max_seconds"),
+        _run("sup", 0.05, out_dir="q4", supplementary=True),
+        _run("nofem", 0.05, out_dir="a", verification="unknown"),
+        _run("broken", out_dir="b", status="failed", returncode=1, design=None),
+        _run("late", 0.2, out_dir="c", status="failed", returncode=1, design=None),
+    ]
+    heard, opens = _js(
+        HEARD, f"[false, true].map(all => {json.dumps(runs)}.map(r => runHeard(r, all)))"
+    )
+    name = "drone_frame ·\u00a0h\u00a03\u00a0mm "
+    assert heard[0] == name + "rec-c2" and opens[0] == name + "rec-c2, FEM 확인"
+    assert heard[1:] == opens[1:] == [
+        name + "rec-c1, 미수렴, 결과 아님",
+        name + "q4, 실행 끝, 보조 결과(연결 보정), 결과 아님",
+        name + "a, 실행 끝, 결과 아님",
+        name + "b, 실패",
+        name + "c, 실패, 결과 아님",
+    ]  # fmt: skip
+
+
+def test_every_row_of_runs_has_a_header_and_every_curve_a_name():
+    src = page_js()
+    assert src.count('role: "rowheader", scope: "row", "aria-label"') == 3  # run, fold, spend
+    assert "of: runHeard(r)" in src and "수렴 곡선`" in src
+    for body in ("runsGroup", "runRow", "spendRow"):
+        text = re.search(rf"^function {body}\(.*?^\}}", src, re.M | re.S).group(0)
+        assert 'cell("what"' not in text and 'cell("c-run"' not in text, body
+
+
+def test_the_arrows_go_from_row_to_row_and_up_to_the_search():
+    """Down and Up keep to the same kind of control; above the first name is the search box, and
+    a control that is not shown is passed over. Other keys and Ctrl are left alone."""
+    code = """(() => {
+      const seen = [], at = (id, q, shown = true) => ({ id, matches: s => s === q, focus: () => seen.push(id),
+        closest: () => ({}), getClientRects: () => shown ? [1] : [] });
+      const [name, tick] = RUNS_STOPS, all = { [name]: [at("a", name), at("b", name, false), at("c", name)],
+        [tick]: [at("ta", tick), at("tc", tick)] };
+      let on; runsArrows({ addEventListener: (_, f) => { on = f; }, querySelectorAll: q => all[q] || [] },
+        () => ({ focus: () => seen.push("search") }));
+      const press = (target, key, more = {}) => { let took = false; on({ key, target, preventDefault: () => { took = true; }, ...more }); return took; };
+      const took = [press(all[name][0], "ArrowDown"), press(all[name][2], "ArrowUp"), press(all[name][0], "ArrowUp"),
+        press(all[name][2], "ArrowDown"), press(all[tick][0], "ArrowDown"), press(all[tick][0], "ArrowUp"),
+        press(all[name][0], "End"), press(all[name][0], "ArrowDown", { ctrlKey: true })];
+      return { seen, took };
+    })()"""  # noqa: E501
+    got = _js(("runsShown", "RUNS_STOPS", "runsArrows"), code)
+    assert got == {"seen": ["c", "a", "search", "tc"], "took": [True] * 6 + [False] * 2}
