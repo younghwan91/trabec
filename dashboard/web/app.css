@@ -146,7 +146,7 @@ input, select, textarea { font-size: var(--fs-field); }
 /* ---- controls (ui.js) ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-3);
   border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); color: var(--fg);
-  font-size: var(--fs-2); font-weight: var(--fw-strong); text-decoration: none; white-space: nowrap; cursor: pointer; transition: background var(--fast), border-color var(--fast); }
+  font-size: var(--fs-2); font-weight: var(--fw-strong); text-decoration: none; white-space: nowrap; cursor: pointer; transition: background var(--fast), border-color var(--fast), color var(--fast); }
 /* the pointer lays a veil over the control's own ground, whatever that is (a flat image, no gradient) */
 @media (hover: hover) { :is(.btn, .seg button):hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); } }
 .btn.primary { background-color: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }
