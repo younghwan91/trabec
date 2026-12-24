@@ -189,7 +189,9 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
   .runs-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: var(--s-2); }
   .runs-bar .who { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .runs-bar .who:empty { display: none; }
-  .runs-bar .runs-token span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .runs-bar .name { display: flex; flex: 1; min-width: 0; white-space: nowrap; }
+  .runs-bar .name span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .runs-bar .name .up { flex-shrink: 1000; }
   .runs-bar .hint { grid-column: 1; margin: 0; }
   .runs-bar .btn:not(.primary) { grid-column: 2; }
   /* choosing: a tick where the chevron stands, and the whole row is its label; no row grows */

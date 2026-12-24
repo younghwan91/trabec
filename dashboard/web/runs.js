@@ -429,13 +429,18 @@ function drawRunsTools(p, rs, shown) {
     on.length ? btn("모두 지우기", runsClear, { quiet: true }) : null,
     h("span", { class: "num muted", role: "status" }, `${rs.length}건 중 ${shown}건`)] : null));
 }
+// A run's folder in little room: the folders above it give way first, its own name last.
+function runsShort(r) {
+  const name = runName(r), at = name.lastIndexOf("/") + 1;
+  return h("span", { class: "name" }, at ? h("span", { class: "up" }, name.slice(0, at)) : null, h("span", null, name.slice(at)));
+}
 function drawRunsBar(p) {
   const all = D.runs.runs, picked = RUNS_UI.picked, choosing = RUNS_UI.choosing, need = 2 - picked.length;
   p.bar.hidden = !picked.length && !choosing;
   p.table.classList.toggle("choosing", choosing);
   p.choose.setAttribute("aria-pressed", String(choosing));
   keepFocus(p.bar, () => fill(p.bar,
-    h("div", { class: "who" }, picked.map(({ id, slot }) => { const r = all.find(x => x.id === id); return h("button", { type: "button", class: "runs-token runs-k" + slot, "aria-label": `${runTitle(r)} ${runName(r)} 비교에서 빼기`, title: runTitle(r), onclick: () => runsPick(id) }, runKey(slot), h("span", null, runName(r)), glyph("close")); })),
+    h("div", { class: "who" }, picked.map(({ id, slot }) => { const r = all.find(x => x.id === id); return h("button", { type: "button", class: "runs-token runs-k" + slot, "aria-label": `${runTitle(r)} ${runName(r)} 비교에서 빼기`, title: runTitle(r), onclick: () => runsPick(id) }, runKey(slot), runsShort(r), glyph("close")); })),
     h("span", { class: "hint muted" }, need === 2 ? "비교할 실행을 두 건 고르세요." : need === 1 ? "한 건 더 고르면 비교할 수 있습니다." : picked.length === RUNS_PICK_MAX ? "네 건까지 비교합니다." : null),
     btn(picked.length ? "비우기" : "그만두기", () => { RUNS_UI.picked = []; runsChoosing(false); }, { quiet: true, "data-f": "bar|clear" }),
     btn("비교", () => openCompare(), { primary: true, disabled: picked.length < 2, "data-f": "bar|go" })));
