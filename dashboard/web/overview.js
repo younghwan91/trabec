@@ -236,7 +236,7 @@ function renderHealth() {
 
 // ---- 새 설계: the newest runs' own pictures, and the other runs ----------------------------------------
 const OV_DESIGNS = 3, OV_RUNS = 5;
-const OV_TILES = h("ul"), OV_RUNROWS = h("ul");  // they stay, with every tile and row whose run is the same (keptRows, runs.js)
+const OV_TILELIST = h("ul"), OV_RUNROWS = h("ul");  // they stay, and in them every tile (ovTile) and every row (keptRows, runs.js) whose run is the same
 // The new designs until their list is here: as many plates, and the line that waits where their words will stand,
 // so that what lies under them has its place.
 const ovPlates = () => [h("ul", { class: "ov-coming", "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "ov-pic skel" })))), waitLine("media")];
@@ -361,6 +361,13 @@ function ovTile(d) {
   gallerySwap(was, el, () => { now.el = el; });
   return now.el;
 }
+// ovTile keeps the nodes, and a new picture takes its place there by itself: the list only sets them in order.
+function ovTiles(designs) {
+  const nodes = designs.map(ovTile);
+  for (const n of [...OV_TILELIST.children]) if (!nodes.includes(n)) n.remove();
+  nodes.forEach((n, i) => { if (OV_TILELIST.children[i] !== n) OV_TILELIST.insertBefore(n, OV_TILELIST.children[i] || null); });
+  return OV_TILELIST;
+}
 function ovTileMade({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
   return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + galleryKey(m), title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
@@ -390,7 +397,7 @@ function renderHome() {
   const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))).slice(0, wait ? OV_DESIGNS : OV_RUNS) : [];  // beside the plates, no more than they leave room for
   ovDraw("home", { designs, others, media: D.media ? "" : ovMissing("media"), runs: rs ? "" : ovMissing("runs") }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
-      m.designs.length ? [ovKept(OV_TILES, m.designs, d => d.m.id, ovTile, !!D.runs), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
+      m.designs.length ? [ovTiles(m.designs), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
         : m.media ? m.media === "wait" ? ovPlates() : ovNone(m.media, "media") : emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),
       m.others.length ? ovKept(OV_RUNROWS, m.others, o => o.r.id, ovRunRow)
