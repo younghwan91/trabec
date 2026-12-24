@@ -714,6 +714,19 @@ function renderStart() {
 function showCards(on) {
   $("ed-cards").hidden = !on;
   $("ed-pick").setAttribute("aria-expanded", String(on));
+  // the cards stand under the whole head, so the keyboard goes to them with the reader's eye
+  const card = on && ($("ed-cards").querySelector('[aria-pressed="true"]') || $("ed-cards").firstElementChild);
+  if (card) card.focus({ preventScroll: true });
+}
+// Escape closes what the head opened, and the keyboard is back on its button.
+function closeOpened(e) {
+  if (e.key !== "Escape") return;
+  const cards = !$("ed-cards").hidden, list = !$("ed-change-box").hidden;
+  const inList = list && (e.target.closest("#ed-change-box") || e.target.id === "ed-show-changes");
+  if (cards && !inList) { showCards(false); $("ed-pick").focus(); }
+  else if (list) { $("ed-change-box").hidden = true; renderHead(); $("ed-show-changes").focus(); }
+  else return;
+  e.preventDefault();
 }
 function buildCards() {
   $("ed-cards").replaceChildren(...S.templates.map(t => h("button", { type: "button", class: "ed-card", "data-start": t.id, "aria-pressed": "false", onclick: () => {
@@ -1386,6 +1399,11 @@ function wireConfirm() {
     else if (cfEl().dataset.state === "ready") cfMsg("");
     cfGoOk();
   });
+  // at 400 % zoom the total scrolls with the conditions, still over them, so that they get the height
+  const tiny = matchMedia("(max-width: 560px) and (max-height: 420px)"), money = $("cf-sum"), box = $("cf-scroll");
+  const place = () => tiny.matches ? box.prepend(money) : box.before(money);
+  place();
+  tiny.addEventListener("change", place);
   $("cf-scroll").addEventListener("scroll", () => { cfUnlock(); cfPaint(); });
   new ResizeObserver(() => { cfUnlock(); cfPaint(); }).observe($("cf-scroll"));
   $("cf-close").addEventListener("click", cfClose);
@@ -1974,6 +1992,22 @@ function drawCurve(curve) {
 }
 
 // ---- mounting ----------------------------------------------------------------------------------
+// One column (a phone, a narrow window, a zoomed page): the view's parts stand in the page where they are
+// seen, the picture over the fields and what the check says under them; its own box is left empty. The
+// form and the run bar never move, so a field in use keeps the keyboard, and the canvas keeps its context.
+const ONE_COLUMN = "(max-width: 900px)";  // editor.css
+function arrange() {
+  const c = S.viewer && S.viewer.controls;
+  if (c && c._pointers && c._pointers.length) {  // a finger is turning the picture: moved once it lets go
+    addEventListener("pointerup", () => setTimeout(arrange), { once: true });
+    return;
+  }
+  const form = $("ed-form"), view = S.root.querySelector(".ed-view"), at = document.activeElement;
+  const over = [S.root.querySelector(".ed-view-head"), S.stage, $("ed-curve")], under = [$("ed-summary"), $("ed-view-foot")];
+  if (matchMedia(ONE_COLUMN).matches) { form.before(...over); form.after(...under); }
+  else view.append(...over, ...under);
+  if (at && at !== document.activeElement && S.root.contains(at)) at.focus({ preventScroll: true });
+}
 function skeleton() {
   const tools = LAYERS.map(k => h("button", { type: "button", class: "tog", id: "ed-l-" + k, "data-layer": k, "aria-pressed": "false", disabled: true, hidden: true,
     onclick: e => {
@@ -2004,11 +2038,20 @@ function skeleton() {
           turnButton("ed-redo", "한 단계 앞으로", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false)))),
       h("div", { class: "ed-cards", id: "ed-cards", role: "group", "aria-label": "출발점", hidden: true }),
       h("div", { class: "ed-kept", id: "ed-kept", role: "status", hidden: true }), box, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
-    // the form, the 3D view, then the money and the run button: in this order in the page (the
-    // keyboard's order and a phone's), while on a desktop the grid puts the run bar under the form,
-    // in sight as the form scrolls
+    // the page's order is the order seen (the keyboard's and a screen reader's too): the form, the run
+    // bar under it, then the 3D view beside them; arrange() makes it one column
     h("div", { class: "ed-body" },
       h("form", { class: "card ed-form", id: "ed-form", novalidate: true, onsubmit: e => e.preventDefault() }, skeletonLines(8)),
+      h("div", { class: "card ed-runbar", id: "ed-runbar" },
+        h("p", { class: "cost num", id: "ed-cost" }),
+        h("div", { class: "bar thin", id: "ed-money", role: "img", hidden: true }, h("i", { class: "used" }), h("i")),
+        h("p", { class: "queued", id: "ed-queued", role: "status", hidden: true }),
+        h("div", { class: "stop", id: "ed-stop", hidden: true }),
+        h("div", { class: "ed-go" },
+          h("button", { type: "button", class: "ed-run", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
+          h("div", { class: "ed-go-note" }, h("p", { id: "ed-ready", role: "status" }),
+            h("p", null, h("span", { class: "ed-passkey", id: "ed-passkey" }, "패스키 확인 중…"), " · ",
+              h("a", { class: "ed-link", id: "ed-enroll", href: "/editor/enroll" }, "패스키 등록"))))),
       h("div", { class: "card ed-view" },
         h("div", { class: "ed-view-head" },
           h("span", { class: "vbadge pre", id: "ed-label" }, PREVIEW_LABEL),
@@ -2022,17 +2065,7 @@ function skeleton() {
         S.stage,
         h("div", { class: "ed-curve", id: "ed-curve", hidden: true }),
         h("div", { class: "ed-summary", id: "ed-summary", "aria-live": "polite" }),
-        h("p", { class: "foot", id: "ed-view-foot" }, PREVIEW_FOOT)),
-      h("div", { class: "card ed-runbar", id: "ed-runbar" },
-        h("p", { class: "cost num", id: "ed-cost" }),
-        h("div", { class: "bar thin", id: "ed-money", role: "img", hidden: true }, h("i", { class: "used" }), h("i")),
-        h("p", { class: "queued", id: "ed-queued", role: "status", hidden: true }),
-        h("div", { class: "stop", id: "ed-stop", hidden: true }),
-        h("div", { class: "ed-go" },
-          h("button", { type: "button", class: "ed-run", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
-          h("div", { class: "ed-go-note" }, h("p", { id: "ed-ready", role: "status" }),
-            h("p", null, h("span", { class: "ed-passkey", id: "ed-passkey" }, "패스키 확인 중…"), " · ",
-              h("a", { class: "ed-link", id: "ed-enroll", href: "/editor/enroll" }, "패스키 등록")))))),
+        h("p", { class: "foot", id: "ed-view-foot" }, PREVIEW_FOOT))),
     h("section", { class: "card ed-jobs", id: "ed-jobs", "aria-label": "작업" },
       h("h2", null, "작업 ", h("span", { class: "muted", id: "ed-jobs-sum" })),
       h("p", { class: "ferr", id: "ed-jobs-err", role: "alert", hidden: true }),
@@ -2059,6 +2092,10 @@ export async function mount(root, who) {
   // the confirm window takes the button's event (without the dialog the button says it is missing)
   root.addEventListener("editor-confirm", e => { if (cfEl()) { e.preventDefault(); openConfirm(e.detail); } });
   wireConfirm();
+  arrange();
+  matchMedia(ONE_COLUMN).addEventListener("change", arrange);
+  new ResizeObserver(() => root.style.setProperty("--ed-bar", $("ed-runbar").offsetHeight + "px")).observe($("ed-runbar"));
+  root.querySelector(".ed-head").addEventListener("keydown", closeOpened);
   const sel = $("f-template");
   sel.addEventListener("change", () => startFrom(sel.value));
   wirePointing();
@@ -2071,7 +2108,7 @@ export async function mount(root, who) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); });
   command({ id: "editor.undo", label: "편집 한 단계 뒤로", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
   command({ id: "editor.redo", label: "편집 한 단계 앞으로", view: "editor", key: "Ctrl+Shift+Z", run: () => undoStep(false) });
-  command({ id: "editor.start", label: "출발점 바꾸기", view: "editor", run: () => { if (!$("ed-pick").disabled) { showCards(true); $("ed-pick").focus(); } } });
+  command({ id: "editor.start", label: "출발점 바꾸기", view: "editor", run: () => { if (!$("ed-pick").disabled) showCards(true); } });
   await Promise.all([begin(), loadBudget(), loadPasskey(), loadJobs()]);
 }
 
