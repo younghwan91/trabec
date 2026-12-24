@@ -81,6 +81,8 @@ CHECKS = {
     "nameless": "a control without an accessible name",
     "focus": "keyboard focus cannot be seen",
     "contrast": "text under 4.5:1",
+    "mark": "one state in two forms (app.css, over .st-mark)",
+    "title": "a section's title without the shared look (.sec-title)",
     "overlap": "words drawn over other words",
     "cut": "text cut off without a title",
     "touch": "touch target under 44 px on the phone",
@@ -321,6 +323,23 @@ def visit(base: str, jobs: list[dict], feeds: dict, out: Path | None, *, browser
     return sorted(pages, key=lambda p: order[p["key"]])
 
 
+def two_forms(pages: list[dict]) -> None:
+    """A finding on each page where a state's mark has another form than on most pages of its theme:
+    고장 solid here and a tint there reads as two states."""
+    forms: dict[tuple[str, str], dict[str, list]] = {}
+    for p in pages:
+        for word, by in (p.get("marks") or {}).items():
+            for form, element in by.items():
+                forms.setdefault((p["theme"], word), {}).setdefault(form, []).append((p, element))
+    for (_, word), by in forms.items():
+        usual = max(by, key=lambda f: len(by[f]))
+        for form in by.keys() - {usual}:
+            for p, element in by[form]:
+                p["findings"].append({"check": "mark", "element": element, "text": word,
+                                      "detail": f"{form}, elsewhere {usual}",
+                                      "value": 0, "count": 1})  # fmt: skip
+
+
 def merge(pages: list[dict]) -> list[dict]:
     """One entry per problem and view, with its worst numbers and every page it was seen on."""
     by: dict[tuple, dict] = {}
@@ -408,6 +427,7 @@ def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
     if PHONE in sizes:
         jobs += layer_jobs([v for v in views if v in LAYERS], names, themes, design)
     pages = visit(base, jobs, feeds, out, browsers=browsers)
+    two_forms(pages)
     findings = merge(pages)
     if out:
         with ThreadPoolExecutor(4) as pool:

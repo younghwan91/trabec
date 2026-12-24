@@ -298,6 +298,29 @@ function install() {
     }
   }
 
+  // The title of a section looks the same in every view (.sec-title in app.css). A dialog's own title and a
+  // label or a headline that is an <h2> only for its rank (.label, .headline) are something else.
+  function titles(g) {
+    if (root() !== document.body) return;
+    for (const el of document.querySelectorAll("main h2, .editor h2")) {
+      if (!seen(el) || el.matches(".sr, .label, .headline") || hiddenBox(el, el.getBoundingClientRect())) continue;
+      const s = getComputedStyle(el), got = `${s.fontSize}/${s.fontWeight}, tracking ${s.letterSpacing}`;
+      if (got !== "16px/600, tracking -0.16px") g.add("title", el, `${got}, not 16px/600, tracking -0.16px`, 0);
+    }
+  }
+  // {word: form} of the state marks on the page: "solid <colour>", "tint" or "border". One state has one form
+  // in every view; dashboard_shots.py compares the pages. A tint takes the ground's colour, so only its kind counts.
+  function marks() {
+    const by = {};
+    for (const el of root().querySelectorAll(".st-mark, .ver, .vbadge, .vchip, .ov-tag")) {
+      if (!seen(el)) continue;
+      const s = getComputedStyle(el), bg = rgba(s.backgroundColor), edge = rgba(s.borderTopColor);
+      const same = bg && edge && (s.borderTopWidth === "0px" || hex(bg) === hex(edge));
+      (by[clip(el.textContent, 40)] ||= {})[!bg || bg[3] < .1 ? "border" : same ? `solid ${hex(bg)}` : "tint"] = name(el);
+    }
+    return by;
+  }
+
   function ids(g) {
     const by = new Map();
     for (const el of document.querySelectorAll("[id]")) by.set(el.id, [...(by.get(el.id) || []), el]);
@@ -411,7 +434,8 @@ function install() {
     spoken: () => { const g = group(); spoken(g); return g.all(); },
     tick: () => { for (const f of window.__ticks) f(); },
     describe: el => ({ element: name(el), text: words(el) }),
-    fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); if (phone) { targets(g); fields(g); } return g.all(); },
+    fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); titles(g); if (phone) { targets(g); fields(g); } return g.all(); },
+    marks,
     touch: () => { const g = group(); targets(g); fields(g); return g.all(); },
     insets: box => { const g = group(); insets(g, box); return g.all(); },
     focus: async () => { const g = group(); await focus(g); return g.all(); },
@@ -595,6 +619,7 @@ async function visit(browser, job) {
       }
     }
     page.findings.push(...await evaluate(`__t.fixed(${job.width}, ${job.phone})`));
+    page.marks = await evaluate("__t.marks()");
     // names as a screen reader gets them: the browser's own accessibility tree
     const { nodes } = await send("Accessibility.getFullAXTree");
     for (const n of nodes) {
