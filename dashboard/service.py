@@ -39,6 +39,7 @@ SOURCES = (*SECTIONS, "live")  # what answer() knows
 LIVE_TTL_S = 2.0  # the live list is rescanned at most this often (a frame is read per request)
 PACK_MIN_BYTES = 1000  # nothing smaller is compressed: it would not get smaller
 PACK_LEVEL = 6
+BIG_BYTES, BIG_LEVEL = 8_000_000, 4  # a 50 MB STL: 1 s and 17.6 MB, at level 6 8 s and 16.8 MB
 
 
 def now_iso() -> str:
@@ -49,7 +50,7 @@ def pack(body: bytes) -> bytes | None:
     """`body` as gzip, or None when that is not worth it. The same bytes for the same content."""
     if len(body) < PACK_MIN_BYTES:
         return None
-    packed = gzip.compress(body, PACK_LEVEL, mtime=0)
+    packed = gzip.compress(body, PACK_LEVEL if len(body) < BIG_BYTES else BIG_LEVEL, mtime=0)
     return packed if len(packed) < len(body) else None
 
 
