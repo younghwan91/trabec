@@ -4,7 +4,8 @@ Spec "확인" 3-5. This is the money gate: no job is queued without a person's p
 (user verification required) over the exact file, conditions and run settings it will run.
 
 `challenge(draft, rev, run, login)` needs a passing preview of that revision's file at the run's
-`h` (`Previewer.ok_preview`; never runs one), an enrolled passkey, a run that `check_run` accepts
+`h` (`Previewer.ok_preview`; never runs one), a passkey enrolled by the asking login (the
+request's allowCredentials lists that login's own only; none is 409), a run that `check_run` accepts
 (the cell count from that preview's grid) and a budget that has room for the job's worst case
 (`Budget.refusal`). It answers the WebAuthn request and everything the window shows; the
 challenge is
@@ -21,7 +22,8 @@ with the draft, revision, run, nonce, expiry and the login that asked.
 spent whatever happens next), then the revision file is read again and its sha256 and digest
 must equal the body's and the challenge's (409), the typed 8 characters must be the digest's
 (403), the challenge recomputed from the file, the digest and the body's run must be the one
-signed (403), the assertion must verify (403), and the budget must still have room (409). Only
+signed (403), the passkey must be the asking login's own and that login allowed (403), the
+assertion must verify (403), and the budget must still have room (409). Only
 then is the frozen copy written: `build/editor/jobs/<id>/scene.yaml` = the revision's bytes plus
 the confirmation block in the engine's text form (`trabec.problem.scene_confirm._with_block`),
 `{by: "<login> (<device>)", at, digest, via: dashboard-passkey, credential: <16 chars>}`. It is
@@ -83,12 +85,15 @@ SUBMIT_KEYS = ("draft", "rev", "file_sha256", "digest", "typed", "run", "asserti
 _NO_CELLS = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 
 NO_PASSKEY = "먼저 패스키를 등록하세요"
+NO_PASSKEY_HERE = "이 로그인으로 등록한 패스키가 없습니다. 이 로그인으로 패스키를 먼저 등록하세요."
 STALE = "확인 요청이 만료되었거나 이미 쓰였습니다. 확인 창을 다시 여세요."
 NOT_THIS = "확인 창에서 받은 요청과 다른 초안·판·사용자입니다. 확인 창을 다시 여세요."
 CHANGED = "판 파일이나 조건이 확인 창을 연 뒤 바뀌었습니다. 확인 창을 다시 여세요."
 TYPED = "입력한 8자가 digest 앞 8자와 다릅니다."
 BOUND = "서명한 요청과 실행 설정이 다릅니다(파일·조건·설정·상한이 함께 묶여 있습니다)."
 PASSKEY_FAILED = "패스키 확인에 실패했습니다(사용자 확인·주소·서명을 확인하세요)."
+NOT_YOURS = ("이 패스키는 다른 로그인이 등록했거나, 등록한 로그인이 더 이상 허용되지 않습니다. "
+             "이 로그인으로 등록한 패스키로 확인하세요.")  # fmt: skip
 STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 기록을 확인하세요."
 TOO_MANY = "확인 요청이 너무 많이 쌓였습니다. 2분 뒤 다시 하세요."
 FREEZE_FAILED = "실행할 사본을 쓰지 못했습니다"
@@ -235,7 +240,9 @@ class Confirmations:
         if not (isinstance(bounds, list) and len(bounds) == 2):
             raise Refusal(409, "미리보기에 격자 범위가 없습니다. 다시 미리보기하세요.", "h_mm")
         run = check_run(run, bounds, self.cfg.max_cells)  # the engine's cells at this h
-        entries = self._entries()
+        entries = [e for e in self._entries() if e["login"] == login]  # this login's own only
+        if not entries:
+            raise Refusal(409, NO_PASSKEY_HERE)
         timeout_s, worst = _costs(run)
         self._budget_ok(worst, run["max_usd"])
         self._queue_ok()
@@ -312,6 +319,9 @@ class Confirmations:
             raise Refusal(500, STORE_BROKEN) from None
         if stored is None:
             raise Refusal(403, PASSKEY_FAILED, "assertion")
+        # the passkey must be the asking login's own, and that login still allowed
+        if stored["login"] != login or stored["login"] not in cfg.allowed_logins:
+            raise Refusal(403, NOT_YOURS, "assertion")
         try:
             count = verify_assertion(assertion, signed, cfg.rp_id, cfg.origin, stored)
         except PasskeyError:

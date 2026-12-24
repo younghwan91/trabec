@@ -66,7 +66,7 @@ const S = {
   locked: [],  // the draft's read-only conditions (form.locked_conditions): shown, never sent
   run: { h_mm: null, max_iter: DEFAULT_ITER, max_usd: null },
   bounds: null, preview: null, previewKey: null, sentForms: {}, shown: null,
-  version: 0, committed: 0, gen: 0, offline: null, commitRetry: null, startRetry: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
+  version: 0, committed: 0, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
   // the preview drawn last (its scene.json) and its `<draft id>:<rev>@<h>`, the request's own;
   // cleared whenever the draft is left, so the confirm window never shows another draft's
   sceneDoc: null, sceneKey: null,
@@ -395,7 +395,7 @@ function renderSummary(body, sent) {
   }
   const err = body.ok ? null : body.error || {};
   lines.push(h("div", { id: "ed-check", class: body.ok ? "ok" : "bad" },
-    "검사: ", body.ok ? "통과" : `${err.field ? err.field + ": " : ""}${err.message || "실패"}`));
+    "검사: ", body.ok ? "통과" : `${err.field ? err.field + ": " : ""}${F.previewErrorText(err)}`));
   const heat = [];
   for (const [n, l] of Object.entries(body.loads || {})) {
     if (!l) continue;
@@ -550,7 +550,7 @@ async function previewOnce(gen) {
   renderSummary(body, S.sentForms[rev] || S.form);
   if (!body.ok) {
     const e = body.error || {};
-    errorAt(e.field, e.message || "미리보기가 실패했습니다.");
+    errorAt(e.field, F.previewErrorText(e));
     setState("error");
     return;
   }
@@ -602,6 +602,7 @@ function useDraft(d) {
 // new draft cannot be made yet.
 async function startFrom(template) {
   S.gen++;
+  S.startError = null;
   const gen = S.gen;
   schedule.cancel();
   clearTimeout(S.commitRetry);
@@ -626,12 +627,14 @@ async function startFrom(template) {
   if (gen !== S.gen) return;
   if (res.status !== 201 || !res.body) {
     failed(res, res.body && res.body.field || "template");
-    // never "불러오는 중" for good: the reason, and (unless a retry is coming) a way to try again;
-    // replaceChildren would print a null as text, so only nodes are passed
-    $("ed-form").replaceChildren(...[h("p", { class: "muted note", id: "ed-switching" },
-      res.offline ? `출발점(${template})을 불러오지 못했습니다. 대시보드에 닿으면 다시 불러옵니다.`
-        : `출발점(${template})을 불러오지 못했습니다: ${refusal(res)}`),
+    // never "불러오는 중" for good, in the form or the 3D view: the reason, and (unless a retry is
+    // coming) a way to try again; replaceChildren would print a null as text, so only nodes are passed
+    const why = res.offline ? `출발점(${template})을 불러오지 못했습니다. 대시보드에 닿으면 다시 불러옵니다.`
+      : `출발점(${template})을 불러오지 못했습니다: ${refusal(res)}`;
+    $("ed-form").replaceChildren(...[h("p", { class: "muted note", id: "ed-switching" }, why),
       res.offline ? null : button("다시 시도", () => startFrom(template), { id: "ed-start-again" })].filter(Boolean));
+    S.startError = { text: (S.root.dataset.stale ? "이전 출발점의 조건입니다. 새 " : "") + why, kind: res.offline ? "note" : "err" };
+    if (S.viewer && !S.job) S.viewer.message(S.startError.text, S.startError.kind);
     if (res.offline) retryStart(() => { if (gen === S.gen) startFrom(template); });
     return;
   }
@@ -1229,7 +1232,8 @@ function showDraft() {
     catch (e) { S.viewer.message("조건을 그리지 못했습니다: " + ((e && e.message) || e), "err"); }
   } else {
     setLayerButtons(null);
-    S.viewer.message(S.root.dataset.stale ? "새 출발점의 미리보기를 기다리는 중입니다…" : "미리보기를 기다리는 중입니다…", "note");
+    if (S.startError && !S.draft) S.viewer.message(S.startError.text, S.startError.kind);  // a start that failed: no waiting
+    else S.viewer.message(S.root.dataset.stale ? "새 출발점의 미리보기를 기다리는 중입니다…" : "미리보기를 기다리는 중입니다…", "note");
   }
 }
 

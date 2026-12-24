@@ -390,6 +390,45 @@ def test_second_device_needs_the_first(client, keys, soft, soft2):
     assert names == ["Windows PC", "Laptop"]
 
 
+def _set_logins(keys, *logins):
+    path = keys / "passkeys.json"
+    entries = json.loads(path.read_text())
+    for e, login in zip(entries, logins, strict=True):
+        e["login"] = login
+    path.write_text(json.dumps(entries))
+
+
+def test_a_passkey_of_a_removed_login_vouches_for_no_second_device(client, keys, soft):
+    """Its login left allowed_logins after the request was made: refused with its own reason, no
+    registration opened, and the assertion not even counted."""
+    assert _enrol(client, keys, soft)[0].status_code == 201
+    a = _assertion_for_enrolment(client, soft)
+    _set_logins(keys, "former@github")
+    code = make_enroll_code(keys, datetime.now(UTC))
+    r = _post(client, "passkey/enroll/begin", {"code": code, "name": "Laptop", "assertion": a})
+    assert r.status_code == 403 and r.json()["field"] == "assertion", r.text
+    assert "더 이상 허용되지 않습니다" in r.json()["error"]
+    _set_logins(keys, LOGIN)  # allowed again: the refused assertion was spent all the same
+    r = _post(client, "passkey/enroll/begin", {"code": code, "name": "Laptop", "assertion": a})
+    assert r.status_code == 403
+    a = _assertion_for_enrolment(client, soft)
+    r = _post(client, "passkey/enroll/begin", {"code": code, "name": "Laptop", "assertion": a})
+    assert r.status_code == 200, r.text
+
+
+def test_the_enrolment_challenge_offers_only_allowed_logins_passkeys(client, keys, soft, soft2):
+    assert _enrol(client, keys, soft)[0].status_code == 201
+    a = _assertion_for_enrolment(client, soft)
+    assert _enrol(client, keys, soft2, "Laptop", a)[0].status_code == 201
+    first, second = (e["id"] for e in PasskeyStore(keys).list())
+    _set_logins(keys, "former@github", LOGIN)
+    r = _post(client, "passkey/enroll/challenge", {})
+    assert [c["id"] for c in r.json()["publicKey"]["allowCredentials"]] == [second]
+    _set_logins(keys, "former@github", "former@github")  # none left: the reason, no challenge
+    r = _post(client, "passkey/enroll/challenge", {})
+    assert r.status_code == 409 and "allowed_logins" in r.json()["error"], r.text
+
+
 def test_enrolment_refuses_a_wrong_code_origin_or_rp(client, keys, soft):
     assert _post(client, "passkey/enroll/begin", {"code": "AAAA-AAAA", "name": "PC"}).status_code \
         == 403  # fmt: skip

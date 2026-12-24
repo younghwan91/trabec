@@ -12,6 +12,9 @@ run's `h` is found by `ok_preview` (the confirm window needs a passing preview a
 most `limit` previews run at once in total; one that takes longer than `timeout_s` has its whole
 process group killed and answers a Korean timeout (not cached, so a later request tries again).
 
+An engine refusal answers `error: {field, message, detail}`: `message` is Korean
+(ENGINE_REFUSED_KO), `detail` the engine's own English text, kept for the second line.
+
 Every answer carries `label` "조건 미리보기 — 계산 전" and `is_result: false`: a preview shows the
 conditions, never a result. `scene_url` (`/files/<root>/<path>/scene.json`) is set only when the
 engine says it wrote scene.json (`scene_json_status == "written"`; `ok: true` can come with an
@@ -35,6 +38,9 @@ import yaml
 PREVIEW_COMMAND = ("uv", "run", "trabec", "scene", "preview", "--json")
 PREVIEW_SCHEMA = "trabec.scene-preview/1"  # = trabec.cli.PREVIEW_SCHEMA (the test keeps it)
 LABEL = "조건 미리보기 — 계산 전"
+# The engine names the field it refuses in English (trabec's own words): the reader gets this
+# line, and the engine's text as `detail` (shown on a second line).
+ENGINE_REFUSED_KO = "엔진이 이 조건을 받아들이지 않았습니다."
 PREVIEWS = Path("build/editor/previews")
 MAX_SCENE_BYTES = 1024 * 1024
 
@@ -109,7 +115,14 @@ class Previewer:
     def _with_url(self, doc: dict, out_rel: str | None) -> dict:
         written = doc.get("ok") is True and doc.get("scene_json_status") == "written"
         url = f"/files/{self.root_id()}/{out_rel}/scene.json" if written and out_rel else None
-        return {**doc, "label": LABEL, "is_result": False, "scene_url": url}
+        out = {**doc, "label": LABEL, "is_result": False, "scene_url": url}
+        err = doc.get("error")
+        if doc.get("ok") is False and doc.get("schema") == PREVIEW_SCHEMA and isinstance(err, dict):
+            # the engine's refusal (the cache keeps its own words): Korean, its text as detail
+            detail = err.get("message") if isinstance(err.get("message"), str) else ""
+            out["error"] = {"field": err.get("field"), "message": ENGINE_REFUSED_KO,
+                            "detail": detail or None}  # fmt: skip
+        return out
 
     def _read_cache(self, key: str) -> dict | None:
         out = self.repo / PREVIEWS / key

@@ -290,6 +290,8 @@ def test_a_refused_new_start_says_so_and_offers_a_retry(repo, tmp_path):
     page = s["refusedPage"]
     assert page["stale"] == "true" and page["again"] is True, s
     assert "불러오지 못했습니다" in page["note"] and "시험의 거절" in page["note"]
+    # the 3D view says it too, never "불러오는 중" for good
+    assert "불러오는 중" not in page["view"] and "불러오지 못했습니다" in page["view"], page
     assert s["stillRefused"]["state"] == "error" and s["stillRefused"]["hash"] == s["start"]["hash"]
     assert s["started"]["errors"] == [] and s["startedPage"] == {"stale": None, "switching": False}
 
@@ -571,6 +573,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     back = s["detourBack"]
     assert back["stale"] == "true" and back["layers"] == "", back
     assert back["label"] == "조건 미리보기 — 계산 전" and "새 출발점" in back["msg"], back
+    assert "불러오지 못했습니다" in back["msg"] and "기다리는 중" not in back["msg"], back
     assert s["rejections"] == 0
     jobs = sorted(p.name for p in (repo / "build" / "editor" / "jobs").iterdir())
     assert jobs == [running["id"], done["id"]]  # one frozen copy per confirmed job, no other
@@ -589,8 +592,9 @@ ENROL_NAME = "시험 가상 인증기"
 
 def _failed_editor_run(repo: Path) -> str:
     """A failed editor run already in the repo's build/modal (the fake modal's `fail` mode, tag
-    `editor-9001`, a job id this queue never gives): the kind of run that, were it a research
-    run, would put a 주의 line in 이상 여부. Returns its out_dir name."""
+    `editor-9001`): the kind of run that, were it a research run, would put a 주의 line in 이상
+    여부. Its folder holds id 9001, so the queue's next id is 9002 (an id is never given again
+    while a folder of it is left). Returns its out_dir name."""
     import os
     import subprocess
 
@@ -684,7 +688,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
 
     # the job: running live, then done with its label in media.js's words
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("#1 cantilever r2"), running
+    assert running["title"].startswith("#9002 cantilever r2"), running  # past editor-9001
     assert running["text"].startswith("진행 중 — 결과 아님"), running
     live = s["live"]
     assert live["mode"] == "live" and live["label"] == "진행 중 — 결과 아님" and live["step"], live
