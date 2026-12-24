@@ -206,7 +206,7 @@ def collect_verdicts(
                 continue
             row = verdict_from(doc, q)
             if row["status"] == "incomplete":
-                over = case_closed(path.parent, root.path) or silent(path.parent)
+                over = case_closed(path.parent, root, guard) or silent(path.parent)
                 row["status"] = "aborted" if over else "running"
             written = mtime_iso(path)
             at, at_from = record_time(doc, rel) or (written, "file")

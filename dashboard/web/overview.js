@@ -65,13 +65,16 @@ function ovCapWords(p) {
 }
 // The 주의 lines of the last 24 hours' research runs: a failed or refused run. Editor runs are
 // the owner's own experiments, never research health (they show in their own group instead).
+// When a run was: its start by the folder's stamp, else, for a local run, when its last record was written.
+const ovRunAt = r => r.started_at || r.ended_at || r.written_at || null;
 function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
-    if (!r.started_at || now - Date.parse(r.started_at) > DAY) continue;
+    const at = ovRunAt(r);
+    if (!at || now - Date.parse(at) > DAY) continue;
     if (!failed(r) && !r.refused) continue;
-    out.push({ level: "warn", title: failed(r) ? "실행이 실패했습니다" : "FEM 확인에서 0/1 설계가 거부되었습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
-      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at: r.started_at, view: "runs", run: r.id });
+    out.push({ level: "warn", title: r.refused ? "FEM 확인에서 0/1 설계가 거부되었습니다" : "실행이 실패했습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
   }
   return out;
 }
@@ -181,7 +184,7 @@ function ovDesigns(media, runs) {
 function ovRunRows(runs) {
   const out = [];
   for (const r of runs) {
-    const key = [runTitle(r), runVerdict(r), runChip(r), ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
+    const key = [runTitle(r), runVerdict(r), runChip(r), r.verification, ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
     if (last && last.key === key) last.n++;
     else out.push({ key, r, n: 1 });
   }
@@ -288,7 +291,7 @@ function ovRunRow({ r, n }) {
   return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
     h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip),
-    h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
+    h("span", { class: "ov-at num" }, when(ovRunAt(r))), chevron()));
 }
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);

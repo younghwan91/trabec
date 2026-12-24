@@ -40,7 +40,7 @@ const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data: quest
     "하중 방향을 고정한 설계와 방향의 불확실성(σ)을 넣은 설계를 같은 하중 표본으로 비교해야 합니다."],
 };
 const VLAB = { pass: "통과", fail: "실패", refused: "0/1 거부", running: "진행 중", aborted: "중단됨", unknown: "판독 불가", none: "아직 없음" };
-const VTONE = { refused: "st-mark bad", aborted: "st-mark bad", running: "st-mark solid warn" };  // the forms these states have in every view
+const VTONE = { fail: "st-mark bad", refused: "st-mark bad", aborted: "st-mark bad", running: "st-mark solid warn" };  // the forms these states have in every view
 const VWHY = {  // why a question with a record still has no answer, or no single one
   mixed: "예제마다 결과가 다릅니다. 하나로 합치는 규칙은 등록되어 있지 않습니다.",
   refused: "FEM 확인에서 0/1 설계가 모두 거부되어 측정한 값이 없습니다. 기준에 못 미쳤다는 뜻이 아닙니다.",

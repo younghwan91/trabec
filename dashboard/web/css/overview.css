@@ -62,7 +62,7 @@
 #view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
 #view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .ov-runs li { border-top: 1px solid var(--line); }
-.ov-runrow { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+.ov-runrow { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
 .ov-runrow > .st-mark { justify-self: start; }
 .ov-runrow > .ver { justify-self: start; padding-block: 1px; white-space: normal; }  /* 미수렴 — / 결과 아님, whole in the marks' column */

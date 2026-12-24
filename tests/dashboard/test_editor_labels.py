@@ -253,7 +253,7 @@ def _node(body: str) -> object:
                    "RUN_KEYS", "runJ", "ofDesign", "runMatches", "sortRuns", "runsFold",
                    "NOT_RESULT_FLAGS", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
-                   "runProblems", "runWhy", "runReason", "runTimeout")  # fmt: skip
+                   "ovRunAt", "runProblems", "runWhy", "runReason", "runTimeout")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
