@@ -403,7 +403,8 @@ def test_a_local_refused_run_is_a_warning_and_the_refusal_comes_first():
 
 
 def test_a_running_run_and_a_dead_one_are_two_rows():
-    stubs = "const runTitle = r => r.t, runVerdict = () => 'v', runChip = () => null, OV_RUNS = 5;"
+    stubs = """const runTitle = r => r.t, runVerdict = () => 'v', runChip = () => null,
+      runName = () => 'd', OV_RUNS = 5;"""
     runs = [{"t": "a", "verification": v} for v in ("running", "aborted", "aborted")]
     src = page_js()
     code = "\n".join([stubs, _decl(src, "NOT_RESULT_FLAGS"), _decl(src, "ovRunRows")])
