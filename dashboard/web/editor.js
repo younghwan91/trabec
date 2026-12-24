@@ -2342,7 +2342,7 @@ async function liveTick(j, token) {
   const mine = () => S.job && S.job.token === token;
   if (!mine()) return;
   const next = () => { if (mine()) S.liveTimer = setTimeout(() => liveTick(j, token), LIVE_FRAME_MS); };
-  if (S.root.hidden) return next();
+  if (S.root.hidden || document.hidden) return next();
   const res = await F.request("/api/live/frame" + liveQuery(j.live), { limit: LIST_LIMIT_MS });
   if (!mine()) return;
   const f = res.body;
@@ -2536,8 +2536,10 @@ export async function mount(root, who) {
   if (theme) theme.addEventListener("click", rethemeStages);
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rethemeStages);
 
-  setInterval(() => { if (!root.hidden) loadBudget(); }, BUDGET_MS);
-  setInterval(() => { if (!root.hidden && !S.jobsBusy) loadJobs(); }, JOBS_MS);  // a slow list is waited for, not asked twice
+  // nobody looks: nothing is asked for (the confirm window may still be looking for its job, cfLook)
+  const unseen = () => root.hidden || (document.hidden && !S.cf);
+  setInterval(() => { if (!unseen()) loadBudget(); }, BUDGET_MS);
+  setInterval(() => { if (!unseen() && !S.jobsBusy) loadJobs(); }, JOBS_MS);  // a slow list is waited for, not asked twice
   // the confirm window takes the button's event (without the dialog the button says it is missing)
   root.addEventListener("editor-confirm", e => { if (cfEl()) { e.preventDefault(); openConfirm(e.detail); } });
   wireConfirm();
@@ -2555,7 +2557,7 @@ export async function mount(root, who) {
   addEventListener("pagehide", sendNow);
   // the page calls itself up to date once this has answered; a view that is not on screen holds nothing up
   onServerBack(() => { const all = renew(); return root.hidden ? null : all; });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); else if (!root.hidden) lookAgain(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); else if (!root.hidden) { lookAgain(); loadBudget(); loadJobs(); } });
   addEventListener("focus", () => { if (!root.hidden && Date.now() - S.lookedAt > JOBS_MS) lookAgain(); });
   command({ id: "editor.undo", label: "변경 되돌리기", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
   command({ id: "editor.redo", label: "되돌린 변경 다시 하기", view: "editor", key: "Ctrl+Shift+Z", run: () => undoStep(false) });
