@@ -16,6 +16,7 @@ export const PLANES = ["xy", "yz", "xz"];  // form.PLANES
 export const MAX_ITER = 300;  // form.MAX_ITER
 export const VF_RANGE = [0.05, 0.6];  // form.VF_RANGE: the volume fraction the server accepts
 export const MAX_SIGMA_DEG = 60.0;  // form.MAX_SIGMA_DEG
+export const MAX_USD = 0.25;  // form.MAX_USD: the largest cap the server takes for one job
 export const TOTAL_STOP = 10.0;  // budget.TOTAL_STOP_USD: the project's Modal stop line
 export const DEBOUNCE_MS = 600;  // a form change waits this long before it is written
 
@@ -47,6 +48,32 @@ export function anglesFromForce(v) {
   if (Math.abs(el) === 90) az = 0;
   if (az === -180) az = 180;
   return [round(m, 9), az, el];
+}
+
+// ---- the direction picker ----------------------------------------------------------------------
+// The six axis directions as [azimuth, elevation].
+export const AXIS_DIRS = { "+x": [0, 0], "-x": [180, 0], "+y": [90, 0], "-y": [-90, 0], "+z": [0, 90], "-z": [0, -90] };
+// The axis a direction lies exactly on ("-z"), or null: read from the vector the server will write,
+// so azimuth 270 and -90 are the same axis.
+export function axisOf(azimuthDeg, elevationDeg) {
+  if (!Number.isFinite(azimuthDeg) || !Number.isFinite(elevationDeg)) return null;
+  const v = forceFromAngles(1, azimuthDeg, elevationDeg), i = v.findIndex(c => Math.abs(c) === 1);
+  return i < 0 ? null : (v[i] > 0 ? "+" : "-") + "xyz"[i];
+}
+export const signText = s => String(s).replace("-", "\u2212");  // a minus sign as wide as the plus
+export function dirText(azimuthDeg, elevationDeg) {
+  const axis = axisOf(azimuthDeg, elevationDeg);
+  return axis ? `${signText(axis)} 방향` : `방위 ${signText(azimuthDeg)}° 고도 ${signText(elevationDeg)}°`;
+}
+// The angle a dial's pointer at (dx, dy) from its centre picks (dy up), to `step` degrees: the
+// azimuth in (-180, 180] seen from +z, or the elevation in [-90, 90] seen from the side (both
+// halves of that dial read alike).
+export function dialAzimuth(dx, dy, step) {
+  const a = round(Math.round(Math.atan2(dy, dx) * RAD / step) * step, 3);
+  return a <= -180 ? a + 360 : a;
+}
+export function dialElevation(dx, dy, step) {
+  return round(Math.round(Math.atan2(dy, Math.abs(dx)) * RAD / step) * step, 3);
 }
 
 // Python's round(x) for a float: half to even.
@@ -155,9 +182,72 @@ export function fieldErrorTarget(field) {
   if (m) return ROLE_LISTS.has(m[1]) ? "f-roles" : `f-role-${m[1]}`;
   if (/^roles[.[]/.test(field)) return "f-roles";
   if (/^cases\..*\.sigma_deg$/.test(field)) return "f-sigma";
+  if (/^cases\..*\.plane$/.test(field)) return "f-uncertainty";  // the step that holds every load's plane
   if (/^cases[.[]/.test(field)) return "f-loads";
   if (/^constraint\./.test(field)) return "f-constraint";
   return "f-general";
+}
+
+// ---- what changed ------------------------------------------------------------------------------
+// A change's field (form.py `_changes`) in the form's own words; an unknown one stays as it is.
+const LOAD_KO = { region: "영역", force_N: "힘", power_W: "열량", spread: "분포", delta_T_K: "온도 차" };
+const SUPPORT_KO = { region: "영역", fix: "고정 축", temperature_K: "냉각" };
+export function changeName(field) {
+  const f = String(field);
+  let m;
+  if (f === "physics") return "물리";
+  if (f === "constraint.volume_fraction") return "부피 분율";
+  if (f === "constraint.mass_g") return "질량";
+  if ((m = /^roles\.(.+)$/.exec(f))) return `${m[1]} 역할`;
+  if ((m = /^regions\.(.+)$/.exec(f))) return `${m[1]} 영역`;
+  if ((m = /^supports\[(\d+)\](?:\.(.+))?$/.exec(f))) return `지지 ${Number(m[1]) + 1}${m[2] ? " " + (SUPPORT_KO[m[2]] || m[2]) : ""}`;
+  if ((m = /^loads\.([^.]+)(?:\.(.+))?$/.exec(f))) return `하중 ${m[1]}${m[2] ? " " + (LOAD_KO[m[2]] || m[2]) : ""}`;
+  if ((m = /^cases\.([^.]+)\.direction\.(plane|sigma_deg)$/.exec(f))) return `${m[1]} ${m[2] === "plane" ? "흔들림 평면" : "방향 σ"}`;
+  if ((m = /^cases\.([^.]+)/.exec(f))) return `하중 경우 ${m[1]}`;
+  return f;
+}
+export const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The forms of one draft since it was opened, for undo and redo. A step back is written as a new
+// revision like any edit (revisions are never rewritten). `record` drops what was undone; the
+// oldest of HISTORY_MAX steps falls off.
+export const HISTORY_MAX = 100;
+export function formHistory(first) {
+  let states = [JSON.stringify(first)], i = 0;
+  const at = n => { i = n; return JSON.parse(states[i]); };
+  return {
+    record(form) {
+      const s = JSON.stringify(form);
+      if (s === states[i]) return;
+      states = [...states.slice(0, i + 1), s].slice(-HISTORY_MAX);
+      i = states.length - 1;
+    },
+    undo: () => i > 0 ? at(i - 1) : null,
+    redo: () => i < states.length - 1 ? at(i + 1) : null,
+    canUndo: form => i > 0 || JSON.stringify(form) !== states[i],  // an edit not recorded yet counts
+    canRedo: form => i < states.length - 1 && JSON.stringify(form) === states[i],
+  };
+}
+
+// ---- the form's rows in the 3D view --------------------------------------------------------------
+// scene.json names no load and no support, so a row is found by what the preview says of it: the
+// number of nodes of its region, and for a force its direction. Several places may answer alike
+// (four equal feet); all of them come back and the caller says so, never one picked by guess.
+const place = rows => [...new Map(rows.map(r => [r.centroid.map(c => c.toFixed(3)).join(), r])).values()];
+export function loadPlaces(load, seen, doc) {
+  if (!load || !seen || !doc) return [];
+  if (!load.force) return place((doc.heat || []).filter(q => q.nodes === seen.nodes));
+  const { azimuth_deg: az, elevation_deg: el } = load.force, d = forceFromAngles(1, az, el);
+  return place((doc.loads || []).filter(l => {
+    const m = Math.hypot(...l.force);
+    return l.nodes === seen.nodes && l.moment == null && m > 0
+      && l.force.reduce((sum, c, i) => sum + c * d[i], 0) / m > 0.999;
+  }));
+}
+export function supportPlaces(seen, count, doc) {
+  if (!seen || !doc) return [];
+  const all = [...(doc.supports || []), ...(doc.cooled || [])], same = all.filter(s => s.nodes === seen.nodes);
+  return place(same.length ? same : count === 1 ? all : []);  // one support in several patches
 }
 
 // fn called once, `ms` after the last call, with that call's arguments; .cancel() drops a
