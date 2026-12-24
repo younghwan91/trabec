@@ -122,18 +122,31 @@ function researchSigma(x, c) {
   return h("td", { "data-s": `σ ${c}°` }, h("div", { class: "rs-val" }, h("span", { class: "num" }, researchGain(x)), meter),
     h("small", null, `겹침 ${isNum(x.iou) ? x.iou.toFixed(2) : "—"}`, x.pass === true ? " · 충족" : x.pass === false ? " · 미달" : ""));
 }
+// The run a record was made by, or null: found by the record's place only, never by a name.
+const researchRun = r => r.root && r.path ? runOf(r.root, r.path) : null;
+// A record's row opens its run as every row that opens something does; one whose run is not known does nothing.
+// `name` is what the row is called by, `key` finds the button again after a redraw. The button takes the focus
+// first, so that Back returns to the row however it was opened.
+function researchRow(r, key, name, cls, ...cells) {
+  const run = researchRun(r), open = () => openRun(researchRun(r) || run);
+  return h("tr", { class: [cls, run && "opens"].filter(Boolean).join(" ") || null, title: researchTip(r), onclick: run ? e => { if (e.target.closest("button")) return; e.currentTarget.querySelector("button").focus({ preventScroll: true }); open(); } : null },
+    h("th", { scope: "row", colspan: cls == null ? null : 2 }, run ? h("button", { type: "button", "data-f": `${key}|${researchFile(r)}`, "aria-label": `${runHeard(run, true)}, 실행 기록`, onclick: open }, name) : name),
+    cells, h("td", { class: "rs-go" }, run ? chevron() : null));
+}
+const researchGo = () => h("th", { scope: "col", class: "rs-go" }, h("span", { class: "sr" }, "열기"));
 function researchEvidence(v, groups) {
   const rs = v.results, all = groups.flatMap(g => g.rows.map(i => rs[i])), top = gainTop(all.map(r => r.sigmas));
   const cols = [...new Set(all.flatMap(r => Object.keys(r.sigmas || {})))].sort((a, b) => a - b);
   const row = (r, first) => {
     const at = new Map(sigmaMeters(r.sigmas, top).map(x => [x.s, x]));
-    return h("tr", { class: first ? null : "under", title: researchTip(r) },
-      h("th", { scope: "row" }, first ? h("b", null, r.example || "문제 이름 없음") : null, h("span", { class: "muted" }, researchH(r), " · ", researchAt(r))),
+    return researchRow(r, "ev", [first ? h("b", null, r.example || "문제 이름 없음") : null, h("span", { class: "muted" }, researchH(r), " · ", researchAt(r))], first ? "" : "under",
       r.status === "refused" ? h("td", { class: "rs-none", colspan: cols.length || null }, "측정한 값이 없습니다") : cols.map(c => researchSigma(at.get(c), c)),
       h("td", { class: "r" }, verdictMark(r.status)));
   };
-  return h("table", { class: "tbl rs-ev" },
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "예제"), cols.map(c => h("th", { scope: "col" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "결과"))),
+  // the name's column is a length and a share together, so that σ 30° starts where the second half of the panel does
+  return h("table", { class: "tbl bleed rs-ev" },
+      h("colgroup", null, h("col", { class: "a" }), h("col", { class: "b" }), h("col", { span: cols.length || 1 }), h("col", { class: "y" }), h("col", { class: "z" })),
+      h("thead", null, h("tr", null, h("th", { scope: "col", colspan: 2 }, "예제"), cols.map(c => h("th", { scope: "col" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "결과"), researchGo())),
       groups.map(g => h("tbody", null, g.rows.map((i, n) => row(rs[i], !n)))));
 }
 // The records that answer nothing: older ones, and those whose run never finished. Their words carry no colour.
@@ -144,11 +157,10 @@ function researchPast(q, rs) {
   const num = x => !x ? "—" : x.invalid ? "0/1 거부" : researchGain(x);
   const d = h("details", { class: "more rs-old", "data-k": key }, h("summary", { "data-f": key }, `다른 기록 ${rs.length}개`),
     h("p", { class: "rs-note" }, "예제마다 끝까지 실행되어 측정값을 남긴 가장 최근 기록을 따릅니다. 수치는 이득 ± 산포(%)입니다."),
-    h("table", { class: "tbl rs-past" },
-      h("thead", null, h("tr", null, ["예제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"))),
-      h("tbody", null, rs.map((r, i) => h("tr", { title: researchTip(r) },
-        h("th", { scope: "row" }, researchProblem(r)), h("td", null, VLAB[r.status] || r.status),
-        cols.map(c => h("td", { class: "r num", "data-s": `σ ${c}°` }, num(rows[i].get(c)))), h("td", { class: "r muted" }, researchAt(r)))))));
+    h("table", { class: "tbl bleed rs-past" },
+      h("thead", null, h("tr", null, ["예제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"), researchGo())),
+      h("tbody", null, rs.map((r, i) => researchRow(r, "past", researchProblem(r), null, h("td", null, VLAB[r.status] || r.status),
+        cols.map(c => h("td", { class: "r num", "data-s": `σ ${c}°` }, num(rows[i].get(c)))), h("td", { class: "r muted rs-at" }, researchAt(r)))))));
   if (OPEN.has(key)) d.open = true;
   return d;
 }
@@ -172,8 +184,8 @@ function researchQuestion(v) {
 function renderVerdicts() {
   const p = researchPanel("verdicts", "연구 질문"), data = D.verdicts, vs = data && Array.isArray(data.verdicts) ? data.verdicts : null;
   p.count(vs ? `${vs.length}개 중 ${vs.filter(questionJudged).length}개 판정` : "");
-  const errors = (data && data.errors) || [];
-  researchDraw("verdicts", p.body, [vs, errors, quietKey("verdicts")], () => [
+  const errors = (data && data.errors) || [], runs = (vs || []).flatMap(v => (v.results || []).map(r => { const run = researchRun(r); return run && [run.id, runHeard(run, true)]; }));
+  researchDraw("verdicts", p.body, [vs, errors, runs, quietKey("verdicts")], () => [
     quiet("verdicts"),
     leftOut("verdicts", { says: "해 아래 답에 넣지 못했습니다." }),
     vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다.")) : null]);
@@ -233,7 +245,7 @@ function laneGroup(g, by, prs) {
 }
 // Which phase the work is in: one cell per open lane under its phase; a cell leads to its lane.
 function laneMap(lanes, phases) {
-  return h("div", { class: "rs-map", role: "group", "aria-label": "단계별 갈래" }, laneGroups(lanes, "phase", phases).map(g => {
+  return h("div", { class: "rs-map", role: "group", "aria-label": "단계별 갈래" }, h("span", { class: "rs-lab" }, "단계"), laneGroups(lanes, "phase", phases).map(g => {
     const open = g.lanes.filter(l => l.status !== "done"), done = g.lanes.length - open.length;
     return h("div", null, h("div", { class: "rs-phase", title: g.name }, h("b", null, g.key), " ", g.name ? h("span", null, g.name) : null),
       h("div", { class: "rs-cells" }, open.map(l => {
