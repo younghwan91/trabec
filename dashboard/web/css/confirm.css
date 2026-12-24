@@ -5,7 +5,7 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
 .cf-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
 .cf-head .muted { font-size: var(--fs-2); min-width: 0; }
-.cf-head #cf-close { margin-left: auto; }
+.cf-head #cf-close { margin: 0 -7px 0 auto; }  /* the X itself, not its box, ends at the edge */
 .cf-sum { display: flex; align-items: flex-end; gap: var(--s-2) var(--s-6); margin: 0; min-height: 68px; padding: var(--s-1) var(--cf-x) var(--s-4); border-bottom: 1px solid var(--line); }
 .cf-sum dt { font-size: var(--fs-1); color: var(--muted); }
 .cf-sum dd { margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; }

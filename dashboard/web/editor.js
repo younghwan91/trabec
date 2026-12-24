@@ -79,7 +79,7 @@ const S = {
   // the confirm window: one challenge at a time; cfGen makes every older answer stale
   cf: null, cfGen: 0, cfRetry: null, cfExpiry: null, cfViewer: null,
   // the job list and the job shown in the 3D view (null: the draft's preview)
-  jobs: [], jobsSeq: 0, jobsError: null, curves: new Map(), curveSeq: new Map(), templateOf: new Map(), templateAsk: new Set(),
+  jobs: [], jobsSeq: 0, jobsAt: null, jobsLost: null, curves: new Map(), curveSeq: new Map(), templateOf: new Map(), templateAsk: new Set(),
   job: null, viewToken: 0, liveTimer: null, liveRho: null, rowMsg: new Map(), cancelling: new Set(),
 };
 
@@ -473,7 +473,7 @@ function renderForm() {
   const goneSupports = start.supports.length > form.supports.length
     ? goneRow(`지지 ${form.supports.length + 1}`, () => form.supports.push(clone(start.supports[form.supports.length]))) : null;
   el.replaceChildren(...[
-    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 분율 ${g(amount())}` : `${g(amount())} g`, `h ${g(S.run.h_mm)} mm`].join(" · "),
+    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 ${g(amount())}` : `${g(amount())} g`, `h ${g(S.run.h_mm)} mm`].join(" · "),
       physics,
       h("div", { id: "f-constraint" }, errBox("f-constraint"), vf
         ? field("부피 분율", withUnit(vf, `${g(F.VF_RANGE[0])}–${g(F.VF_RANGE[1])}`), "f-vf", wasValue("f-vf", "부피 분율", amount, amount0), slider("f-vf", "부피 분율", vf, F.VF_RANGE[0], F.VF_RANGE[1], 0.01))
@@ -718,7 +718,7 @@ function setLayerButtons(info) {
     const b = $("ed-l-" + k);
     const refused = info && info.refused && info.refused[k];
     b.disabled = !info || !info.has[k] || !!refused;
-    b.hidden = !!info && !info.has[k];  // the scene has none: no dead switch
+    b.hidden = !info || !info.has[k];  // nothing of it to show: no dead switch
     b.setAttribute("aria-pressed", String(!!S.viewer && S.viewer.drawn(k)));
     b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}칸으로 많아 그리지 않았습니다.` : "";
   }
@@ -1322,23 +1322,27 @@ const curveAsked = new Set();
 const openWhy = new Set();  // jobs whose raw reason the reader opened, kept across redraws
 const drawnRows = new Map();  // job id -> {key, el}: a row is redrawn only when what it shows changed
 
+// Data that never came, in the form every view gives it (app.js's lostData): what failed, what
+// happens next, and the raw error; the editor's own requests are not among the page's sources.
+const lost = (title, next, res, ...actions) => h("div", { class: "empty lost", role: "status" }, h("b", null, title), h("p", null, next),
+  res && !res.offline ? h("p", { class: "why" }, `받은 오류: ${refusal(res)}`) : null, actions);
 async function loadJobs() {
   const seq = ++S.jobsSeq;
   const res = await getJson("/api/editor/jobs");
   if (seq !== S.jobsSeq) return;  // a newer poll was sent: its answer is the one shown
   const box = $("ed-jobs-err");
   if (!res.ok || !res.body || !Array.isArray(res.body.jobs)) {
-    box.textContent = res.status === 404 ? "이 대시보드에는 작업 대기열이 없습니다."
-      : `작업 목록을 받지 못했습니다: ${refusal(res)}${S.jobs.length ? " 아래는 마지막으로 받은 목록입니다." : ""}`;
-    box.hidden = false;
-    if (!S.jobs.length) {  // never "불러오는 중" for good
-      box.hidden = true;
-      $("ed-job-list").replaceChildren(h("div", { class: "empty" }, h("b", null, "작업 목록을 받지 못했습니다"),
-        h("p", null, res.status === 404 ? "이 대시보드에는 작업 대기열이 없습니다." : `${refusal(res)} ${JOBS_MS / 1000}초마다 다시 확인합니다.`)));
-    }
+    S.jobsLost = S.jobsLost || Date.now();
+    const again = `${JOBS_MS / 1000}초마다 다시 시도합니다.`, at = ms => when(new Date(ms).toISOString());
+    box.textContent = `작업 목록을 새로 불러오지 못해 ${S.jobsAt ? at(S.jobsAt) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${again}`;
+    box.hidden = !S.jobs.length;
+    if (!S.jobs.length) $("ed-job-list").replaceChildren(res.status === 404  // never "불러오는 중" for good
+      ? emptyState("작업 대기열이 없습니다", "이 대시보드에서는 편집기로 실행할 수 없습니다.") : lost("작업 목록을 불러오지 못했습니다", `${at(S.jobsLost)}부터 받지 못했습니다. ${again}`, res));
     return;  // the next poll (JOBS_MS) tries again
   }
   box.hidden = true;
+  S.jobsAt = Date.now();
+  S.jobsLost = null;
   S.jobs = res.body.jobs.filter(j => j && typeof j.id === "string" && JOB_ID.test(j.id));
   const errs = Array.isArray(res.body.errors) ? res.body.errors : [];
   if (errs.length) { box.textContent = "대기열 기록: " + errs[errs.length - 1]; box.hidden = false; }
@@ -1445,7 +1449,7 @@ function jobRow(j, st, note) {
   const design = j.files && fileUrl(j.files["design.stl"]);
   const canLive = !!j.live && st.active, canShow = canLive || !!design;
   const hmm = j.run && isNum(j.run.h_mm) ? `h ${g(j.run.h_mm)} mm` : null, no = `작업 #${Number(j.id)}`;
-  const title = [tpl || j.draft || "—", hmm].filter(Boolean).join(" · ");
+  const name = tpl || j.draft || "—", title = [name, hmm].filter(Boolean).join(" · ");
   const actions = [];
   const asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
   if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} 중지` }));
@@ -1456,14 +1460,14 @@ function jobRow(j, st, note) {
   const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, "aria-current": shown ? "true" : null },
     h("div", { class: "job-head" },
       h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !canShow, onclick: () => openJob(j.id),
-        title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, title),
+        title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
       h("span", { class: "job-when num" }, `${no} · 판 r${j.rev ?? "—"}`, st.active ? null : " · ",  // an active job's line says how long it has run
         st.active ? null : h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
         took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
     // one line of text ("상태 · … · … USD"), its parts placed in the row's columns by css; a done
     // job's tooltip explains its label, any other job's reason is the text under the row
     h("span", { class: "job-status num" }, R.statusSlots(st.parts).map(([slot, texts], i) => [i ? h("span", { class: "sep" }, " · ") : null,
-      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, i === 0 ? h("span", { class: "mark " + R.jobTone(j) }, texts.join(" · ")) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
+      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, i === 0 ? mark(texts.join(" · "), R.jobTone(j)) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
     jobTimeline(j),
     cost ? h("span", { class: "job-cap num" }, meter(cost), `상한 ${cost.cap.toFixed(3)}`) : null,
     jobSpark(j),
@@ -1682,7 +1686,7 @@ function drawCurve(curve) {
 
 // ---- mounting ----------------------------------------------------------------------------------
 function skeleton() {
-  const tools = LAYERS.map(k => h("button", { type: "button", class: "tog", id: "ed-l-" + k, "data-layer": k, "aria-pressed": "false", disabled: true,
+  const tools = LAYERS.map(k => h("button", { type: "button", class: "tog", id: "ed-l-" + k, "data-layer": k, "aria-pressed": "false", disabled: true, hidden: true,
     onclick: e => {
       if (!S.viewer) return;
       const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true";
@@ -1784,9 +1788,10 @@ async function begin() {
   const sel = $("f-template");
   if (!tpl.ok || !tpl.body || !Array.isArray(tpl.body.templates) || !tpl.body.templates.length) {
     if (tpl.ok) { errorAt("template", "출발점(problems/scenes)이 없습니다."); setState("error"); }
-    else failed(tpl, "template");
-    $("ed-form").replaceChildren(emptyState("출발점이 없습니다", tpl.ok ? "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요."
-      : tpl.offline ? "대시보드에 닿으면 다시 불러옵니다." : "잠시 뒤 다시 시도해 주세요.", tpl.ok || tpl.offline ? null : button("다시 시도", () => begin())));
+    else setState("error");  // the form's place says why, once
+    $("ed-start-name").textContent = "출발점 없음";
+    $("ed-form").replaceChildren(tpl.ok ? emptyState("출발점이 없습니다", "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요.")
+      : lost("출발점을 불러오지 못했습니다", tpl.offline ? `${RETRY_MS / 1000}초마다 다시 시도합니다.` : "서버가 거절했습니다. 원인을 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin())));
     if (S.viewer) S.viewer.message("출발점이 있어야 조건을 그립니다.", "note");
     if (tpl.offline) retryStart(begin);
     return;

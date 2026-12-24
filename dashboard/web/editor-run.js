@@ -57,11 +57,12 @@ export function jobStages(job) {
 }
 
 // The tone of a job's state mark (ui.js's `mark`): green for a design FEM verified and nothing else.
-const NOT_BROKEN = new Set(["refused", "stopped", "budget_refused"]);
+// Whatever says "결과 아님" is tinted, a running job's too, never the neutral grey.
+const CAUTION = new Set(["running", "refused", "stopped", "budget_refused"]);
 export function jobTone(job) {
   if (job.state === "done") return job.label === "fem" || job.label === "fem_final" ? "good" : !job.label || job.label === "unknown" ? "" : "warn";
   if (job.state === "failed" || job.state === "aborted") return "bad";
-  return NOT_BROKEN.has(job.state) ? "warn" : "";
+  return CAUTION.has(job.state) ? "warn" : "";
 }
 
 // Seconds from the request to the last record of an ended job; null when a time is missing.

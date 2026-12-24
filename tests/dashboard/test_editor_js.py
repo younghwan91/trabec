@@ -421,7 +421,7 @@ JOB_STATUS = """
 
 @needs_node
 def test_a_job_row_says_its_state_first_unless_it_is_done():
-    """Running: "진행 중 — 결과 아님 · 단계 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
+    """Running: "진행 중 — 결과 아님 · 반복 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
     passed in), then the spend. Any other end (refused, the 0/1 design refused, included): its
     state text first; a checkpoint-only folder's "running" or "unknown" label is not repeated
     after it, and its reason comes as `why`."""
@@ -454,7 +454,7 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
     running, done, stopped, failed, queued, bare, cut, refused, cut_refused, crashed, waiting = (
         json.loads(out.stdout)
     )
-    assert running == {"active": True, "parts": ["진행 중 — 결과 아님", "단계 41", "J/J0 0.620",
+    assert running == {"active": True, "parts": ["진행 중 — 결과 아님", "반복 41", "J/J0 0.620",
                                                   "경과 1분 12초", "예약 0.043 USD"]}  # fmt: skip
     assert done == {"active": False, "parts": ["<synthetic>", "0.018 USD"]}
     assert stopped == {
