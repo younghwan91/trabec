@@ -45,6 +45,7 @@ function openLb(entry, list, { other = null, play = false } = {}) {
   const l = LB.layer = layer({ dialog: lb, address: lbAddress(), again: () => lbFromAddress(l.hash), onclose: () => lbClosed(from) });
   lbStage(play);
   if (fresh) $("lb-media").focus({ preventScroll: true });
+  lbFollow();  // the tile pressed may have been about to change
 }
 const lbAddress = () => "#/gallery/" + LB.on.map(e => e.m.id).join("~");
 function lbClosed(from) {
@@ -58,7 +59,7 @@ function lbClosed(from) {
   addEventListener("popstate", late, { once: true });
   setTimeout(() => removeEventListener("popstate", late), 500);
 }
-const lbIndex = e => LB.list.findIndex(x => x.m.id === e.m.id);
+const lbIndex = e => LB.list.findIndex(x => galleryKey(x.m) === galleryKey(e.m));
 function lbShow(entry) {  // in the active place; the other picture of a comparison stays
   if (LB.on.length > 1 && (entry.m.media !== "image" || LB.on[1 - LB.at].m.id === entry.m.id)) return;
   LB.on[LB.at] = entry;
@@ -111,6 +112,50 @@ function lbWho(e) {
   if (dir) dir.title = dir.textContent;
   return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chipFor(e.m))];
 }
+// The files on the stage and in the strip, after an answer of the server: one that was written again is shown in the
+// place of the old one, with its new words, as soon as it is here. Zoom, place in the list and a film's time stay.
+addEventListener("fileschanged", lbFollow);
+const lbAlike = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const lbSame = (a, b) => a.v === b.v && a.t === b.t && lbAlike(a.m, b.m) && lbAlike(a.run, b.run);
+function lbFollow() {
+  if (!$("lb").open || !D.media) return;
+  const seen = new Map(), now = e => { const k = galleryKey(e.m); if (!seen.has(k)) { const n = galleryNow(e); seen.set(k, lbSame(e, n) ? e : n); } return seen.get(k); };
+  const list = LB.list.map(now);
+  if (list.some((e, i) => e !== LB.list[i])) {
+    const cells = LB.strip === LB.list ? [...$("lb-strip").children] : [], old = LB.list;
+    LB.list = list;
+    if (cells.length) {
+      LB.strip = list;
+      list.forEach((e, i) => { if (e !== old[i]) gallerySwap(cells[i], lbCell(e, i), lbStripAt); });
+    }
+  }
+  LB.on.forEach((e, i) => {
+    const next = now(e);
+    if (next === e) return;
+    const pane = $("lb-media").children[i];
+    if (next.m.url === e.m.url && LB.on.length < 2) {  // the same file with other words
+      const el = pane.querySelector("img, video");
+      LB.on[i] = next;
+      if (el) el.setAttribute(el.localName === "img" ? "alt" : "aria-label", galleryName(next));
+      lbKeep(() => lbWords(true));
+      return;
+    }
+    const fresh = lbPane(next, i, LB.on.length > 1, false), film = pane.querySelector("video"), v = fresh.querySelector("video");
+    gallerySwap(pane, fresh, () => {
+      if (!fresh.isConnected) return;  // another picture was chosen meanwhile
+      LB.on[i] = next;
+      if (film && v) {
+        v.currentTime = Math.min(film.currentTime, Number.isFinite(v.duration) ? v.duration : film.currentTime);
+        Object.assign(v, { muted: film.muted, volume: film.volume });
+        if (!film.paused) v.play().catch(() => { /* the controls stay */ });
+      }
+      lbLooks();
+      lbApply();
+      lbKeep(() => lbWords(true));
+      lbFollow();  // and once more meanwhile
+    });
+  });
+}
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view pic full" }), again = true;
   if (url && e.m.media === "video") {
@@ -137,12 +182,16 @@ function lbStage(play = false) {
   if (at) at.focus({ preventScroll: true });
 }
 function lbDraw(play) {
-  const two = LB.on.length > 1, e = LB.on[LB.at], stage = $("lb-media"), video = !two && e.m.media === "video";
+  const two = LB.on.length > 1, stage = $("lb-media");
   LB.view = { s: 1, x: 0, y: 0 };
   stage.dataset.two = String(two);
-  stage.setAttribute("aria-label", (two ? "두 그림 비교: " : "") + LB.on.map(galleryName).join(" / "));
   fill(stage, LB.on.map((x, k) => lbPane(x, k, two, play)));
   lbLooks();
+  lbWords();
+}
+function lbWords(still = false) {  // all that stands around the stage; still: the strip is not scrolled
+  const two = LB.on.length > 1, e = LB.on[LB.at], stage = $("lb-media"), video = !two && e.m.media === "video";
+  stage.setAttribute("aria-label", (two ? "두 그림 비교: " : "") + LB.on.map(galleryName).join(" / "));
   fill($("lb-cap"), two ? h("b", { class: "lb-two" }, "두 그림 비교") : lbWho(e));
   const t = LB.tools;
   t.compare.hidden = video || LB.list.filter(x => x.m.media === "image").length + galleryOlder(e).length < 2;
@@ -158,7 +207,7 @@ function lbDraw(play) {
   LB.zoom.dataset.film = String(video);
   lbApply();
   lbInfo();
-  lbStrip();
+  lbStrip(still);
   LB.layer.address(lbAddress());
 }
 // In the dark a line plot is turned over (media.js galleryLook, css/parts.css), and [원본 색] shows the file as it
@@ -313,22 +362,28 @@ function lbInfo() {
   LB.tools.info.setAttribute("aria-expanded", String(open));
   if (open) fill($("lb-info"), closeButton(() => LB.tools.info.click(), { class: "lb-hide", title: "자세히 닫기", "aria-label": "자세히 닫기", "data-f": "hide" }), LB.on.map(lbDetails));
 }
-function lbStrip() {
+const lbCell = (e, i) => h("button", { type: "button", class: "lb-th pic" + (i && LB.list[i - 1].r.run_id !== e.r.run_id ? " cut" : ""), "data-id": e.m.id,
+  title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(trabecVer.of(e.m))}`,
+  "aria-label": galleryName(e), onclick: () => lbShow(e) },
+  galleryThumb(e.m), h("i", { class: "lb-dot " + trabecVer.of(e.m) }));
+function lbStrip(still = false) {
   const strip = $("lb-strip"), at = lbIndex(LB.on[LB.at]);
   LB.walk.hidden = LB.list.length < 2;
   fill(LB.count, at < 0 ? "이전 판" : `${at + 1} / ${LB.list.length}`);
   strip.hidden = LB.list.length < 2;
   if (LB.strip !== LB.list) {
     LB.strip = LB.list;
-    fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th pic" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
-      title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(trabecVer.of(e.m))}`,
-      "aria-label": galleryName(e), onclick: () => lbShow(e) },
-      galleryThumb(e.m), h("i", { class: "lb-dot " + trabecVer.of(e.m) }))));
+    fill(strip, LB.list.map(lbCell));
   }
+  const active = lbStripAt();
+  if (active && !still) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+}
+function lbStripAt() {  // which of the strip is shown
+  const strip = $("lb-strip");
   const two = LB.on.length > 1;
   let active = null;
   for (const [i, b] of [...strip.children].entries()) {
-    const k = LB.on.findIndex(e => e.m.id === b.dataset.id);
+    const k = LB.on.findIndex(e => galleryKey(e.m) === galleryKey(LB.list[i].m));
     b.disabled = two && LB.list[i].m.media !== "image";
     b.classList.toggle("on", k >= 0);
     b.tabIndex = -1;
@@ -337,7 +392,7 @@ function lbStrip() {
   // one stop of the keyboard: the shown picture
   const stop = active || strip.firstElementChild;
   if (stop) stop.tabIndex = 0;
-  if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+  return active;
 }
 async function lbCopy(b = null) {  // b: the desk's button, which answers in place
   const text = location.href;

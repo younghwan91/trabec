@@ -345,9 +345,21 @@ function ovShow(m, run, d3) {
   goTo("gallery");
   if (found) openLb(found.entry, found.list);
 }
-function ovTile({ m, run }) {
+// A tile stays as it is while its picture and its run do; a picture written again comes with its new words (media.js).
+const OV_TILES = new Map();
+function ovTile(d) {
+  const key = galleryKey(d.m), sig = JSON.stringify([d.m, d.run, !!D.runs]), old = OV_TILES.get(key);
+  if (old && old.sig === sig) return old.el;
+  const now = { sig, el: ovTileMade(d) };
+  OV_TILES.set(key, now);
+  if (!old || !old.el.isConnected) return now.el;
+  const { el } = now, was = now.el = old.el;
+  gallerySwap(was, el, () => { now.el = el; });
+  return now.el;
+}
+function ovTileMade({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
-  return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
+  return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + galleryKey(m), title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
     h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),

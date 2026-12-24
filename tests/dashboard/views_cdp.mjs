@@ -9,7 +9,8 @@
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back),
+//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back, "again" writes
+//     its files again: `then` {bodies, files: {path on disk: path of the new content}}),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
 //     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -17,7 +18,7 @@
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 const [chrome, planPath] = process.argv.slice(2);
@@ -493,6 +494,15 @@ async function visit(browser, job) {
     if (same) same.count++; else page.findings.push({ check, element, text, detail, value: 0, count: 1 });
   };
   const rules = { ...plan.scenarios[job.scenario] }, flying = new Set(), urls = new Map(), planned = new Set();
+  const again = () => {  // the same names, sizes and seconds
+    rules.bodies = rules.then.bodies;
+    for (const [to, from] of Object.entries(rules.then.files)) {
+      const s = Math.floor(statSync(to).mtimeMs / 1000);
+      copyFileSync(from, to + ".part");
+      utimesSync(to + ".part", s, s);
+      renameSync(to + ".part", to);
+    }
+  };
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
   const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
@@ -592,7 +602,7 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else await evaluate(`(() => { ${act} })()`);
+        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
