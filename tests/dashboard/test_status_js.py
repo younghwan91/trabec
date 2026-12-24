@@ -168,7 +168,8 @@ def test_page_wiring():
     src = page_js()
     row = _decl(src, "runRow")
     assert "runVerdict(r)" in row and "FEM 확인" not in row
-    assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
+    assert "runMarkPair(r, true)" in row and "runChip(r)" in _decl(src, "runMarkPair")
+    assert "notResult(r)" in _decl(src, "open3d")
     tick = _decl(src, "liveTick")
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)

@@ -141,7 +141,7 @@ dialog { border: 1px solid var(--line); border-radius: var(--r-3); padding: 0; b
   width: min(1100px, calc(100% - 24px)); max-width: none; box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(8, 12, 14, .6); }
 dialog.drawer { width: min(560px, 100%); height: 100dvh; max-height: none; margin: 0 0 0 auto; border-width: 0 0 0 1px; border-radius: 0; }
-dialog.drawer[open] { display: grid; grid-template-rows: auto 1fr; animation: drawer var(--fast) var(--ease); }
+dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); animation: drawer var(--fast) var(--ease); }
 @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
 .drawer-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
 .drawer-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; flex: 1; min-width: 0; }

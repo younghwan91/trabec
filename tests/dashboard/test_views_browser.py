@@ -32,6 +32,31 @@ pytestmark = [
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
 
 
+# Opens every run's drawer in turn: what lies outside the window, and a J/J0 on two lines.
+EVERY_RUN = """(() => {
+  const found = [], drawer = document.getElementById("drawer");
+  const boxes = [drawer, document.getElementById("drawer-body")];
+  const say = (check, r, el, detail) => found.push({ check, element: el.localName, text: r.id,
+    detail: `${el.className} ${detail}`, value: 0, count: 1 });
+  for (const r of D.runs.runs) {
+    openRun(r);
+    document.getAnimations().forEach(a => a.finish());  // the drawer slides in
+    const wide = boxes.find(e => e.scrollWidth > e.clientWidth);
+    if (wide) say("sideways", r, wide, `is ${wide.scrollWidth - wide.clientWidth} px too wide`);
+    const out = [...drawer.querySelectorAll("*")].find(e => {
+      const b = e.getBoundingClientRect();
+      return b.width > 1 && (b.left < -1 || b.right > innerWidth + 1);
+    });
+    if (out) say("outside", r, out, "outside the window");
+    const range = document.createRange(), fig = drawer.querySelector(".fig b");
+    if (fig) range.selectNodeContents(fig);
+    if (fig && range.getClientRects().length !== 1) say("broken-figure", r, fig, fig.textContent);
+  }
+  closeDrawer();
+  return [...found, { check: "opened", element: "", value: D.runs.runs.length, count: 1 }];
+})()"""
+
+
 # ---- layers and the browser's Back ---------------------------------------------------------------
 # What opens over a view: {name: (its file, its view, js that opens it, the dialog)}. A layer whose
 # file does not open it through ui.js's layer() yet is skipped, by name.
@@ -168,6 +193,33 @@ def flows() -> dict[str, list[list[str]]]:
         ["a link to a run that is gone", "location.hash = '#3d=lab%2Fnone'",
          f"{SHUT} && location.hash === '#/runs' && $('v3d-gone').textContent.includes('lab/none')"],
     ]  # fmt: skip
+    kept = (
+        "RUNS_UI.q === 'beam' && RUNS_UI.picked.length === 2 && "
+        "document.querySelector('#runs .search input').value === 'beam'"
+    )
+    out["addresses of runs"] = [
+        ["a search and two picks", "goTo('runs'); runsFind('beam'); "
+         "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id)",
+         kept],
+        ["the comparison has an address", "openCompare()", "/^#compare=.+,.+/.test(location.hash)"],
+        ["a compared run opens from its name", "document.querySelector('.runs-open').click()",
+         "/^#run=/.test(location.hash) && !document.querySelector('.runs-legend')"],
+        ["Back returns to the comparison", "history.back()",
+         "/^#compare=/.test(location.hash) && !!document.querySelector('.runs-legend')"],
+        ["and then to the list as it was", "history.back()",
+         f"location.hash === '#/runs' && {SHUT} && {kept}"],
+        ["another search, from another view", "goTo('spend'); runsFind('t8')",
+         "RUNS_UI.q === 't8'"],
+        ["leaves the first one alone", "history.go(-2)", kept],
+        ["a run answers to its copy's id", "D.runs.runs[0].copies = ['other/copy']; "
+         "location.hash = runsHash('run', ['other/copy'])",
+         "$('drawer').open && location.hash === runsHash('run', [D.runs.runs[0].id])"],
+        ["a link to two runs", "location.hash = runsHash('compare', D.runs.runs.slice(0, 2)"
+         ".map(r => r.id))", "$('drawer').open && !!document.querySelector('.runs-legend')"],
+        ["a run that is gone is said to be", "location.hash = '#run=gone'",
+         f"location.hash === '#/runs' && {SHUT} && "
+         "$('runs').textContent.includes('이 주소의 실행을 찾지 못했습니다')"],
+    ]  # fmt: skip
     # pointer-events is off on a toast, so that it never takes a press: on for the look
     top = """(() => {
       const t = document.querySelector(".toast");
@@ -188,15 +240,23 @@ def flows() -> dict[str, list[list[str]]]:
 
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
-        feeds = shots.scenarios(shots.record(base), ("normal",), Path(tmp))
+        feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
     page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
     page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
     jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
+    jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
     pages = shots.visit(base, jobs, feeds, None, browsers=1)
     return {p["key"]: p for p in pages}
 
 
-OTHERS = ("own", "a step inside the drawer", "a shape and what it was opened from", "toast")
+OTHERS = (
+    "own",
+    "a step inside the drawer",
+    "a shape and what it was opened from",
+    "toast",
+    "addresses of runs",
+)
 
 
 @pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
@@ -231,6 +291,15 @@ def test_view_is_sound(report, view):
     assert all(p["timers"] for p in pages), "the page's refresh was not found, so not checked"
     hard = [f for f in report["findings"] if f["view"] == view and f["check"] in HARD]
     assert not hard, "\n".join(shots.lines(hard))
+
+
+def test_every_run_reads_whole_on_a_phone(report):
+    """A long folder name or path once pushed the name, the verdict and the first digits of the J/J0
+    out of the window, and broke other figures in two: `0.05` / `4`."""
+    for page in (report["flows"][f"every run, {k}"] for k in ("normal", "long")):
+        *bad, opened = page["findings"]
+        assert opened["check"] == "opened" and opened["value"] > 3, page["key"]
+        assert not bad, "\n".join(f"{f['text']}: {f['check']} {f['detail']}" for f in bad)
 
 
 # ---- the checks themselves -----------------------------------------------------------------------

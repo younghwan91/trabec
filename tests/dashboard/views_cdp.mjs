@@ -6,7 +6,8 @@
 //     width, height, scale, phone, dark, focus (check it),
 //     wait (a dialog id whose data-state must settle),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
-//     the first that does not is a finding "step", and the rest are not tried) }] }
+//     the first that does not is a finding "step", and the rest are not tried),
+//     probe (instead of the checks: js answered with findings of its own) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
@@ -449,6 +450,10 @@ async function visit(browser, job) {
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
+    if (job.probe) {
+      page.findings.push(...await evaluate(job.probe));
+      return page;
+    }
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         await evaluate(`(() => { ${act} })()`);
