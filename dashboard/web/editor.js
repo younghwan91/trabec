@@ -973,9 +973,7 @@ function arrowDirection() {
 // A picture that failed, said on the stage with its button; `raw`: the browser's own words, behind it.
 function stageError(text, raw = "") {
   if (!S.viewer || S.job) return;
-  S.viewer.message(text, "err");
-  S.viewer.msg.title = raw;
-  S.viewer.msg.append(" ", retryButton());
+  S.viewer.message(text, "err", [retryButton()], raw);
 }
 async function drawPreview(body, gen, key) {
   if (!S.viewer) return;

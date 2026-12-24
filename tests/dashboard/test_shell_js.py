@@ -238,3 +238,33 @@ def test_the_scenes_that_wait_are_counted_at_every_width():
     css = (WEB / "css" / "shell.css").read_text()
     hidden = [r for r in re.findall(r"([^{}]*)\{[^{}]*display: none", css) if ".q" in r]
     assert all("[data-go]" in r for r in hidden), hidden  # only while "g" shows the letters
+
+
+def test_no_part_of_the_overview_is_left_out_when_the_headline_s_time_runs_out():
+    """진행 and the designs wait for the headline. The time may run out while the other parts are
+    drawn: they come with that pass or the next, whatever answered, never a refresh later."""
+    src = page_js()
+    code = """
+    let t = 990, drawn = [];
+    const Date = { now: () => t }, SHELL_T0 = 0, OV_FIRST_MS = 1000, OV_DRAWN = {}, PLACED = {};
+    const innerWidth = 390;
+    const serverLost = () => null, renderFresh = () => {};
+    const renderCounts = renderFresh, keepPlaces = renderFresh;
+    const PARTS = ["health", "progress", "home", "decide", "lanes"].map(id => [id, "", () => {
+      if (id === "health" && t < 1000) return;  // the headline still waits for a source
+      drawn.push(id); OV_DRAWN[id] = 1; t += 5; }, id === "progress" ? ["state"] : ["runs"]]);
+    const guarded = (id, title, fn) => fn();
+    let drawnLost = "", held = true;
+    """
+    code += _decl(src, "holds") + _decl(src, "render")
+    code += """
+    render(new Set(["state", "runs"]));
+    const first = drawn; drawn = []; t = 1050;
+    render(new Set(["runs"]));
+    const second = drawn; drawn = [];
+    render(new Set(["runs"]));
+    console.log(JSON.stringify([first, second, drawn]));"""
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    every = ["health", "progress", "home", "decide", "lanes"]
+    assert json.loads(out.stdout) == [["decide", "lanes"], every, ["health", "home", *every[3:]]]

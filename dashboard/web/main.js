@@ -17,16 +17,17 @@ const PARTS = [
   ["media", "그림·영상", renderMedia, ["media", "runs"]],
 ];
 let drawnLost = "", held = true;
+const holds = ms => !OV_DRAWN.health && ms < OV_FIRST_MS && !PLACED["#health@" + innerWidth];
 function render(changed = null) {  // changed: the sources that answered, a Set; null: draw everything
   const lost = JSON.stringify(serverLost());
   if (lost !== drawnLost) changed = null;  // every part without data says it another way
   drawnLost = lost;
-  for (const [id, title, draw, sources] of PARTS) {
-    // what stands under the headline of 개요 comes with it, unless its height is known (keepPlaces)
-    if (id !== "health" && held) {
-      held = !OV_DRAWN.health && Date.now() - SHELL_T0 < OV_FIRST_MS && !PLACED["#health@" + innerWidth];
-      if (!held) changed = null;
-    }
+  const [[id, title, draw], ...rest] = PARTS;  // the headline: every source tells it something
+  guarded(id, title, draw);
+  // What stands under the headline of 개요 comes with it, unless its height is known (keepPlaces). Decided once
+  // for the whole pass: a part left out while the time runs out would wait for the next refresh.
+  if (held && !holds(Date.now() - SHELL_T0)) { held = false; changed = null; }
+  for (const [id, title, draw, sources] of rest) {
     if (held && (id === "progress" || id === "home")) continue;
     if (!changed || sources.some(k => changed.has(k))) guarded(id, title, draw);
   }
