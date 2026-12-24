@@ -221,7 +221,7 @@ function renderLanes() {
     quiet("state"),
     !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.")) : [
       dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
-      noPrs && lanes.length ? h("p", { class: "quiet" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
+      noPrs && lanes.length ? h("p", { class: "quiet", id: "rs-noprs" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
         : emptyState("작업 갈래가 없습니다", "에이전트가 일을 시작하면 갈래마다 상태와 다음 할 일을 보여 줍니다.")]]);
 }

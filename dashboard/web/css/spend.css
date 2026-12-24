@@ -45,7 +45,7 @@
 .spend-legend b, .spend-read b { font-weight: 600; color: var(--fg); }
 .spend-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--accent); }
 .spend-legend .undated { background: var(--track); outline: 1px solid var(--line-strong); outline-offset: -1px; }
-.spend-plot { margin-top: var(--s-3); touch-action: pan-y; }
+.spend-plot { margin-top: var(--s-3); touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .spend-plot svg { display: block; }
 .spend-plot text { font-size: var(--fs-1); fill: var(--muted); font-variant-numeric: tabular-nums; }
 .spend-plot .end { font-size: var(--fs-3); font-weight: 650; fill: var(--fg); }

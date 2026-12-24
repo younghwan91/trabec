@@ -248,12 +248,78 @@ def flows() -> dict[str, list[list[str]]]:
     return out
 
 
+# The names of the runs that are cut, whatever columns the width leaves.
+NAMES_WHOLE = (
+    "document.querySelectorAll('.runs-row .ttl').length > 3 && "
+    "![...document.querySelectorAll('.runs-row .run-id b')]"
+    ".some(b => b.scrollWidth > b.clientWidth + 1)"
+)
+NAME_WIDTHS = (720, 768, 844, 901, 1024, 1181, 1301, 1440)
+
+
+def phone_flows() -> dict[str, list[list[str]]]:
+    """Like flows(), on a phone. `press` is what a tap does: a click on whatever lies on top."""
+    press = (
+        "window.press = (el, dx = .5) => { el.scrollIntoView({ block: 'center' }); "
+        "const b = el.getBoundingClientRect(), x = b.x + b.width * dx, y = b.y + b.height / 2; "
+        "document.elementFromPoint(x, y).dispatchEvent("
+        "new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })) }; "
+        "window.row = n => document.querySelectorAll('.runs-row:not(.fold)')[n]; "
+    )
+    many = "document.querySelector('.runs-diff.many')"
+    letter = f"{many}.querySelector('.runs-key').getBoundingClientRect()"
+    return {
+        "choosing runs": [
+            ["the view", f"{press} goTo('runs')", "!!row(0)"],
+            ["a name opens its run", "press(row(0).querySelector('.ttl'))", "$('drawer').open"],
+            ["choosing", "closeDrawer(); runsChoosing(true)",
+             f"{SHUT} && !!document.querySelector('.runs-table.choosing')"],
+            ["the name picks", "press(row(0).querySelector('.ttl'))",
+             f"RUNS_UI.picked.length === 1 && {SHUT}"],
+            ["so does the state", "press(row(1).querySelector('.state'))",
+             f"RUNS_UI.picked.length === 2 && {SHUT}"],
+            ["and the tick", "press(row(2).querySelector('.pick input'))",
+             f"RUNS_UI.picked.length === 3 && {SHUT}"],
+            ["nothing in the row is a button", "",
+             "!document.querySelector('.choosing .runs-row:not(.fold) button')"],
+            ["three compared fit the drawer", "openCompare()",
+             f"{many} && {many}.scrollWidth <= $('drawer-body').clientWidth && "
+             "$('drawer-body').scrollWidth <= $('drawer-body').clientWidth"],
+            ["the letters stay in sight", "$('drawer-body').scrollTop = 1e6",
+             f"{letter}.top >= $('drawer-body').getBoundingClientRect().top - 1 && "
+             f"{letter}.bottom < innerHeight"],
+        ],
+        "a menu of the run list": [
+            ["the view", f"{press} goTo('runs')", "!!row(3)"],
+            ["the filters unfold", "press(document.querySelector('.runs-more'))",
+             "!!document.querySelector('.runs-filters.open')"],
+            ["a menu", "press(document.querySelector('.runs-menu > summary')); "
+             "document.querySelector('.runs-menu').open = true",
+             "!!document.querySelector('.runs-menu[open]')"],
+            ["a press beside it closes it, no more", "press(row(3), .9)",
+             f"!document.querySelector('.runs-menu[open]') && {SHUT}"],
+            ["the next one opens the run", "press(row(3), .9)", "$('drawer').open"],
+        ],
+        "the order's value": [
+            ["by cost", "goTo('runs'); runsSortBy('usd')",
+             "/^\\d+\\.\\d{3} USD/.test(document.querySelector('.runs-row .by').innerText)"],
+            ["the J/J0 has its name", "runsSortBy('j')",
+             "/^J\\/J0 0\\.\\d{3}/.test(document.querySelector('.runs-row .by').innerText)"],
+        ],
+    }  # fmt: skip
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
     page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
     page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
     jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    small = {**page, "width": 390, "height": 844, "phone": True}
+    jobs += [{"key": name, "steps": steps, **small} for name, steps in phone_flows().items()]
+    names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
+    jobs += [{**page, "key": f"names at {w}", "steps": names, "width": w, "phone": w < 1100}
+             for w in NAME_WIDTHS]  # fmt: skip
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
     # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
@@ -269,6 +335,11 @@ OTHERS = (
     "toast",
     "addresses of runs",
 )
+
+
+@pytest.mark.parametrize("name", [*phone_flows(), *(f"names at {w}" for w in NAME_WIDTHS)])
+def test_the_run_list_under_a_finger_and_at_every_width(report, name):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
 @pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
