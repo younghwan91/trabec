@@ -39,13 +39,22 @@ function spendAlerts(total, rows) {
     const r = ratio(p.used, p.cap), level = spendLevel(r);
     if (!level) continue;
     const over = p.used - p.cap, tag = p.estimate ? " (추정)" : "";
-    let text = r < 100 ? `${p.phase} 지출이 상한의 ${Math.floor(r)}%입니다. ${spendSum(-over)} USD 남았습니다${tag}.`
+    let text = r < 100 ? `${p.phase} 지출이 상한의 ${Math.floor(r)}%입니다. 상한까지 ${spendSum(-over)} USD 남았습니다${tag}.`
       : over < 0.005 ? `${p.phase} 지출이 상한 ${spendSum(p.cap)} USD에 닿았습니다${tag}.`
       : `${p.phase} 지출이 상한 ${spendSum(p.cap)} USD를 ${spendSum(over)} USD 넘었습니다${tag}.`;
     if (isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005) text += ` 원장에는 상한이 ${spendSum(p.ledgerCap)} USD로 적혀 있습니다.`;
     out.push({ key: p.key ?? "", level, text });
   }
   return out.sort((a, b) => (a.level === "warn") - (b.level === "warn"));
+}
+// What can still be spent, said once under the phases when their rooms promise more than the total leaves:
+// a phase's figure is the room under its own cap, not money that is there. null when they do not.
+function spendRoom(total, rows) {
+  if (!isNum(total.used) || !isNum(total.cap)) return null;
+  const left = Math.max(0, total.cap - total.used), room = rows.reduce((a, p) => a + (isNum(p.used) && isNum(p.cap) ? Math.max(0, p.cap - p.used) : 0), 0);
+  if (room <= left + 0.005) return null;
+  return left < 0.005 ? "단계의 상한에 자리가 남아 있어도 전체 상한을 다 써서 더 쓸 수 있는 돈은 없습니다."
+    : `‘상한까지’는 단계마다 정한 상한에 남은 자리입니다. 실제로 더 쓸 수 있는 돈은 모든 단계를 합해 ${spendSum(left)} USD입니다.`;
 }
 // A round step that cuts `max` into at most `n` parts.
 function spendStep(max, n) {
@@ -153,7 +162,7 @@ function spendHead(s) {
 // over the cap past the cap line. A cell is worth the same money in every row. A cap that needs a
 // look says so right under its own bar.
 function spendPhases(s) {
-  const t = spendTotal(s), rows = [{ ...t, key: "", phase: "전체", all: true }, ...spendParts(s)], alerts = spendAlerts(t, phaseRows(s));
+  const t = spendTotal(s), rows = [{ ...t, key: "", phase: "전체", all: true }, ...spendParts(s)], alerts = spendAlerts(t, phaseRows(s)), room = spendRoom(t, phaseRows(s));
   const top = Math.max(0, ...rows.flatMap(p => [p.used, p.cap]).filter(isNum));
   if (!top) return null;
   const step = spendStep(top, 60), n = Math.ceil(top / step - 1e-9), pct = v => v / (n * step) * 100 + "%";
@@ -172,13 +181,13 @@ function spendPhases(s) {
       h("span", { class: "plot", "aria-hidden": "true" }, cells, line),
       cell("num v", h("small", null, "사용 "), spendSum(p.used), est(p.estimate && p.used > 0)),
       cell("num v", h("small", null, "상한 "), spendSum(p.cap)),
-      p.all ? null : cell("num v" + (over ? " over" : ""), over ? null : h("small", null, "남음 "), left),  // the total's is the headline
+      p.all ? null : cell("num v" + (over ? " over" : ""), over ? null : h("small", null, "상한까지 "), left),  // the total's is the headline
       say ? cell("say " + say.level, glyph("alert"), h("span", null, say.text)) : null);
   };
   return h("div", { class: "card" }, h("div", { class: "spend-phases", role: "table", "aria-label": "단계별 지출과 상한 (USD)" },
     h("div", { role: "row", class: "spend-phase head" }, cell("name"), h("span", { class: "spend-key" }, `한 칸 ${fmtUsd(step, step < 0.1 ? 3 : 2)} USD, 세로선은 상한`),
-      ["사용", "상한", "남음"].map(x => h("span", { role: "columnheader", class: "num v" }, x))),
-    rows.map(row)));
+      ["사용", "상한", "상한까지"].map(x => h("span", { role: "columnheader", class: "num v" }, x))),
+    rows.map(row)), room ? h("p", { class: "spend-room" }, room) : null);
 }
 
 // The search, the phase choice and the column heads are built once; only what they rule is redrawn.

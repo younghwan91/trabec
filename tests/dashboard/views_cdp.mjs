@@ -4,7 +4,10 @@
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
 //     {status, body}}, fail: ["part of a path answered 500"]}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
-//     wait (a dialog id whose data-state must settle) }] }
+//     wait (a dialog id whose data-state must settle),
+//     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
+//     the first that does not is a finding "step", and the rest are not tried),
+//     probe (instead of the checks: js answered with findings of its own) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
@@ -19,6 +22,10 @@ const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
 // a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
 const SETTLE_MS = process.env.CI ? 40000 : 15000;
+// A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
+// tests: one frame took 20 s there, and the page answers nothing meanwhile.
+const STEP_MS = process.env.CI ? 90000 : 3000;
+const SLOWER = Number(process.env.CDP_SLOWER) || 1;  // the page's CPU this many times slower, to look for races
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -339,6 +346,7 @@ function install() {
     // pictures below the fold load only when they are near it: load them for the full page
     eager: () => Promise.all([...document.querySelectorAll('img[loading="lazy"]')].filter(i => i.checkVisibility())
       .map(i => { i.loading = "eager"; return i.decode().catch(() => null); })),
+    where: () => `${location.hash || "no hash"}, view ${document.body.dataset.tab}, open: ${[...document.querySelectorAll("dialog[open]")].map(d => d.id).join(" ") || "nothing"}, y ${Math.round(scrollY)}, focus ${name(document.activeElement)}`,
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -443,9 +451,26 @@ async function visit(browser, job) {
       send("Emulation.setFocusEmulationEnabled", { enabled: true }),
       send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }] }),
       send("Page.addScriptToEvaluateOnNewDocument", { source: `(${hookTimers})();(${install})();` })]);
+    if (SLOWER > 1) await send("Emulation.setCPUThrottlingRate", { rate: SLOWER });
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
+    if (job.probe) {
+      page.findings.push(...await evaluate(job.probe));
+      return page;
+    }
+    if (job.steps) {
+      for (const [what, act, want] of job.steps) {
+        await evaluate(`(() => { ${act} })()`);
+        const until = Date.now() + STEP_MS;
+        let ok = false;
+        // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
+        for (let seen = 0; !ok && Date.now() < until; await sleep(60)) { seen = await evaluate(`!!(${want})`).catch(() => false) ? seen + 1 : 0; ok = seen > 1; }
+        if (!ok) { found("step", what, `not so after ${STEP_MS / 1000} s: ${want}`, await evaluate("__t.where() + (HIST.moving ? ', a step of the history is on its way' : '')")); break; }
+      }
+      page.steps = job.steps.length;
+      return page;
+    }
     if (plan.out) await shoot("", {});
     if (!job.wait) {  // a dialog fills the screen: it has no longer page
       await evaluate("__t.eager()");  // answers once they are decoded
@@ -484,10 +509,11 @@ async function visit(browser, job) {
     }
   } catch (e) {
     if (!ended) page.broken = String((e && e.stack) || e);
+  } finally {
+    page.ms = Date.now() - t0;
+    browser.listeners.delete(sessionId);
+    await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   }
-  page.ms = Date.now() - t0;
-  browser.listeners.delete(sessionId);
-  await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   return page;
 }
 

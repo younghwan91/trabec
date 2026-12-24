@@ -381,6 +381,18 @@ export class Viewer {
     this.describe();
   }
 
+  // The view is closed: nothing drawn stays on the GPU, and a load still under way draws nothing. The one
+  // context stays for the next run; resize() gives the canvas its size back when the stage shows again.
+  release() {
+    this.token = (this.token || 0) + 1;
+    this.clear();
+    this.message("");
+    this.sun.shadow.dispose();
+    this.sun.shadow.map = null;  // drawn anew at the next frame
+    this.renderer.renderLists.dispose();
+    this.renderer.setSize(1, 1, false);
+  }
+
   // Returns {stl: {bytes, triangles, seconds}, scene: doc | null, sceneError: text | null, has},
   // or null when another load started meanwhile (that one owns the view).
   async load(run) {

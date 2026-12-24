@@ -382,3 +382,26 @@ def test_error_text_keeps_the_words_of_an_ordinary_failure():
         "FAILED tests/fem/test_solve.py::test_float32_converges_on_high_contrast[3e-5]"
     )
     assert error_text(text) == text
+
+
+def test_an_editor_run_takes_its_problem_from_the_scene_it_froze(roots, guard):
+    """A job that stopped before it wrote a record still says which problem it ran, and its number;
+    a scene its arguments do not name is not taken for it."""
+    root = roots[0].path
+    scene = "build/editor/jobs/0007/scene.yaml"
+    (root / scene).parent.mkdir(parents=True)
+    (root / scene).write_text("schema: trabec.scene/1\nname: wall_bracket\n")
+    for folder, asked in (
+        ("editor-0007-20261222T020304Z", scene),
+        ("editor-0007-20261222T030405Z", "x"),
+    ):
+        batch = root / "build/modal" / folder
+        batch.mkdir(parents=True)
+        (batch / "summary.json").write_text("{}")
+        case = {"args": ["-m", "trabec.cli", "p0", "run", asked, "--h", "5.0"], "returncode": 1}
+        (batch / "case-00.json").write_text(json.dumps(case))
+    rows = {r["out_dir"]: r for r in collect_runs(roots, guard)["runs"] if r["source"] == "modal"}
+    named, other = rows["editor-0007-20261222T020304Z"], rows["editor-0007-20261222T030405Z"]
+    assert (named["example"], named["h_mm"], named["job"]) == ("wall_bracket", 5.0, 7)
+    assert (other["example"], other["job"]) == (None, 7)
+    assert {r["job"] for r in rows.values() if not r["editor"]} == {None}

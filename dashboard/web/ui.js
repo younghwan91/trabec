@@ -119,27 +119,259 @@ function skeletonLines(n = 3) {
   return h("div", { "aria-hidden": "true", style: "display:grid;gap:10px" }, Array.from({ length: n }, (_, i) =>
     h("span", { class: "skel", style: `width:${[92, 74, 84, 58][i % 4]}%` })));
 }
+// ---- why something failed ------------------------------------------------------------------------------
+// The reasons the records hold, in plain words: [pattern, what happened, what to do next]. The first
+// match wins. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the
+// rest. One table for the job list and the run drawer: the same failure reads the same in both.
+const FAILURES = [
+  [/^편집기 상한/, "편집기 예산이 모자라 시작하지 않았습니다.", "비용 상한을 낮추거나 앞선 작업이 끝난 뒤 다시 실행하세요."],
+  [/^총 정지선/, "프로젝트의 총 정지선을 넘게 되어 시작하지 않았습니다.", "비용 상한을 낮춰 다시 실행하세요."],
+  [/^예산을 확인할 수 없어/, "예산을 읽지 못해 시작하지 않았습니다.", "지출 화면의 오류를 먼저 해결하세요."],
+  [/^실행기가 거절했습니다/, "실행기가 시작 전에 거절했습니다.", "원문의 이유를 확인하세요."],
+  [/^얼린 장면 파일/, "확인한 조건의 사본이 없어 시작하지 않았습니다.", "다시 확인하고 실행하세요."],
+  [/커밋하지 않은 변경/, "엔진 코드에 커밋하지 않은 변경이 있어 시작하지 않았습니다.", "커밋한 뒤 다시 실행하세요."],
+  [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다.", "그 저장소에서 git이 되는지 확인한 뒤 다시 실행하세요."],
+  [/^실행기를 띄우지 못했습니다/, "실행기를 시작하지 못했습니다.", "원문의 오류를 확인하세요."],
+  [/^끝을 기록하지 못했습니다/, "작업의 끝을 기록하지 못했습니다.", "결과로 쓰지 말고 디스크 여유를 확인하세요."],
+  [/^시간 초과|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", "최대 반복을 줄이거나 h를 키워 다시 실행하세요."],
+  [/^대시보드 재시작/, "대시보드가 다시 시작된 사이 실행기가 사라져 끝을 알 수 없습니다.", "필요하면 다시 실행하세요."],
+  [/0\/1 형상이 거부|design is not connected/, "계산은 끝났지만 0/1로 확정한 형상이 이어지지 않는 등의 이유로 거부되었습니다.", "조건을 바꿔 다시 실행하세요."],
+  [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다.", "원문의 오류를 보고 조건을 고친 뒤 다시 실행하세요."],
+  [/^실행기가 종료 코드/, "실행기가 결과를 남기지 못하고 끝났습니다.", "원문의 오류를 확인하세요."],
+];
+// {text, next, raw}: what happened, what to do, and the record's own words, which the view keeps within
+// reach. A reason the table does not know is its own text, with next "" and raw null.
+function failureWords(raw) {
+  const said = String(raw ?? ""), hit = FAILURES.find(([re]) => re.test(said));
+  return hit ? { text: hit[1], next: hit[2], raw: said } : { text: said, next: "", raw: null };
+}
+
+// ---- toasts ----------------------------------------------------------------------------------------------
+// Over every open layer: the box is a popover, which the browser draws above the dialogs, and it lives in
+// the topmost one, because everything outside an open dialog is inert and no screen reader speaks it.
 function toast(text) {
   const el = h("div", { class: "toast", role: "status" }, text);
   $("toasts").append(el);
-  setTimeout(() => el.remove(), 2600);
+  toastsUp();
+  setTimeout(() => { el.remove(); toastsUp(); }, 2600);
 }
-// The side drawer: one at a time, closed by Esc, its button or a click outside.
-let drawerClosed = null;
-function openDrawer(title, body, onclose = null) {
-  const d = $("drawer");
+function toastsUp() {  // after a toast, and after a dialog opened or closed
+  const box = $("toasts"), shown = box.matches(":popover-open");
+  if (!box.children.length) { if (shown) box.hidePopover(); return; }
+  const top = HIST.open.at(-1), home = (top && top.dialog.open ? top.dialog : [...document.querySelectorAll("dialog:modal")].pop()) || document.body;
+  if (box.parentNode !== home) home.append(box); else if (shown) box.hidePopover();
+  if (box.showPopover) box.showPopover();
+}
+document.addEventListener("close", toastsUp, true);
+
+// ---- layers and the browser's history ----------------------------------------------------------------------
+// Whatever opens over a view (drawer, comparison, picture, 3D and live view, palette, shortcuts, 더보기, the
+// confirm window) is a layer: a <dialog> opened by layer(), and one entry of the browser's history. Back,
+// Esc, X and a click outside are the same act: they close the top layer and leave what lies under it alone.
+//
+// The screen is the truth. HIST.page (the view and its address) and HIST.open (the layers, lowest first)
+// say what is on it, and histSync() brings the entries in line. So a layer closed by anything takes its
+// entry away, and one that opens in its place (the palette, then what was chosen in it) takes the entry
+// over. Only this block writes history, for the views too (goTo in shell.js, viewAddress, viewKeep).
+// An entry's state is {trabec: {page: {v, view, base, keep}, stack: [{k, hash}]}}.
+const HIST = { page: { v: "", view: "overview", base: "", keep: {} }, open: [], at: null,
+  wait: [], adopt: null, redraw: false, moving: 0, broken: false, past: new Map(), routes: [], n: 0 };
+const histKey = () => Date.now().toString(36) + "-" + ++HIST.n;
+
+// Opens `dialog` as a layer, or changes the layer it already is. Returns it, with close() and address(hash).
+//   address  the "#..." that opens the same thing again (layerAddress says how); null: none
+//   again    draws this layer once more: on Forward, and on Back from a layer that took over its dialog
+//   over     a step inside the same dialog (a comparison, then one of its runs): an entry of its own
+//   onclose  called once, however it was closed
+//   focus    () => the element that takes the focus back; by default the one that had it, or the one
+//            drawn in its place since (same id or data-f)
+const layerFocus = () => { const el = document.activeElement; return el && el !== document.body ? { el, id: el.id, f: el.dataset && el.dataset.f } : null; };
+function layer({ dialog, address = null, again = null, over = false, onclose = null, focus = null, from = layerFocus() }) {
+  if (!HIST.adopt) HIST.wait = [];  // the reader's own act wins over an address still waiting for its data
+  layersReap();
+  const i = HIST.open.findLastIndex(l => l.dialog === dialog);
+  if (i >= 0) layersDown(i + 1);  // it lies under others: they make way
+  // an entry being drawn again after a reload is a step of its own, whoever opens it
+  let l = i >= 0 && !((over || HIST.adopt) && address !== HIST.open[i].hash) ? HIST.open[i] : null;
+  if (l) Object.assign(l, { hash: address, again, onclose, focus: focus || l.focus });
+  else {
+    l = { k: HIST.adopt && HIST.adopt.k || histKey(), dialog, hash: address, again, onclose, focus, had: from };
+    l.close = () => layerClose(l);
+    l.address = hash => { l.hash = hash; histSync(); };
+    HIST.open.push(l);
+    if (!dialog.open) dialog.showModal();
+    layerWire(dialog);
+    toastsUp();
+  }
+  histSync();
+  return l;
+}
+const layerWired = new WeakSet();
+function layerWire(dialog) {
+  if (layerWired.has(dialog)) return;
+  layerWired.add(dialog);
+  dialog.addEventListener("close", () => { layersReap(); histSync(); });  // Esc
+  dialog.addEventListener("cancel", e => {  // Esc in a step inside the dialog goes back that one step
+    const [under, top] = HIST.open.slice(-2);
+    if (e.target !== dialog || !top || top.dialog !== dialog || under.dialog !== dialog) return;
+    e.preventDefault();
+    layerClose(top);
+  });
+}
+function layerClose(l) {  // this layer and whatever lies over it
+  const i = HIST.open.indexOf(l);
+  if (i < 0) return;
+  layersDown(i);
+  queueMicrotask(histSync);  // what opens in the same breath takes the entry over
+}
+// Closes a dialog that a view opened with layer(). Never dialog.close(): its "close" event comes when the
+// browser finds the time, and until then the next Back would only take the closed layer's entry away.
+function layerShut(dialog) {
+  layersReap();
+  const l = HIST.open.findLast(x => x.dialog === dialog);
+  if (l) l.close();
+}
+function layerEnd(l) {
+  HIST.past.set(l.k, l);
+  if (HIST.past.size > 20) HIST.past.delete(HIST.past.keys().next().value);
+  const f = l.onclose;
+  l.onclose = null;
+  if (f) f();
+}
+function layerRefocus(l) {
+  if (document.activeElement && document.activeElement !== document.body) return;  // the dialog gave it back
+  const had = l.had, find = q => document.querySelector(q);
+  const el = l.focus ? l.focus() : !had ? null : had.el.isConnected ? had.el
+    : had.id ? $(had.id) : had.f ? find(`[data-f="${CSS.escape(had.f)}"]`) : null;
+  if (el) el.focus({ preventScroll: true });
+}
+function layersReap() {  // the layers whose dialog was closed directly
+  const gone = HIST.open.filter(l => !l.dialog.open);
+  if (!gone.length) return;
+  HIST.open = HIST.open.filter(l => l.dialog.open);
+  gone.reverse().forEach(layerEnd);
+  layerRefocus(gone.at(-1));
+}
+function layersDown(n) {  // closes on the screen all but the lowest n; the entries are the caller's business
+  const gone = HIST.open.splice(n).reverse(), top = HIST.open.at(-1);
+  for (const l of gone) {
+    if (!HIST.open.some(x => x.dialog === l.dialog) && l.dialog.open) l.dialog.close();
+    layerEnd(l);
+  }
+  if (gone.length) toastsUp();
+  if (top && top.again && gone.some(l => l.dialog === top.dialog)) {
+    HIST.redraw = true;
+    try { top.again(); } finally { HIST.redraw = false; }
+  }
+  if (gone.length) layerRefocus(gone.at(-1));  // the lowest one's: where the reader was before all of them
+}
+
+// How an address opens its layer: open(hash) calls layer() before it returns. null: the data is not here
+// yet, asked again after every load (layerFollow). false: it cannot be followed; open() has said so, and
+// the address is already the view's.
+function layerAddress(pattern, open) { HIST.routes.push({ pattern, open }); }
+const layerRoute = hash => HIST.routes.find(r => r.pattern.test(hash)) || null;
+function layerFollow() {
+  while (HIST.wait.length) {
+    const want = HIST.wait[0], past = HIST.past.get(want.k), route = want.hash && layerRoute(want.hash), n = HIST.open.length;
+    let got = false;
+    HIST.adopt = want;
+    try { got = past && past.again ? past.again() : route ? route.open(want.hash) : false; } catch (e) { console.error("layer", e); } finally { HIST.adopt = null; }
+    if (HIST.open.length > n) { HIST.wait.shift(); continue; }
+    if (got === null) return;
+    HIST.wait = [];  // nothing opens it any more: histSync passes the entry over
+  }
+  histSync();
+}
+
+// ---- the entries ----
+function histWrite(how, page, stack) {
+  HIST.at = { page: { ...page }, stack };
+  const top = stack.findLast(x => x.hash);
+  try { history[how]({ trabec: HIST.at }, "", location.pathname + location.search + (top ? top.hash : page.base)); } catch (e) { HIST.broken = true; }  // file: or sandbox
+}
+function histGo(n) {
+  if (HIST.broken) { HIST.at = { page: { ...HIST.page }, stack: [] }; return; }
+  HIST.moving = setTimeout(() => { HIST.moving = 0; HIST.at = { page: { ...HIST.page }, stack: HIST.open.map(l => ({ k: l.k, hash: l.hash })) }; }, 2000);
+  history.go(n);  // popstate goes on from there
+}
+function histSync() {
+  if (!HIST.at || HIST.moving || HIST.wait.length) return;
+  const { at, page } = HIST, want = HIST.open.map(l => ({ k: l.k, hash: l.hash })), turned = at.page.v !== page.v;
+  let same = 0;
+  if (!turned) while (same < want.length && same < at.stack.length && want[same].k === at.stack[same].k) same++;
+  const drop = at.stack.length - same;  // entries of layers that are gone
+  const add = want.slice(same).map((_, i) => want.slice(0, same + i + 1));
+  if (turned) add.unshift([]);
+  const back = add.length ? drop - 1 : drop;  // the first new one takes the last of them over
+  if (back > 0) { histGo(-back); return; }
+  add.forEach((stack, i) => histWrite(i === 0 && drop > 0 ? "replaceState" : "pushState", page, stack));
+  if (!add.length && JSON.stringify([at.page, at.stack]) !== JSON.stringify([page, want])) histWrite("replaceState", page, want);
+}
+// The browser moved to an entry, or the page was just loaded on one: the screen follows it.
+function histEnter(state, first = false) {
+  const hash = location.hash, view = viewOf(hash), route = state ? null : layerRoute(hash);
+  layersReap();
+  HIST.wait = [];
+  if (state) HIST.at = state;
+  else {  // a link, or an address typed over this one: its view first, the layer over it
+    HIST.at = { page: { v: histKey(), view, base: view === "editor" ? hash : viewBase(view), keep: {} }, stack: [] };
+    if (route || hash === HIST.at.page.base) histWrite("replaceState", HIST.at.page, []);
+  }
+  const { page, stack } = HIST.at, stayed = page.v === HIST.page.v;
+  let same = 0;
+  if (stayed) while (same < HIST.open.length && same < stack.length && HIST.open[same].k === stack[same].k) same++;
+  else HIST.page = { ...page, keep: { ...page.keep } };
+  layersDown(same);
+  if (first || VIEW !== HIST.page.view) showTab(HIST.page.view);
+  if (!stayed) dispatchEvent(new CustomEvent("viewentry", { detail: { view: HIST.page.view, keep: HIST.page.keep } }));
+  HIST.wait = route ? [{ k: null, hash }] : stack.slice(same);
+  layerFollow();
+}
+function histTurn(view) {  // the reader goes to a view: a new entry. A layer still open stays in the one before
+  if (view === HIST.page.view) { layersReap(); layersDown(0); histSync(); return; }
+  HIST.wait = [];
+  layersReap();
+  histSync();
+  const left = HIST.open.length > 0 && !HIST.moving;
+  layersDown(0);
+  HIST.page = { v: histKey(), view, base: viewBase(view), keep: {} };
+  if (left) histWrite("pushState", HIST.page, []); else histSync();
+}
+function histStart() {
+  addEventListener("popstate", e => {
+    const state = e.state && e.state.trabec || null;
+    if (!HIST.moving) { histEnter(state); return; }
+    clearTimeout(HIST.moving);
+    HIST.moving = 0;
+    HIST.at = state || { page: { ...HIST.page }, stack: [] };
+    histSync();
+  });
+  histEnter(history.state && history.state.trabec || null, true);
+}
+// The shown view's own address ("#editor=<draft>"), without a new entry.
+function viewAddress(hash) { HIST.page.base = hash; histSync(); }
+// What the shown view keeps in its entry (search, filters): reload and Back bring it back. viewKept(name) is
+// null when there is none; the window's "viewentry" event ({view, keep}) tells of Back to another entry.
+function viewKeep(name, value) { HIST.page.keep = { ...HIST.page.keep, [name]: value }; histSync(); }
+const viewKept = name => HIST.page.keep[name] ?? null;
+
+// The side drawer. `at` is layer()'s address, again and over.
+function openDrawer(title, body, onclose = null, at = {}) {
+  const d = $("drawer"), box = $("drawer-body"), from = layerFocus();  // the new content takes the focus away
+  layersReap();
+  const under = HIST.open.at(-1);
+  if (under && under.dialog === d && !HIST.redraw) under.top = box.scrollTop;
   fill($("drawer-title"), title);
-  fill($("drawer-body"), body);
-  drawerClosed = onclose;
-  if (!d.open) d.showModal();
-  $("drawer-body").scrollTop = 0;
+  fill(box, body);
+  const l = layer({ ...at, from, dialog: d, onclose: () => { if (!d.open) fill(box); if (onclose) onclose(); } });
+  box.scrollTop = HIST.redraw && l.top || 0;
 }
-function closeDrawer() { if ($("drawer").open) $("drawer").close(); }
+const closeDrawer = () => layerShut($("drawer"));
 function setupDrawer() {
   const d = $("drawer");
   $("drawer-close").addEventListener("click", closeDrawer);
-  d.addEventListener("click", e => { if (e.target === d) d.close(); });
-  d.addEventListener("close", () => { const f = drawerClosed; drawerClosed = null; fill($("drawer-body")); if (f) f(); });
+  d.addEventListener("click", e => { if (e.target === d) closeDrawer(); });
 }
 
 // ---- remembered choices and commands ---------------------------------------------------------------

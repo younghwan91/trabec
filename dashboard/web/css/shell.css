@@ -133,7 +133,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) var(--s-3) cal
   .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
   .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: 550; line-height: 20px; pointer-events: none; opacity: 0; }
-  .tabs .q { display: none; }
+  .tabs .q { position: absolute; bottom: 2px; left: calc(50% + 10px); margin: 0; line-height: 16px; }
   .tabs button:hover .lab, .tabs button:focus-visible .lab, .rail-foot:hover .lab, .rail-foot:focus-visible .lab { opacity: 1; }
   .tabs .n, .tabs .go { position: absolute; top: 3px; left: calc(50% + 6px); box-shadow: 0 0 0 2px var(--card); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
 }
@@ -142,10 +142,14 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) var(--s-3) cal
   .app { grid-template-columns: minmax(0, 1fr); }
   .main { padding: 0 var(--s-3) calc(80px + env(safe-area-inset-bottom)); }
   .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--line); }
-  .brand, .rail-foot, .tabs .wide, .tabs .q, #tab-research, #tab-editor, .theme { display: none; }
+  .brand, .rail-foot, .tabs .wide, #tab-research, #tab-editor, .theme { display: none; }
   .rail nav { display: grid; grid-template-columns: 5fr 1fr; }
   .tabs { grid-template-columns: repeat(5, 1fr); gap: 0; }
   .tabs button, .more-tab { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; border-radius: 0; color: var(--muted); font-size: var(--fs-1); line-height: 16px; }
+  /* the scenes that wait stand beside the name, as in the wide rail */
+  #tab-inbox { flex-flow: row wrap; align-content: center; column-gap: var(--s-1); }
+  #tab-inbox .gl { flex: 0 0 100%; justify-content: center; }
+  .tabs .q { margin: 0; line-height: 16px; }
   .tabs button[aria-selected="true"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
   .more-tab[data-on] .gl { color: var(--accent); }
   .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { content: ""; position: absolute; top: -1px; width: 24px; height: 3px; background: var(--accent); }

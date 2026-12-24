@@ -38,6 +38,8 @@
 .spend-phase .say.warn { color: var(--warn-ink); }
 .spend-phase .cap-line { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -2px; background: var(--fg); }
 
+.spend-room { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }
+
 /* spend over time */
 .spend-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); font-size: var(--fs-2); color: var(--muted); }
 .spend-legend b, .spend-read b { font-weight: 600; color: var(--fg); }
