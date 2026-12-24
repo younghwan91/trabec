@@ -71,7 +71,7 @@ function bandNow(s, view) {
   const parts = lost ? [] : (VIEW_SOURCES[view] || []).filter(k => FAILED[k] && D[k]);
   if (parts.length) {
     const what = parts.map((k, i) => i < parts.length - 1 ? SOURCE_KO[k].slice(0, -1) : SOURCE_KO[k]).join(", "), at = Math.min(...parts.map(k => GOT_AT[k] || 0));
-    return { key: "part " + parts.join() + at, tone: "lost", title: `${what} 새로 불러오지 못했습니다.`, rest: () => [bandWide("화면은 "), `${shellTime(at)}에 받은 내용입니다.`], again: "다시 시도", source: parts[0], raw: parts.map(k => `/api/${k}: ${FAILED[k]}`).join("\n") };
+    return { key: "part " + parts.join() + at, tone: "lost", title: [what, bandWide(" 새로"), " 불러오지 못했습니다."], rest: () => [bandWide("화면은 "), `${shellTime(at)}에 받은 내용입니다.`], again: "다시 시도", source: parts[0], raw: parts.map(k => `/api/${k}: ${FAILED[k]}`).join("\n") };
   }
   return null;
 }
@@ -105,7 +105,7 @@ function renderBand(s) {
 // [다시 연결], [다시 시도] and the refresh button are one act: ask for everything now. While it runs every such button
 // says so, for AGAIN_MS at most; then it says what came of it and when, until the loss is over.
 const AGAIN_MS = 10000, AGAIN_SEEN_MS = 400;  // the second: a refusal takes no time, and a press must be seen
-const AGAIN = { busy: false, at: 0 };
+const AGAIN = { busy: false, at: 0 }, AGAIN_TRIED = " 다시 시도했지만";  // a phone's band leaves these words out
 // The button and, beside it, what came of the last press. In the band its words take the place of the second sentence.
 const againButton = (label = "다시 연결", source = null, attrs = {}) => btn(label, refreshByHand, { ...attrs, class: "again-go", "data-again": source || "all", "data-say": label, "aria-live": "off" });
 const againBox = (label, source = null, attrs = {}) => h("div", { class: "again" }, againButton(label, source, attrs), h("span", { class: "again-say" }));
@@ -115,14 +115,14 @@ function againWords(source, now = Date.now()) {
   const lost = serverLost(), none = lastOk && now - lastOk > STALE_S * 1000;
   if (source === "all" ? !lost && !none : !FAILED[source]) return "";
   const silent = source === "all" ? !lost || lost.silent : FAILED[source] === NO_ANSWER;
-  return `${shellTime(AGAIN.at)}에 다시 시도했지만 ${silent ? "응답이 없습니다" : "받지 못했습니다"}.`;
+  return `${shellTime(AGAIN.at)}에${AGAIN_TRIED} ${silent ? "응답이 없습니다" : "받지 못했습니다"}.`;
 }
 function againTell() {
   for (const b of document.querySelectorAll("[data-again]")) {
     const say = b.parentElement.querySelector(".again-say"), text = againWords(b.dataset.again);
     if (b.textContent !== (AGAIN.busy ? "연결 중…" : b.dataset.say)) b.textContent = AGAIN.busy ? "연결 중…" : b.dataset.say;
     AGAIN.busy ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled");
-    if (say && say.textContent !== text) { say.textContent = text; const rest = b.parentElement.querySelector(".again-rest"); if (rest) rest.hidden = !!text; }
+    if (say && say.textContent !== text) { const [at, came] = text.split(AGAIN_TRIED); fill(say, at, came ? [bandWide(AGAIN_TRIED), came] : null); const rest = b.parentElement.querySelector(".again-rest"); if (rest) rest.hidden = !!text; }
   }
 }
 // `hand`: the reader pressed. Resolves when all have answered, or after AGAIN_MS: a request that hangs goes on.
