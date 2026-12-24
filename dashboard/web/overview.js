@@ -94,7 +94,7 @@ function problems() {
     if (ahead.length) out.push({ level: "warn", cost: 3, title: "진행 기록의 시각이 미래입니다", view: "research", sub: `시각 ${ahead.length}개의 시간대를 확인하세요. KST를 UTC로 적었을 수 있습니다.` });
     if (isStale(sd.updated_at)) out.push({ level: "warn", cost: 3, title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
   }
-  if (D.spend && D.spend.ledger && D.spend.ledger.error && !D.spend.ledger.missing) out.push({ level: "warn", cost: 1, title: "지출 원장의 머리말을 읽지 못했습니다", sub: "원장에 적힌 합계와 견줄 수 없습니다.", raw: D.spend.ledger.error, view: "spend" });
+  if (D.spend && D.spend.ledger && D.spend.ledger.error && !D.spend.ledger.missing) out.push({ level: "warn", cost: 1, title: /^ledger gone/.test(D.spend.ledger.error) ? "지출 원장 파일이 없어졌습니다" : "지출 원장의 머리말을 읽지 못했습니다", sub: "원장에 적힌 합계와 견줄 수 없습니다.", raw: D.spend.ledger.error, view: "spend" });
   if (D.prs && D.prs.error) out.push({ level: "warn", cost: 3, title: "PR 목록을 불러오지 못했습니다", sub: OV_LACK.prs, raw: D.prs.error, view: "research", line: "last" });
   if (D.spend && D.spend.total) {
     const t = spendTotal();
@@ -399,10 +399,10 @@ const OV_OVER = { bad: "상한 초과", warn: "상한의 80% 이상" };  // the 
 const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : null;
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
-  ovDraw("ov-spend", t ? { ...t, asOf: t.from === "원장" ? spendAsOf() : null, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
+  ovDraw("ov-spend", t ? { ...t, unknown: spendUnknown(D.spend), asOf: t.from === "원장" ? spendAsOf() : null, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
     if (typeof m === "string") return [ovTitle("지출", "spend"), ovNone(m, "spend")];
     const r = ratio(m.used, m.cap), left = isNum(m.used) && isNum(m.cap) ? m.cap - m.used : null;
-    if (left == null) return [ovTitle("지출", "spend"), emptySmall("아직 지출 기록이 없습니다.")];
+    if (left == null) return [ovTitle("지출", "spend"), m.unknown ? quietNote("쓴 돈을 알 수 없습니다. 지출 기록을 읽지 못했습니다.", { lost: true }) : emptySmall("아직 지출 기록이 없습니다.")];
     const guess = m.estimate && m.phases.every(p => p.estimate);  // the figure says it for its parts
     return [ovTitle("지출", "spend"),
       h("div", { class: "headline ov-fig" }, m.least ? h("small", null, "적어도 ") : null, fmtUsd(m.used), h("small", null, ` / ${fmtUsd(m.cap, 0)} USD`,
