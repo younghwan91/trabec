@@ -15,7 +15,8 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
 NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio",
          "PHASE_KO", "SPEND_WARN", "spendLevel",
-         "spendAlerts", "spendStep", "spendDate", "spendTimeline", "phaseRows", "SPEND_NONE",
+         "spendAlerts", "spendRoom",
+         "spendStep", "spendDate", "spendTimeline", "phaseRows", "SPEND_NONE",
          "spendParts", "spendIn", "spendRun", "spendDevice", "spendPhase", "SPEND_SORT",
          "spendRows", "spendGaps", "spendFind")  # fmt: skip
 
@@ -53,10 +54,26 @@ def test_a_cap_gets_a_sentence_from_80_percent():
         {"key": "P0", "level": "bad", "text": "P0 지출이 상한 3.30 USD를 2.28 USD 넘었습니다. "
                                  "원장에는 상한이 5.60 USD로 적혀 있습니다."},
         {"key": "P1", "level": "warn", "text": "P1 지출이 상한의 99%입니다. "
-                                                "0.03 USD 남았습니다 (추정)."},
+                                                "상한까지 0.03 USD 남았습니다 (추정)."},
         {"key": "P2", "level": "warn", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
     ]  # fmt: skip
     assert _alerts({**total, "used": 8.0}, [])[0]["text"].startswith("전체 지출이 상한의 80%")
+
+
+def test_the_rooms_under_the_caps_are_not_money_to_spend():
+    """P1 alone has more room under its cap than the total leaves: the page says once what is left.
+    A phase over its cap takes nothing off the others' room; rooms that fit the total say
+    nothing."""
+    rows = [{"used": 5.58, "cap": 3.3}, {"used": 2.23, "cap": 5.0}, {"used": 0.03, "cap": 3.0}]
+
+    def said(used, cap, phases=rows):
+        total = {"used": used, "cap": cap}
+        return _js(f"spendRoom({json.dumps(total)}, {json.dumps(phases)})")
+
+    assert "모든 단계를 합해 2.15 USD" in said(7.85, 10.0)
+    assert "더 쓸 수 있는 돈은 없습니다" in said(10.4, 10.0)
+    assert said(7.85, 20.0) is None and said(7.85, None) is None
+    assert said(7.85, 10.0, [{"used": 0, "cap": None}]) is None
 
 
 def test_dates_the_runner_and_people_write():

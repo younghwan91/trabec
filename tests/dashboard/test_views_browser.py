@@ -9,6 +9,7 @@ import functools
 import http.server
 import importlib.util
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 
@@ -31,6 +32,242 @@ pytestmark = [
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
 
 
+# Opens every run's drawer in turn: what lies outside the window, and a J/J0 on two lines.
+EVERY_RUN = """(() => {
+  const found = [], drawer = document.getElementById("drawer");
+  const boxes = [drawer, document.getElementById("drawer-body")];
+  const say = (check, r, el, detail) => found.push({ check, element: el.localName, text: r.id,
+    detail: `${el.className} ${detail}`, value: 0, count: 1 });
+  for (const r of D.runs.runs) {
+    openRun(r);
+    document.getAnimations().forEach(a => a.finish());  // the drawer slides in
+    const wide = boxes.find(e => e.scrollWidth > e.clientWidth);
+    if (wide) say("sideways", r, wide, `is ${wide.scrollWidth - wide.clientWidth} px too wide`);
+    const out = [...drawer.querySelectorAll("*")].find(e => {
+      const b = e.getBoundingClientRect();
+      return b.width > 1 && (b.left < -1 || b.right > innerWidth + 1);
+    });
+    if (out) say("outside", r, out, "outside the window");
+    const range = document.createRange(), fig = drawer.querySelector(".fig b");
+    if (fig) range.selectNodeContents(fig);
+    if (fig && range.getClientRects().length !== 1) say("broken-figure", r, fig, fig.textContent);
+  }
+  closeDrawer();
+  return [...found, { check: "opened", element: "", value: D.runs.runs.length, count: 1 }];
+})()"""
+
+
+# ---- layers and the browser's Back ---------------------------------------------------------------
+# What opens over a view: {name: (its file, its view, js that opens it, the dialog)}. A layer whose
+# file does not open it through ui.js's layer() yet is skipped, by name.
+LAYERS = {
+    "run": ("ui.js", "runs", "document.querySelector('.runs-row .ttl').click()", "drawer"),
+    "comparison": ("ui.js", "runs", "openCompare()", "drawer"),
+    "3d": ("view3d.js", "runs", "document.querySelector('.runs-row .v3d-btn').click()", "v3d"),
+    "picture": ("lightbox.js", "gallery", "GALLERY_OPEN", "lb"),
+    "palette": ("palette.js", "runs", "$('palette-open').click()", "palette"),
+    "shortcuts": ("palette.js", "runs", "$('keys-open').click()", "keys"),
+    "more": ("shell.js", "runs", "openMore()", "more"),
+}  # fmt: skip
+# Forward, and the browser has landed: what follows may be true before it moves at all.
+FORWARD = (
+    "window.landed = 0; addEventListener('popstate', () => landed = 1, { once: true });"
+    "history.forward()"
+)
+LANDED = "landed && !HIST.moving"
+SHUT = "!document.querySelector('dialog[open]')"
+# Dialogs of the test's own: every rule is checked whatever the views do. #t=<name> opens one.
+OWN = """
+for (const k of ["a", "b", "c"]) {
+  const d = document.createElement("dialog"); d.id = "t-" + k; d.append(h("button", {}, k)); document.body.append(d);
+}
+window.own = (k, more = {}) => layer({ dialog: $("t-" + k), address: "#t=" + k, again: () => own(k, more), ...more });
+window.up = () => HIST.open.map(l => l.dialog.id.slice(2)).join("") + "|" + [...document.querySelectorAll("dialog[open]")].map(d => d.id.slice(2)).sort().join("");
+layerAddress(/^#t=[abc]$/, x => own(x.slice(3)));
+layerAddress(/^#t=late$/, x => window.here ? own("a", { address: x }) : null);
+layerAddress(/^#t=gone$/, x => false);
+"""  # noqa: E501
+
+
+def _due(name: str) -> bool:
+    file = LAYERS[name][0]
+    return "layer({" in (ROOT / "dashboard" / "web" / file).read_text()
+
+
+def flows() -> dict[str, list[list[str]]]:
+    """{name: [[what, js to do, js that must come true], ...]}, each on a page of its own."""
+    out = {}
+    for name, (_, view, act, dialog) in LAYERS.items():
+        if not _due(name):
+            continue
+        at = f"location.hash === '#/{view}' && VIEW === '{view}'"
+        still = f"{at} && {SHUT} && Math.abs(scrollY - window.y) < 2"
+        shown = f"$('{dialog}').open"
+        pick = "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id);" * (name == "comparison")
+        act = act.replace("GALLERY_OPEN", "document.querySelector('#media .g-pic').click()")
+        go = f"scrollTo(0, 60); window.y = scrollY; {act}"
+        out[name] = [
+            ["the view", f"document.body.style.minHeight = '2000px'; goTo('{view}'); {pick}", at],
+            ["it opens", go, shown],
+            ["Back closes it and nothing else", "history.back()", still],
+            ["Forward leaves a whole page", FORWARD, f"{LANDED} && ({shown} || {SHUT})"],
+            ["its X closes it", f"if (!{shown}) {{ {act} }} "
+             f"setTimeout(() => $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(), 50)",
+             f"{at} && {SHUT}"],
+            ["Back then leaves the view: no dead entry", "history.back()", "VIEW === 'overview'"],
+        ]  # fmt: skip
+    base = "location.hash === '#/runs' && VIEW === 'runs' && up() === '|'"
+    out["own"] = [
+        ["the view", OWN + "goTo('runs'); $('view-title').focus()", base],
+        ["three, one over the other", "own('a'); own('b'); own('c')",
+         "up() === 'abc|abc' && location.hash === '#t=c'"],
+        ["Back closes the top one", "history.back()",
+         "up() === 'ab|ab' && location.hash === '#t=b'"],
+        ["a double Back", "history.back(); history.back()", base],
+        ["the focus is where it was", "", "document.activeElement === $('view-title')"],
+        ["Forward opens it again", "history.forward()",
+         "up() === 'a|a' && location.hash === '#t=a'"],
+        ["a long way forward", "history.go(2)", "up() === 'abc|abc' && location.hash === '#t=c'"],
+        ["one closed under the others takes them along", "HIST.open[0].close()", base],
+        ["one replaces another in its entry",
+         "own('a'); window.n = history.length; $('t-a').close(); own('b')",
+         "up() === 'b|b' && history.length === n && location.hash === '#t=b'"],
+        ["two closed, a view chosen", "own('c'); $('t-c').close(); $('t-b').close(); goTo('spend')",
+         "VIEW === 'spend' && location.hash === '#/spend' && up() === '|'"],
+        ["no dead entry between the views", "history.back()", base],
+        ["a view chosen over an open layer", "own('a'); goTo('spend')",
+         "VIEW === 'spend' && up() === '|'"],
+        ["Back leads to that layer", "history.back()", "VIEW === 'runs' && up() === 'a|a'"],
+        ["Esc", "$('t-a').close()", base],
+        ["a layer that nothing opens again", "own('a', { address: null, again: null })",
+         "up() === 'a|a' && location.hash === '#/runs'"],
+        ["is closed", "history.back()", base],
+        ["and Forward passes it over", FORWARD, f"{LANDED} && {base}"],
+        ["Back still works", "history.back()", "VIEW === 'overview' && up() === '|'"],
+        ["a typed address", "location.hash = '#t=a'", "up() === 'a|a' && location.hash === '#t=a'"],
+        ["closes to its view", "history.back()", "location.hash === '' && up() === '|'"],
+        ["a dead address becomes the view's", "location.hash = '#t=gone'",
+         "location.hash === '' && up() === '|'"],
+        ["an address whose data is late waits", "location.hash = '#t=late'", "up() === '|'"],
+        ["and opens with the data", "window.here = true; layerFollow()",
+         "up() === 'a|a' && location.hash === '#t=late'"],
+        ["a reload draws two layers again", "own('b'); const s = history.state.trabec; "
+         "for (const l of HIST.open) l.dialog.close(); HIST.open = []; HIST.past.clear(); "
+         "HIST.page.v = ''; histEnter(s, true)", "up() === 'ab|ab' && location.hash === '#t=b'"],
+        ["Back goes through them", "history.back()", "up() === 'a|a'"],
+        ["what a view keeps", "HIST.open[0].close(); setTimeout(() => { goTo('runs'); "
+         "viewKeep('q', 'beam'); own('a'); viewKeep('q', 'arch') }, 200)", "up() === 'a|a'"],
+        ["outlives a layer", "history.back()", base + " && viewKept('q') === 'arch'"],
+        ["and stays with its entry", "goTo('spend')", "viewKept('q') === null"],
+        ["comes back with it", "history.back()", base + " && viewKept('q') === 'arch'"],
+    ]  # fmt: skip
+    step = ("openDrawer('one', h('div', { style: 'height:3000px' }, 'one'), null, "
+            "{ address: '#t=1', again: () => one() })")  # fmt: skip
+    title = "$('drawer-title').textContent"
+    out["a step inside the drawer"] = [
+        ["open", f"window.one = () => {step}; one(); $('drawer-body').scrollTop = 700",
+         f"{title} === 'one' && $('drawer-body').scrollTop === 700"],
+        ["the step", "openDrawer('two', 'two', null, { address: '#t=2', over: true })",
+         f"{title} === 'two' && location.hash === '#t=2'"],
+        ["Back draws the first again, where it was", "history.back()",
+         f"{title} === 'one' && location.hash === '#t=1' && $('drawer-body').scrollTop === 700"],
+        ["its X closes the drawer", "$('drawer-close').click()", f"{SHUT} && location.hash === ''"],
+    ]  # fmt: skip
+    shape = "window.r = D.runs.runs.find(x => x.design && !x.design.too_large)"
+    freed = "document.querySelectorAll('#v3d canvas').length === 1 && VIEWER.renderer.info.memory.geometries === 0"  # noqa: E501
+    out["a shape and what it was opened from"] = [
+        ["a picture", "goTo('gallery'); document.querySelector('#media .g-pic').click()",
+         "$('lb').open"],
+        ["its run, then the shape", f"{shape}; window.was = location.hash; openRun(r); open3d(r)",
+         "$('v3d').open && $('drawer').open && location.hash.startsWith('#3d=') && VIEWER"],
+        ["Back leads to the run", "history.back()", "!$('v3d').open && $('drawer').open"],
+        ["and to the picture", "history.back()",
+         "!$('drawer').open && $('lb').open && location.hash === was"],
+        ["X leads there too", "open3d(r); setTimeout(() => $('v3d-close').click(), 50)",
+         "!$('v3d').open && $('lb').open && location.hash === was"],
+        ["a closed shape is freed", "", freed],
+        ["a link", "location.hash = '#3d=' + encodeURIComponent(r.id)", "$('v3d').open"],
+        ["leads to its run", "history.back()",
+         "!$('v3d').open && $('drawer').open && VIEW === 'runs'"],
+        ["then to the list", "history.back()", f"{SHUT} && location.hash === '#/runs'"],
+        ["a link to a run that is gone", "location.hash = '#3d=lab%2Fnone'",
+         f"{SHUT} && location.hash === '#/runs' && $('v3d-gone').textContent.includes('lab/none')"],
+    ]  # fmt: skip
+    kept = (
+        "RUNS_UI.q === 'beam' && RUNS_UI.picked.length === 2 && "
+        "document.querySelector('#runs .search input').value === 'beam'"
+    )
+    out["addresses of runs"] = [
+        ["a search and two picks", "goTo('runs'); runsFind('beam'); "
+         "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id)",
+         kept],
+        ["the comparison has an address", "openCompare()", "/^#compare=.+,.+/.test(location.hash)"],
+        ["a compared run opens from its name", "document.querySelector('.runs-open').click()",
+         "/^#run=/.test(location.hash) && !document.querySelector('.runs-legend')"],
+        ["Back returns to the comparison", "history.back()",
+         "/^#compare=/.test(location.hash) && !!document.querySelector('.runs-legend')"],
+        ["and then to the list as it was", "history.back()",
+         f"location.hash === '#/runs' && {SHUT} && {kept}"],
+        ["another search, from another view", "goTo('spend'); runsFind('t8')",
+         "RUNS_UI.q === 't8'"],
+        ["leaves the first one alone", "history.go(-2)", kept],
+        ["a run answers to its copy's id", "D.runs.runs[0].copies = ['other/copy']; "
+         "location.hash = runsHash('run', ['other/copy'])",
+         "$('drawer').open && location.hash === runsHash('run', [D.runs.runs[0].id])"],
+        ["a link to two runs", "location.hash = runsHash('compare', D.runs.runs.slice(0, 2)"
+         ".map(r => r.id))", "$('drawer').open && !!document.querySelector('.runs-legend')"],
+        ["a run that is gone is said to be", "location.hash = '#run=gone'",
+         f"location.hash === '#/runs' && {SHUT} && "
+         "$('runs').textContent.includes('이 주소의 실행을 찾지 못했습니다')"],
+    ]  # fmt: skip
+    # pointer-events is off on a toast, so that it never takes a press: on for the look
+    top = """(() => {
+      const t = document.querySelector(".toast");
+      if (!t) return false;
+      t.style.pointerEvents = "auto";
+      const r = t.getBoundingClientRect();
+      return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;
+    })()"""
+    out["toast"] = [
+        ["over the page", "toast('word')", top],
+        ["over an open drawer", "openDrawer('t', 'b'); toast('word')",
+         f"$('drawer').open && {top}"],
+        ["and once it is closed", "$('drawer-close').click()", f"{SHUT} && {top}"],
+        ["under a drawer opened after it", "toast('word'); openDrawer('t', 'b')", top],
+    ]  # fmt: skip
+    return out
+
+
+def walk(base: str) -> dict[str, dict]:
+    with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
+        feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
+    page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
+    page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
+    jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
+    jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
+    pages = shots.visit(base, jobs, feeds, None, browsers=1)
+    return {p["key"]: p for p in pages}
+
+
+OTHERS = (
+    "own",
+    "a step inside the drawer",
+    "a shape and what it was opened from",
+    "toast",
+    "addresses of runs",
+)
+
+
+@pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
+def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
+    if name in LAYERS and not _due(name):
+        pytest.skip(f"{LAYERS[name][0]} does not open it through layer() yet")
+    page = report["flows"][name]
+    wrong = [f"{f['element']}: {f['detail']} ({f['text']})" for f in page["findings"]]
+    assert page["steps"] and not wrong, "\n".join(wrong)
+
+
 @pytest.fixture(scope="module")
 def report(tmp_path_factory):
     roots, state = shots.made_up_site(tmp_path_factory.mktemp("views"))
@@ -39,7 +276,12 @@ def report(tmp_path_factory):
         feeds = ("normal", "empty", "failing")
         pc = shots.run(base, None, names=feeds, sizes=(1440,), themes=("light",))
         phone = shots.run(base, None, names=("normal", "failing"), sizes=(390,), themes=("dark",))
-    return {"pages": pc["pages"] + phone["pages"], "findings": pc["findings"] + phone["findings"]}
+        flows = walk(base)
+    return {
+        "flows": flows,
+        "pages": pc["pages"] + phone["pages"],
+        "findings": pc["findings"] + phone["findings"],
+    }
 
 
 @pytest.mark.parametrize("view", shots.VIEWS)
@@ -49,6 +291,15 @@ def test_view_is_sound(report, view):
     assert all(p["timers"] for p in pages), "the page's refresh was not found, so not checked"
     hard = [f for f in report["findings"] if f["view"] == view and f["check"] in HARD]
     assert not hard, "\n".join(shots.lines(hard))
+
+
+def test_every_run_reads_whole_on_a_phone(report):
+    """A long folder name or path once pushed the name, the verdict and the first digits of the J/J0
+    out of the window, and broke other figures in two: `0.05` / `4`."""
+    for page in (report["flows"][f"every run, {k}"] for k in ("normal", "long")):
+        *bad, opened = page["findings"]
+        assert opened["check"] == "opened" and opened["value"] > 3, page["key"]
+        assert not bad, "\n".join(f"{f['text']}: {f['check']} {f['detail']}" for f in bad)
 
 
 # ---- the checks themselves -----------------------------------------------------------------------

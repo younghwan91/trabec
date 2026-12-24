@@ -179,3 +179,8 @@ dialog.v3d:focus { outline: none; }
   .v3d-live .hint { grid-column: 1 / -1; }
   .v3d-live .hint span { display: none; }
 }
+
+/* ---- a link that leads to no shape: a sentence on the page, or in the run's drawer ---- */
+.v3d-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.v3d-gone p, .v3d-none { margin: 0; overflow-wrap: anywhere; }
+.v3d-none { margin-bottom: var(--s-4); color: var(--muted); }

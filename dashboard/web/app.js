@@ -130,7 +130,7 @@ async function load() {
   });
   if (got.some(g => g.status === "fulfilled")) lastOk = Date.now();
   render();
-  openFromHash();
+  layerFollow();
 }
 
 // A section shows its own quiet error; one broken section never stops the others.

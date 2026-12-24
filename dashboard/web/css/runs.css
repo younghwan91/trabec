@@ -94,11 +94,13 @@
 .runs-table .group td { padding: var(--s-6) var(--s-2) var(--s-2); border-bottom-color: var(--line-strong); font-size: var(--fs-1); }
 .runs-table .group h3 { display: inline; margin: 0 var(--s-3) 0 0; font-size: var(--fs-3); }
 .runs-table .group h3 .muted { font-weight: 400; font-size: var(--fs-2); }
+.runs-choose { display: none; }
+.runs-choose[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .runs-bar .who { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* the drawer: a run, or a comparison */
-dialog.drawer.runs-wide { width: min(760px, 100%); }
-.runs-detail { display: grid; gap: var(--s-4); min-width: 0; }
+dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax(0, 1fr); }  /* no name or path widens it */
+.runs-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); min-width: 0; }
 .runs-detail > * { min-width: 0; margin: 0; }
 .runs-detail .marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .runs-detail .say { display: grid; gap: var(--s-2); }
@@ -106,9 +108,13 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
 .runs-detail .say pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .runs-detail .say h3 { margin: var(--s-2) 0 0; font-size: var(--fs-2); font-weight: 600; }
 .runs-detail .say pre.out { color: var(--fg); }
+.runs-detail .brief { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--fs-2); }
+.runs-detail .brief .muted { min-width: 0; }
+.runs-detail .brief .hand { flex: 1 1 100%; min-width: 0; }
+.runs-detail .brief .hand:empty { display: none; }
 .runs-detail .acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .runs-detail .fig { display: flex; align-items: baseline; gap: var(--s-2); }
-.runs-detail .fig b { font-size: var(--fs-7); line-height: 1; font-weight: 650; letter-spacing: -.03em; }
+.runs-detail .fig b { flex: none; white-space: nowrap; font-size: var(--fs-7); line-height: 1; font-weight: 650; letter-spacing: -.03em; }
 .runs-detail .fig b.no { color: var(--muted); font-weight: 500; }
 .runs-scale { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s-2); font-size: var(--fs-1); }
 .runs-chart { display: block; touch-action: pan-y; cursor: crosshair; }
@@ -135,6 +141,10 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
 .runs-legend, .runs-diff { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
 .runs-legend th { font-size: var(--fs-1); font-weight: 400; text-align: right; }
 .runs-legend td { padding: 6px var(--s-2) 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.runs-open { display: flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.runs-open:hover .run-id { color: var(--accent); }
+.runs-open .chev { flex: none; }
+@media (pointer: coarse) { .runs-open { min-height: var(--control); } }
 .runs-legend .val { text-align: right; white-space: nowrap; padding-right: 0; }
 .runs-legend td.val { font-size: var(--fs-5); font-weight: 650; }
 .runs-legend .val .of { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
@@ -156,10 +166,11 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
 }
 @media (max-width: 760px) {
   /* two lines a run: what it is and its J/J0; why it ended and when. The rest is in the drawer. */
-  .runs-tools { display: grid; grid-template-columns: repeat(3, auto) minmax(0, 1fr); gap: var(--s-2); }
-  .runs-tools .search { grid-column: 1 / -1; }
-  .runs-tools .btn { width: 100%; padding: 0 10px; }
-  .runs-order { display: block; }
+  .runs-tools { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+  .runs-tools .search { flex: 1 1 calc(100% - 100px); min-width: 0; }
+  .runs-choose { display: inline-flex; }
+  .runs-tools .btn { padding: 0 10px; }
+  .runs-order { display: block; flex: 1; min-width: 0; }
   .runs-menu:nth-of-type(3) .runs-opts { left: auto; right: 0; }
   .runs-table, .runs-table tbody { display: block; }
   .runs-table thead, .runs-row .pick, .runs-row .dev, .runs-row .secs, .runs-row .cost, .runs-row .d3, .runs-row .spark svg { display: none; }
@@ -174,18 +185,26 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
   .runs-row .at { grid-column: 3; grid-row: 2; font-size: var(--fs-1); color: var(--muted); }
   .runs-table .rest, .runs-table .rest td, .runs-table .group, .runs-table .group td { display: block; }
   .runs-table .group { padding: var(--s-5) 0 var(--s-2); }
-  .runs-bar .who { flex: 1; flex-wrap: nowrap; gap: var(--s-1); }
-  .runs-bar .hint, .runs-bar .runs-token span { display: none; }  /* the letters alone: one line */
-  .runs-bar { flex-wrap: nowrap; padding: var(--s-2); gap: var(--s-1); }
-  .runs-bar .runs-token { min-width: 44px; justify-content: center; gap: 2px; padding: 0 4px; }
+  /* what is picked, two names a line; under it what is missing and the two buttons */
+  .runs-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: var(--s-2); }
+  .runs-bar .who { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .runs-bar .who:empty { display: none; }
+  .runs-bar .name { display: flex; flex: 1; min-width: 0; white-space: nowrap; }
+  .runs-bar .name span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .runs-bar .name .up { flex-shrink: 1000; }
+  .runs-bar .hint { grid-column: 1; margin: 0; }
+  .runs-bar .btn:not(.primary) { grid-column: 2; }
+  /* choosing: a tick where the chevron stands, and the whole row is its label; no row grows */
+  .runs-table.choosing .runs-row:not(.fold) .go { display: none; }
+  .runs-table.choosing .runs-row:not(.fold) .pick { display: block; grid-column: 4; grid-row: 1 / 3; align-self: center; width: auto; }
+  .runs-table.choosing .pick label { position: static; min-width: 0; min-height: 0; }
+  .runs-table.choosing .pick label::after { content: ""; position: absolute; inset: 0; }
   .runs-row { position: relative; }
   .runs-row .go { grid-column: 4; grid-row: 1 / 3; align-self: center; width: auto; }
   .runs-row.fold .go .chev { display: inline-grid; }
-  .runs-row .run-id { flex-wrap: wrap; column-gap: var(--s-2); }  /* the folder takes its own line before the name is cut */
-  .runs-row .run-id .h { margin-left: calc(-1 * var(--s-2)); }
-  .runs-row .run-id .dir { max-width: 100%; margin-left: 0; }
-  .runs-row.unc .state { display: none; }  /* its mark "미수렴 — 결과 아님" says it, stronger */
-  .runs-row.unc .l2 { grid-column: 1 / 3; }
+  .runs-row .run-id, dialog.runs-wide .run-id { flex-wrap: wrap; column-gap: var(--s-2); }  /* the folder takes its own line before the name is cut */
+  .runs-row .run-id .h, dialog.runs-wide .run-id .h { margin-left: calc(-1 * var(--s-2)); }
+  .runs-row .run-id .dir, dialog.runs-wide .run-id .dir { max-width: 100%; margin-left: 0; }
   .runs-table .group h3, .runs-table .group h3 + .muted { display: block; margin: 0; }
   .runs-row .ttl { position: relative; }
   .runs-row .ttl::after { content: ""; position: absolute; inset: -12px 0; }  /* 44 px to the finger; the rest of the row opens it too */
