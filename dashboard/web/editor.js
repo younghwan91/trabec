@@ -35,6 +35,9 @@ const DRAFT_ID = /^d\d{8}T\d{6}-[0-9a-f]{6}$/;
 const BUDGET_MS = 30000;
 const DEFAULT_ITER = 150;
 const JOBS_MS = 5000, LIVE_FRAME_MS = 500;
+// Every request of the confirm window and of the jobs ends: past its limit it reads like a server that does not answer.
+const ASK_LIMIT_MS = 20000, LIST_LIMIT_MS = 10000, SLOW_MS = 4000;
+const within = ms => ({ signal: AbortSignal.timeout(ms) });
 const LIVE_LABEL = "진행 중 — 결과 아님";
 const NOT_EVIDENCE = "편집기 실행은 연구 판정의 근거가 아닙니다";
 const JOB_ID = /^\d{4,}$/;
@@ -79,9 +82,9 @@ const S = {
   sceneDoc: null, sceneKey: null,
   passkey: null,  // GET passkey: {devices, banner}
   // the confirm window: one challenge at a time; cfGen makes every older answer stale
-  cf: null, cfGen: 0, cfRetry: null, cfExpiry: null, cfViewer: null,
+  cf: null, cfGen: 0, cfRetry: null, cfExpiry: null, cfSlow: null, cfViewer: null,
   // the job list and the job shown in the 3D view (null: the draft's preview)
-  jobs: [], jobsSeq: 0, jobsAt: null, jobsLost: null, curves: new Map(), curveSeq: new Map(), templateOf: new Map(), templateAsk: new Set(),
+  jobs: [], jobsSeq: 0, jobsBusy: 0, jobsAt: null, jobsLost: null, curves: new Map(), curveSeq: new Map(), templateOf: new Map(), templateAsk: new Set(),
   job: null, viewToken: 0, liveTimer: null, liveRho: null, rowMsg: new Map(), cancelling: new Set(),
 };
 
@@ -1456,10 +1459,18 @@ async function loadPasskey() {
 import * as R from "./editor-run.js";
 const cfEl = () => $("confirm");
 function cfState(state) { cfEl().dataset.state = state; }
-function cfMsg(text, kind) {
-  const m = $("cf-msg");
-  m.textContent = text || "";
+function cfMsg(text, kind, raw = "") {  // raw: the browser's own words, folded behind the sentence
+  clearTimeout(S.cfSlow);
+  const m = $("cf-msg"), key = JSON.stringify([text || "", raw]);
   m.className = "cf-msg" + (kind ? " " + kind : "");
+  if (m.dataset.key === key) return;  // tried again with the same answer: not said twice
+  m.dataset.key = key;
+  m.replaceChildren(text || "", ...(raw ? [" ", h("details", null, h("summary", null, "원문"), h("code", { class: "mono" }, raw))] : []));
+}
+// A wait says what it waits for, and after SLOW_MS until when.
+function cfWait(text, slow) {
+  cfMsg(text);
+  S.cfSlow = setTimeout(() => cfMsg(slow), SLOW_MS);
 }
 // The look of the window: the reader's one next step (data-step) and how far they have read. It
 // follows the state the checks below set and decides nothing itself.
@@ -1471,7 +1482,7 @@ function cfPaint() {
   $("cf-read-bar").firstElementChild.style.width = pct + "%";
   $("cf-read-bar").setAttribute("aria-valuenow", String(pct));
   $("cf-read").textContent = pct + "%";
-  const step = st === "error" || (c && c.expired) ? "again" : !live ? "wait" : !read ? "read"
+  const step = st === "error" || st === "looking" || (c && c.expired) ? "again" : !live ? "wait" : !read ? "read"
     : F.typedOk($("cf-typed").value, c.body.digest) ? "key" : "type";
   dlg.dataset.step = step;
   const order = ["read", "type", "key"], at = order.indexOf(step);
@@ -1481,17 +1492,37 @@ function cfPaint() {
     i === at ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current");
   }
 }
-// the server's words as a sentence, then what to do about them
-const cfRefusal = res => {
-  const why = refusal(res, everyText(RETRY_MS)), then = R.adviceFor(res.body && res.body.field);
-  return then ? `${why}${/[.!?]$/.test(why) ? "" : "."} ${then}` : why;
-};
-// The one button under a message: it does what the message says, asks again or closes the window.
-function cfNext(closes) {
+// The one button under a message does what the message says (R.ACTS). After a refusal the focus stands on it;
+// `quiet`: the reader is still at work in the window, or it is only tried again.
+function cfNext(act, quiet = false) {
   const b = $("cf-again");
-  b.dataset.act = closes ? "close" : "again";
-  b.textContent = closes ? "창 닫기" : "확인 요청 다시 받기";
+  b.dataset.act = act;
+  b.textContent = R.ACTS[act];
   b.hidden = false;
+  if (!quiet) b.focus({ preventScroll: true });
+}
+// The server's words as a sentence, what to do about them, and the button that does it.
+function cfRefused(res, quiet = false) {
+  const { text, act } = R.nextStep(res), again = everyText(RETRY_MS);
+  cfState("error");
+  cfMsg([sentence(refusal(res, again)), text, res.status >= 500 ? again : ""].filter(Boolean).join(" "), "err");
+  cfNext(act, quiet);
+  cfGoOk();
+}
+function cfAct() {
+  const act = $("cf-again").dataset.act;
+  if (act === "close") cfClose();
+  else if (act === "jobs") cfLeave(focusJobs);
+  else if (act === "enroll") location.assign($("ed-enroll").href);
+  else if (act === "spend") { cfClose(); goTo("spend"); $("view-title").focus({ preventScroll: true }); }
+  else if (S.cf) requestChallenge(S.cf);
+}
+// Closes the window and stands on a place of the page. The window's history entry goes a moment later, and
+// the browser scrolls back to where it was made: once more then.
+function cfLeave(to) {
+  cfClose();
+  to();
+  addEventListener("popstate", () => requestAnimationFrame(to), { once: true, signal: AbortSignal.timeout(2000) });
 }
 function cfGoOk() {
   cfPaint();
@@ -1535,7 +1566,7 @@ function wireConfirm() {
   new ResizeObserver(() => { cfUnlock(); cfPaint(); }).observe($("cf-scroll"));
   $("cf-close").addEventListener("click", cfClose);
   $("cf-go").addEventListener("click", () => signAndSubmit());
-  $("cf-again").addEventListener("click", () => { if ($("cf-again").dataset.act === "close") cfClose(); else if (S.cf) requestChallenge(S.cf); });
+  $("cf-again").addEventListener("click", cfAct);
 }
 // 닫기, Back and Esc all end in cfClosed. The first two at once, not with the dialog's "close" event,
 // which comes a moment later: a passkey that answers in between must find the window gone.
@@ -1544,6 +1575,7 @@ function cfClosed() {
   S.cfGen++;  // every answer still on its way is stale
   clearTimeout(S.cfRetry);
   clearTimeout(S.cfExpiry);
+  clearTimeout(S.cfSlow);
   S.cf = S.cfLayer = null;
   cfState("idle");
   cfEl().dataset.unlocked = "false";
@@ -1572,39 +1604,44 @@ function cfClear() {
   for (const id of ["cf-run", "cf-changes", "cf-summary", "cf-digest", "cf-sum"]) $(id).replaceChildren();
 }
 
-async function requestChallenge(c) {
+// `quiet`: asked again by itself. What the window says stands until the answer is another.
+async function requestChallenge(c, quiet = false) {
   if (S.cf !== c) return;
   const gen = c.gen = ++S.cfGen;
   clearTimeout(S.cfRetry);
   clearTimeout(S.cfExpiry);
-  c.body = null; c.expired = false; c.spent = false; c.seen = 0;
-  cfState("loading");
+  c.body = null; c.look = null; c.expired = false; c.spent = false; c.seen = 0;
   cfEl().dataset.unlocked = "false";
   $("cf-typed").disabled = true;
-  $("cf-again").hidden = true;
-  cfClear();
-  cfMsg("확인 요청을 받는 중입니다…");
+  if (!quiet) {
+    cfState("loading");
+    const pressed = document.activeElement === $("cf-again");
+    $("cf-again").hidden = true;
+    cfClear();
+    if (pressed) $("cf-scroll").focus({ preventScroll: true });
+    cfWait("확인 요청을 받는 중입니다…", `확인 요청을 기다리고 있습니다. ${ASK_LIMIT_MS / 1000}초 안에 답이 없으면 다시 요청합니다.`);
+  }
   cfGoOk();
   const url = `/api/editor/drafts/${encodeURIComponent(c.draft)}/revisions/${c.rev}/challenge`;
-  const res = await postJson(url, { run: c.run });
+  const res = await postJson(url, { run: c.run }, within(ASK_LIMIT_MS));
   if (gen !== S.cfGen || S.cf !== c) return;  // closed, reopened or asked again meanwhile
   if (!res.ok || !res.body || !res.body.publicKey || typeof res.body.digest !== "string") {
-    cfState("error");
-    cfMsg(cfRefusal(res), "err");
-    cfNext(R.adviceCloses(res.body && res.body.field));
-    cfGoOk();
-    // asking for a challenge spends nothing: while unreachable, ask again by itself
-    if (res.offline) S.cfRetry = setTimeout(() => { if (S.cf === c && gen === S.cfGen) requestChallenge(c); }, RETRY_MS);
+    cfRefused(res, quiet);
+    // asking for a challenge spends nothing: while the server cannot answer, ask again by itself
+    if (res.offline || res.status >= 500) S.cfRetry = setTimeout(() => { if (S.cf === c && gen === S.cfGen) requestChallenge(c, true); }, RETRY_MS);
     return;
   }
   c.body = res.body;
+  const waiting = document.activeElement === $("cf-again");
+  $("cf-again").hidden = true;
   renderConfirm(c);
+  if (waiting) $("cf-scroll").focus({ preventScroll: true });
   const ttl = Number.isFinite(res.body.publicKey.timeout) ? res.body.publicKey.timeout : 120000;
   S.cfExpiry = setTimeout(() => {
     if (S.cf !== c || gen !== S.cfGen) return;
     c.expired = true;
     cfMsg("2분이 지나 확인 요청이 만료되었습니다. 다시 받은 뒤 조건을 끝까지 읽으면 확인할 수 있습니다.", "warn");
-    cfNext(false);
+    cfNext("again", true);
     cfGoOk();
   }, Math.max(0, ttl - 3000));
 }
@@ -1677,21 +1714,29 @@ async function signAndSubmit() {
     if (!cred) throw new Error("패스키가 응답하지 않았습니다.");
   } catch (e) {
     if (gen !== S.cfGen || S.cf !== c) return;
-    cfState("ready");  // the challenge is not spent: the reader may try the passkey again
-    cfMsg(e && e.name === "NotAllowedError" ? "패스키 확인이 취소되었거나 시간이 지났습니다. [패스키로 실행]을 누르면 다시 묻습니다."
-      : `패스키를 쓰지 못했습니다: ${(e && e.message) || e}`, "err");
+    const { text, raw, act } = R.deviceWords(e);
+    cfState(act ? "error" : "ready");  // the challenge is not spent: the reader may try the passkey again
+    if (!c.expired) cfMsg(text, "err", raw);  // expired meanwhile: that is said, with its button
     cfGoOk();
+    if (act) cfNext(act); else if (!$("cf-go").disabled) $("cf-go").focus({ preventScroll: true });
     return;
   }
   if (gen !== S.cfGen || S.cf !== c) return;
   let assertion;
   try { assertion = F.credentialToJSON(cred); }
-  catch (e) { cfState("ready"); cfMsg(`패스키의 응답을 읽지 못했습니다: ${(e && e.message) || e}`, "err"); cfGoOk(); return; }
+  catch (e) { cfState("ready"); cfMsg("패스키의 응답을 읽지 못했습니다. [패스키로 실행]을 다시 누르세요.", "err", String((e && e.message) || e)); cfGoOk(); return; }
   cfState("sending");
   c.spent = true;  // the server spends the challenge first, whatever follows
-  cfMsg("작업을 보내는 중입니다…");
+  clearTimeout(S.cfExpiry);  // it can no longer run out: what became of the job is what counts
+  cfWait("작업을 보내는 중입니다…", `작업을 보냈고 서버의 답을 기다리고 있습니다. ${ASK_LIMIT_MS / 1000}초 안에 답이 없으면 작업 목록에서 찾아봅니다.`);
+  $("cf-scroll").focus({ preventScroll: true });
+  // what tells this job from the ones before it, should no answer come (R.jobAfterPress)
+  c.asked = { draft: c.draft, rev: c.rev, digest: c.body.digest, run: c.body.run || c.run,
+    known: S.jobsAt && !S.jobsLost ? S.jobs.map(j => j.id) : null };
   const res = await postJson("/api/editor/jobs", { draft: c.draft, rev: c.rev, file_sha256: c.body.file_sha256,
-    digest: c.body.digest, typed, run: c.body.run || c.run, assertion });
+    digest: c.body.digest, typed, run: c.body.run || c.run, assertion }, within(ASK_LIMIT_MS));
+  const open = R.outcomeUnknown(res) && !(res.status === 201 && res.body && res.body.job);
+  if (open) { cfLook(c, gen, res); return; }
   loadJobs();  // whatever the window does now, the list shows what the server has
   const job = res.status === 201 && res.body && res.body.job;
   if (job) {  // also when the window was closed meanwhile: the run is paid for
@@ -1702,17 +1747,45 @@ async function signAndSubmit() {
     said(`작업 #${Number(job.id)}: 대기열에 넣었습니다. 차례가 되면 시작합니다.`);
   }
   if (gen !== S.cfGen || S.cf !== c) return;
-  if (job) {
-    cfClose();
-    focusJob(job.id);  // after the window gave the focus back to the run button
-    // the window's history entry goes a moment later, and the browser scrolls back to where it was made
-    addEventListener("popstate", () => requestAnimationFrame(() => focusJob(job.id)), { once: true, signal: AbortSignal.timeout(2000) });
+  if (job) cfLeave(() => focusJob(job.id));  // after the window gave the focus back to the run button
+  else { c.asked = null; cfRefused(res); }  // clearly refused: there is no job to look for
+}
+
+// No clear answer to a job that was sent: it may be in the queue. The window looks for it in the job list, now
+// and after R.LOOK_MS, before it offers anything; every later poll of the list (loadJobs) looks again.
+function cfLook(c, gen, res) {
+  if (gen !== S.cfGen || S.cf !== c) {  // closed meanwhile: the list below is where it shows
+    toast("작업이 들어갔는지 알 수 없습니다. 작업 목록을 확인하세요.");
+    loadJobs();
     return;
   }
+  c.look = { why: res.ok ? "서버의 답을 읽지 못했습니다." : sentence(refusal(res, "").trim()), since: performance.now(), state: null };
+  cfState("looking");
+  cfMsg(`${c.look.why} 작업이 대기열에 들어갔을 수 있어 작업 목록에서 찾고 있습니다.`, "warn");
+  cfGoOk();
+  loadJobs();
+  setTimeout(() => { if (S.cf === c && c.look) loadJobs(); }, R.LOOK_MS);
+}
+function cfLooked(jobs) {  // the list as just read; null: it could not be
+  const c = S.cf;
+  if (!c || !c.asked || !["looking", "error", "loading", "ready", "signing"].includes(cfEl().dataset.state)) return;
+  const { state, job } = R.jobAfterPress(jobs, c.asked, c.look ? performance.now() - c.look.since : 0);
+  if (state === "found") {  // also while the reader is already confirming the same conditions once more
+    const text = "대기열에 들어간 것을 확인했습니다." + (job.state === "queued" ? " 차례가 되면 시작합니다." : "");
+    S.rowMsg.set(job.id, { text, state: job.state });
+    renderJobs();
+    said(`작업 #${Number(job.id)}: ${text}`);
+    cfLeave(() => focusJob(job.id));
+    return;
+  }
+  // "none" stands: a list lost later takes nothing back
+  if (!c.look || state === "looking" || state === c.look.state || c.look.state === "none") return;
+  c.look.state = state;
   cfState("error");
-  cfMsg(res.offline ? "서버가 응답하지 않아 작업이 들어갔는지 알 수 없습니다. 작업 목록을 확인하고, 없으면 확인 요청을 다시 받으세요."
-    : cfRefusal(res), "err");
-  cfNext(R.adviceCloses(res.body && res.body.field));
+  if (state === "none") cfMsg(`${c.look.why} 작업 목록에도 이 작업이 없습니다. 실행하려면 확인 요청을 다시 받으세요.`, "err");
+  else cfMsg("작업이 대기열에 들어갔는지 알 수 없습니다. " + (state === "maybe" ? `같은 조건의 작업 #${Number(job.id)}번이 있으니 방금 보낸 것인지 작업 목록에서 확인하세요.`
+    : `작업 목록도 불러오지 못했습니다. ${everyText(JOBS_MS)}`), "warn");
+  cfNext(state === "none" ? "again" : "jobs");
   cfGoOk();
 }
 
@@ -1731,7 +1804,8 @@ const lost = (title, next, res, ...actions) => h("div", { class: "empty lost" },
   res && !res.offline ? h("p", { class: "why" }, `받은 오류: ${refusal(res)}`) : null, actions);
 async function loadJobs() {
   const seq = ++S.jobsSeq;
-  const res = await getJson("/api/editor/jobs");
+  S.jobsBusy++;
+  const res = await F.request("/api/editor/jobs", within(LIST_LIMIT_MS)).finally(() => { S.jobsBusy--; });
   if (seq !== S.jobsSeq) return;  // a newer poll was sent: its answer is the one shown
   const box = $("ed-jobs-err");
   if (!res.ok || !res.body || !Array.isArray(res.body.jobs)) {
@@ -1741,6 +1815,7 @@ async function loadJobs() {
     box.hidden = !S.jobs.length;
     if (!S.jobs.length) $("ed-job-list").replaceChildren(res.status === 404  // never "불러오는 중" for good
       ? emptyState("작업 대기열이 없습니다", "이 대시보드에서는 편집기로 실행할 수 없습니다.") : lost("작업 목록을 불러오지 못했습니다", `${at(S.jobsLost)}부터 받지 못했습니다. ${again}`, res));
+    cfLooked(null);
     return;  // the next poll (JOBS_MS) tries again
   }
   box.hidden = true;
@@ -1757,6 +1832,7 @@ async function loadJobs() {
   updateCost();
   askRuns();
   followShownJob();
+  cfLooked(S.jobs);
 }
 // A job's row in the middle of the window, with the focus: where its state is read.
 function focusJob(id) {
@@ -1764,6 +1840,12 @@ function focusJob(id) {
   if (!row) return;
   row.el.scrollIntoView({ block: "center" });
   row.el.focus({ preventScroll: true });
+}
+function focusJobs() {  // the list itself, whatever stands in it
+  const box = $("ed-jobs");
+  box.tabIndex = -1;
+  box.scrollIntoView({ block: "start" });
+  box.focus({ preventScroll: true });
 }
 
 // ---- a job's run in 실행 ---------------------------------------------------------------------------
@@ -1795,9 +1877,12 @@ function askTemplate(draft) {
 async function loadCurve(j) {
   const seq = (S.curveSeq.get(j.id) || 0) + 1;
   S.curveSeq.set(j.id, seq);
-  const res = await getJson("/api/live/steps" + liveQuery(j.live));
+  const res = await F.request("/api/live/steps" + liveQuery(j.live), within(LIST_LIMIT_MS));
   if (S.curveSeq.get(j.id) !== seq) return;  // a newer read of this job's curve was sent
-  if (!res.ok || !res.body || !Array.isArray(res.body.steps)) return;  // kept: the next poll reads it again
+  if (!res.ok || !res.body || !Array.isArray(res.body.steps)) {  // what is drawn is kept: the next poll reads it again
+    if (S.job && S.job.id === j.id && !S.curves.has(j.id)) curveSays(res.status === 404 ? NO_CURVE : `수렴 기록을 불러오지 못했습니다. ${everyText(JOBS_MS)}`);
+    return;
+  }
   S.curves.set(j.id, res.body);
   renderJobs();
   if (S.job && S.job.id === j.id) drawCurve(res.body);
@@ -1855,7 +1940,9 @@ function jobSpark(j) {
   return h("span", { class: "job-curve", title: `${c.name} · 반복 ${c.first}–${c.last}` }, pic);
 }
 function jobWhy(j, why) {
-  const w = failureWords(why);  // ui.js: the run drawer says the same
+  const { limit, bare } = R.whyEnded(j), w = { ...failureWords(limit ? `제한 시간 ${limit}초를 넘겨 멈췄습니다` : why) };  // ui.js: the run drawer says the same
+  if (limit) Object.assign(w, { text: `제한 시간 ${limit}초를 넘겨 멈췄습니다.`, raw: why });
+  if (bare) w.next = "오류 내용은 기록되지 않았습니다. 이 작업의 로그에서 이유를 확인하세요.";
   if (!w.raw) return h("p", { class: "job-why" }, w.text);
   const raw = h("details", { ontoggle: e => { e.target.open ? openWhy.add(j.id) : openWhy.delete(j.id); } },
     h("summary", { "data-act": "why" }, "원문"), h("code", { class: "mono" }, w.raw));
@@ -1926,7 +2013,7 @@ async function cancelJob(j) {
   S.rowMsg.set(j.id, { text: j.state === "queued" ? "취소를 요청하는 중…" : "중지를 요청하는 중…", state: j.state });
   renderJobs();
   let res;
-  try { res = await postJson(`/api/editor/jobs/${encodeURIComponent(j.id)}/cancel`, {}); }
+  try { res = await postJson(`/api/editor/jobs/${encodeURIComponent(j.id)}/cancel`, {}, within(ASK_LIMIT_MS)); }
   finally { S.cancelling.delete(j.id); }
   const job = res.ok && res.body && res.body.job && typeof res.body.job.state === "string" ? res.body.job : null;
   S.rowMsg.set(j.id, job ? { text: F.cancelNote(job), state: job.state } : { text: refusal(res), state: j.state });
@@ -1989,9 +2076,10 @@ async function showJob(id) {
   renderJobs();
   updateCost();
   const curve = S.curves.get(id);
-  if (curve) drawCurve(curve); else { $("ed-curve").hidden = false; $("ed-curve").replaceChildren(h("p", { class: "muted" }, "수렴 기록을 불러오는 중입니다.")); }
+  if (curve) drawCurve(curve); else curveSays(j.live ? "수렴 기록을 불러오는 중입니다." : NO_CURVE);
   if (j.live) loadCurve(j);
   const mine = () => S.job && S.job.token === token;
+  emptyStage(mode === "live" ? "실시간 기록을 불러오는 중입니다…" : "설계 형상을 불러오는 중입니다…");
   try {
     if (mode === "result") {
       const scene = j.files && fileUrl(j.files["scene.json"]);
@@ -1999,7 +2087,7 @@ async function showJob(id) {
       if (!mine() || !info) return;
       setLayerButtons(info);
     } else {
-      const res = await getJson("/api/live/frame" + liveQuery(j.live));
+      const res = await F.request("/api/live/frame" + liveQuery(j.live), within(LIST_LIMIT_MS));
       if (!mine()) return;
       const scene = res.ok && res.body && res.body.scene && fileUrl(res.body.scene.url) ? { url: res.body.scene.url } : null;
       const info = await S.viewer.loadLive({ scene });
@@ -2009,8 +2097,28 @@ async function showJob(id) {
       liveTick(j, token);
     }
   } catch (e) {
-    if (mine()) S.viewer.message("작업을 그리지 못했습니다: " + ((e && e.message) || e), "err");
+    if (mine()) stageLost(j, token, design, e);
   }
+}
+// Nothing of what was shown before stays under a job's name: no shape, label or layer button.
+function emptyStage(text, kind) {
+  S.viewer.clear();
+  S.viewer.message(text, kind);
+  S.viewer.render();
+  setLayerButtons(null);
+}
+function stageLost(j, token, design, err) {
+  const { text, retry } = R.stageWords(err), again = retry && S.job.mode === "result";
+  emptyStage(`${text} ${again ? everyText(JOBS_MS) + " " : ""}[편집 중인 판 보기]를 누르면 초안으로 돌아갑니다.`, "err");
+  $("ed-view-foot").textContent = "";  // it names what the stage holds
+  if (!again) return;
+  const probe = async () => {  // the file is asked for by its head: the stage stands still until it is there
+    let r = null;
+    try { r = await fetch(design, { method: "HEAD", cache: "no-store", ...within(LIST_LIMIT_MS) }); } catch (e) { /* no answer yet */ }
+    if (!S.job || S.job.token !== token) return;
+    if (r && (r.ok || r.status === 404)) showJob(j.id); else S.liveTimer = setTimeout(probe, JOBS_MS);
+  };
+  S.liveTimer = setTimeout(probe, JOBS_MS);
 }
 
 // One live frame: the density only when the frame names a new one (a short poll, like 실시간).
@@ -2019,7 +2127,7 @@ async function liveTick(j, token) {
   if (!mine()) return;
   const next = () => { if (mine()) S.liveTimer = setTimeout(() => liveTick(j, token), LIVE_FRAME_MS); };
   if (S.root.hidden) return next();
-  const res = await getJson("/api/live/frame" + liveQuery(j.live));
+  const res = await F.request("/api/live/frame" + liveQuery(j.live), within(LIST_LIMIT_MS));
   if (!mine()) return;
   const f = res.body;
   if (!res.ok || !f || !f.grid) {
@@ -2029,7 +2137,7 @@ async function liveTick(j, token) {
   if (f.rho_file !== S.liveRho && typeof f.rho_url === "string" && f.rho_url.startsWith("/api/live/rho?")) {
     let bytes = null;
     try {
-      const r = await fetch(f.rho_url, { cache: "no-store" });
+      const r = await fetch(f.rho_url, { cache: "no-store", ...within(LIST_LIMIT_MS) });
       if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
     } catch (e) { bytes = null; }  // unreachable: the next tick tries again
     if (!mine()) return;
@@ -2086,6 +2194,11 @@ function svgEl(tag, attrs) {
   const el = document.createElementNS(SVGNS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
+}
+const NO_CURVE = "이 작업에는 수렴 기록이 없습니다.";
+function curveSays(text) {
+  $("ed-curve").hidden = false;
+  $("ed-curve").replaceChildren(h("p", { class: "muted" }, text));
 }
 function drawCurve(curve) {
   const box = $("ed-curve");
@@ -2208,7 +2321,7 @@ export async function mount(root, who) {
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rethemeStages);
 
   setInterval(() => { if (!root.hidden) loadBudget(); }, BUDGET_MS);
-  setInterval(() => { if (!root.hidden) loadJobs(); }, JOBS_MS);
+  setInterval(() => { if (!root.hidden && !S.jobsBusy) loadJobs(); }, JOBS_MS);  // a slow list is waited for, not asked twice
   // the confirm window takes the button's event (without the dialog the button says it is missing)
   root.addEventListener("editor-confirm", e => { if (cfEl()) { e.preventDefault(); openConfirm(e.detail); } });
   wireConfirm();
