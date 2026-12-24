@@ -609,7 +609,9 @@ JOB_STATUS = """
 
 @needs_node
 def test_a_job_row_says_its_state_first_unless_it_is_done():
-    """Running: "진행 중 — 결과 아님 · 반복 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
+    """An amount says what it is only where it is not the runner's estimate, which the list's head
+    says once: 최대 비용 (worst case) and 청구 (billed) are other words.
+    Running: "진행 중 — 결과 아님 · 반복 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
     passed in), then the spend. Any other end (refused, the 0/1 design refused, included): its
     state text first; a checkpoint-only folder's "running" or "unknown" label is not repeated
     after it, nor a refused design's label, which is its state; its reason comes as `why`."""
@@ -617,15 +619,16 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
             "estimate": None, "label": None}  # fmt: skip
     jobs = [
         {**base, "state": "running", "state_text": "진행 중 — 결과 아님", "reserved_usd": 0.043},
-        {**base, "state": "done", "state_text": "끝남", "label": "synthetic", "usd": 0.0182},
+        {**base, "state": "done", "state_text": "끝남", "label": "synthetic", "usd": 0.0182,
+         "usd_from": "runner"},
         {**base, "state": "stopped", "state_text": "중지됨 — 결과 아님", "label": "running",
-         "usd": 0.05, "estimate": True},
+         "usd": 0.05, "estimate": True, "usd_from": "worst"},
         {**base, "state": "failed", "state_text": "실패 — 결과 아님", "label": "unconverged",
-         "usd": 0.051},
+         "usd": 0.051, "usd_from": "bill"},
         {**base, "state": "queued", "state_text": "대기"},
         {**base, "state": "done", "state_text": "끝남", "label": None, "usd": 0.01},
         {**base, "state": "stopped", "state_text": "중지됨 — 결과 아님", "label": "unknown",
-         "usd": 0.0499, "complete": False, "estimate": False},
+         "usd": 0.0499, "complete": False, "estimate": False, "usd_from": "runner"},
         {**base, "state": "budget_refused", "state_text": "시작 안 함(예산)", "usd": 0.0,
          "complete": False, "estimate": False},
         {**base, "state": "refused", "state_text": "0/1 거부 — 결과 아님",
@@ -647,9 +650,10 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
     assert done == {"active": False, "parts": ["<synthetic>", "0.018 USD"]}
     assert stopped == {
         "active": False,
-        "parts": ["중지됨 — 결과 아님", "0.050 USD (추정: 최대 비용)"],
+        "parts": ["중지됨 — 결과 아님", "0.050 USD (최대 비용)"],
     }
-    assert failed == {"active": False, "parts": ["실패 — 결과 아님", "<unconverged>", "0.051 USD"]}
+    assert failed == {"active": False, "parts": ["실패 — 결과 아님", "<unconverged>",
+                                                 "0.051 USD (청구)"]}  # fmt: skip
     assert queued == {"active": False, "parts": ["대기"]}
     assert bare == {"active": False, "parts": ["<unknown>", "0.010 USD"]}
     # an ended job's state text already says it is no result: no 미상 after it
@@ -671,6 +675,7 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
         "parts": ["실패 — 결과 아님", "0.004 USD"],
         "why": "케이스별 종료 코드 [1] · ValueError: problem: missing keys ['h_mm']",
     }
+    assert _js("spentHead", jobs) == "비용은 추정" and _js("spentHead", jobs[2:4]) == ""
     assert _many([("elapsedText", [s]) for s in (0, 59.6, 72, 3600, 3725)]) == [
         {"ok": "0초"},
         {"ok": "59초"},

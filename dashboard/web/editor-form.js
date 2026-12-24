@@ -568,6 +568,11 @@ export function elapsedText(seconds) {
   return `${Math.floor(s / 3600)}시간` + (m ? ` ${m}분` : "");
 }
 
+// What a job's amount is (`usd_from`, jobs.py), where it is not the runner's estimate.
+const SPENT_WORD = { worst: "최대 비용", bill: "청구" };
+// "비용은 추정" for the list's head while an amount in it is the runner's estimate, else "".
+export const spentHead = jobs => jobs.some(j => j.usd_from === "runner") ? "비용은 추정" : "";
+
 const usdText = v => `${Number(v).toFixed(3)} USD`;
 
 // The status of a job row (GET jobs): {active, parts}. `word(label)` is media.js's word for a
@@ -578,14 +583,16 @@ const usdText = v => `${Number(v).toFixed(3)} USD`;
 // end but its 0/1 design was refused, "0/1 거부 — 결과 아님"): its state text first, so
 // no ended job but a done one opens with a label word, then the label (except a
 // checkpoint-only folder's "running", which an ended job's state text already contradicts, and
-// "unknown", which adds nothing to a state text that says 결과 아님), the spend (an estimate, or
-// the runner's incomplete line after a stop, says so); its reason, the server's (a failed job's
+// "unknown", which adds nothing to a state text that says 결과 아님), the spend (a worst case, a bill
+// and the runner's incomplete line after a stop say so; the runner's own estimate is what the list's
+// head says of all of them, spentHead); its reason, the server's (a failed job's
 // names the exception its log ends with), comes as `why`, shown as text under the row.
 export function jobStatus(job, word, curve, nowMs) {
   const parts = [], active = ACTIVE_JOB.has(job.state);
   const spend = () => {
     if (!finite(job.usd)) return;
-    parts.push(usdText(job.usd) + (job.estimate ? " (추정: 최대 비용)" : job.complete === false && job.usd > 0 ? " (일부만 기록됨)" : ""));
+    const what = [SPENT_WORD[job.usd_from], job.usd_from !== "worst" && job.complete === false && job.usd > 0 ? "일부만 기록됨" : null].filter(Boolean);
+    parts.push(usdText(job.usd) + (what.length ? ` (${what.join(", ")})` : ""));
   };
   if (active) {
     parts.push(job.state_text || job.state);

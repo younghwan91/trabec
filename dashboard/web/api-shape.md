@@ -105,8 +105,11 @@ FEM numbers and is neither refused, disconnected nor reached through a link; a r
 none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
 (tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
 shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
-against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
-so its end differs from a "design" value.
+against the other (best per problem, order, comparison). J/J0 compares only under one J0,
+which goes with `volume_fraction`: the lowest J/J0 is of one problem, h and volume, its figure draws
+the runs under its result's J0 and counts the others, and the volume stands with a run's name where
+runs of that name differ in it. `curve` always holds the steps' own values, so its end differs from
+a "design" value.
 
 `task`: `p0 run` and tools/opt_run.py are an optimisation (a local history.json is one, too), `p0 q4`
 a study, pytest tests; tools/bench_*, tools/stagnation_ab.py and `p0 profile` a measurement; anything
@@ -593,6 +596,11 @@ give each job `label` and `label_from`. A job that ended with a result folder
 result folder (queued, cancelled, refused before starting) has `label: null`. The page shows the
 label with media.js's words (p-badge), so "FEM 확인" appears only for `fem`. The test runner's
 fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
+
+`usd` of an ended job is one of three amounts, and `usd_from` says which: `"runner"` (its spend
+line, the runner's own estimate; the head of the list says "비용은 추정" once), `"worst"` (no spend
+line, so its worst case counts: "최대 비용") or `"bill"` (a line with `estimate: false`: "청구");
+`null` when it spent nothing. `estimate` is true for the worst case alone (the budget reads it).
 
 ## How the page judges 고장 and 주의
 
