@@ -203,3 +203,14 @@ def test_api_scenes(roots, tmp_path):
     body = client.get("/api/scenes").json()
     assert body["pending"] == 2 and "generated_at" in body
     assert client.get("/api/all").json()["scenes"]["pending"] == 2
+
+
+def test_the_request_is_sent_whole(tmp_path):
+    """The owner checks the conditions against it; it once stopped in mid-word at 200."""
+    whole, over = "잡는 곳은 30 mm. " * 60, "x" * (ds.MAX_SAID + 1)
+    for name, said in (("whole", whole), ("over", over)):
+        text = f"schema: {ds.SCHEMA}\nname: {name}\nprovenance: {{author: agent, said: {said!r}}}\n"
+        _put(tmp_path / f"problems/{name}.yaml", text)
+    out = ds.collect_scenes([Root("r", tmp_path.resolve())], Guard(home=tmp_path), [])
+    by = {s["name"]: (s["said"], s["said_cut"]) for s in out["scenes"]}
+    assert by == {"whole": (whole, False), "over": (over[: ds.MAX_SAID], True)}

@@ -76,12 +76,13 @@ def test_search_and_filters(chosen, want):
 
 @needs_node
 def test_the_request_is_the_recorded_text():
-    said = [["edit: 더 가볍게"], ["벽 선반"], [None], ["x" * 200], ["x" * 200, True]]
-    got = _js(f"{json.dumps(said)}.map(([said, said_cut]) => inboxSaid({{ said, said_cut }}))")
-    assert [g["label"] for g in got] == ["수정 요청", "요청", "요청", "요청", "요청"]
+    said = [{"said": x} for x in ("edit: 더 가볍게", "벽 선반", None, "x" * 900)]
+    said.append({"said": "x" * 4000, "said_cut": True})
+    got = _js(f"{json.dumps(said)}.map(inboxSaid)")
+    assert [g["label"] for g in got] == ["수정 요청", *["요청"] * 4]
     assert [g["text"] for g in got[:3]] == ["더 가볍게", "벽 선반", None]
-    assert got[3]["text"] == "x" * 200  # whole, whatever its length
-    assert got[4]["text"].startswith("x" * 200 + "…")  # cut by the server: the page says so
+    assert got[3]["text"] == "x" * 900  # a long request is not a cut one
+    assert got[4]["text"] == "x" * 4000 + "… (뒤는 파일에 있습니다)"  # cut by the server
 
 
 @needs_node
