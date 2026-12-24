@@ -12,6 +12,7 @@ from dashboard.files import Refused
 from dashboard.live import MAX_CURVE_POINTS, collect_live, live_frame, live_rho, live_steps
 from tests.dashboard.conftest import LIVE_NOW as NOW
 from tests.dashboard.conftest import write_live
+from tests.dashboard.fake_modal import write_live as fake_live
 
 
 def test_discovery_lists_fresh_runs_only_newest_first(roots, guard, lives):
@@ -85,8 +86,8 @@ def test_a_malformed_frame_is_an_error_line_not_a_crash(roots, guard, lives):
         live_frame(roots, guard, "wt-a/build/local/live-run/live", NOW)
 
 
-def test_steps_give_the_convergence_curve_against_the_first_j(roots, guard, lives):
-    """`live_steps`: [step, J] of every row of steps.jsonl and J0, the first finite J, so the
+def test_steps_give_the_convergence_curve_and_j0(roots, guard, lives):
+    """`live_steps`: [step, J] of every row of steps.jsonl, and J0 where the rows hold it, so the
     page draws J/J0; resolved like a frame (a bad id is Refused)."""
     rid = "wt-a/build/local/live-run/live"
     s = live_steps(roots, guard, rid)
@@ -129,6 +130,14 @@ def test_j0_is_said_only_when_the_rows_hold_it(roots, guard, lives, rows, j0):
     s = live_steps(roots, guard, "wt-a/build/local/live-run/live")
     assert s["j_first"] == 3.0
     assert s["j0"] == (None if j0 is None else pytest.approx(j0))
+
+
+def test_the_fake_runner_writes_an_f_an_engine_could(roots, guard, lives):
+    """The browser tests wait for the J/J0 of its run, which the page says only where the rows
+    hold J0; they run in CI alone, so what they need is held here too."""
+    (lives["fresh"] / "steps.jsonl").unlink()
+    fake_live(lives["fresh"], "x")
+    assert live_steps(roots, guard, "wt-a/build/local/live-run/live")["j0"] == 2.0
 
 
 def test_steps_refuse_a_link_out_of_the_live_folder(roots, guard, lives, tree):
