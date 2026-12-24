@@ -249,26 +249,31 @@ def test_a_lost_server_is_one_fault():
 
 
 def test_the_overview_sentence_and_its_rows():
-    """정할 것 counts every decision and scene; the rows fold the rest, and an unreadable state.json
-    never reads as "nothing to decide"."""
+    """Questions and scenes to confirm are counted apart, so a new question shows among dozens of
+    scenes; the rows fold the rest, a changed scene is named, and an unreadable state.json never
+    reads as "no question"."""
     names = ("OV_ROWS", "ovWaits", "ovSentence", "healthHead")
     say = "((d, s, b, w) => ovSentence(ovWaits(d, s), healthHead(b, w)).map(x => x[0]).join(''))"
     d = "[{title: 'a'}, {title: 'b'}, {title: 'c'}, {title: 'e'}]"
     got = _js(
         names,
-        f"[{say}({d}, [], 1, 2), {say}([], [], 0, 0), {say}([], [], 0, 3), {say}(null, [], 1, 0)]",
+        f"[{say}({d}, [], 1, 2), {say}([], [], 0, 0), {say}([], [], 0, 3), {say}(null, [], 1, 0),"
+        f" {say}({d}, [{{name: 's'}}], 0, 0), {say}([], [{{name: 's'}}], 0, 0)]",
     )
     assert got == [
-        "정할 것 4건, 고장 1건",
+        "질문 4건, 고장 1건",
         "정할 것도 고장도 없습니다",
-        "정할 것 없음, 고장 없음 · 주의 3건",
-        "정할 것 알 수 없음, 고장 1건",
+        "질문 없음, 고장 없음 · 주의 3건",
+        "질문 알 수 없음, 고장 1건",
+        "질문 4건, 확인할 장면 1건, 고장 없음",
+        "질문 없음, 확인할 장면 1건, 고장 없음",
     ]
-    rows = _js(names, f"ovWaits({d}, [{{name: 's'}}, {{name: 's'}}])")
-    assert rows["n"] == 6
+    rows = _js(names, f"ovWaits({d}, [{{name: 's'}}, {{name: 'late', state: 'stale'}}])")
+    assert (rows["asks"], rows["scenes"]) == (4, 2)
+    assert "late" in rows["rows"][-1]["sub"] and rows["rows"][-1]["scenes"] is True
     assert [r["title"] for r in rows["rows"]] == [
         "a",
-        "결정할 것이 3건 더 있습니다",
+        "질문이 3건 더 있습니다",
         "장면 2건의 조건을 확인해 주세요",
     ]
 
@@ -316,3 +321,48 @@ def test_the_newest_designs_are_the_runs_own_pictures():
     tile = _decl(page_js(), "ovTile")
     assert "trabecVer.chip(m.verification" in tile and "flagBadges(run)" in tile
     assert _js(names, "ovDesigns(undefined, null)") == []
+
+
+def test_a_phase_over_its_cap_says_the_ledger_has_another():
+    words = (
+        "[{used: 5.58, cap: 3.3, ledgerCap: 5.6}, {used: 4, cap: 5, ledgerCap: 5, estimate: true}]"
+    )
+    assert _js(("isNum", "fmtUsd", "ovCapWords"), f"{words}.map(ovCapWords)") == [
+        "5.58 / 3.30 USD · 원장에는 상한이 5.60 USD로 적혀 있습니다",
+        "4.00 / 5.00 USD (추정)",
+    ]
+
+
+def test_the_part_is_cut_out_of_its_plot():
+    """The tile shows the part (the coloured pixels of the left view) in its proportions. An axis
+    line may show, its numbers never: the side is hidden from there on. No part: the whole."""
+    draw = """(() => {
+      const w = 200, h = 100, px = new Uint8ClampedArray(4 * w * h).fill(255);
+      const rect = (x0, y0, x1, y1, c) => {
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set(c, 4 * (y * w + x));
+      };
+      rect(0, 0, 200, 100, [240, 240, 240, 255]);
+      rect(10, 35, 90, 36, [176, 176, 176, 255]);   // a grid line
+      rect(28, 10, 29, 80, [0, 0, 0, 255]);         // an axis, left of the part
+      rect(71, 45, 74, 50, [20, 20, 20, 255]);      // a number beside the part
+      if (PART) rect(30, 40, 70, 60, [60, 120, 190, 255]);
+      rect(130, 40, 170, 60, [60, 120, 190, 255]);  // the second view
+      return ovCrop(px, w, h, 0.5, 4 / 3);
+    })()"""
+    names = ("ovNumbers", "ovCrop")
+    got = _js(names, draw.replace("PART", "true"))
+    box, clip = got["box"], got["clip"]
+    assert abs(box["w"] / box["h"] - 4 / 3) < 1e-9 and 40 < box["w"] < 50
+    assert (box["x"] + box["w"] / 2, box["y"] + box["h"] / 2) == (50, 50)
+    assert 70 <= 200 - clip["r"] <= 71  # the number is hidden, the part is not
+    assert clip["l"] <= box["x"] and clip["t"] <= box["y"]  # nothing else is
+    assert 100 - clip["b"] >= box["y"] + box["h"]
+    assert _js(names, draw.replace("PART", "false")) is None
+
+
+def test_the_live_strip_keeps_its_rows():
+    """Asked every 5 s: a run's row and its button are built once, so the focus stays on it."""
+    src = page_js()
+    draw = _decl(src, "renderLive")
+    assert "LIVE_ROWS.has(r.id)" in draw and "btn(" not in draw and "section(" not in draw
+    assert "openLive(row.r)" in _decl(src, "liveRow")

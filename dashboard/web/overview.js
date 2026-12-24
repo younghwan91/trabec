@@ -41,7 +41,7 @@ function problems() {
   for (const w of (D.runs && D.runs.warnings) || []) out.push({ level: "warn", title: "읽지 못한 실행 폴더를 건너뛰었습니다", sub: w, view: "runs" });
   if (D.state && D.state.data) {
     const sd = D.state.data, ahead = [sd.updated_at, ...(sd.lanes || []).map(l => l.updated_at)].filter(t => t && isFuture(t));
-    if (ahead.length) out.push({ level: "warn", title: "진행 기록의 시각이 미래입니다", view: "research", sub: `${ahead.length}곳 · 시간대를 확인하세요 (KST 를 UTC 로 적었을 수 있음)` });
+    if (ahead.length) out.push({ level: "warn", title: "진행 기록의 시각이 미래입니다", view: "research", sub: `${ahead.length}곳 · 시간대를 확인하세요 (KST를 UTC로 적었을 수 있음)` });
     if (isStale(sd.updated_at)) out.push({ level: "warn", title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
   }
   for (const k of ["runs", "spend", "verdicts"]) for (const e of (D[k] && D[k].errors) || []) out.push({ level: "bad", title: `${OV_SOURCE[k][0]} 일부 읽지 못했습니다`, sub: e, view: OV_SOURCE[k][1] });
@@ -52,11 +52,17 @@ function problems() {
     if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
     for (const p of phaseRows()) {
       const r = ratio(p.used, p.cap);
-      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", title: `${p.phase} 지출이 상한의 ${Math.round(r)} %입니다`, sub: `${fmtUsd(p.used)} / ${fmtUsd(p.cap)} USD`, view: "spend" });
+      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", title: `${p.phase} 지출이 상한의 ${fmtPercent(r)}입니다`, sub: ovCapWords(p), view: "spend" });
     }
   }
   out.push(...runProblems((D.runs && D.runs.runs) || [], Date.now()));
   return out;
+}
+// A phase's spending beside its cap. When the ledger names another cap the row says so, as 지출 does:
+// the reader has to settle which one holds.
+function ovCapWords(p) {
+  const other = isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005;
+  return `${fmtUsd(p.used)} / ${fmtUsd(p.cap)} USD${p.estimate ? " (추정)" : ""}${other ? ` · 원장에는 상한이 ${fmtUsd(p.ledgerCap)} USD로 적혀 있습니다` : ""}`;
 }
 // The 주의 lines of the last 24 hours' research runs: a failed or refused run. Editor runs are
 // the owner's own experiments, never research health (they show in their own group instead).
@@ -64,8 +70,8 @@ function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
     if (!r.started_at || now - Date.parse(r.started_at) > DAY) continue;
-    if (failed(r)) out.push({ level: "warn", title: `실행 실패 · ${r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode}`, sub: runTitle(r) + " · " + r.out_dir, at: r.started_at, view: "runs" });
-    else if (r.refused) out.push({ level: "warn", title: "출력 검사가 설계를 거절했습니다", sub: runTitle(r) + " · " + r.refused, at: r.started_at, view: "runs" });
+    if (failed(r)) out.push({ level: "warn", title: `실행 실패 · ${r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode}`, sub: runTitle(r) + " · " + r.out_dir, at: r.started_at, view: "runs", run: r.id });
+    else if (r.refused) out.push({ level: "warn", title: "출력 검사가 설계를 거절했습니다", sub: runTitle(r) + " · " + r.refused, at: r.started_at, view: "runs", run: r.id });
   }
   return out;
 }
@@ -79,31 +85,41 @@ function healthHead(bad, warn) {
 // ---- 지금: one sentence, then what waits and what is broken ------------------------------------------
 // rows per list before the rest folds
 const OV_ROWS = 3;
-// What waits for the reader: each decision, then the scenes to confirm as one row (dozens are one
-// sitting's work). `n` counts all of them; `known` is false without a readable state.json.
+// What waits for the reader: each question, then the scenes to confirm as one row (dozens are one
+// sitting's work), the changed ones named first. The two are counted apart; `known` is false without a
+// readable state.json. A row's `ask` or `scenes` says where in 내가 정할 것 it leads.
 function ovWaits(decisions, scenes) {
   const ds = decisions || [], room = OV_ROWS - (scenes.length ? 1 : 0);
   const shown = ds.length > room ? ds.slice(0, room - 1) : ds, rest = ds.length - shown.length;
-  const rows = shown.map(d => ({ tag: "결정", title: d.title, sub: d.options && d.options.length ? d.options.join(" / ") : d.detail || "", at: d.since || null }));
-  if (rest) rows.push({ tag: "결정", title: `결정할 것이 ${rest}건 더 있습니다`, sub: ds.slice(shown.length).map(d => d.title).join(" / "), at: null });
+  const rows = shown.map(d => ({ tag: "질문", ask: d.id, title: d.title, sub: d.options && d.options.length ? d.options.join(" / ") : d.detail || "", at: d.since || null }));
+  if (rest) rows.push({ tag: "질문", ask: ds[shown.length].id, title: `질문이 ${rest}건 더 있습니다`, sub: ds.slice(shown.length).map(d => d.title).join(" / "), at: null });
   if (scenes.length) {
-    const names = [...new Set(scenes.map(s => s.name))];
-    rows.push({ tag: "확인", title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
-      sub: scenes.length > 1 ? names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "") : scenes[0].said || "", at: null });
+    const late = scenes.filter(s => s.state === "stale"), names = [...new Set([...late, ...scenes].map(s => s.name))];
+    const list = names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "");
+    rows.push({ tag: "장면", scenes: true, title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
+      sub: late.length ? `확인받은 뒤 조건이 바뀐 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
   }
-  return { n: ds.length + scenes.length, known: decisions != null, rows };
+  return { asks: ds.length, scenes: scenes.length, known: decisions != null, rows };
 }
-// The sentence, as [text, state] pieces; `health` is healthHead's answer.
+// The sentence, as [text, look] pieces; `health` is healthHead's answer. The questions lead: the scenes
+// are dozens at any time, and one number for both would hide a new question.
 function ovSentence(waits, health) {
-  const w = waits.n ? `정할 것 ${waits.n}건` : waits.known ? "정할 것 없음" : "정할 것 알 수 없음";
-  if (waits.known && !waits.n && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
-  return [[w + ", ", null], [health[2], health[0] === "bad" ? "bad" : null]];
+  const w = waits.asks ? `질문 ${waits.asks}건` : waits.known ? "질문 없음" : "질문 알 수 없음";
+  if (waits.known && !waits.asks && !waits.scenes && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
+  return [[w + ", ", null], ...(waits.scenes ? [[`확인할 장면 ${waits.scenes}건, `, "soft"]] : []), [health[2], health[0] === "bad" ? "bad" : null]];
+}
+// A row leads to the thing it names: its run, its question, the scenes, else the view that shows it.
+function ovOpen(r) {
+  const run = r.run && ((D.runs && D.runs.runs) || []).find(x => x.id === r.run);
+  if (run) { openRun(run); return; }
+  goTo(r.view || "inbox");
+  if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
 function ovRow(r, i, kind) {
-  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${i}`, title: r.raw || null, onclick: () => goTo(r.view || "inbox") },
+  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${i}`, title: r.raw || null, onclick: () => ovOpen(r) },
     h("span", { class: "ov-tag " + (r.level || "wait") }, r.tag || (r.level === "bad" ? "고장" : "주의")),
-    h("span", { class: "ov-what" }, h("b", null, r.title), r.sub ? h("span", { class: "sub" }, r.sub) : null),
-    r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, glyph("right")));
+    h("span", { class: "ov-what" }, h("b", null, r.title), r.sub ? h("span", { class: "sub", title: r.sub }, r.sub) : null),
+    r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
 function ovFold(key, rows, kind) {
   const d = h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `${rows.length - OV_ROWS}건 더 보기`),
@@ -114,7 +130,7 @@ function ovFold(key, rows, kind) {
 function ovLegend() {
   const d = h("details", { class: "more ov-legend", "data-k": "ov-legend" }, h("summary", { "data-f": "ov-legend" }, "고장과 주의의 기준"),
     h("p", null, h("b", null, "고장"), " 서버 응답 없음, 기록 읽기 오류, 총예산이나 단계 상한 초과"),
-    h("p", null, h("b", null, "주의"), " 24시간 안에 실패하거나 거절된 실행, 상한의 80 % 이상 지출, 일부만 읽은 기록, 6시간 넘게 멈춘 진행 기록"));
+    h("p", null, h("b", null, "주의"), " 24시간 안에 실패하거나 거절된 실행, 상한의 80% 이상 지출, 일부만 읽은 기록, 6시간 넘게 멈춘 진행 기록"));
   d.open = OPEN.has("ov-legend");
   return d;
 }
@@ -158,29 +174,106 @@ function ovRunRows(runs) {
   }
   return out.slice(0, OV_RUNS);
 }
-// Renders draw the part twice side by side (about 2:1): the tile shows the left view, enlarged.
-// A picture of another shape is shown whole.
-function ovFit(e) {
-  const i = e.target, r = i.naturalWidth / i.naturalHeight;
-  if (r < 1.8 || r > 2.05) i.classList.add("whole");
+// ---- the part in a render ----------------------------------------------------------------------------
+// A render is a matplotlib figure: the part in blue on grey axes, drawn twice side by side when it is
+// about 2:1. The tile shows the part, cut out of the left view: ovCrop finds it by its colour.
+// px: RGBA of a w x h copy; view: how much of the width to look at; aspect: the plate's, width / height.
+// -> {box: the cut {x, y, w, h}, clip: the sides {l, t, r, b} of the picture to hide so that no axis
+// number shows, whole or cut}, all in the copy's pixels; null when no part is found (the picture stays whole).
+function ovCrop(px, w, h, view, aspect) {
+  const x1 = Math.round(w * view), P = { l: w, t: h, r: -1, b: -1 };
+  let n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0, i = 4 * y * w; x < x1; x++, i += 4) {
+    if (px[i + 3] <= 128 || Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) < 50) continue;
+    n++;
+    if (x < P.l) P.l = x; if (x > P.r) P.r = x; if (y < P.t) P.t = y; if (y > P.b) P.b = y;
+  }
+  if (n < w * h * 0.0005) return null;
+  const pw = P.r - P.l + 1, ph = P.b - P.t + 1, pad = 0.07 * Math.max(pw, ph);
+  const bw = Math.max(pw + 2 * pad, (ph + 2 * pad) * aspect), bh = bw / aspect;
+  const box = { x: P.l + pw / 2 - bw / 2, y: P.t + ph / 2 - bh / 2, w: bw, h: bh };
+  // how far each side may reach beyond the part before it meets a number. One straight beside the part
+  // can only be hidden from its own side; one in a corner from the side that loses less.
+  const far = { l: P.l, t: P.t, r: x1 - 1 - P.r, b: h - 1 - P.b };
+  const room = { l: P.l - box.x, t: P.t - box.y, r: box.x + bw - P.r, b: box.y + bh - P.b };
+  const seen = ovNumbers(px, w, h, x1).filter(t => t.r >= box.x && t.l <= box.x + bw && t.b >= box.y && t.t <= box.y + bh)
+    .map(t => { const d = { l: P.l - t.r, t: P.t - t.b, r: t.l - P.r, b: t.t - P.b }; return [d, Object.keys(d).filter(k => d[k] > 0)]; })
+    .filter(([, out]) => out.length).sort((a, b) => a[1].length - b[1].length);
+  for (const [d, out] of seen) {
+    if (out.some(k => d[k] > far[k])) continue;  // hidden already
+    const side = out.reduce((a, k) => room[k] - d[k] < room[a] - d[a] ? k : a);
+    far[side] = Math.max(0, d[side] - 1 - Math.ceil(w / 400));  // with its soft edge
+  }
+  return { box, clip: { l: P.l - far.l, t: P.t - far.t, r: w - 1 - P.r - far.r, b: h - 1 - P.b - far.b } };
+}
+// The boxes {l, t, r, b} of the small dark grey shapes: the figures and letters of the axes. The axis
+// lines are dark too, but long, and may show.
+function ovNumbers(px, w, h, x1) {
+  const dark = new Uint8Array(w * h), out = [], long = w * 0.05;
+  for (let y = 0; y < h; y++) for (let x = 0; x < x1; x++) {
+    const i = 4 * (y * w + x), max = Math.max(px[i], px[i + 1], px[i + 2]);
+    if (px[i + 3] > 128 && max < 170 && max - Math.min(px[i], px[i + 1], px[i + 2]) < 40) dark[y * w + x] = 1;
+  }
+  for (let s = 0; s < dark.length; s++) {
+    if (!dark[s]) continue;
+    const t = { l: w, t: h, r: 0, b: 0 }, todo = [s];
+    dark[s] = 0;
+    while (todo.length) {
+      const k = todo.pop(), x = k % w, y = (k - x) / w;
+      t.l = Math.min(t.l, x); t.r = Math.max(t.r, x); t.t = Math.min(t.t, y); t.b = Math.max(t.b, y);
+      for (let v = Math.max(0, y - 1); v <= Math.min(h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(w - 1, x + 1); u++)
+        if (dark[v * w + u]) { dark[v * w + u] = 0; todo.push(v * w + u); }
+    }
+    if (Math.max(t.r - t.l, t.b - t.t) < long && t.b - t.t + t.r - t.l > 1) out.push(t);
+  }
+  return out;
+}
+const OV_PLATE = 4 / 3, OV_CUTS = new Map();  // picture and its time -> the styles of its cut, or null
+function ovCut(img) {
+  const W = img.naturalWidth, H = img.naturalHeight, r = W / H, w = Math.min(1500, W), hh = Math.round(w / r);
+  let c = null;
+  try {
+    const cv = h("canvas", { width: w, height: hh }), g = cv.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, hh);
+    c = ovCrop(g.getImageData(0, 0, w, hh).data, w, hh, r >= 1.8 && r <= 2.05 ? 0.5 : 1, OV_PLATE);
+  } catch (e) { /* unreadable: the whole picture */ }
+  if (!c) return null;
+  const pc = (v, of) => (v / of * 100).toFixed(2) + "%", { box, clip } = c;
+  return { width: pc(w, box.w), left: pc(-box.x, box.w), top: pc(-box.y, box.h), clipPath: `inset(${pc(clip.t, hh)} ${pc(clip.r, w)} ${pc(clip.b, hh)} ${pc(clip.l, w)})` };
+}
+function ovPicture(url, time) {
+  const key = url + "|" + time;
+  return h("img", { src: url, alt: "", onload: e => {
+    const img = e.target;
+    if (!OV_CUTS.has(key)) OV_CUTS.set(key, ovCut(img));
+    const cut = OV_CUTS.get(key);
+    if (cut) { Object.assign(img.style, cut); img.parentElement.classList.add("cut"); }
+    img.classList.add("in");
+  } });
+}
+// A design leads to its 3D view, else to its run, else to the picture in 그림·영상.
+function ovShow(m, run, d3) {
+  if (d3) { open3d(run); return; }
+  if (run) { openRun(run); return; }
+  const found = galleryFind(m.id, true);
+  goTo("gallery");
+  if (found) openLb(found.entry, found.list);
 }
 function ovTile({ m, run }, i) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
-  const name = run ? runTitle(run) : ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계";
-  const img = url ? h("img", { src: url, alt: "", onload: ovFit }) : null;
-  return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + i, title: `${m.root}/${m.path}`, onclick: () => d3 ? open3d(run) : goTo("gallery") },
-    h("span", { class: "ov-pic" }, img),
-    h("span", { class: "ov-cap" }, h("b", { class: "ov-name" }, name), h("span", { class: "ov-open" }, glyph(d3 ? "cube" : "gallery"), d3 ? "3D" : "그림")),
+  return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + i, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
+    h("span", { class: "ov-pic" }, url ? ovPicture(url, m.file_mtime) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
-      run ? flagBadges(run) : null),
+      run ? flagBadges(run) : null, h("span", { class: "ov-open" }, glyph(d3 ? "cube" : run ? "runs" : "gallery"), d3 ? "3D" : run ? "실행" : "그림")),
+    run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0 ${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 단계)"} · `) : null, when(m.file_mtime))));
 }
-function ovRunRow({ r, n }) {
-  const [ink, ico, icon, word] = RUN_ST[runVerdict(r)], chip = runChip(r);
-  return h("li", null,
-    h("span", { class: "st" + (ink ? "" : " muted"), style: ink ? `color:var(--${ink})` : null }, h("span", { class: "ico sm " + ico }, icon), word),
-    h("span", { class: "ov-run" }, h("span", { class: "t", title: r.id }, runTitle(r)), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip && chip !== "unconverged" ? verChip(chip, true) : null),
-    h("span", { class: "ov-at num" }, when(r.started_at)));
+function ovRunRow({ r, n }, i) {
+  const chip = runChip(r);
+  return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + i, onclick: () => openRun(r) },
+    runState(r, true),
+    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `같은 실행 ${n}회`) : null, flagBadges(r), chip && chip !== "unconverged" ? verChip(chip, true) : null),
+    h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
 }
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
@@ -204,10 +297,10 @@ function renderProgress() {
     if (!m) return [ovTitle("진행", "research"), h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다.")];
     const allEst = m.o.estimate && isNum(m.o.percent) && m.phases.every(p => p.estimate);
     return [ovTitle("진행", "research"),
-      h("div", { class: "ov-fig num", title: m.o.note || null }, h("b", null, fmtPct(m.o.percent)), " %", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent))),
+      h("div", { class: "ov-fig num", title: m.o.note || null }, h("b", null, fmtPct(m.o.percent)), "%", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent))),
       h("ul", { class: "ov-phases" }, m.phases.map(p => h("li", { title: p.note || null },
-        h("b", null, p.id), h("span", { class: "name" }, p.name), bar(p.percent, null, true),
-        h("span", { class: "num" }, fmtPct(p.percent), " %", allEst ? null : est(p.estimate && isNum(p.percent))))))];
+        h("b", null, p.id), h("span", { class: "name", title: p.name }, p.name), bar(p.percent, null, true),
+        h("span", { class: "num" }, fmtPercent(p.percent), allEst ? null : est(p.estimate && isNum(p.percent))))))];
   });
 }
 // problems()'s limits
@@ -224,7 +317,7 @@ function renderFigures() {
       bar(r, ovLevel(r)),
       h("ul", { class: "ov-caps" }, m.phases.map(p => {
         const q = ratio(p.used, p.cap);
-        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtSpend(p.used)} / ${fmtUsd(p.cap)}`, est(p.estimate)));
+        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, est(p.estimate)));
       }))];
   });
   ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : null, m => {

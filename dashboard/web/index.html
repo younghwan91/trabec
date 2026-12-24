@@ -28,14 +28,14 @@
 <div class="app">
   <aside class="rail">
     <div class="brand">
-      <svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 2h7v7H2zM10.5 2h7v7h-7zM19 2h7v7h-7zM10.5 10.5h7v7h-7zM10.5 19h7v7h-7z"/><path class="void" d="M2 10.5h7v7H2zM19 10.5h7v7h-7zM2 19h7v7H2zM19 19h7v7h-7z"/></svg>
+      <svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 2h7v7H2zM10.5 2h7v7h-7zM19 2h7v7h-7zM10.5 10.5h7v7h-7zM10.5 19h7v7h-7z"/><path class="void" d="M2 10.5h7v7H2zM19 10.5h7v7h-7zM2 19h7v7H2zM19 19h7v7h-7z"/></svg>
       <h1>trabec <small>연구 현황</small></h1>
     </div>
     <!-- one tab per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
     <nav aria-label="화면">
       <div class="tabs" id="tabs" role="tablist" aria-label="화면" aria-orientation="vertical">
         <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="view-overview"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span><span class="n bad num" id="n-overview" hidden></span></button>
-        <button type="button" role="tab" id="tab-inbox" aria-selected="false" aria-controls="view-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="n num" id="n-inbox" hidden></span></button>
+        <button type="button" role="tab" id="tab-inbox" aria-selected="false" aria-controls="view-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="q num" id="n-scenes" hidden></span><span class="n ask num" id="n-inbox" hidden></span></button>
         <button type="button" role="tab" id="tab-runs" aria-selected="false" aria-controls="view-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
         <button type="button" role="tab" id="tab-gallery" aria-selected="false" aria-controls="view-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
         <button type="button" role="tab" id="tab-spend" aria-selected="false" aria-controls="view-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
