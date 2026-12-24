@@ -26,10 +26,11 @@ const OV_SOURCE = {
   state: ["진행 기록을", "research"], runs: ["실행 기록을", "runs"], spend: ["지출 기록을", "spend"], verdicts: ["판정 기록을", "research"],
   media: ["그림 목록을", "gallery"], prs: ["PR 목록을", "research"], scenes: ["장면 목록을", "inbox"],
 };
-// In place of a figure: "wait" while its source has not answered, else the line that says what failed: no
-// answer came, or the answer holds no figure. ovNone(m, k) draws it.
-const ovMissing = k => !D[k] && !FAILED[k] ? "wait" : `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
-const ovNone = (m, k) => m === "wait" ? waitLine(k) : quietNote(m, { lost: true });
+// In place of a figure: "wait" while its source has not answered, "away" with the whole server lost
+// (told once, in the headline), else the line that says what failed: no answer came, or the answer holds no
+// figure. ovNone(m, k) draws it.
+const ovMissing = k => !D[k] && !FAILED[k] ? "wait" : !D[k] && serverLost() ? "away" : `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
+const ovNone = (m, k) => m === "wait" ? waitLine(k) : m === "away" ? quiet(k) : quietNote(m, { lost: true });
 function problems() {
   const out = [], lost = serverLost();  // {level, title, sub, at, view, raw, line}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
   // no endpoint gives data: one lost server, one fault, since the last answer (the rail counts these)
