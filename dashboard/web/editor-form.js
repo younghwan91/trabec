@@ -685,9 +685,13 @@ export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세
 // Whether the same request may succeed later as it is: anything but the server's judgement of what was
 // sent (400, 422).
 export const triesAgain = res => res.status !== 400 && res.status !== 422;
+// No clear answer: what was asked for may have been done all the same.
+export const maybeDone = res => !(res.status >= 400 && res.status < 500);
+// The wait ended by its limit, not because nobody was there (ask.js, `raw`).
+export const gaveUp = res => /^no answer in /.test(res.raw || "");
 // A failure that is tried again: what happened, then when (`next`).
 export const failureText = (res, next) => {
-  const why = res.ok ? "서버의 답을 읽지 못했습니다." : refusal(res, "").trim();
+  const why = res.ok ? "서버의 답을 이해하지 못했습니다." : refusal(res, "").trim();
   return `${why}${/[.!?]$/.test(why) ? "" : "."} ${next}`;
 };
 

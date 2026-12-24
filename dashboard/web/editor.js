@@ -123,7 +123,7 @@ function retryLater(ms, res = {}) {
 }
 // The button of a failed step: what waits for its retry goes now. It says that it is at it, long
 // enough to be seen, also where the answer comes at once.
-const againButton = (run = retryNow) => h("button", { type: "button", class: "undo", "data-again": "", "data-f": "again", onclick: async e => {
+const retryButton = (run = retryNow) => h("button", { type: "button", class: "undo", "data-again": "", "data-f": "again", onclick: async e => {
   const b = e.currentTarget;
   if (b.getAttribute("aria-disabled") === "true") return;
   b.setAttribute("aria-disabled", "true");
@@ -147,7 +147,7 @@ function awaiting(what) {
 const waitText = fallback => S.wait && S.wait.late ? `${S.wait.text} 평소보다 오래 걸립니다.` : fallback;
 function paintLate() {
   const text = waitText("");
-  if (!S.form && !$("ed-switching")) drawInForm(h("p", { class: "muted note", id: "ed-switching" }, text), skeletonLines(6));
+  if (!S.form && !$("ed-switching") && !S.root.querySelector("#ed-form .lost")) drawInForm(h("p", { class: "muted note", id: "ed-switching" }, text), skeletonLines(6));
   if (S.viewer && !S.job && !S.sceneDoc && !S.root.dataset.stale && S.root.dataset.state !== "error") S.viewer.message(text, "note");
   paintOld();
   updateCost();
@@ -184,7 +184,7 @@ function errorAt(field, message, again = false) {
   const box = $(target + "-err") || $("f-general-err");
   const where = box === $(target + "-err") || !field ? "" : `${field}: `;
   // the same failure once more: its button keeps the focus
-  if (box.hidden || errorLine(box) !== (where + message).split("\n")[0]) box.replaceChildren(where + message, ...(again ? [" ", againButton()] : []));
+  if (box.hidden || errorLine(box) !== (where + message).split("\n")[0]) box.replaceChildren(where + message, ...(again ? [" ", retryButton()] : []));
   box.hidden = false;
   if (again) return;  // no fault of the field
   const input = $(target);
@@ -972,7 +972,7 @@ function stageError(text, raw = "") {
   if (!S.viewer || S.job) return;
   S.viewer.message(text, "err");
   S.viewer.msg.title = raw;
-  S.viewer.msg.append(" ", againButton());
+  S.viewer.msg.append(" ", retryButton());
 }
 async function drawPreview(body, gen, key) {
   if (!S.viewer) return;
@@ -1031,7 +1031,7 @@ function renderSummary(body, sent) {
 // Why the job may not run now: [{text, go?: [label, fn], wait?: true}]. `wait` is only the screen
 // catching up with the last edit; it is said in the quiet line, so typing never flashes a warning.
 function stopReasons() {
-  const out = [], stop = (text, go = null) => out.push({ text, go }), wait = text => out.push({ text, wait: true });
+  const out = [], stop = (text, go = null) => out.push({ text, go }), wait = text => out.push({ text, wait: true }), clash = clashes();
   if (!S.draft) stop("편집 중인 초안이 없습니다.");
   // the 3D view shows a job, the form the draft: run only what the view shows (UX-11)
   if (S.job) stop(`지금 3D 보기는 작업 #${Number(S.job.id)}입니다.`, ["편집 중인 판 보기", () => showDraft()]);
@@ -1040,7 +1040,7 @@ function stopReasons() {
   if (S.local.size) for (const [id, message] of S.local) {
     const name = S.root.querySelector(`label[for="${CSS.escape(id)}"]`);
     stop(sentence((name ? name.textContent + ": " : "") + message), ["그 칸으로", () => goField(id)]);
-  } else if (S.clash) stop(`다른 창에서도 바꾼 칸이 있어 저장하지 않았습니다: ${clashes().map(c => c.name).join(", ")}.`, ["고르기", () => goField(F.fieldErrorTarget(clashes()[0].field))]);
+  } else if (clash.length) stop(`다른 창에서도 바꾼 칸이 있어 저장하지 않았습니다: ${clash.map(c => c.name).join(", ")}.`, ["고르기", () => goField(F.fieldErrorTarget(clash[0].field))]);
   else if (S.version !== S.committed && S.root.dataset.state === "error") stop("화면의 조건이 아직 저장되지 않았습니다." + errorText(), errorGo());
   else if (S.version !== S.committed) wait(waitText("조건을 저장하는 중입니다."));
   const cap = F.capError(S.run.max_usd);
@@ -1101,7 +1101,7 @@ function drawRunBar() {
   if (stop.dataset.key === text) return;  // the same reasons: a button in the list keeps the focus
   stop.dataset.key = text;
   stop.replaceChildren(...(stops.length ? [h("b", null, "지금은 실행할 수 없습니다"), h("ul", null, stops.map(r => h("li", null, r.text, " ",
-    !r.go ? null : r.go[0] === "다시 시도" ? againButton(r.go[1]) : h("button", { type: "button", class: "undo", "data-f": "go-" + r.go[0], onclick: r.go[1] }, r.go[0]))))] : []));
+    !r.go ? null : r.go[0] === "다시 시도" ? retryButton(r.go[1]) : h("button", { type: "button", class: "undo", "data-f": "go-" + r.go[0], onclick: r.go[1] }, r.go[0]))))] : []));
 }
 // The editor's cap as cells: what is spent or held, then what this job could take at most.
 function drawMoney() {
@@ -1195,13 +1195,18 @@ async function commit() {
 function writeRevision(gen) {
   return S.writing || (S.writing = sendRevision(gen).finally(() => { S.writing = S.writingForm = null; }));
 }
+// Nothing to lose any more: the start asked for meanwhile, if any, opens.
+function stays() {
+  if (S.asked) openStart(S.asked);
+  return !S.asked;
+}
 async function sendRevision(gen) {
   for (let turn = 0; turn < 5; turn++) {
     if (S.clash && holdClash()) return false;
     const version = S.version, sent = S.writingForm = clone(S.form);
     S.hist.record(sent);
     // the other window's revision taken as it is needs no revision of its own
-    if (S.adopted && !F.formDiff(S.sentForms[S.rev], sent).length) { saved(version); return !S.asked; }
+    if (S.adopted && !F.formDiff(S.sentForms[S.rev], sent).length) { saved(version); return stays(); }
     const done = awaiting("조건을 저장하는");
     const res = await postJson(draftUrl("revisions"), { base_rev: S.rev, form: sent }, { keepalive: true });
     done();
@@ -1211,7 +1216,7 @@ async function sendRevision(gen) {
       continue;
     }
     if (res.status !== 201 || !res.body) {
-      if (!res.status || res.status >= 500) S.unsure = [...S.unsure, sent].slice(-5);  // it may have arrived all the same
+      if (F.maybeDone(res)) S.unsure = [...S.unsure, sent].slice(-5);  // it may have arrived all the same
       keepEdit();
       failed(res, res.body && res.body.field);
       return false;
@@ -1220,8 +1225,7 @@ async function sendRevision(gen) {
     S.changes = Array.isArray(res.body.changes) ? res.body.changes : [];
     S.sentForms[S.rev] = sent;
     saved(version);
-    if (S.asked) { openStart(S.asked); return false; }  // nothing to lose any more: the start asked for
-    return true;
+    return stays();
   }
   failed({ status: 409, body: { error: "다른 창이 이 초안을 계속 바꾸고 있어 저장하지 못했습니다." } });
   return false;
@@ -1233,6 +1237,7 @@ function saved(version) {
   S.adopted = false;
   S.tries = null;
   clearErrors();
+  setState("updating");  // the preview follows
   keepEdit();
   renderHead();
 }
@@ -1254,7 +1259,10 @@ function takeRevision(d) {
   const got = F.mergeForms(base, theirs, S.form, sent), moved = F.formDiff(S.form, got.form);
   S.hist.record(S.form);
   // a step back takes this window's own change away, never the other's
-  S.hist.rebase(f => F.mergeForms(base, theirs, f, sent).clashes.reduce((x, c) => F.takeTheirs(x, theirs, c.key), F.mergeForms(base, theirs, f, sent).form));
+  S.hist.rebase(f => {
+    const step = F.mergeForms(base, theirs, f, sent);
+    return step.clashes.reduce((x, c) => F.takeTheirs(x, theirs, c.key), step.form);
+  });
   const keys = [...new Set([...(S.clash ? S.clash.keys : []), ...got.clashes.map(c => c.key)])];
   S.rev = latest;
   S.sentForms[latest] = clone(theirs);
@@ -1263,8 +1271,11 @@ function takeRevision(d) {
   S.adopted = true;
   S.clash = keys.length ? { form: clone(theirs), keys } : null;
   if (moved.length) {
+    const at = document.activeElement, typed = at && at.type === "number" ? at.value : null;
     S.form = got.form;
     renderForm();
+    const now = typed && $(at.id);
+    if (now && now !== at && Number(now.value) === Number(typed)) now.value = typed;  // "0.40" under the reader's fingers stays "0.40"
     note(F.movedText(moved));
   }
   keepEdit();
@@ -1304,7 +1315,7 @@ function holdClash() {
       if (theirs) S.form = F.takeTheirs(S.form, S.clash.form, c.key);
       S.clash.keys = S.clash.keys.filter(k => k !== c.key);
       if (theirs) renderForm();
-      clearErrors();
+      if (!holdClash()) clearErrors();
       changed("form", `${F.withObject(c.name)} ${F.withTo(theirs ? c.theirs : c.mine)} 정했습니다.`);
       goField(id);
     };
@@ -1317,11 +1328,12 @@ function holdClash() {
   setState("error");
   return true;
 }
-// One sentence about what happened to the draft, in its head until it is closed or the draft is left.
-function note(text) {
+// One sentence about what happened to the draft, in its head until it is closed or the draft is left;
+// `again`: what the button after it tries once more.
+function note(text, again = null) {
   const box = $("ed-moved");
   box.hidden = !text;
-  box.replaceChildren(...(text ? [h("span", null, text), closeButton(() => { note(""); $("ed-pick").focus({ preventScroll: true }); }, { title: "닫기" })] : []));
+  box.replaceChildren(...(text ? [h("span", null, text, again ? [" ", retryButton(again)] : null), closeButton(() => { note(""); $("ed-pick").focus({ preventScroll: true }); }, { title: "닫기" })] : []));
   if (!text) return;
   S.lead = text;
   S.leadUntil = performance.now() + SAID.ms;
@@ -1338,7 +1350,8 @@ function note(text) {
 const PAGE = Math.random().toString(36).slice(2);
 function keepEdit() {
   try {
-    const own = JSON.parse(localStorage.getItem(KEPT + S.draft.id));
+    let own = null;
+    try { own = JSON.parse(localStorage.getItem(KEPT + S.draft.id)); } catch (e) { /* no record */ }
     if (S.version !== S.committed) localStorage.setItem(KEPT + S.draft.id, JSON.stringify({ base: S.rev, from: S.sentForms[S.rev], form: S.form, via: S.writingForm || S.unsure.at(-1) || null, by: PAGE }));
     else if (!own || !own.by || own.by === PAGE) localStorage.removeItem(KEPT + S.draft.id);  // another window's edit is not ours to drop
   } catch (e) { /* private mode */ }
@@ -1554,7 +1567,8 @@ async function openDraft(id) {
   const ask = ++S.asking, res = await getJson("/api/editor/drafts/" + encodeURIComponent(id));
   if (ask !== S.asking) return;
   if (!(res.ok && res.body && res.body.form)) {
-    toast(res.status === 404 ? "주소의 초안을 찾지 못해 열지 않았습니다." : "주소의 초안을 열지 못했습니다. " + refusal(res));
+    if (res.status === 404) note("주소의 초안을 찾지 못해 열지 않았습니다.");
+    else note(`주소의 초안을 열지 못했습니다. ${refusal(res, "")}`, () => openDraft(id));
     showAddress();
     return;
   }
@@ -1613,7 +1627,7 @@ async function startFrom(template) {
     // A start that never reached the server is asked for again soon. After an error or no answer in time
     // the draft may be there all the same, and each one more pushes an old draft out (max_drafts): seldom,
     // and only MOST_STARTS times.
-    const refused = !F.triesAgain(res), soon = res.offline && !res.late, more = !refused && (soon || ++S.starts < MOST_STARTS);
+    const refused = !F.triesAgain(res), soon = res.offline && !F.gaveUp(res), more = !refused && (soon || ++S.starts < MOST_STARTS);
     const ms = soon ? RETRY_MS : SLOW_RETRY_MS, text = refused || !more ? refusal(res, "") : F.failureText(res, everyText(ms));
     errorAt(res.body && res.body.field || "template", text);
     setState("error");
@@ -2426,6 +2440,8 @@ export async function mount(root, who) {
   document.addEventListener("keydown", undoKeys);
   addEventListener("viewentry", followAddress);
   addEventListener("pagehide", sendNow);
+  // the page calls itself up to date once this has answered; a view that is not on screen holds nothing up
+  onServerBack(() => { const all = renew(); return root.hidden ? null : all; });
   document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); else if (!root.hidden) lookAgain(); });
   addEventListener("focus", () => { if (!root.hidden && Date.now() - S.lookedAt > JOBS_MS) lookAgain(); });
   command({ id: "editor.undo", label: "변경 되돌리기", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
