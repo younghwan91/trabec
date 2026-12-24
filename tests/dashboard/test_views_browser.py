@@ -467,7 +467,10 @@ def key_flows() -> dict[str, list[list[str]]]:
             "renderRuns(); ")  # fmt: skip
     row = "document.activeElement.closest('.runs-row')"
     out["the focus after a press in 실행"] = [
-        ["a long list", f"goTo('runs'); {many} window.n = "
+        ["a long list, whole up to its button", f"goTo('runs'); {many}",
+         "document.querySelector('#runs [data-f=rest]') "
+         "&& document.querySelectorAll('.runs-row').length >= RUNS_PAGE"],
+        ["", "window.n = "
          "document.querySelectorAll('.runs-row').length; "
          + button.format("#runs", "나머지") + ".focus()", "n > 5"],
         ["more rows: the first new one", "key:Enter",
@@ -500,7 +503,10 @@ def key_flows() -> dict[str, list[list[str]]]:
     rows, lis = "#runs tr[data-id]", "#decide .inbox-list > li"
     j = "one('runs', c => { c.runs.find(r => r.id === 'x7').j_ratio = 0.123; })"
     out["one record of many changed"] = [
-        ["all of a long list, in slices", f"{spy} goTo('runs'); {many} "
+        ["a long list", f"{spy} goTo('runs'); {many}",
+         "document.querySelector('#runs [data-f=rest]') "
+         "&& document.querySelectorAll('.runs-row').length >= RUNS_PAGE"],
+        ["all of it, in slices", ""
          + button.format("#runs", "나머지") + ".click(); window.first = "
          "document.querySelectorAll('.runs-row').length",
          "first < D.runs.runs.length && "
