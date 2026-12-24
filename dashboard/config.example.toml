@@ -78,7 +78,8 @@ ttl_seconds = 60
 #   2. at a terminal on this machine: `uv run --extra dashboard python -m dashboard enroll`
 #      prints a single-use code, valid 10 minutes;
 #   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello 로 등록].
-#      A second device needs a new code and a confirmation by a passkey already enrolled.
+#      A second device needs a new code and a confirmation by a passkey already enrolled whose
+#      login is still in allowed_logins.
 enabled = false
 # The tailnet HTTPS address `tailscale serve` gives this host: https://<host>.ts.net, or with the
 # port serve listens on when 443 is taken (`tailscale serve --https=8443 ...` gives

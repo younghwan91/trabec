@@ -36,7 +36,8 @@
 .radios { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
 .axes { display: inline-flex; gap: 8px; }
 .ax, .radio { display: inline-flex; align-items: center; gap: 3px; }
-.ferr { flex-basis: 100%; color: var(--bad-ink); font-size: 12px; overflow-wrap: anywhere; }
+.ferr { flex-basis: 100%; color: var(--bad-ink); font-size: 12px; overflow-wrap: anywhere; white-space: pre-line; }
+#ed-check { white-space: pre-line; }  /* an engine refusal: its Korean line, then the engine's */
 .ferr[hidden] { display: none; }
 [aria-invalid="true"] { border-color: var(--bad) !important; outline: 1px solid var(--bad); }
 .ed-form .note { margin: 0; font-size: 12px; }

@@ -38,6 +38,14 @@ def _put(dst: Path, src: str | None = None, text: str | None = None, mtime: int 
     return dst
 
 
+@pytest.fixture(autouse=True)
+def _a_home_of_its_own(tmp_path_factory, monkeypatch):
+    """`~` is an empty folder in every dashboard test: the editor's default state folder
+    (`~/.config/trabec-dashboard`: the owner's passkeys and the editor's spend log) is never read
+    or written by a test that leaves `editor.passkey_dir` at its default."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
     a, b = tmp_path / "roots" / "wt-a", tmp_path / "roots" / "wt-b"

@@ -495,6 +495,14 @@ def test_an_engine_refusal_names_the_engine_field(client):
     out = r.json()
     assert out["ok"] is False and out["error"]["field"] == "cases.swing.direction.plane"
     assert out["scene_url"] is None and out["label"] == LABEL
+    # the reader's line is Korean; the engine's own English stays as the detail
+    assert out["error"]["message"] == pv.ENGINE_REFUSED_KO, out["error"]
+    assert out["error"]["message"].endswith("습니다.") and not any(
+        "a" <= c.lower() <= "z" for c in out["error"]["message"])  # fmt: skip
+    detail = out["error"]["detail"]
+    assert isinstance(detail, str) and detail and any("a" <= c <= "z" for c in detail)
+    cached = _post(client, f"/api/editor/drafts/{did}/revisions/2/preview", {}).json()
+    assert cached["error"] == out["error"]  # the cached answer says the same
 
 
 def test_client_cannot_name_paths(client):
