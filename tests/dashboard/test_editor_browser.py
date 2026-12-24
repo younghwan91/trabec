@@ -533,7 +533,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     assert first["pk"]["options"]["allow"] == [passkey["id"]]
 
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("작업 #1 · 판 r1cantilever · h "), running
+    assert running["title"].startswith("작업 #1 · 판 r1cantilever ·\u00a0h\u00a0"), running
     assert running["text"].startswith("진행 중 — 결과 아님 · 반복 1 · J/J0 0.500 · 경과 "), running
     assert "예약 0.050 USD" in running["text"] and "중지" in running["buttons"]
     live = s["live"]
@@ -691,7 +691,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     # the job: running live, then done with its label in media.js's words
     (running,) = [r for r in s["running"] if r["state"] == "running"]
     # past editor-9001
-    assert running["title"].startswith("작업 #9002 · 판 r2cantilever · h "), running
+    assert running["title"].startswith("작업 #9002 · 판 r2cantilever ·\u00a0h\u00a0"), running
     assert running["text"].startswith("진행 중 — 결과 아님"), running
     live = s["live"]
     assert live["mode"] == "live" and live["label"] == "진행 중 — 결과 아님" and live["step"], live

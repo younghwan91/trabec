@@ -133,7 +133,8 @@ def test_every_paid_batch_is_one_row_under_its_runs_name():
     runs = [case, {**case, "h_mm": 6}, {**case, "source": "local"}]
     rows = f"spendRows({json.dumps(s)}, {json.dumps(runs)})"
     got = _js(f"{rows}.map(e => [e.out_dir, e.title, e.runs.length, !!e.unlisted])")
-    assert got == [["a-1", None, 0, False], ["b-2", "drone_frame · h 3 mm 외 1가지", 2, True]]
+    title = "drone_frame ·\u00a0h\u00a03\u00a0mm 외 1가지"
+    assert got == [["a-1", None, 0, False], ["b-2", title, 2, True]]
     assert _js(f"['drone', 'b-2', 'a-1'].map(q => spendFind({rows}, {{q}}).length)") == [1, 1, 1]
     few, over = _js(f"[spendGaps({rows}, 5), spendGaps({rows}, 0.25)]")
     assert len(few) == 1 and "1건 0.50 USD" in few[0]

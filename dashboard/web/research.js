@@ -48,7 +48,7 @@ const VWHY = {  // why a question with a record still has no answer
 // A supplementary result is never a verdict: how it compares with the criterion, as a reference.
 const SUP_VLAB = { pass: "기준 충족(참고)", fail: "기준 미달(참고)" };
 function supLine(x) {
-  return [x.example && `${x.example}${x.h_mm != null ? " h " + x.h_mm + " mm" : ""}`,
+  return [x.example && `${x.example}${x.h_mm != null ? " h\u00a0" + x.h_mm + "\u00a0mm" : ""}`,
     SUP_VLAB[x.status] || VLAB[x.status] || x.status, "판정에 쓰지 않음"].filter(Boolean).join(" · ");
 }
 // The evidence numbers of a q4-style result, one entry per sigma: "σ 30° IoU 0.62 · 이득 0.18 ·
@@ -78,7 +78,7 @@ function researchMeter(at, limitAt) {
   if (limitAt != null) m.append(h("i", { class: "rs-limit", style: `left:${Math.min(100, limitAt)}%` }));
   return m;
 }
-const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h ${r.h_mm} mm` : null].filter(Boolean).join(" · ");
+const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h\u00a0${r.h_mm}\u00a0mm` : null].filter(Boolean).join(" · ");
 const researchFile = r => r.root && r.path ? r.root + "/" + r.path : null;
 
 function researchEvidence(r) {
