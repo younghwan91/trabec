@@ -68,14 +68,12 @@ export function jobStages(job) {
   return at < 0 ? null : STAGES.map((_, i) => i < at ? "done" : i === at ? "now" : "next");
 }
 
-// The tone of a job's state mark (ui.js's `mark`): green for a design FEM verified and nothing else.
-// Whatever says "결과 아님" is tinted, a running job's too, never the neutral grey.
-const CAUTION = new Set(["running", "refused", "stopped", "budget_refused"]);
-export function jobTone(job) {
-  if (job.state === "done") return job.label === "fem" || job.label === "fem_final" ? "good" : !job.label || job.label === "unknown" ? "" : "warn";
-  if (job.state === "failed" || job.state === "aborted") return "bad";
-  return CAUTION.has(job.state) ? "warn" : "";
-}
+// The class of a job's mark, in the list and over its 3D view alike (app.css has one form per state): a done
+// job wears its label's (.ver), any other its state's. Green is the label's alone, and whatever says
+// "결과 아님" is solid or tinted, never the neutral border.
+const TONE = { running: "solid warn", refused: "bad", failed: "bad", aborted: "bad", stopped: "warn", budget_refused: "warn" };
+export const jobLabel = job => /^[a-z_]+$/.test(job.label || "") && job.label !== "running" ? job.label : "unknown";
+export const jobMark = job => job.state === "done" ? `ver ${jobLabel(job)}` : `st-mark ${TONE[job.state] || ""}`.trim();
 
 // Seconds from the request to the last record of an ended job; null when a time is missing.
 export function jobSeconds(job) {

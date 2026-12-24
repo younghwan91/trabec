@@ -232,7 +232,7 @@ function put(id, value) {
   el.value = value == null ? "" : String(value);
   el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
 }
-const withUnit = (input, unit) => h("span", { class: "inp" }, input, unit ? h("span", { class: "unit" }, unit) : null, LIMITS.get(input) || null);
+const withUnit = (input, unit) => h("span", { class: "search ed-num" }, input, unit ? h("span", { class: "unit" }, unit) : null, LIMITS.get(input) || null);
 // What a control is called when it is heard alone: what it belongs to, then its unit.
 function named(el, id, name, unit = "") {
   S.names.set(id, name);
@@ -286,17 +286,14 @@ function fingerSlide(r, now, set) {
   r.addEventListener("pointercancel", end);
   return () => {
     if (performance.now() > until) return false;
-    r.value = kept;
+    slideTo(r, kept);
     return true;
   };
 }
 // A slider beside a number whose range is known; the number keeps the exact value.
 function slider(id, label, input, min, max, step) {
-  const r = h("input", { type: "range", class: "rng", "data-f": id + "-rng", min, max, step, "aria-label": `${label} 조절` });
-  const follow = () => {
-    r.value = input.value === "" ? min : input.value;
-    r.style.setProperty("--at", `${(Number(r.value) - min) / (max - min) * 100}%`);
-  };
+  const r = h("input", { type: "range", "data-f": id + "-rng", min, max, step, "aria-label": `${label} 조절` });
+  const follow = () => slideTo(r, input.value === "" ? String(min) : input.value);  // ui.js
   input.addEventListener("input", follow);
   const finger = fingerSlide(r, () => input.value, v => put(id, v));
   r.addEventListener("input", () => { if (!finger()) put(id, r.value); });
@@ -311,7 +308,8 @@ const field = (label, control, id, was = null, extra = null, { name = label, uni
   if (was) was.row = row;
   return row;
 };
-const button = (text, onclick, props = {}) => h("button", { type: "button", class: "ed-btn", onclick, ...props }, text);
+// A small act in words, beside what it acts on.
+const act = (text, onclick, props = {}) => h("button", { type: "button", class: "undo", onclick, ...props }, text);
 
 // ---- what changed, beside each field -------------------------------------------------------------
 // S.live: what is redrawn on every edit without building the form again (a rebuilt field would lose
@@ -324,7 +322,7 @@ function was(id, name, now, start, text, undo) {
       undo();
       const to = $(id);
       if (to && to.focus) to.focus({ preventScroll: true });
-    } }, glyph("reset"), "되돌리기"));
+    } }, glyph("reset", true), "되돌리기"));
   live(() => {
     const a = now(), b = start(), on = !F.sameValue(a, b);
     el.hidden = !on;
@@ -337,7 +335,7 @@ function was(id, name, now, start, text, undo) {
 const wasValue = (id, name, now, start, text = v => v == null ? "없음" : F.signText(g(v))) => was(id, name, now, start, text, () => put(id, start()));
 // A row of the start that the form no longer has, and the way back.
 const goneRow = (id, name, back) => h("p", { class: "gone" }, h("span", null, h("s", null, name), " 지움"),
-  h("button", { type: "button", class: "undo", "data-f": id + "-back", "aria-label": `${name} 되살리기`, onclick: () => { back(); renderForm(); changed("form"); } }, glyph("reset"), "되살리기"));
+  h("button", { type: "button", class: "undo", "data-f": id + "-back", "aria-label": `${name} 되살리기`, onclick: () => { back(); renderForm(); changed("form"); } }, glyph("reset", true), "되살리기"));
 function refreshLive() {
   for (const fn of S.live) fn();
   showCapError();
@@ -413,7 +411,7 @@ function directionPicker(id, name, load, first) {
   const angle = (part, key, label, min, max) => h("div", { class: "turn" }, dial(part, load, tell(part === "az" ? "방위를" : "고도를")),
     h("label", { class: "lab", for: `${id}-${part}` }, label),
     withUnit(named(numberInput(`${id}-${part}`, f[key], v => { f[key] = v; }, { min, max, signed: true }), `${id}-${part}`, `${name} ${label}`, "°"), "°"), errBox(`${id}-${part}`));
-  const axes = h("div", { class: "axes6", role: "group", "aria-label": `${name} 방향을 축에 맞추기` }, Object.entries(F.AXIS_DIRS).map(([axis, [az, el]]) => {
+  const axes = h("div", { class: "seg six", role: "group", "aria-label": `${name} 방향을 축에 맞추기` }, Object.entries(F.AXIS_DIRS).map(([axis, [az, el]]) => {
     const b = h("button", { type: "button", "data-f": `${id}-to${axis}`, "aria-label": `${name} 방향 ${F.signText(axis)}`, onclick: () => setDirection(load, az, el) }, F.signText(axis));
     live(() => b.setAttribute("aria-pressed", String(F.axisOf(f.azimuth_deg, f.elevation_deg) === axis)));
     return b;
@@ -438,7 +436,7 @@ function foldRow(id, attrs, title, summary, body, alone, kind = "") {
   S.names.set(id, kind + title);
   const sum = h("span", { class: "sum num" });
   live(() => sum.replaceChildren(...[summary()].flat().filter(Boolean).map(x => x instanceof Node ? x : h("span", null, x))));
-  const row = h("details", { class: "item", id, ...attrs }, h("summary", { "data-f": id + "-head" }, kind ? h("span", { class: "ed-sr" }, kind) : null, h("b", null, title), " ", sum, glyph("down")), errBox(id), h("div", { class: "rows" }, body));
+  const row = h("details", { class: "item", id, ...attrs }, h("summary", { "data-f": id + "-head" }, kind ? h("span", { class: "sr" }, kind) : null, h("b", null, title), " ", sum, chevron("down")), errBox(id), h("div", { class: "rows" }, body));
   row.open = S.open.has(id) ? S.open.get(id) : alone;
   return row;
 }
@@ -456,7 +454,7 @@ function loadRow(name, load, alone) {
           first && first.force ? at("mag", "크기", l => l.force.magnitude_N, v => `${g(v)} N`) : null, null, { name: `${full} 크기`, unit: "N" }),
         directionPicker(id, full, load, first)]
       : field("열량", withUnit(numberInput(`${id}-power`, load.power_W, v => { load.power_W = v; }), "W"), `${id}-power`, at("power", "열량", l => l.power_W, v => `${g(v)} W`), null, { name: `${full} 열량`, unit: "W" }),
-    h("div", { class: "rowfoot" }, button("하중 지우기", () => { delete S.form.loads[name]; renderForm(); changed("form"); }, { class: "undo", "data-f": id + "-del", "aria-label": `${name} 하중 지우기` })),
+    h("div", { class: "rowfoot" }, act("하중 지우기", () => { delete S.form.loads[name]; renderForm(); changed("form"); }, { "data-f": id + "-del", "aria-label": `${name} 하중 지우기` })),
   ];
   const summary = () => [
     loadText(load),
@@ -488,7 +486,7 @@ function supportRow(s, i) {
   const id = `f-sup-${i}`, p = S.form.physics, n = S.form.supports.length, first = S.startForm.supports[i] || null;
   const fixed = S.locked.some(x => x.field === `supports[${i}]`);  // read-only: shown, not edited
   const title = `지지 ${i + 1}`;
-  const axes = h("span", { class: "axes", id: `${id}-fix`, role: "group", "aria-label": `${title} 고정 축` }, AXES.map(a => {
+  const axes = h("span", { class: "seg", id: `${id}-fix`, role: "group", "aria-label": `${title} 고정 축` }, AXES.map(a => {
     const box = h("input", { type: "checkbox", id: `${id}-fix-${a}`, "aria-label": `${title} ${a}축 고정` });
     box.checked = s.fix.includes(a);
     box.disabled = !usesForce(p) || fixed;
@@ -498,7 +496,7 @@ function supportRow(s, i) {
       s.fix = AXES.filter(x => on.has(x));  // x, y, z order, as the server writes it
       changed("form");
     });
-    return h("label", { class: "ax" }, box, a);
+    return h("label", null, box, a);
   }));
   const cooled = h("input", { type: "checkbox", id: `${id}-cooled` });
   cooled.checked = !!s.cooled;
@@ -512,7 +510,7 @@ function supportRow(s, i) {
   // Supports are matched by their place in the list (they have no ids), so only the last one is
   // removed and none is ever reordered.
   const last = i === n - 1 && n > 1 && !fixed
-    ? h("div", { class: "rowfoot" }, button("지지 지우기", () => { S.form.supports.pop(); renderForm(); changed("form"); }, { class: "undo", "data-f": id + "-del", "aria-label": `${title} 지우기` })) : null;
+    ? h("div", { class: "rowfoot" }, act("지지 지우기", () => { S.form.supports.pop(); renderForm(); changed("form"); }, { "data-f": id + "-del", "aria-label": `${title} 지우기` })) : null;
   const body = [
     field("영역", lockable(select(`${id}-region`, regionOptions(s.region), s.region, v => { s.region = v; }), fixed), `${id}-region`,
       first ? wasValue(`${id}-region`, `${title} 영역`, () => s.region, () => first.region, regionLabel) : null, null, { name: `${title} 영역` }),
@@ -535,7 +533,7 @@ function section(id, summary, ...body) {
   const i = STEPS.findIndex(s => s[0] === id), sum = h("span", { class: "sum num" });
   live(() => { sum.textContent = summary(); });
   const head = h("summary", { "data-f": id + "-head", onclick: e => { e.preventDefault(); pressStep(el); } }, h("span", { class: "n num" }, String(i + 1)), " ", h("b", null, STEPS[i][1]), " ",
-    h("span", { class: "fix", hidden: true }, "고칠 칸 있음"), " ", sum, glyph("down"));
+    h("span", { class: "fix", hidden: true }, "고칠 칸 있음"), " ", sum, chevron("down"));
   const el = h("details", { class: "sec", id }, head, h("div", { class: "rows" }, errBox(id), body));
   el.open = S.open.has(id) ? S.open.get(id) : i === 0;
   return el;
@@ -590,12 +588,12 @@ function drawForm() {
   const setPhysics = v => { form.physics = v; renderForm(); changed("form"); };
   const physicsWas = was(`f-physics-${start.physics}`, "물리", () => form.physics, () => start.physics, v => PHYSICS_KO[v], () => setPhysics(start.physics));
   const physics = h("div", { class: "fld", id: "f-physics" }, h("span", { class: "lab" }, "물리"),
-    h("div", { class: "ctl" }, h("div", { class: "radios", role: "radiogroup", "aria-label": "물리" }, PHYSICS.map(([v, label]) => {
+    h("div", { class: "ctl" }, h("div", { class: "seg", role: "radiogroup", "aria-label": "물리" }, PHYSICS.map(([v, label]) => {
       const r = h("input", { type: "radio", name: "ed-physics", value: v, id: `f-physics-${v}` });
       r.checked = p === v;
       r.disabled = S.locked.length > 0 && p !== v;  // the server refuses a switch under read-only conditions
       r.addEventListener("change", () => { if (r.checked) setPhysics(v); });
-      return h("label", { class: "radio" }, r, label);
+      return h("label", null, r, label);
     }))), physicsWas, errBox("f-physics"));
   physicsWas.row = physics;
   const key = Object.keys(form.constraint)[0], amount = () => form.constraint[key], amount0 = () => start.constraint[key];
@@ -635,7 +633,7 @@ function drawForm() {
         ? field("냉각면 온도", withUnit(numberInput("f-temp", form.temperature_K, v => { form.temperature_K = v; }, { nullable: true }), "K"), "f-temp",
           wasValue("f-temp", "냉각면 온도", () => form.temperature_K, () => start.temperature_K, v => v == null ? "없음" : `${g(v)} K`), null, { name: "냉각면 온도", unit: "K" }) : errBox("f-temp"),
       h("div", { class: "addrow" },
-        button("지지 추가", () => {
+        btn("지지 추가", () => {
           const id = `f-sup-${form.supports.length}`;
           S.open.set(id, true);
           form.supports.push({ region: regionOptions()[0][0], fix: usesForce(p) ? [...AXES] : [], cooled: p === "conduction" });
@@ -648,8 +646,8 @@ function drawForm() {
         ? field("균일 온도 차", withUnit(numberInput("f-delta", form.delta_T_K, v => { form.delta_T_K = v; }, { nullable: true, signed: true }), "K"), "f-delta",
           wasValue("f-delta", "균일 온도 차", () => form.delta_T_K, () => start.delta_T_K, v => v == null ? "없음" : `${F.signText(g(v))} K`), null, { name: "균일 온도 차", unit: "K" }) : errBox("f-delta"),
       h("div", { class: "addrow" },
-        usesForce(p) ? button("하중 추가", () => addLoad(false), { id: "ed-add-load" }) : null,
-        usesHeat(p) ? button("열원 추가", () => addLoad(true), { id: "ed-add-heat" }) : null)),
+        usesForce(p) ? btn("하중 추가", () => addLoad(false), { id: "ed-add-load" }) : null,
+        usesHeat(p) ? btn("열원 추가", () => addLoad(true), { id: "ed-add-heat" }) : null)),
     F.lockedSection(h, S.locked),
     section("f-uncertainty", () => {
       const n = forces.filter(([, l]) => l.plane).length;
@@ -1013,7 +1011,7 @@ function drawSameJob(j) {
   box.hidden = !j;
   box.replaceChildren(...(j ? [h("b", null, R.sameRunText(j)), " ", h("button", { type: "button", class: "undo", "data-f": "see-job", onclick: () => focusJob(j.id) }, "작업 보기")] : []));
   run.textContent = j ? "확인하고 한 번 더 실행" : "확인하고 실행";
-  run.classList.toggle("again", !!j);
+  run.classList.toggle("primary", !j);  // these conditions are a job already
 }
 function updateCost() {
   const bar = $("ed-runbar"), run = $("ed-run");
@@ -1420,7 +1418,7 @@ async function startFrom(template) {
     const why = res.offline ? `출발점(${template})을 불러오지 못했습니다. ${everyText(RETRY_MS)}`
       : `출발점(${template})을 불러오지 못했습니다: ${refusal(res)}`;
     drawInForm(h("p", { class: "muted note", id: "ed-switching" }, why),
-      res.offline ? null : button("다시 시도", () => startFrom(template), { id: "ed-start-again" }));
+      res.offline ? null : btn("다시 시도", () => startFrom(template), { id: "ed-start-again" }));
     updateCost();
     S.startError = { text: (S.root.dataset.stale ? "이전 출발점의 조건입니다. 새 " : "") + why, kind: res.offline ? "note" : "err" };
     if (S.viewer && !S.job) S.viewer.message(S.startError.text, S.startError.kind);
@@ -1812,8 +1810,7 @@ function renderJobs() {
   $("ed-jobs-sum").textContent = S.jobs.length ? `${S.jobs.length}개 · 진행 ${active} · 대기 ${queued}` : "";
   if (!S.jobs.length) {
     drawnRows.clear();
-    list.replaceChildren(h("div", { class: "empty" }, h("b", null, "아직 실행한 작업이 없습니다"),
-      h("p", null, "조건을 정하고 [확인하고 실행]을 누르면 진행과 비용이 여기에 나타납니다.")));
+    list.replaceChildren(emptyState("아직 실행한 작업이 없습니다", "조건을 정하고 [확인하고 실행]을 누르면 진행과 비용이 여기에 나타납니다."));
     return;
   }
   // the control in use keeps the keyboard when its row is redrawn
@@ -1882,12 +1879,12 @@ function jobRow(j, st, note) {
     actions.push(btn(j.stopping ? "중지하는 중" : word, () => cancelJob(j), { "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `${no}, ${title} ${word}` }));
   }
   if (canLive) actions.push(btn("실시간 보기", () => openJob(j.id), { "data-act": "show", "aria-label": `${no}, ${title} 실시간 보기` }));
-  else if (canShow) actions.push(btn("3D 보기", () => openJob(j.id), { "data-act": "show", "aria-label": `${no}, ${title} 3D 보기` }));
+  else if (canShow) actions.push(way3d({ design: { url: design } }, { onclick: () => openJob(j.id), "data-act": "show", "aria-label": `${no}, ${title} 3D 보기` }));
   const open = run ? () => openRun(run) : canShow ? () => openJob(j.id) : null;
   const shown = S.job && S.job.id === j.id, cap = j.run && j.run.max_usd;
   const spent = going ? null : R.jobSpent(j), took = going ? null : R.jobSeconds(j);
   const titles = { state: j.state === "done" ? labelTip(j.label || "unknown") : null, cost: spent ? `상한 ${cap.toFixed(3)} USD의 ${spent.percent}%` : null };
-  const row = h("div", { class: "job" + (shown ? " shown" : "") + (open ? " opens" : ""), "data-job": j.id, tabindex: "-1", role: "group", "aria-label": `${no}, ${title}, ${st.parts[0]}`, "aria-current": shown ? "true" : null,
+  const row = h("div", { class: "job" + (open ? " opens" : ""), "data-job": j.id, tabindex: "-1", role: "group", "aria-label": `${no}, ${title}, ${st.parts[0]}`, "aria-current": shown ? "true" : null,
     onclick: e => { if (open && !e.target.closest("button, details") && getSelection().isCollapsed) open(); } },
     h("div", { class: "job-head" },
       h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !open, onclick: open,
@@ -1898,7 +1895,7 @@ function jobRow(j, st, note) {
     // one line of text ("상태 · … · … USD"), its parts placed in the row's columns by css; a done
     // job's tooltip explains its label, any other job's reason is the text in the row
     h("span", { class: "job-status num" }, R.statusSlots(st.parts).map(([slot, texts], i) => [i ? h("span", { class: "sep" }, " · ") : null,
-      h("span", { class: "job-" + slot + (slot === "cost" && spent && spent.over ? " over" : ""), title: titles[slot] }, i === 0 ? mark(texts.join(" · "), R.jobTone(j), { small: true }) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
+      h("span", { class: "job-" + slot + (slot === "cost" && spent && spent.over ? " over" : ""), title: titles[slot] }, i === 0 ? h("span", { class: R.jobMark(j) + " sm" }, texts.join(" · ")) : slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
     going ? jobTimeline(j) : null,
     going && isNum(cap) ? h("span", { class: "job-cap num" }, `상한 ${cap.toFixed(3)}`) : null,  // the money it holds; an ended job has its cost
     going ? jobSpark(j) : null,
@@ -1945,13 +1942,8 @@ function viewHead(job, badge) {
   const lab = $("ed-label");
   // a job that ended otherwise than done says how it ended first, as its row does
   const ended = badge === "result" && job.state !== "done";
-  // a result is coloured as the gallery colours its label (media.js's .ver chip); an ended job
-  // that is not done is never a result
-  const shown = job && /^[a-z_]+$/.test(job.label || "") && job.label !== "running" ? job.label : "unknown";
-  lab.className = badge === "live" ? "vbadge live" : badge === "pre" ? "vbadge pre"
-    : "ver " + (ended ? "not_a_result" : shown);
-  lab.textContent = badge === "live" ? LIVE_LABEL : badge === "pre" ? PREVIEW_LABEL
-    : ended ? job.state_text || job.state : labelWord(job.label && job.label !== "running" ? job.label : "unknown");
+  lab.className = badge === "live" ? "vbadge live" : badge === "pre" ? "vbadge pre" : R.jobMark(job);  // the row's own mark
+  lab.textContent = badge === "live" ? LIVE_LABEL : badge === "pre" ? PREVIEW_LABEL : ended ? job.state_text || job.state : labelWord(R.jobLabel(job));
   lab.title = badge === "result" && !ended ? labelTip(job.label || "unknown") : ended ? job.reason || "" : "";
   $("ed-job-title").textContent = job ? `작업 #${Number(job.id)}` : "";
   $("ed-back").hidden = !job;
@@ -2143,9 +2135,9 @@ function skeleton() {
       S.viewer.setLayer(k, on);
     } }, LAYER_KO[k]));
   const box = h("div", { class: "ed-change-box", id: "ed-change-box", hidden: true }, h("ul", { class: "changes", id: "ed-change-list" }),
-    button("모두 되돌리기", revert, { id: "ed-revert", title: "출발점의 조건을 새 판으로 씁니다" }));
+    btn("모두 되돌리기", revert, { id: "ed-revert", title: "출발점의 조건을 새 판으로 씁니다" }));
   const show = h("button", { type: "button", class: "ed-diffs", id: "ed-show-changes", "aria-controls": "ed-change-box", onclick: () => { box.hidden = !box.hidden; renderHead(); } },
-    h("span", { id: "ed-changes", class: "num" }), glyph("down"));
+    h("span", { id: "ed-changes", class: "num" }), chevron("down"));
   S.old = h("p", { class: "ed-old", id: "ed-old", hidden: true });
   S.stage = h("div", { class: "v3d-stage ed-stage", id: "ed-stage" }, S.old);
   return [
@@ -2153,7 +2145,7 @@ function skeleton() {
     h("div", { class: "ed-head" },
       h("div", { class: "ed-start" },
         // the control the cards press; the reader's own is the button beside the name
-        h("select", { id: "f-template", class: "ed-sr", tabindex: "-1", "aria-hidden": "true" }),
+        h("select", { id: "f-template", class: "sr", tabindex: "-1", "aria-hidden": "true" }),
         h("b", { id: "ed-start-name" }, "—"), h("span", { class: "muted num", id: "ed-start-facts" }),
         btn("출발점 바꾸기", () => showCards($("ed-cards").hidden), { id: "ed-pick", "aria-expanded": "false", "aria-controls": "ed-cards", disabled: true })),
       h("div", { class: "ed-revs" },
@@ -2174,7 +2166,7 @@ function skeleton() {
         h("p", { class: "queued", id: "ed-queued", hidden: true }),
         h("div", { class: "stop", id: "ed-stop", hidden: true }),
         h("div", { class: "ed-go" },
-          h("button", { type: "button", class: "ed-run", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
+          h("button", { type: "button", class: "btn primary large", id: "ed-run", disabled: true, onclick: confirmRun }, "확인하고 실행"),
           h("div", { class: "ed-go-note" }, h("p", { id: "ed-ready" }),
             h("p", null, h("span", { class: "ed-passkey", id: "ed-passkey" }, "패스키 확인 중…"), " · ",
               h("a", { class: "ed-link", id: "ed-enroll", href: "/editor/enroll" }, "패스키 등록"))))),
@@ -2182,7 +2174,7 @@ function skeleton() {
         h("div", { class: "ed-view-head" },
           h("span", { class: "vbadge pre", id: "ed-label" }, PREVIEW_LABEL),
           h("span", { class: "ed-job-title", id: "ed-job-title" }),
-          button("편집 중인 판 보기", () => { showDraft(); toStage(); }, { id: "ed-back", hidden: true }),
+          btn("편집 중인 판 보기", () => { showDraft(); toStage(); }, { id: "ed-back", hidden: true }),
           h("label", { class: "v3d-thr", id: "ed-thr-box", hidden: true }, "밀도 기준 ",
             h("input", { type: "range", id: "ed-thr", min: "0.05", max: "0.95", step: "0.05", value: "0.5" }),
             " ", h("output", { class: "num", id: "ed-thr-v", for: "ed-thr" }, "0.50")),
@@ -2193,7 +2185,7 @@ function skeleton() {
         h("div", { class: "ed-summary", id: "ed-summary" }),
         h("p", { class: "foot", id: "ed-view-foot" }, PREVIEW_FOOT))),
     h("section", { class: "ed-jobs", id: "ed-jobs", "aria-label": "작업" },
-      h("h2", null, "작업 ", h("span", { class: "muted", id: "ed-jobs-sum" })),
+      h("h2", { class: "sec-title" }, "작업 ", h("span", { class: "muted num", id: "ed-jobs-sum" })),
       h("p", { class: "ferr", id: "ed-jobs-err", hidden: true }),
       h("div", { class: "card ed-job-list", id: "ed-job-list" }, h("p", { class: "muted note" }, "작업 목록을 불러오는 중입니다."))),
     h("p", { class: "ed-note", id: "ed-note" }, NOT_EVIDENCE),
@@ -2226,7 +2218,7 @@ export async function mount(root, who) {
   const sel = $("f-template");
   sel.addEventListener("change", () => startFrom(sel.value));
   wirePointing();
-  const thr = $("ed-thr"), finger = fingerSlide(thr, () => thr.value, v => { thr.value = v; setThreshold(); });
+  const thr = $("ed-thr"), finger = fingerSlide(thr, () => thr.value, v => { slideTo(thr, String(v)); setThreshold(); });
   thr.addEventListener("input", () => { if (!finger()) setThreshold(); });
   document.addEventListener("pointerdown", e => { if (HELD && !HELD.el.contains(e.target)) letGo(); }, true);
   document.addEventListener("keydown", undoKeys);
@@ -2249,7 +2241,7 @@ async function begin() {
     setState("error");  // the form's place says why, once
     $("ed-start-name").textContent = "출발점 없음";
     drawInForm(tpl.ok ? emptyState("출발점이 없습니다", "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요.")
-      : lost("출발점을 불러오지 못했습니다", tpl.offline ? everyText(RETRY_MS) : "아래 오류를 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin(), { id: "ed-begin-again" })));
+      : lost("출발점을 불러오지 못했습니다", tpl.offline ? everyText(RETRY_MS) : "아래 오류를 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : btn("다시 시도", () => begin(), { id: "ed-begin-again" })));
     said(tpl.ok ? "출발점이 없습니다." : `출발점을 불러오지 못했습니다. ${tpl.offline ? everyText(RETRY_MS) : refusal(tpl)}`);
     if (S.viewer) S.viewer.message("출발점이 있어야 조건을 그립니다.", "note");
     if (tpl.offline) retryStart(begin);
