@@ -22,27 +22,33 @@ function lbIds(hash) {
   return m ? [m[1], m[2]].filter(Boolean) : null;
 }
 
-const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, pushed: false, strip: null };
+const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null };
 // LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
 
 // ---- open, move, compare, close --------------------------------------------------------------------
-// options: other (an entry to compare with), play (start the video), linked (the address is already
-// this picture's: opened from a link or by the browser's back and forward)
-function openLb(entry, list, { other = null, play = false, linked = false } = {}) {
+// options: other (an entry to compare with), play (start the video)
+function openLb(entry, list, { other = null, play = false } = {}) {
   LB.list = list;
   LB.on = other ? [entry, other] : [entry];
   LB.at = other ? 1 : 0;
   LB.infoTwo = false;
-  const lb = $("lb");
-  if (!lb.open) {
-    LB.pushed = !linked;
-    if (!linked) try { history.pushState(null, "", lbAddress()); } catch (e) { LB.pushed = false; }
-    lb.showModal();
-    lbStage(play);
-    $("lb-media").focus({ preventScroll: true });
-  } else lbStage(play);
+  const lb = $("lb"), fresh = !lb.open, from = HIST.adopt ? null : entry.m.id;  // null: from a link, no tile was pressed
+  const l = LB.layer = layer({ dialog: lb, address: lbAddress(), again: () => lbFromAddress(l.hash), onclose: () => lbClosed(from) });
+  lbStage(play);
+  if (fresh) $("lb-media").focus({ preventScroll: true });
 }
-const lbAddress = () => viewUrl("gallery") + "/" + LB.on.map(e => e.m.id).join("~");
+const lbAddress = () => "#/gallery/" + LB.on.map(e => e.m.id).join("~");
+function lbClosed(from) {
+  const seen = LB.on[LB.at].m.id;
+  fill($("lb-media"));  // a video stops with its element
+  if (seen === from) return;  // back where the reader pressed: nothing to find again
+  // The gallery stands at the last picture seen. The browser's step back restores its older scroll, so
+  // it is looked up once more after that.
+  const reveal = () => { if (!$("lb").open && VIEW === "gallery") galleryReveal(seen); }, late = () => requestAnimationFrame(reveal);
+  reveal();
+  addEventListener("popstate", late, { once: true });
+  setTimeout(() => removeEventListener("popstate", late), 500);
+}
 const lbIndex = e => LB.list.findIndex(x => x.m.id === e.m.id);
 function lbShow(entry) {  // in the active place; the other picture of a comparison stays
   if (LB.on.length > 1 && (entry.m.media !== "image" || LB.on[1 - LB.at].m.id === entry.m.id)) return;
@@ -69,17 +75,14 @@ function lbCompare(other = null) {  // on: with `other` or the likeliest partner
   LB.infoTwo = false;
   lbStage();
 }
-function lbFromAddress() {  // called with the first list, and on back and forward
-  const ids = lbIds(location.hash), lb = $("lb");
-  if (!ids) { if (lb.open) lb.close(); return; }
-  if (!D.media) return;
-  const a = galleryFind(ids[0], true), b = ids[1] ? galleryFind(ids[1]) : null;
+function lbFromAddress(hash) {  // for ui.js layerAddress: null while the library is still loading
+  if (!D.media) return null;
+  const ids = lbIds(hash) || [], a = ids[0] ? galleryFind(ids[0], true) : null, b = ids[1] ? galleryFind(ids[1]) : null;
   if (!a) {
-    try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
-    if (lb.open) lb.close();
-    return toast("이 주소의 그림을 찾지 못했습니다. 지워졌거나 오래된 파일입니다.");
+    toast("이 주소의 그림을 찾지 못했습니다. 지워졌거나 오래된 파일입니다.");
+    return false;
   }
-  openLb(a.entry, a.list, { other: b && b.entry, linked: true });
+  openLb(a.entry, a.list, { other: b && b.entry });
 }
 
 // ---- the stage -----------------------------------------------------------------------------------------
@@ -134,7 +137,7 @@ function lbStage(play = false) {
   lbApply();
   lbInfo();
   lbStrip();
-  try { history.replaceState(history.state, "", lbAddress()); } catch (err) { /* sandbox */ }
+  LB.layer.address(lbAddress());
 }
 // The picture's run: its shape in 3D and its numbers, one press away. The dialog stays under both.
 function lbRunTools() {
@@ -314,7 +317,7 @@ function setupLightbox() {
       lbInfo();
       lbApply();
     }, { "aria-controls": "lb-info" }),
-    close: closeButton(() => lb.close()),
+    close: closeButton(() => LB.layer.close()),
   };
   fill($("lb-tools"), Object.values(LB.tools));
   LB.count = h("span", { class: "num lb-count" });
@@ -322,15 +325,6 @@ function setupLightbox() {
   LB.zoom = h("div", { class: "lb-zoom" });
   fill($("lb-ctl"), LB.walk, LB.zoom);
   setupZoom(stage);
-  lb.addEventListener("close", () => {
-    fill(stage);  // a video stops with its element
-    // the gallery stands at the last picture seen; a step back restores the old scroll first
-    const seen = LB.on[LB.at].m.id, reveal = () => requestAnimationFrame(() => { if (!lb.open && VIEW === "gallery") galleryReveal(seen); });
-    if (!lbIds(location.hash)) { reveal(); return; }  // closed by the browser's back
-    if (LB.pushed) { addEventListener("popstate", reveal, { once: true }); history.back(); return; }
-    reveal();
-    try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
-  });
   lb.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "VIDEO") return;
     const run = { ArrowLeft: () => lbStep(-1), ArrowRight: () => lbStep(1), "+": () => lbZoomBy(1.5), "=": () => lbZoomBy(1.5), "-": () => lbZoomBy(1 / 1.5), 0: lbReset,
@@ -339,6 +333,6 @@ function setupLightbox() {
     e.preventDefault();
     run();
   });
-  addEventListener("popstate", () => { if ($("v3d").open) $("v3d").close(); lbFromAddress(); });
+  layerAddress(/^#\/gallery\/./, lbFromAddress);
   command({ id: "gallery.search", label: "그림 찾기", view: "gallery", key: "/", run: () => gallerySearch() });
 }

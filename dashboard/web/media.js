@@ -425,7 +425,6 @@ function galleryPartner(list, i, older) {
     drawList();
   }
 
-  let linked = false;  // the address was looked at once the first list arrived
   window.renderMedia = function renderMedia() {
     const M = D.media;
     if (!M || !Array.isArray(M.projects)) {
@@ -439,7 +438,6 @@ function galleryPartner(list, i, older) {
     fill(P.note, quiet("media"));
     fill(P.hidden, hiddenLine(M.hidden));
     draw();
-    if (!linked) { linked = true; lbFromAddress(); }
   };
 
   // For lightbox.js: the entry of a picture id anywhere in the library, with the list around it.

@@ -5,7 +5,7 @@
 // ---- 3D 보기: a run's design.stl with its scene.json (viewer3d.js, loaded on first use) ---------
 const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];  // viewer3d.js LAYERS
 const V3D_VIEWS = [["iso", "등각"], ["front", "앞"], ["side", "옆"], ["top", "위"]];  // keys 1 to 4
-let VIEWER = null, V3D_RUN = null, hashDone = false;
+let VIEWER = null, V3D_RUN = null, V3D_LAYER = null;
 function v3dState(state) { $("v3d").dataset.state = state; }
 // The layers on and drawn, on the dialog (data-layers, read by the tests) like on the stage.
 function v3dLayers() { $("v3d").dataset.layers = VIEWER ? VIEWER.shown().join(",") : ""; }
@@ -34,11 +34,17 @@ function v3dShareHash(base, pose, cut) {
 }
 const v3dMm = v => String(Number(v.toFixed(v >= 100 ? 0 : 1)));
 const v3dSize = size => size.map(v3dMm).join(" × ") + " mm";
-function v3dShow() {
-  if ($("v3d").open) closeDrawer();  // the run's drawer lay over this view  // the window itself takes the focus: the arrow keys turn the part at once
+// Over whatever the reader came from: Back and X both lead there (ui.js layer()).
+function v3dShow(address, again) {
   const dlg = $("v3d");
-  if (!dlg.open) dlg.showModal();
-  dlg.focus();
+  V3D_LAYER = layer({ dialog: dlg, address, again, onclose: v3dClosed });
+  dlg.focus();  // the window itself takes the focus: the arrow keys turn the part at once
+}
+function v3dClosed() {
+  stopLive();
+  V3D_RUN = null;
+  if (document.fullscreenElement) document.exitFullscreen();
+  if (VIEWER) VIEWER.release();
 }
 function v3dError(text) {
   if (VIEWER) VIEWER.message(text, "err");
@@ -129,15 +135,14 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   v3dRunLine(r);
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);
-  v3dShow();
-  try { history.replaceState(null, "", "#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : "")); } catch (e) { /* file: or sandbox */ }
+  v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
   let info;
   try {
     await ensureViewer();
     if (V3D_RUN !== r) return;  // closed, or another run opened, while the viewer loaded
     if (layers) VIEWER.setLayers(layers);
     // the address names the layers the viewer now shows (an earlier run's choice, or the link's)
-    if (V3D_RUN === r) try { history.replaceState(null, "", viewHash(r)); } catch (e) { /* file: or sandbox */ }
+    V3D_LAYER.address(viewHash(r));
     info = await VIEWER.load(r);
   } catch (e) {
     if (V3D_RUN === r) v3dError((e && e.message) || String(e));
@@ -248,16 +253,20 @@ function v3dKeys(e) {
   e.stopPropagation();
 }
 
-function openFromHash() {  // #3d=<run id>: open that run's view once, e.g. from a shared link
-  if (hashDone || !D.runs || !Array.isArray(D.runs.runs)) return;
-  hashDone = true;
-  if (!/^#3d=/.test(location.hash)) return;
-  const v = parseViewHash(location.hash), r = v && D.runs.runs.find(x => runIds(x).includes(v.id));
-  if (r && r.design) { open3d(r, v.layers, v); return; }
-  try { history.replaceState(null, "", viewUrl("runs")); } catch (e) { /* file: or sandbox */ }
-  if (!r) { v3dGone(v ? v.id : null); return; }
+// "#3d=<run id>", for ui.js layerAddress: null while the run list is still loading. A link opens the
+// run's drawer first, so closing the shape leads to its run; Forward and a reload have their own drawer.
+function v3dFromAddress(hash) {
+  if (!D.runs || !Array.isArray(D.runs.runs)) return null;
+  const v = parseViewHash(hash), r = v && D.runs.runs.find(x => runIds(x).includes(v.id));
+  if (!r) { v3dGone(v ? v.id : null); return false; }
+  if (r.design) {
+    if (!(HIST.adopt && HIST.adopt.k)) openRun(r);
+    open3d(r, v.layers, v);
+    return true;
+  }
   openRun(r);
   $("drawer-body").prepend(h("p", { class: "v3d-none", role: "status" }, "이 실행은 3D로 볼 형상을 남기지 않았습니다."));
+  return true;
 }
 // A link to a run that is not in the list: one sentence over 실행 that stays until the reader closes it.
 function v3dGone(id) {
@@ -277,7 +286,7 @@ function setup3d() {
       b.setAttribute("aria-pressed", String(on));
       VIEWER.setLayer(k, on);
       v3dLayers();
-      if (V3D_RUN && !LIVE_RUN) try { history.replaceState(null, "", viewHash(V3D_RUN)); } catch (e) { /* ignore */ }
+      if (V3D_RUN && !LIVE_RUN) V3D_LAYER.address(viewHash(V3D_RUN));
     });
   }
   $("v3d-presets").append(segmented("시점", V3D_VIEWS, "iso", v => VIEWER && VIEWER.fit(v)));
@@ -302,20 +311,16 @@ function setup3d() {
   $("v3d-run").addEventListener("click", () => { if (V3D_RUN) openRun(V3D_RUN); });
   $("v3d-png").addEventListener("click", v3dSave);
   $("v3d-link").addEventListener("click", v3dCopyLink);
-  $("v3d-close").addEventListener("click", () => dlg.close());
+  $("v3d-close").addEventListener("click", () => V3D_LAYER.close());
   dlg.addEventListener("keydown", v3dKeys);
   $("v3d-thr").addEventListener("input", () => {
     const t = threshold();
     $("v3d-thr-v").textContent = t.toFixed(2);
     if (VIEWER && LIVE_RUN) { VIEWER.setThreshold(t); if (LIVE_LAST) showLive(LIVE_LAST); }
   });
-  dlg.addEventListener("close", () => {
-    stopLive();
-    V3D_RUN = null;
-    if (document.fullscreenElement) document.exitFullscreen();
-    if (VIEWER) VIEWER.release();
-    try { history.replaceState(history.state, "", $("lb").open ? lbAddress() : viewUrl()); } catch (e) { /* ignore */ }
-  });
+  layerAddress(/^#3d=/, v3dFromAddress);
+  layerAddress(/^#live=/, liveFromAddress);
+  addEventListener("viewentry", () => { if ($("v3d-gone")) $("v3d-gone").remove(); });
   const retheme = () => { if (VIEWER) VIEWER.theme(); };
   $("theme").addEventListener("click", retheme);
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);

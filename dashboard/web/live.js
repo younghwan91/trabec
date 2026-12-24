@@ -11,7 +11,7 @@ const LIVE_LIST_MS = 5000, LIVE_FRAME_MS = 500;
 // a run that stopped writing frames: read again slowly (it may go on)
 const LIVE_IDLE_MS = 10000;
 const LIVE_LABEL = "진행 중 — 결과 아님";
-let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null, liveHashDone = false;
+let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null;
 let LIVE_CURVE_STEP = null, LIVE_CURVE_AT = 0;  // the step the curve was read at, and when
 const LIVE_CURVE_MS = 2000;  // the curve is read at most this often while steps come in
 let LIVE_TOKEN = 0;  // one tick chain per opened view: a tick of an earlier open stops itself
@@ -60,7 +60,7 @@ async function loadLive() {
     LIVE = await r.json();
   } catch (e) { LIVE = LIVE || null; }  // the list is a bonus: a failed poll keeps the last one
   guarded("live", "실시간", renderLive);
-  openLiveFromHash();
+  layerFollow();
 }
 // The strip on 개요. It is asked every 5 s, so a run's row is built once and only words that changed are
 // written: the button keeps the reader's focus.
@@ -151,8 +151,7 @@ async function openLive(r) {
   $("v3d-live").hidden = false;
   $("v3d-live-stat").textContent = "첫 프레임을 기다리는 중입니다…";
   v3dFacts([["기록", h("span", { class: "mono" }, `${r.root || ""}/${r.path || ""}`)], ["갱신", h("span", { id: "v3d-every" }, liveEvery(LIVE_FRAME_MS))]]);
-  v3dShow();
-  try { history.replaceState(null, "", "#live=" + encodeURIComponent(r.id)); } catch (e) { /* file: or sandbox */ }
+  v3dShow("#live=" + encodeURIComponent(r.id), () => openLive(r));
   let info;
   try {
     await ensureViewer();
@@ -192,6 +191,7 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
     let f = null;
     try { f = await fr.json(); } catch (e) { throw new Error(`HTTP ${fr.status}`); }
     if (!mine()) return;
+    if (fr.status === 404 && r.unlisted && LIVE_RHO == null) { V3D_LAYER.close(); v3dGone(r.id); return; }  // an old link
     if (!fr.ok) throw new Error((f && f.error) || `HTTP ${fr.status}`);
     if (f.rho_file !== LIVE_RHO) {
       const ru = liveUrl(f.rho_url);
@@ -223,15 +223,12 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
   }
   schedule();
 }
-function openLiveFromHash() {  // #live=<run id>: open that run's live view once
-  if (liveHashDone || !LIVE) return;
-  liveHashDone = true;
-  const m = /^#live=(.+)$/.exec(location.hash);
-  if (!m) return;
+function liveFromAddress(hash) {  // "#live=<run id>", for ui.js layerAddress: null until the first list is here
+  if (!LIVE) return null;
   let id;
-  try { id = decodeURIComponent(m[1]); } catch (e) { return; }
-  const found = (LIVE.live || []).find(x => x.id === id);
-  const [root, ...rest] = id.split("/");
-  openLive(found || { id, root, path: rest.join("/"), run: null, scene: null,
+  try { id = decodeURIComponent(hash.slice("#live=".length)); } catch (e) { v3dGone(null); return false; }
+  const found = (LIVE.live || []).find(x => x.id === id), [root, ...rest] = id.split("/");
+  openLive(found || { id, root, path: rest.join("/"), run: null, scene: null, unlisted: true,
     frame_url: "/api/live/frame?run=" + encodeURIComponent(id) });  // a stopped run: its last frame
+  return true;
 }
