@@ -183,8 +183,8 @@ const spendWhen = d => !d ? "날짜 없음" : (d.day ? SPEND_DAY : KST).format(n
 
 function renderSpend() {
   // the 30 s refresh redraws nothing unless the answer changed: the focus and the readout stay
-  const { generated_at: _, ...body } = D.spend || {}, runs = (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || [];
-  const key = JSON.stringify([body, quietKey("spend"), quietKey("runs"), runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
+  const runs = (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || [];
+  const key = JSON.stringify([D.spend || null, quietKey("spend"), quietKey("runs")]) + runSig(runs);  // runs.js: a row says how its runs stand, and opens them
   if (key === SPEND.key) return;
   const ok = !!(D.spend && D.spend.total), s = D.spend;
   SPEND.rows = ok ? spendRows(s, runs) : [];
@@ -318,6 +318,8 @@ const spendPart = () => (SPEND.phase ? spendParts(D.spend).find(r => r.key === S
 const spendHeard = (e, always = false) => [e.runs.length === 1 ? runHeard(e.runs[0], always) : e.runs.length ? `${e.title} ${spendRun(e)}, 실행 ${e.runs.length}건, 그중 FEM 확인 ${e.runs.filter(r => runVerdict(r) === "result").length}건` : spendRun(e),
   e.complete === false ? "미완료" : null].filter(Boolean).join(", ");
 const spendOpen = e => e.runs.length > 1 ? runsFind(e.out_dir) : openRun(e.runs[0]);
+// All that a row shows or opens (keptRows, runs.js).
+const spendSig = ({ runs, ...e }, max, mixed) => JSON.stringify([e, max, mixed]) + runs.map(r => runSig(r) + runVolumeTold(r)).join("\n");
 function spendRow(e, max, mixed) {
   const n = e.runs.length, bare = !n, date = spendDate(e.date);
   const name = n === 1 ? runLabel(e.runs[0]) : h("span", { class: "run-id", title: `${e.title || ""}\n${e.out_dir}`.trim() }, h("b", null, bare ? spendRun(e) : e.title),
@@ -348,9 +350,10 @@ function drawSpendRows() {
     bare.length && !SPEND.q && !SPEND.phase ? h("p", { title: bare.join("\n") }, `비용이 적히지 않은 실행 ${bare.length}건은 이 목록에 없습니다.`) : null);
   sum.hidden = table.hidden = !list.length;
   const cut = SPEND.all || list.length <= SPEND_PAGE + 3 ? list.length : SPEND_PAGE, rest = list.slice(cut);
-  keepFocus(table, () => fill(rows, list.slice(0, cut).map(e => spendRow(e, max, mixed)),
-    rest.length ? h("tr", { role: "row", class: "rest" }, h("td", { role: "cell", colspan: 6 },
-      btn(`나머지 ${rest.length}건 보기`, () => { SPEND.all = true; drawSpendRows(); }, { "data-f": "rest" }), h("span", { class: "muted num" }, `모두 ${spendSum(total(rest))} USD`))) : null),
+  const more = () => h("tr", { role: "row", class: "rest" }, h("td", { role: "cell", colspan: 6 },
+    btn(`나머지 ${rest.length}건 보기`, () => { SPEND.all = true; drawSpendRows(); }, { "data-f": "rest" }), h("span", { class: "muted num" }, `모두 ${spendSum(total(rest))} USD`)));
+  keepFocus(table, () => keptRows(rows, [...list.slice(0, cut).map(e => ({ key: `${e.root}/${e.out_dir}`, sig: spendSig(e, max, mixed), build: () => spendRow(e, max, mixed) })),
+    ...(rest.length ? [{ key: "rest", sig: `${rest.length} ${spendSum(total(rest))}`, build: more }] : [])], { slice: ROWS_SLICE }),
     near => near && near.closest("tbody") ? near : runsShown(search.querySelector("input")) || table.querySelector("tbody button"));
   fill(none, list.length ? null
     : !all.length ? emptyState("실행별 기록이 없습니다", spendTotal().used > 0 ? "쓴 돈은 원장에 합계만 있습니다." : "Modal 실행이 끝나면 여기에 하나씩 나옵니다.")

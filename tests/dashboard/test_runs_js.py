@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
          "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName", "runJ", "ofDesign",
          "jWhat", "jWords", "runAt", "runOthers")  # fmt: skip
-LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits", "runMatches",
+LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits", "RUN_TEXTS", "runText", "runMatches",
         "runCounts", "sortRuns")  # fmt: skip
 BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 

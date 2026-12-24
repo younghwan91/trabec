@@ -4,6 +4,7 @@
 
 // ---- both panels: drawn again only when their data changed -------------------------------------------
 const RESEARCH_SIG = {};  // panel id -> what it was last drawn from
+const RESEARCH_LISTS = {};  // the key of a list of lanes -> its element, whose unchanged rows stay (keptRows, runs.js)
 // The 30 s refresh leaves an unchanged panel alone. A changed one gets new contents in `body`; the
 // focus goes back to the control with the same data-f, and app.js keeps the open details (data-k).
 function researchDraw(id, body, data, draw) {
@@ -201,8 +202,9 @@ function laneGroups(lanes, by, phases) {
   return out;
 }
 const laneChip = (status, small = false) => mark((LANE[status] || [status])[0], (LANE[status] || [])[1], { small, solid: status === "blocked" });
+const prOfLane = (l, prs) => (l.pr != null && prs.find(p => p.number === l.pr)) || (l.branch && prs.find(p => p.head === l.branch)) || null;
 function lanePr(l, prs) {
-  const pr = (l.pr != null && prs.find(p => p.number === l.pr)) || (l.branch && prs.find(p => p.head === l.branch)) || null;
+  const pr = prOfLane(l, prs);
   if (!pr) return l.pr != null ? h("span", null, `PR #${l.pr}`) : null;
   const label = `PR #${pr.number} ${PR_STATE[pr.state] || pr.state}`, href = safeHref(pr.url);
   return href ? h("a", { href, target: "_blank", rel: "noopener noreferrer", title: pr.title, "data-f": "pr-" + l.id }, label) : h("span", null, label);
@@ -217,8 +219,12 @@ function laneRow(l, by, prs) {
 function laneGroup(g, by, prs) {
   const open = by === "phase" ? g.lanes.filter(l => l.status !== "done") : g.key === "done" ? [] : g.lanes;
   const done = g.lanes.filter(l => l.status === "done"), key = "lanes-done-" + (by === "phase" ? g.key : "all");
-  const list = ls => h("ul", { class: "rs-lanes" }, ls.map(l => laneRow(l, by, prs)));
-  const fold = done.length ? h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `완료한 갈래 ${done.length}개`), list(done)) : null;
+  const list = (ls, name = "") => {
+    const id = by + name + g.key, el = RESEARCH_LISTS[id] = RESEARCH_LISTS[id] || h("ul", { class: "rs-lanes" });
+    keptRows(el, ls.map(l => ({ key: String(l.id), sig: JSON.stringify([l, prOfLane(l, prs)]), build: () => laneRow(l, by, prs) })));
+    return el;
+  };
+  const fold = done.length ? h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `완료한 갈래 ${done.length}개`), list(done, "done")) : null;
   if (fold && OPEN.has(key)) fold.open = true;
   const head = by === "phase" ? [h("b", null, g.key), " ", g.name ? h("span", { class: "muted" }, g.name) : null]
     : [laneChip(g.key), " ", h("span", { class: "num muted" }, g.lanes.length)];
