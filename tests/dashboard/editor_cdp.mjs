@@ -708,12 +708,13 @@ try {
         note: note && !note.hidden ? note.textContent : null }; })()`);
     out.steps.droneLabels = await labelBoxes();
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await sleep(600);
     const legend = () => evaluate(`(() => { const l = document.querySelector("#ed-stage .v3d-legend"), b = l.querySelector(".v3d-legend-body"),
       t = l.querySelector(".v3d-legend-tog"), stage = document.getElementById("ed-stage").getBoundingClientRect();
       return { body: b.getClientRects().length > 0, tog: t.getClientRects().length > 0, expanded: t.getAttribute("aria-expanded"),
         share: l.getBoundingClientRect().height / stage.height }; })()`);
-    out.steps.phoneLegend = await legend();
+    // the stylesheet folds it at once, the viewer says so and draws again when it has heard of its new size
+    out.steps.phoneLegend = await poll(legend, v => !v.body && v.expanded === "false");
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
     out.steps.phoneLabels = await labelBoxes();
     await evaluate(`document.querySelector("#ed-stage .v3d-legend-tog").click()`);
     out.steps.phoneLegendOpen = await legend();

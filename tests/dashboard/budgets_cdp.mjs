@@ -67,10 +67,13 @@ function CLOCK() {
   Object.defineProperty(document, "visibilityState", { get: () => hidden ? "hidden" : "visible" });
   window.__hide = on => { hidden = on; document.dispatchEvent(new Event("visibilitychange")); };
 }
-// For "layers": the page's polls never come, and every graphics context is counted.
+// For "layers": the page's polls never come, and every graphics context is counted. The page is told all the while
+// that it has just heard of the server: after 90 s without a poll it would say that the server is lost, and a slow
+// machine takes longer than that (that band is 13 nodes and a button, counted as left by 3D in CI, 2026-12-25).
 function COUNTERS() {
   const every = window.setInterval.bind(window), get = HTMLCanvasElement.prototype.getContext, had = new WeakSet();
   window.setInterval = (f, ms, ...a) => ms >= 3000 ? 0 : every(f, ms, ...a);
+  every(() => { if (typeof lastOk !== "undefined") lastOk = Date.now(); }, 250);
   window.__gl = 0;
   HTMLCanvasElement.prototype.getContext = function (kind, ...a) {
     const c = get.call(this, kind, ...a);
