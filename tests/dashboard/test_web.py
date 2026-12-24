@@ -115,23 +115,15 @@ def test_no_name_is_declared_twice_in_the_page():
     """The scripts share one scope: a second `const` of a name stops its whole script, and a second
     `function` silently takes the place of the first. Two branches can each add one without a
     conflict in the merge (2026-12-25: OV_TILES, and the page stayed empty)."""
-    classic = [
-        n for n in scripts() if not re.search(r"^(?:import|export)\b", (WEB / n).read_text(), re.M)
-    ]
-    assert "overview.js" in classic and "ask.js" in classic
     first: dict[str, str] = {}
-    for name in classic:
-        for m in re.finditer(
-            r"^(?:(?:async )?function\*? *([\w$]+)|(?:const|let|var|class) +(.+))",
-            (WEB / name).read_text(),
-            re.M,
-        ):
-            # `const A = 1, B = 2`: the names after a comma are found by node below
-            for word in [m[1] or re.match(r"[\w$]*", m[2])[0]]:
-                assert not word or word not in first, (word, first[word], name)
-                first[word] = name
-    if node := shutil.which("node"):
-        page = "\n".join((WEB / n).read_text() for n in classic)
+    top = re.compile(r"^(?:(?:async )?function\*? *|(?:const|let|var|class) +)([\w$]+)", re.M)
+    for name in scripts():
+        for word in top.findall((WEB / name).read_text()):
+            assert word not in first, (word, first[word], name)
+            first[word] = name
+    assert len(first) > 500
+    if node := shutil.which("node"):  # and `B` of `const A = 1, B = 2`
+        page = "\n".join((WEB / n).read_text() for n in scripts())
         out = subprocess.run([node, "--check", "-"], input=page, capture_output=True, text=True)
         assert out.returncode == 0, out.stderr[:600]
 
