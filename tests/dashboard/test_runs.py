@@ -95,7 +95,8 @@ def test_modal_status_follows_the_exit_code(runs):
 
 
 def test_newest_first(roots, guard):
-    stamps = [r["started_at"] for r in collect_runs(roots, guard)["runs"]]
+    """By the start, or by the last file time of a local run without one."""
+    stamps = [r["started_at"] or r["written_at"] for r in collect_runs(roots, guard)["runs"]]
     assert stamps == sorted(stamps, reverse=True)
 
 
