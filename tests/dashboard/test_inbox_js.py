@@ -39,10 +39,18 @@ SCENES = [
 
 
 @needs_node
-def test_a_batch_of_edits_is_one_group_newest_first():
-    got = _js(f"inboxGroups({json.dumps(SCENES)}).map(g => [g.name, g.items.map(s => s.path)])")
+def test_a_changed_scene_comes_first_then_the_newest_group():
+    """A batch of edits is one group. The scene whose conditions changed after a person confirmed
+    them leads although it is older; a group's date is its newest scene's."""
+    got = _js(
+        f"inboxGroups({json.dumps(SCENES)}).map(g => [g.name, g.items.map(s => s.path), g.at])"
+    )
     edits = ["build/edits/b.yaml", "build/edits/c.yaml", "build/edits/a.yaml"]
-    assert got == [["bracket", edits], ["hook", ["problems/hook.yaml"]]]
+    day = "2026-12-20T{:02d}:00:00+00:00".format
+    assert got == [["hook", ["problems/hook.yaml"], day(5)], ["bracket", edits, day(9)]]
+    old = [{**SCENES[0], "state": "stale"}, *SCENES[2:]]
+    [g] = _js(f"inboxGroups({json.dumps(old)}).map(g => [g.items[0].path, g.at])")
+    assert g == ["build/edits/a.yaml", day(9)]
 
 
 @needs_node
@@ -73,6 +81,21 @@ def test_the_request_is_the_recorded_text():
     assert [g["label"] for g in got] == ["수정 요청", "요청", "요청", "요청"]
     assert [g["text"] for g in got[:3]] == ["더 가볍게", "벽 선반", None]
     assert got[3]["text"] == "x" * 200 + "…"  # cut by the server: the page says so
+
+
+@needs_node
+def test_a_copied_answer_names_its_question():
+    d = {"id": "d-h", "title": "격자를 2 mm로 줄일까요?"}
+    assert _js(f"inboxAnswer({json.dumps(d)}, '3 mm 유지')") == (
+        "질문: 격자를 2 mm로 줄일까요? (d-h)\n답: 3 mm 유지"
+    )
+
+
+def test_an_answer_is_text_and_its_button_says_it_copies():
+    """An option never looks like a choice the page makes: the only control copies the words."""
+    option = SRC[SRC.index("function inboxOption(") : SRC.index("function askItem(")]
+    assert '"답 복사"' in option and "inboxAnswer(d, o)" in option
+    assert option.count("inboxCopy(") == 1 and "onclick" not in option and "btn(" not in option
 
 
 def test_the_page_never_fills_in_who_confirms_or_posts():
