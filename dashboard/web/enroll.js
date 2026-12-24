@@ -21,13 +21,28 @@ const NAME_MAX = 64;  // passkey.NAME_MAX
 const CONFIRM_MS = 120000 - 10000;
 
 const $ = id => document.getElementById(id);
-const S = { devices: [], assertion: null, busy: false };
+const S = { devices: [], assertion: null, busy: false, pressed: "" };
 const DEVICE = F.thisDevice(navigator.userAgent, navigator.maxTouchPoints);
 const UNLOCK = DEVICE.windows ? DEVICE.unlock : "잠금 해제";  // beside words that already say "이 기기"
 
 const TITLES = { done: "등록했습니다", off: "편집기가 꺼져 있습니다", broken: "등록된 패스키를 읽지 못했습니다",
   error: "대시보드에 닿지 못했습니다", unsupported: "이 주소에서는 등록할 수 없습니다", nolock: "이 기기는 등록할 수 없습니다" };
+// The buttons go off while the device or the server answers. The keyboard waits on the step's own box and
+// comes back to the button, or goes on to what the new state asks for.
+const NEXT = { confirmed: ["en-code", "en-name", "en-go"], done: ["en-done"], confirm: ["en-confirm"], off: ["en-retry"], broken: ["en-retry"],
+  error: ["en-retry"], unsupported: ["en-retry"], nolock: ["en-retry"] };
+const usable = el => !!el && !el.disabled && el.getClientRects().length > 0;
+const BUSY = ["loading", "confirming", "registering"];
+function keepKeys(state, at) {
+  const waited = at && at.classList.contains("en-step") && !BUSY.includes(state);
+  if (!at || (usable(at) && !waited)) return;
+  const steps = (NEXT[state] || []).map($).filter(usable), empty = steps.find(el => el.tagName !== "INPUT" || !el.value);
+  const to = usable($(S.pressed)) ? $(S.pressed) : empty || steps[0] || [at.closest(".en-step"), $("en-form")].find(usable);
+  if (to) to.focus({ preventScroll: true });
+}
 function setState(state) {
+  const el = document.activeElement, at = el && el !== document.body && $("enroll").contains(el) ? el : null;
+  if (at && !at.classList.contains("en-step")) S.pressed = at.id;
   $("enroll").dataset.state = state;
   const confirming = state === "confirm" || state === "confirming" || state === "confirmed";
   $("en-step-confirm").hidden = !confirming;
@@ -35,6 +50,7 @@ function setState(state) {
   $("en-go").disabled = !(state === "first" || state === "confirmed");
   for (const id of ["en-code", "en-name"]) $(id).disabled = !["first", "confirm", "confirming", "confirmed"].includes(state);
   $("en-form-title").textContent = TITLES[state] || "이 기기 등록";
+  keepKeys(state, at);
 }
 // The state to come back to: what the enrolled devices and a held confirmation allow.
 const resting = () => S.devices.length ? (S.assertion ? "confirmed" : "confirm") : "first";
