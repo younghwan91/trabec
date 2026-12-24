@@ -455,7 +455,7 @@ try {
     out.steps.live2 = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null && v.canvas.includes("실시간 밀도"));
     out.steps.done = await untilRows(r => r.some(x => x.id !== firstId && x.state === "done"));
     const secondId = (out.steps.done.find ? out.steps.done : []).find(x => x.state === "done")?.id;
-    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D 보기").click()`);
+    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D").click()`);
     out.steps.result = await untilView(v => v.view === "job" && v.title.includes(String(Number(secondId)))
       && v.label !== "진행 중 — 결과 아님" && !v.msg.includes("불러오는 중"));
     await evaluate(`document.getElementById("ed-jobs").scrollIntoView({ block: "end" })`);
@@ -469,7 +469,7 @@ try {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/editor/drafts" }] });
     await type("f-template", "heated_bracket", "change");
     out.steps.switchRefused = await until(s => s.state === "error" && s.template === "heated_bracket");
-    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D 보기").click()`);
+    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D").click()`);
     out.steps.detour = await untilView(v => v.view === "job" && !v.msg.includes("불러오는 중"));
     await evaluate(`document.getElementById("ed-back").click()`);
     out.steps.detourBack = await untilView(v => v.view === "draft");
@@ -654,7 +654,7 @@ try {
     await evaluate(`document.querySelectorAll("#ed-form details").forEach(d => { d.open = true; })`);
     out.steps.swipes = [];
     for (let i = 0; ; i++) {
-      const at = await evaluate(`(() => { const e = [document.getElementById("ed-stage"), ...document.querySelectorAll("#ed-form .dial, #ed-form .rng")][${i}];
+      const at = await evaluate(`(() => { const e = [document.getElementById("ed-stage"), ...document.querySelectorAll("#ed-form .dial, #ed-form input[type=range]")][${i}];
         if (!e) return null; e.scrollIntoView({ block: "center" }); if (e.id !== "ed-stage") scrollBy(0, -60);
         const b = e.getBoundingClientRect(); return { what: e.id || e.getAttribute("aria-label") || "dial", x: b.x + b.width / 2, y: b.y + b.height / 2, top: scrollY }; })()`);
       if (!at) break;

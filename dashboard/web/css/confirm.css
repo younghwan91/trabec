@@ -3,20 +3,19 @@
 dialog.confirm { --cell: 26px; --cf-x: var(--s-5); width: min(920px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); max-height: calc(100dvh - 24px - 2 * env(safe-area-inset-bottom)); overflow: hidden; }
 dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
-.cf-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
+.cf-head h2 { margin: 0; }
 .cf-head .muted { font-size: var(--fs-2); min-width: 0; }
 .cf-head #cf-close { margin: 0 -7px 0 auto; }  /* the X itself, not its box, ends at the edge */
 .cf-sum { display: flex; align-items: flex-end; gap: var(--s-2) var(--s-6); margin: 0; min-height: 68px; padding: var(--s-1) var(--cf-x) var(--s-4); border-bottom: 1px solid var(--line); }
-.cf-sum dt { font-size: var(--fs-1); color: var(--muted); }
-.cf-sum dd { margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; }
-.cf-sum small { font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.cf-sum dd { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-strong); line-height: 1.3; }
+.cf-sum small { font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 /* the most it can cost is the largest thing in the window */
-.cf-sum div:first-child dd { font-size: var(--fs-6); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
+.cf-sum div:first-child dd { font-size: var(--fs-6); font-weight: var(--fw-title); line-height: 1.15; letter-spacing: -.02em; }
 .cf-sum div:first-child small { font-size: var(--fs-2); letter-spacing: 0; }
 
 .cf-scroll { flex: 1 1 auto; min-height: 0; max-height: min(58vh, 640px); overflow: auto; overscroll-behavior: contain; padding: var(--s-4) var(--cf-x); }
 .cf-scroll:focus-visible { outline-offset: -2px; }
-.cf-scroll h3 { margin: var(--s-5) 0 var(--s-2); font-size: var(--fs-2); font-weight: 650; }
+.cf-scroll h3 { margin: var(--s-5) 0 var(--s-2); font-size: var(--fs-2); font-weight: var(--fw-strong); }
 .cf-lead { margin: 0 0 var(--s-4); }
 .cf-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 0 var(--s-5); }
 .cf-top > div > h3:first-child { margin-top: 0; }
@@ -24,15 +23,14 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-changes li { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
 .cf-changes li:last-child { border-bottom: 1px solid var(--line); }
 .cf-changes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); }
-.cf-changes .name { font-weight: 550; }
+.cf-changes .name { font-weight: var(--fw-strong); }
 .cf-changes li.muted { display: block; }
 .cf-changes .mono { grid-column: 1 / -1; color: var(--muted); }
 .cf-changes .was { color: var(--muted); }
-.cf-changes b { font-weight: 650; }
-.cf-run dt { font-size: var(--fs-1); color: var(--muted); }
-.cf-run dd { margin: 0; font-weight: 600; }
+.cf-changes b { font-size: var(--fs-4); font-weight: var(--fw-strong); }
+.cf-run dd { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-strong); }
 .cf-run { display: grid; margin: 0; grid-template-columns: max-content 1fr; gap: 2px var(--s-4); align-items: baseline; }
-.cf-stage { height: 260px; border-radius: var(--r-2); }
+.cf-stage { height: 260px; border-radius: var(--r-2); outline: 1px solid var(--line); outline-offset: -1px; }
 .cf-summary { white-space: pre-wrap; margin: 0; line-height: 1.65; padding: var(--s-3) var(--s-4); border-radius: var(--r-2); background: var(--sunken); overflow-wrap: anywhere; }
 /* the digest: the 8 digits to type in cells as wide as the typing box's, the rest quiet */
 .cf-digest { margin: 0; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
@@ -40,7 +38,7 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-digest .rest { margin-left: var(--s-2); }
 .cf-digest .cells { display: inline-flex; vertical-align: middle; border: 1px solid var(--accent); border-radius: var(--r-1); color: var(--fg); background: var(--accent-soft); }
 .cf-digest .cells:empty { display: none; }
-.cf-digest .cells i { width: var(--cell); font: 650 var(--fs-5)/36px var(--mono); text-align: center; }
+.cf-digest .cells i { width: var(--cell); font: var(--fw-strong) var(--fs-5)/1.8 var(--mono); text-align: center; }
 .cf-digest .cells i + i { border-left: 1px solid var(--line); }
 .cf-digest .cells i:nth-child(5) { border-left: 2px solid var(--accent); }
 .cf-end { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }
@@ -52,32 +50,31 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-type { display: contents; }
 .cf-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-2); color: var(--muted); white-space: nowrap; }
 .cf-name::before { content: "1"; display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1px solid var(--line-strong); border-radius: var(--r-1);
-  font-size: var(--fs-1); font-weight: 600; line-height: 1; }
+  font-size: var(--fs-1); font-weight: var(--fw-strong); line-height: 1; }
 .cf-steps li[data-s="type"] .cf-name::before { content: "2"; }
 .cf-steps li[data-s="key"] .cf-name::before { content: "3"; }
-.cf-steps li[data-now="true"] .cf-name { color: var(--fg); font-weight: 650; }
-.cf-steps li[data-now="true"] .cf-name::before { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.cf-steps li[data-now="true"] .cf-name { color: var(--fg); font-weight: var(--fw-strong); }
+.cf-steps li[data-now="true"] .cf-name::before { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }
 .cf-steps li[data-s][data-now="done"] .cf-name::before { content: "✓"; border-color: var(--accent); color: var(--accent); }
 .cf-read { display: grid; grid-template-columns: 1fr 5ch; gap: var(--s-3); align-items: center; font-size: var(--fs-2); color: var(--muted); }
 .cf-read > .num { text-align: right; }
 /* 8 cells drawn as the box itself; the caret after the last digit needs the few pixels past them */
 .cf-steps input { --w: calc(8 * var(--cell)); justify-self: start; width: calc(var(--w) + 10px); height: max(40px, var(--control)); border: 0; border-radius: 0; outline-offset: 2px;
-  padding: 0 0 0 calc((var(--cell) - 1ch) / 2); font: 650 var(--fs-5)/1 var(--mono); letter-spacing: calc(var(--cell) - 1ch); text-transform: lowercase; color: var(--fg);
+  padding: 0 0 0 calc((var(--cell) - 1ch) / 2); font: var(--fw-strong) var(--fs-5)/1 var(--mono); letter-spacing: calc(var(--cell) - 1ch); text-transform: lowercase; color: var(--fg);
   background: linear-gradient(var(--edge), var(--edge)) 0 0 / var(--w) 1px no-repeat, linear-gradient(var(--edge), var(--edge)) 0 100% / var(--w) 1px no-repeat,
     linear-gradient(var(--edge), var(--edge)) 0 0 / 1px 100% no-repeat, linear-gradient(var(--edge), var(--edge)) calc(var(--w) - 1px) 0 / 1px 100% no-repeat,
     linear-gradient(var(--edge), var(--edge)) calc(4 * var(--cell) - 1px) 0 / 2px 100% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--line) calc(var(--cell) - 1px) var(--cell)) 0 0 / var(--w) 100% no-repeat; }
-.cf-steps li { --edge: var(--line-strong); }
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--line) calc(var(--cell) - 1px) var(--cell)) 0 0 / var(--w) 100% no-repeat, linear-gradient(var(--well), var(--well)) 0 0 / var(--w) 100% no-repeat; }
+.cf-steps li { --well: transparent; --edge: var(--line-strong); }
 .cf-steps li[data-s="type"][data-now="true"], .cf-steps li[data-s="type"][data-now="done"] { --edge: var(--accent); }
-.cf-steps input:disabled { opacity: .5; cursor: not-allowed; }
-.cf-steps .btn { min-height: max(40px, var(--control)); }
-.cf-steps .btn:disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); opacity: 1; }
+.cf-steps li[data-s="type"][data-now="true"] { --well: var(--sunken); }
+.cf-steps input:disabled { cursor: not-allowed; }
 .cf-say { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-height: calc(var(--control) + var(--s-2)); padding-top: var(--s-2); }
 .cf-say .btn { flex: none; }
 .cf-msg { margin: 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
-.cf-msg.err { color: var(--bad-ink); font-weight: 600; }
+.cf-msg.err { color: var(--bad-ink); font-weight: var(--fw-strong); }
 .cf-msg.warn { color: var(--warn-ink); }
-.cf-msg.ok { color: var(--good-ink); font-weight: 600; }
+.cf-msg.ok { color: var(--good-ink); font-weight: var(--fw-strong); }
 /* nothing to read yet, or refused before it came: no empty headings */
 dialog.confirm[data-step="wait"] .cf-scroll > * { visibility: hidden; }
 dialog.confirm[data-state="error"]:has(.cf-sum:empty) :is(.cf-sum, .cf-scroll, .cf-steps) { display: none; }
@@ -144,18 +141,18 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 @media (pointer: coarse) { .cf-stage { touch-action: auto; } .cf-stage canvas { pointer-events: none; } }
 
 /* ---- the passkey enrolment page (enroll.html) ---- */
-.enroll-wrap { max-width: 1000px; }
-.en-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) 0 var(--s-5); }
-.en-header h1 { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.01em; }
-.en-header p { margin: var(--s-1) 0 0; font-size: var(--fs-2); color: var(--muted); }
+.enroll-wrap { max-width: 1000px; padding-top: 0; }
+.en-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: 56px; }
+.en-header h1 { margin: 0; font-size: var(--fs-5); font-weight: var(--fw-title); letter-spacing: -.02em; }  /* .view-title of shell.css, which this page does not load */
+.en-lead { margin: 0 0 var(--s-4); font-size: var(--fs-2); color: var(--muted); }
 .enroll { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--s-5); align-items: start; }
 .enroll .ed-banner { grid-column: 1 / -1; margin: 0; font-size: var(--fs-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-2); }
-.en-flow { counter-reset: step; padding: 0 var(--s-5); }
+.en-flow { counter-reset: step; padding: 0 var(--pad); }
 .en-step { counter-increment: step; position: relative; display: grid; gap: var(--s-3); padding: var(--s-5) 0 var(--s-5) 40px; }
 .en-step + .en-step:not([hidden]) { border-top: 1px solid var(--line); }
 .en-step h2 { margin: 0; line-height: 26px; }
 .en-step h2::before { content: counter(step); position: absolute; left: 0; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong);
-  border-radius: var(--r-1); color: var(--muted); font-size: var(--fs-2); font-weight: 650; }
+  border-radius: var(--r-1); color: var(--muted); font-size: var(--fs-2); font-weight: var(--fw-strong); }
 .en-step p { margin: 0; }
 .en-step .btn { justify-self: start; }
 .en-cmd { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--r-2); }
@@ -164,23 +161,21 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 .en-fields { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: flex-start; }
 .en-field { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
 .en-fields .ferr { max-width: 32ch; }
-.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-control); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: max(var(--fs-3), var(--fs-field)); }
-.en-code { width: 11em; font: 600 var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
-.en-input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
-.en-input:disabled { opacity: .6; }
+.en-input { min-height: var(--control); width: 17em; max-width: 100%; border: 1px solid var(--line-control); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: var(--fs-field); }
+.en-code { width: 11em; font: var(--fw-strong) var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+.en-input::placeholder { color: var(--muted); font-weight: var(--fw-text); opacity: 1; }
+.en-input:disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); cursor: not-allowed; }
 .en-step .cf-msg:empty { display: none; }
-.en-devices h2 { font-size: var(--fs-3); }
-.en-devices { padding: var(--s-5) 0; }
 .en-devices > .muted { margin: 0; font-size: var(--fs-2); }
 .en-devices > .muted:empty { display: none; }
 .en-list { list-style: none; margin: 0 0 var(--s-4); padding: 0; }
 .en-list:empty { display: none; }
 .en-list li { padding: var(--s-2) 0; border-top: 1px solid var(--line-strong); color: transparent; font-size: 0; }
-.en-list b, .en-list span { display: block; font-size: var(--fs-3); font-weight: 600; color: var(--fg); }
-.en-list span { font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.en-list b, .en-list span { display: block; font-size: var(--fs-3); font-weight: var(--fw-strong); color: var(--fg); }
+.en-list span { font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 /* the step to do now, and those behind it */
 .enroll[data-state="first"] #en-form h2::before, .enroll[data-state="confirm"] #en-step-confirm h2::before, .enroll[data-state="confirming"] #en-step-confirm h2::before,
-.enroll[data-state="confirmed"] #en-form h2::before, .enroll[data-state="registering"] #en-form h2::before { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.enroll[data-state="confirmed"] #en-form h2::before, .enroll[data-state="registering"] #en-form h2::before { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }
 .enroll[data-state="confirmed"] #en-step-confirm h2::before, .enroll[data-state="done"] .en-step h2::before { content: "✓"; border-color: var(--good); color: var(--good-ink); }
 .enroll[data-state="done"] .en-fields, .enroll[data-state="done"] #en-go, .enroll:not([data-state="done"]) #en-done { display: none; }
 .enroll:is([data-state="confirmed"], [data-state="registering"], [data-state="done"]) #en-confirm { display: none; }
@@ -191,12 +186,11 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 .enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"], [data-state="nolock"]) #en-form h2::before { display: none; }
 @media (max-width: 760px) {
   .enroll { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
-  .en-flow { padding: 0 var(--s-4); }
   .en-step { padding-left: 0; }
   .en-step h2 { padding-left: 36px; }
   .en-cmd { flex-wrap: wrap; }
   .en-field, .en-input { width: 100%; }
   .en-step .btn { justify-self: stretch; }
-  .en-devices { padding: var(--s-3) var(--s-1); }
+  .en-devices { margin-top: var(--s-3); }
 }
 @media (max-width: 760px) { .enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"], [data-state="nolock"]) #en-form h2 { padding-left: 0; } }  /* no number before it */

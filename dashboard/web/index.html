@@ -217,7 +217,7 @@
      data-step: the reader's next step, for the look only: wait | read | type | key | again. -->
 <dialog id="confirm" class="confirm" aria-labelledby="cf-title" data-state="idle" data-unlocked="false" data-step="wait">
   <div class="cf-head">
-    <h2 id="cf-title">실행 확인</h2>
+    <h2 class="sec-title" id="cf-title">실행 확인</h2>
     <span class="muted" id="cf-what"></span>
     <button type="button" class="btn quiet-btn icon" id="cf-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
   </div>
@@ -257,7 +257,7 @@
       </li>
       <li data-s="key">
         <span class="cf-name">지문·얼굴·PIN으로 확인</span>
-        <button type="button" class="btn primary" id="cf-go" disabled>패스키로 실행</button>
+        <button type="button" class="btn primary large" id="cf-go" disabled>패스키로 실행</button>
       </li>
     </ol>
     <div class="cf-say">

@@ -86,48 +86,46 @@ def test_the_run_box_knows_these_conditions_are_a_job():
 
 
 @needs_node
-def test_a_timeline_shows_only_the_stages_a_job_entered():
-    jobs = [{"state": "queued"}, {"state": "submitting"}, {"state": "running", "live": "x"},
-            {"state": "done", "out_dir": "editor-1"}, {"state": "failed", "out_dir": "editor-1"},
-            {"state": "failed", "files": {}}, {"state": "budget_refused"},
-            {"state": "cancelled"}]  # fmt: skip
-    ran = ["done", "done", "done", "end"]
-    assert _js(*[("jobStages", [j]) for j in jobs]) == [
-        ["now", "skip", "skip", "skip"],
-        ["done", "now", "skip", "skip"],
-        ["done", "done", "now", "skip"],
-        ran,
-        ran,
-        ["done", "done", "skip", "end"],  # it failed while preparing: it never ran
-        ["done", "skip", "skip", "end"],
-        ["done", "skip", "skip", "end"],
+def test_only_a_job_that_waits_or_runs_shows_its_stages():
+    """An ended job's mark says how it ended: no stages, and it stands under those going."""
+    going = [{"state": s} for s in ("queued", "submitting", "running")]
+    ended = [{"state": s} for s in sorted(jobs.ENDED)]
+    assert _js(*[("jobStages", [j]) for j in (*going, *ended)]) == [
+        ["now", "next", "next", "next"],
+        ["done", "now", "next", "next"],
+        ["done", "done", "now", "next"],
+        *[None] * len(ended),
     ]
+    mixed = [{"id": 5, "state": "done"}, {"id": 4, "state": "running"},
+             {"id": 3, "state": "failed"}, {"id": 2, "state": "queued"}]  # fmt: skip
+    assert [j["id"] for j in _js(("jobOrder", [mixed]))[0]] == [4, 2, 5, 3]
 
 
 @needs_node
-def test_the_cost_meter_tells_reserved_from_spent():
+def test_the_cost_of_an_ended_job_is_red_only_over_its_cap():
     run = {"max_usd": 0.05}
-    held, spent, over, none = _js(
-        ("jobCost", [{"run": run, "usd": None, "reserved_usd": 0.05}]),
-        ("jobCost", [{"run": run, "usd": 0.025, "reserved_usd": 0}]),
-        ("jobCost", [{"run": run, "usd": 0.06}]),
-        ("jobCost", [{"run": run, "usd": None, "reserved_usd": 0}]),
+    spent, over, held, uncapped = _js(
+        ("jobSpent", [{"run": run, "usd": 0.025}]),
+        ("jobSpent", [{"run": run, "usd": 0.06}]),
+        ("jobSpent", [{"run": run, "usd": None, "reserved_usd": 0.05}]),
+        ("jobSpent", [{"usd": 0.05}]),
     )
-    assert held["held"] and held["percent"] == 100
-    assert not spent["held"] and spent["percent"] == 50 and not spent["over"]
-    assert over["over"] and over["percent"] == 100 and none is None
+    assert spent == {"percent": 50, "over": False} and over == {"percent": 120, "over": True}
+    assert held is None and uncapped is None
 
 
 @needs_node
-def test_only_a_verified_design_is_green_and_no_non_result_is_neutral():
-    states = jobs.STATE_KO
-    tones = dict(zip(states, _js(*[("jobTone", [{"state": s}]) for s in states]), strict=True))
-    assert "good" not in tones.values()
-    assert all(tones[s] for s, text in states.items() if "결과 아님" in text), tones
-    labels = ["fem", "fem_final", "unconverged", "supplementary", "synthetic", "unknown", None]
-    got = _js(*[("jobTone", [{"state": "done", "label": x}]) for x in labels])
-    assert got == ["good", "good", "warn", "warn", "warn", "", ""]
-    assert _js(("jobTone", [{"state": "refused", "label": "fem"}])) == ["warn"]
+def test_only_a_label_is_green_and_no_non_result_is_neutral():
+    """The list and the head of the 3D view take the same class, so one job has one mark."""
+    states = {s: t for s, t in jobs.STATE_KO.items() if s != "done"}
+    marks = dict(zip(states, _js(*[("jobMark", [{"state": s}]) for s in states]), strict=True))
+    assert not any("good" in m for m in marks.values())
+    assert all(m != "st-mark" for s, m in marks.items() if "결과 아님" in states[s]), marks
+    assert marks["running"] == "st-mark solid warn" and marks["refused"] == "st-mark bad"
+    labels = ["fem", "unconverged", "synthetic", "running", None, "x y"]
+    got = _js(*[("jobMark", [{"state": "done", "label": x}]) for x in labels])
+    assert got == ["ver fem", "ver unconverged", "ver synthetic", *["ver unknown"] * 3]
+    assert _js(("jobMark", [{"state": "refused", "label": "fem"}])) == ["st-mark bad"]
 
 
 @needs_node
@@ -160,3 +158,18 @@ def test_the_window_still_locks_blocks_and_signs():
     assert "fetch(" not in pure and "navigator" not in pure and "document" not in pure
     for word in ("FEM 확인", "SYNTHETIC", "미수렴", "미상"):
         assert word not in pure, word
+
+
+@needs_node
+def test_a_theme_change_reaches_every_open_stage():
+    """The confirm window's stage stayed light when the system went dark under it."""
+    src = (WEB / "editor.js").read_text()
+    made = set(re.findall(r"(S\.\w+) = new Viewer\(", src))
+    fn = re.search(r"^function rethemeStages\(\) \{.*\}$", src, re.M).group(0)
+    assert made == {"S.viewer", "S.cfViewer"} and all(v in fn for v in made)
+    assert src.count("rethemeStages)") == 2  # the page's own theme button and the system's change
+    js = f"""{fn}
+      let n = 0; const v = {{ theme: () => n++ }}; let S = {{ viewer: v, cfViewer: null }};
+      rethemeStages(); S = {{ viewer: v, cfViewer: v }}; rethemeStages(); console.log(n);"""
+    out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "3", out.stderr
