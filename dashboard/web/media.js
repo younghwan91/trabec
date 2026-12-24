@@ -114,7 +114,7 @@ function galleryPartner(list, i, older) {
   // The labels of dashboard/media.py's states (run_label); tests/dashboard/test_media_run_state.py
   // keeps VER, VER_TIP and RANK in step with media.RANK.
   const VER = {
-    fem: "FEM 확인", fem_final: "최종 FEM 확인", synthetic: "SYNTHETIC", aborted: "중단됨 — 결과 아님", running: "진행 중",
+    fem: "FEM 확인", fem_final: "최종 FEM 확인", synthetic: "SYNTHETIC", aborted: "중단됨 — 결과 아님", running: "진행 중 — 결과 아님",
     unconverged: "미수렴 — 결과 아님", refused: "0/1 거부 — 결과 아님", check_failed: "검사 실패 — 결과 아님",
     reference_refused: "참조 거부 — 결과 아님", mass_refused: "질량 불일치 — 결과 아님", not_a_result: "결과 아님",
     supplementary: "보조 결과(연결 보정)", unverified: "UNVERIFIED", unknown: "미상",

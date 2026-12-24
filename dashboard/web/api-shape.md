@@ -334,7 +334,7 @@ A run that is not a result (or only a supplementary one) marks every file of its
 | state | 표시 | when |
 |---|---|---|
 | `aborted` | 중단됨 — 결과 아님 | as `running`, but no record of the folder written for an hour, or its Modal case is on record with an exit code other than 0 and 3 (crashed, killed, timed out) |
-| `running` | 진행 중 | history.json `stopped_by: "running"` (a checkpoint), or a history without final.json while no record says that the process ended |
+| `running` | 진행 중 — 결과 아님 | history.json `stopped_by: "running"` (a checkpoint), or a history without final.json while no record says that the process ended |
 | `refused` | 0/1 거부 — 결과 아님 | final.json or check.json `refused`, or a status "0/1 cut refused"; said before 미수렴 when both hold |
 | `unconverged` | 미수렴 — 결과 아님 | history `converged: false` or `stopped_by` max_iter / max_seconds, or a status "not converged" |
 | `check_failed` | 검사 실패 — 결과 아님 | check.json `ok: false`, or the 0/1 design not connected |

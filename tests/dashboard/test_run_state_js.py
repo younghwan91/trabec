@@ -215,3 +215,11 @@ def test_the_3d_view_says_every_problem_too():
     runs = json.dumps([LIMIT, _run("ok", 0.05)])
     expr = f"(() => {{ {stub} return {runs}.map(r => runOthers(r)); }})()"
     assert _js(WORDS, expr) == [["state unconverged"], []]
+
+
+def test_a_run_waiting_for_its_check_keeps_what_the_optimiser_said():
+    """Stopped on its limit and not yet evaluated: still going, and already unconverged."""
+    r = {**_going("running", stopped_by="max_seconds"), "converged": False}
+    states, say = _map((*WORDS, "runSay"), [r], "[runStates(r), runSay(r)]")[0]
+    assert states == ["running", "unconverged"]
+    assert "시간 상한에 걸려 수렴하지 못했고" in say and say.endswith("결과가 아닙니다.")

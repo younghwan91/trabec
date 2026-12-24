@@ -310,7 +310,7 @@ def test_the_page_labels_and_ranks_every_state():
     # "given": a reference shape, which is no outcome of a run (the item's `given`)
     assert set(js_ver) == js_tip == {*media.RANK, "given"} and js_ver["given"] == "참조"
     assert js_rank == media.RANK
-    assert js_ver["fem"] == "FEM 확인" and js_ver["running"] == "진행 중"
+    assert js_ver["fem"] == "FEM 확인" and js_ver["running"] == "진행 중 — 결과 아님"
     assert js_ver["unconverged"] == "미수렴 — 결과 아님"
     assert js_ver["reference_refused"] == "참조 거부 — 결과 아님"
     assert js_ver["aborted"] == "중단됨 — 결과 아님"

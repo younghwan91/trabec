@@ -127,14 +127,14 @@ const unconverged = r => r.converged === false || (r.converged !== true && LIMIT
 const NOT_RESULT_FLAGS = ["synthetic", "unverified", "supplementary", "linked"];
 const flagged = r => NOT_RESULT_FLAGS.some(k => r[k] === true);
 // Every state of a run that holds, the one that marks it first: running or aborted (its records say it has not
-// ended; no other claim then), else its problems: refused (the FEM check refused its 0/1 design), failed (the
+// ended; then only what the optimiser itself said, unconverged), else its problems: refused (the FEM check refused its 0/1 design), failed (the
 // process broke), unconverged; without any, result (green: its own folder's records are FEM evidence,
 // `verification` "fem" from runs.py, the gallery's rule; and no flag), ended (the process ended; no claim about
 // the design) or unknown (a local run without an exit record). A test or a measurement has no design to judge.
 const NO_DESIGN = new Set(["tests", "measurement"]);
 function runStates(r) {
   const rs = runStatus(r), own = NO_DESIGN.has(r.task) ? null : r.verification;
-  if (rs !== "failed" && (own === "running" || own === "aborted")) return [own];
+  if (rs !== "failed" && (own === "running" || own === "aborted")) return unconverged(r) ? [own, "unconverged"] : [own];
   const design = !NO_DESIGN.has(r.task), out = [design && (r.refused || own === "refused") ? "refused" : null, rs === "failed" ? "failed" : null,
     design && (unconverged(r) || own === "unconverged") ? "unconverged" : null].filter(Boolean);
   if (out.length) return out;

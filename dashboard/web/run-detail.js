@@ -9,8 +9,8 @@ function runSay(r) {
   const all = runStates(r), v = all[0], split = r.refused ? refusedText(r.refused, r.components) : null, last = () => `마지막 기록은 ${ago(r.written_at)}입니다.`;
   const limit = { max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한" }[r.stopped_by];
   // still going, or gone silent: what it holds now is no result, and nothing has ended
-  if (v === "running") return r.stopped_by ? "최적화는 끝났고, FEM 확인은 아직 기록되지 않았습니다. 지금 값은 결과가 아닙니다." : `아직 돌고 있습니다. ${last()} 지금 값은 결과가 아닙니다.`;
-  if (v === "aborted") return `끝까지 가지 못하고 멈췄습니다. ${last()} 결과가 아닙니다.`;
+  if (v === "running") return r.stopped_by ? `최적화는 ${unconverged(r) ? `${limit ? limit + "에 걸려 " : ""}수렴하지 못했고` : "끝났고"}, FEM 확인은 아직 기록되지 않았습니다. 지금 값은 결과가 아닙니다.` : `아직 돌고 있습니다. ${last()} 지금 값은 결과가 아닙니다.`;
+  if (v === "aborted") return `끝까지 가지 못하고 멈췄습니다.${unconverged(r) ? " 수렴하지도 못했습니다." : ""} ${last()} 결과가 아닙니다.`;
   const say = {
     refused: () => "FEM 확인에서 0/1 설계가 거부되었습니다." + (!split || split === r.refused ? "" : ` ${split.replace(/있음$/, "있습니다")}.`),
     failed: first => {
@@ -325,7 +325,7 @@ function compareCaveat(rs) {
   return own.some(ofDesign) && !own.every(ofDesign) ? "0/1 설계의 값과 마지막 반복의 값이 섞여 있어 그대로 우열을 가릴 수 없습니다. 곡선끼리 비교하세요." : null;
 }
 // A compared run's state, and 결과 아님 beside every state that does not say so itself.
-const runMarks = (r, small = false, flags = !small) => [runMarkPair(r, small)[0], runOthers(r, small), flags ? flagBadges(r) : null, ["result", "unconverged", "refused", "aborted"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
+const runMarks = (r, small = false, flags = !small) => [runMarkPair(r, small)[0], runOthers(r, small), flags ? flagBadges(r) : null, ["result", "unconverged", "refused", "aborted", "running"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
 // What differs, a column per run. The letters stay at the drawer's top; on a phone three or four runs leave no room
 // for a column of names, so each name stands over its row. Never wider than the drawer. The roles outlive the grid.
 function compareTable(lines, differs) {
