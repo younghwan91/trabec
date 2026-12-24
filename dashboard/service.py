@@ -18,7 +18,7 @@ from .media import HashCache, collect_media
 from .prs import PrCache
 from .runs import collect_runs
 from .scenes import collect_scenes
-from .spend import collect_spend, editor_log_path
+from .spend import collect_spend, editor_log_path, unlisted_batches
 from .state import collect_state
 from .verdicts import collect_verdicts
 
@@ -68,18 +68,22 @@ class Service:
 
     def spend(self) -> dict:
         c = self.config
-        return self._cached(
-            "spend",
-            lambda: collect_spend(
-                self.roots(),
+
+        def make() -> dict:
+            roots = self.roots()
+            out = collect_spend(
+                roots,
                 self.guard,
                 c.budget_total_usd,
                 c.budget_phases,
                 c.phase_rules,
                 c.ledger_paths(),
                 editor_log_path(c.editor.passkey_dir),  # also with the editor off: money spent
-            ),
-        )
+            )
+            listed = {e["out_dir"] for e in out["entries"]}
+            return {**out, **unlisted_batches(roots, self.guard, c.phase_rules, listed)}
+
+        return self._cached("spend", make)
 
     def verdicts(self) -> dict:
         c = self.config

@@ -84,12 +84,12 @@ def test_live_view_opens_in_a_browser(tmp_path):
     # its last frame is final: the badges in the title and the live bar say it ended, not 진행 중
     dialog = dom.split('<dialog id="v3d"', 1)[1].split("</dialog>", 1)[0]
     assert dialog.count("최적화 끝 — 결과 아님") >= 2 and "진행 중" not in dialog, dialog[:3000]
-    assert "단계 2" in dom
+    assert "반복 2회" in dom
 
 
 def test_an_unconverged_run_reads_as_no_result(tmp_path):
     """A run that stopped on its time limit (converged false) is "미수렴" in the run list, never
-    "완료", and its 3D view carries the gallery's "미수렴 — 결과 아님"."""
+    "FEM 확인", and its 3D view carries the gallery's "미수렴 — 결과 아님"."""
     run = tmp_path / "wt" / "build" / "slow"
     run.mkdir(parents=True)
     history = {"command": "run", "result": {"converged": False, "stopped_by": "max_seconds"},
@@ -103,7 +103,7 @@ def test_an_unconverged_run_reads_as_no_result(tmp_path):
     title = re.search(r'<div class="v3d-title">.*?</div>', dom, re.S)
     assert title and "미수렴 — 결과 아님" in title.group(0), dom[-3000:]
     runs = dom.split('id="runs"', 1)[1].split("</section>", 1)[0]
-    assert "미수렴" in runs and "완료" not in runs, runs[:3000]
+    assert "미수렴" in runs and "FEM 확인" not in runs, runs[:3000]
 
 
 def _layers(dom: str) -> list[str] | None:

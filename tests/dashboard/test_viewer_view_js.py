@@ -114,3 +114,36 @@ def test_the_saved_picture_carries_every_badge():
     assert '$("v3d-badges").children' in _decl(src, "v3dPicture")
     assert "v3dPicture()" in _decl(src, "v3dSave")
     assert re.search(r'\$\("v3d-badges"\)\.replaceChildren\(liveBadgeEl\(', _decl(src, "openLive"))
+
+
+def test_no_force_label_stays_under_a_control(tmp_path):
+    """The confirm window's case: the closed legend's button in the corner over the load's label.
+    The label moves out by the shortest way; far under an open legend it is left out, not hidden."""
+    expr = """(() => {
+      const button = { left: 290, top: 12, right: 344, bottom: 56 };
+      const legend = { left: 0, top: 0, right: 340, bottom: 200 };
+      const box = (x, y) => ({ x, y, w: 53, h: 18 });
+      const free = b => c => b.x + 26.5 <= c.left || b.x - 26.5 >= c.right || b.y + 9 <= c.top
+        || b.y - 9 >= c.bottom;
+      const one = (b, covers) => M.clearLabels([b], covers, 344, 200)[0];
+      const moved = one(box(315, 40), [button]);
+      const pair = one(box(200, 100), [{ left: 150, top: 80, right: 215, bottom: 120 },
+        { left: 215, top: 80, right: 250, bottom: 120 }]);
+      return { untouched: one(box(100, 100), [button]), clear: free(moved)(button),
+        inside: moved.x + 26.5 <= 344 && moved.y - 9 >= 0, near: Math.abs(moved.y - 40) < 40,
+        edge: one(box(340, 150), [button]).x, lost: one(box(150, 100), [legend]),
+        pair: Math.abs(pair.y - 100) >= 29, none: M.clearLabels([null], [button], 344, 200) };
+    })()"""
+    got = run_module("scene-geom.js", expr, tmp_path)
+    assert got == {"untouched": {"x": 100, "y": 100, "w": 53, "h": 18}, "clear": True,
+                   "inside": True, "near": True, "edge": 317.5, "lost": None, "pair": True,
+                   "none": [None]}  # fmt: skip
+
+
+def test_the_3d_view_states_a_good_shape_too():
+    """A verified design carries its mark as a failed one does: silence never means 'unknown'."""
+    src = page_js()
+    body = _decl(src, "open3d")
+    assert 'flags.length ? null : verChip("fem")' in body and "nr ? verChip(nr)" in body
+    assert "openRun(V3D_RUN)" in _decl(src, "setup3d")
+    assert "open3d(LB.on[LB.at].run)" in src and "openRun(LB.on[LB.at].run)" in src

@@ -210,7 +210,7 @@ def _drive(repo: Path, tmp_path: Path, scenario: str) -> dict:
         run = run_driver([CHROME, f"{base}/#editor=cantilever", scenario], timeout=240)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     for name, step in seen["steps"].items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, seen)
     return seen["steps"]
@@ -329,8 +329,9 @@ def test_editor_usability_and_access(repo, tmp_path):
     assert s["desk"]["run"]["hit"] and s["desk"]["cost"]["hit"], s["desk"]
     assert s["deskScrolled"]["run"]["hit"], s["deskScrolled"]
     order = s["phoneOrder"]
-    assert order["form"] < order["stage"] < order["run"], order
-    assert order["domOrder"], order  # the keyboard's order is the order seen
+    # a phone shows the preview over the fields it answers, then the run button
+    assert order["stage"] < order["form"] < order["run"], order
+    assert order["domOrder"], order  # the keyboard's order: the fields, the view, the run button
     end = s["viewEnd"]  # 900 px high, summary open: the view's last line can be reached
     assert end["open"] and end["overflow"] == "auto" and end["hit"], end.get("debug")
     assert "형상도, 계산 결과도 아닙니다" in end["text"], end
@@ -470,7 +471,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     """The whole run path in the page, on the fake modal with a software passkey (no Modal, no
     spend): [확인하고 실행] opens the window locked, paste and drop are refused, reading it to its
     end unlocks the typing box, a wrong 8 digits keep [실행] off and the right ones (any case)
-    with the passkey queue a job. The list shows it running ("진행 중 — 결과 아님 · 단계 · J/J0 ·
+    with the passkey queue a job. The list shows it running ("진행 중 — 결과 아님 · 반복 · J/J0 ·
     경과 · 예약"), the 3D view follows its live frames, [중지] stops it (its state text first);
     a second job runs to its end and shows its label in media.js's words (SYNTHETIC for the fake)
     with its spend, and its result opens in the 3D view. Screenshots go to tmp_path."""
@@ -497,7 +498,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)
@@ -508,7 +509,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
         "sha256:"
     )
     assert opened["digest"] in opened["summary"]  # the engine's summary, as is
-    assert "h2.5 mm" in opened["run"] and "최대 단계150" in opened["run"]
+    assert "셀 크기 h2.5 mm" in opened["run"] and "최대 반복150" in opened["run"]
     # UX-13: the money and time limit stay in sight above the conditions, said once; the
     # title is the start's name
     assert (
@@ -532,8 +533,8 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     assert first["pk"]["options"]["allow"] == [passkey["id"]]
 
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("#1 cantilever r1"), running
-    assert running["text"].startswith("진행 중 — 결과 아님 · 단계 1 · J/J0 0.500 · 경과 "), running
+    assert running["title"].startswith("작업 #1 · 판 r1cantilever · h "), running
+    assert running["text"].startswith("진행 중 — 결과 아님 · 반복 1 · J/J0 0.500 · 경과 "), running
     assert "예약 0.050 USD" in running["text"] and "중지" in running["buttons"]
     live = s["live"]
     assert live["label"] == "진행 중 — 결과 아님" and live["back"] and live["step"] == "1"
@@ -647,7 +648,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)
@@ -689,7 +690,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
 
     # the job: running live, then done with its label in media.js's words
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("#9002 cantilever r2"), running  # past editor-9001
+    # past editor-9001
+    assert running["title"].startswith("작업 #9002 · 판 r2cantilever · h "), running
     assert running["text"].startswith("진행 중 — 결과 아님"), running
     live = s["live"]
     assert live["mode"] == "live" and live["label"] == "진행 중 — 결과 아님" and live["step"], live

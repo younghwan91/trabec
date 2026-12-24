@@ -13,6 +13,8 @@ const DAY = 86400e3;
 
 const D = {};        // last good body per endpoint (kept when a later request fails)
 const FAILED = {};   // endpoint -> error text of the latest failed request
+const FAILED_AT = {};  // endpoint -> when the failure that still lasts began (ms)
+const GOT_AT = {};     // endpoint -> when its last good body came (ms)
 let lastOk = null;
 const OPEN = new Set();  // keys of <details> the reader opened, kept across re-renders
 
@@ -55,11 +57,23 @@ function bar(percent, extraClass, thin) {
 // ---- formatting --------------------------------------------------------------------------------
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 const fmtUsd = (v, d = 2) => isNum(v) ? v.toFixed(d) : "—";
-const fmtSpend = v => fmtUsd(v, isNum(v) && v > 0 && v < 0.01 ? 4 : 2);  // 0.0044 is not "0.00"
 const fmtPct = v => isNum(v) ? String(Math.round(v)) : "—";
+// Money without its unit: one run or job to 3 decimals, a total ({ total: true }) to 2. An amount that
+// would round to zero says it is under the last digit, never "0.000".
+function fmtMoney(v, { total = false } = {}) {
+  if (!isNum(v)) return "—";
+  const d = total ? 2 : 3, least = 10 ** -d, a = Math.abs(v), sign = v < 0 ? "\u2212" : "";
+  return a > 0 && a < least / 2 ? `${sign}<${least.toFixed(d)}` : (Number(a.toFixed(d)) ? sign : "") + a.toFixed(d);
+}
+// "80%", "\u22121.1%"; { signed: true } writes the plus of a change, too.
+function fmtPercent(v, { digits = 0, signed = false } = {}) {
+  if (!isNum(v)) return "—";
+  const t = Math.abs(v).toFixed(digits), sign = !Number(t) ? "" : v < 0 ? "\u2212" : signed ? "+" : "";
+  return `${sign}${t}%`;
+}
 const ratio = (a, b) => isNum(a) && isNum(b) && b > 0 ? Math.max(0, a / b * 100) : null;
-const KST = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric",
-  hour: "2-digit", minute: "2-digit", hour12: false });
+const KST = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 // state.json not rewritten for this long: the controller may have stalled (주의, not 고장)
 const STALE_H = 6;
@@ -76,6 +90,8 @@ function ago(iso) {
   if (s < 86400) return Math.round(s / 3600) + "시간 전";
   return Math.round(s / 86400) + "일 전";
 }
+// The full time, for a detail line and a tooltip: "12월 22일 10:55". A list says when(iso) instead.
+const fullTime = iso => !iso || Number.isNaN(Date.parse(iso)) ? "—" : KST.format(new Date(iso));
 function when(iso) {  // relative time; the ticker keeps it current without a re-render
   const t = Date.parse(iso);
   if (!iso || Number.isNaN(t)) return "—";
@@ -108,8 +124,9 @@ async function load() {
   const got = await Promise.allSettled(ENDPOINTS.map(fetchJson));
   got.forEach((g, i) => {
     const k = ENDPOINTS[i];
-    if (g.status === "fulfilled" && g.value && typeof g.value === "object") { D[k] = g.value; delete FAILED[k]; }
-    else FAILED[k] = g.status === "rejected" ? (g.reason && g.reason.message) || String(g.reason) : "빈 응답";
+    if (g.status === "fulfilled" && g.value && typeof g.value === "object") { D[k] = g.value; GOT_AT[k] = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; return; }
+    FAILED_AT[k] = FAILED_AT[k] || Date.now();
+    FAILED[k] = g.status === "rejected" ? (g.reason && g.reason.message) || String(g.reason) : "빈 응답";
   });
   if (got.some(g => g.status === "fulfilled")) lastOk = Date.now();
   render();
@@ -125,11 +142,23 @@ function section(id, title, sub, body) {
 }
 // What each endpoint holds, in the reader's words; its address and the raw error are in the tooltip.
 const SOURCE_KO = { state: "진행 기록을", runs: "실행 기록을", spend: "지출 기록을", verdicts: "판정 기록을", media: "그림 목록을", prs: "PR 목록을", scenes: "조건 목록을" };
+const RETRY_KO = `${REFRESH_MS / 1000}초마다 다시 시도합니다.`;
+const clockOf = ms => ms ? KST.format(new Date(ms)) : null;
+// What a view shows above its data when `k` failed, or null: one line that dates the older data still
+// on the page, or lostData(k) when there is none.
 function quiet(k) {
   if (!FAILED[k]) return null;
-  return h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` }, D[k]
-    ? `지금 ${SOURCE_KO[k]} 불러오지 못해 마지막으로 받은 내용을 보여 줍니다.`
-    : `${SOURCE_KO[k]} 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.`);
+  if (!D[k]) return lostData(k);
+  return h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` },
+    `${SOURCE_KO[k]} 새로 불러오지 못해 ${GOT_AT[k] ? clockOf(GOT_AT[k]) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${RETRY_KO}`);
+}
+// A view whose main data never came, at the size of an empty state: what failed, since when, what
+// happens next, and the raw error.
+function lostData(k) {
+  const since = clockOf(FAILED_AT[k]);
+  return h("div", { class: "empty lost", role: "status" }, h("b", null, `${SOURCE_KO[k]} 불러오지 못했습니다`),
+    h("p", null, since ? `${since}부터 받지 못했습니다. ` : null, RETRY_KO),
+    FAILED[k] ? h("p", { class: "why" }, `받은 오류: ${FAILED[k]}`) : null);
 }
 function guarded(id, title, fn) {
   try { fn(); } catch (err) {

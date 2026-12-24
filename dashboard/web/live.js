@@ -19,7 +19,7 @@ const liveUrl = u => typeof u === "string" && u.startsWith("/api/live/") && !u.i
 const threshold = () => Math.min(0.95, Math.max(0.05, Number($("v3d-thr").value) || 0.5));
 const g4 = (v, d = 4) => isNum(v) ? String(Number(v.toPrecision(d))) : "—";
 function liveStat(f) {
-  return [`단계 ${f.step}`, `J ${g4(f.J)}`, `β ${g4(f.beta, 3)}`, isNum(f.change) ? `변화 ${f.change.toFixed(3)}` : null]
+  return [`반복 ${f.step}회`, `J ${g4(f.J)}`, `β ${g4(f.beta, 3)}`, isNum(f.change) ? `변화 ${f.change.toFixed(3)}` : null]
     .filter(Boolean).join(" · ");
 }
 // The live view's badge, from the frame: 진행 중 only while the run writes frames; a final frame
@@ -62,17 +62,36 @@ async function loadLive() {
   guarded("live", "실시간", renderLive);
   openLiveFromHash();
 }
+// The strip on 개요. It is asked every 5 s, so a run's row is built once and only words that changed are
+// written: the button keeps the reader's focus.
+const LIVE_ROWS = new Map();  // run id -> {el, badge, name, meta, path, r}
+let LIVE_HEAD = null;
+function liveRow(r) {
+  const row = { r, badge: h("span"), name: h("b"), meta: h("span", { class: "num" }), path: h("span", { class: "muted" }) };
+  row.el = h("li", { class: "liverun" }, row.badge, h("div", { class: "what" }, row.name, row.path, h("div", { class: "meta" }, row.meta)),
+    btn("실시간 보기", () => openLive(row.r), { icon: "cube", title: "최적화 중인 모양을 3D로 봅니다 (결과 아님)" }));
+  return row;
+}
 function renderLive() {
-  const list = LIVE && Array.isArray(LIVE.live) ? LIVE.live : [];
+  const list = LIVE && Array.isArray(LIVE.live) ? LIVE.live : [], box = $("live");
   $("live-row").hidden = !list.length;
-  if (!list.length) { $("live").replaceChildren(); return; }
-  section("live", "실시간", ` ${list.length}건 · 결과 아님`, list.map(r => h("div", { class: "liverun" },
-    h("div", null, liveBadgeEl(r, true)),
-    h("div", { style: "min-width:0" },
-      h("div", { class: "ttl" }, r.run || r.path, " ",
-        h("button", { type: "button", class: "v3d-btn", onclick: () => openLive(r), title: "최적화 중인 모양을 3D 로 봅니다 (결과 아님)" }, "실시간 보기")),
-      h("div", { class: "meta" }, liveStat(r), " · ", liveState(r), " · ", `${Math.round(r.age_seconds)}초 전 갱신`, " · ",
-        h("span", { class: "mono" }, `${r.root}/${r.path}`))))));
+  if (!LIVE_HEAD || !box.contains(LIVE_HEAD.ul)) {  // the first time, or after guarded() wrote its message
+    LIVE_ROWS.clear();
+    LIVE_HEAD = { n: h("span", { class: "muted num" }), ul: h("ul") };
+    fill(box, h("h2", null, "실시간", LIVE_HEAD.n), LIVE_HEAD.ul);
+  }
+  shellText(LIVE_HEAD.n, `${list.length}건 · 결과 아님`);
+  for (const id of LIVE_ROWS.keys()) if (!list.some(r => r.id === id)) { LIVE_ROWS.get(id).el.remove(); LIVE_ROWS.delete(id); }
+  list.forEach((r, i) => {
+    if (!LIVE_ROWS.has(r.id)) LIVE_ROWS.set(r.id, liveRow(r));
+    const row = LIVE_ROWS.get(r.id), b = liveBadge(r).key;
+    row.r = r;
+    if (row.key !== b) { row.key = b; fill(row.badge, liveBadgeEl(r, true)); }
+    shellText(row.name, r.run || r.path);
+    shellText(row.path, `${r.root}/${r.path}`);
+    shellText(row.meta, `${liveStat(r)} · ${r.live && !r.final ? `${Math.round(r.age_seconds)}초 전 갱신` : liveState(r)}`);
+    if (LIVE_HEAD.ul.children[i] !== row.el) LIVE_HEAD.ul.insertBefore(row.el, LIVE_HEAD.ul.children[i] || null);
+  });
 }
 function stopLive() {
   LIVE_TOKEN++;
@@ -89,8 +108,8 @@ function stopLive() {
 }
 function showLive(f) {
   const shown = VIEWER && VIEWER.live ? VIEWER.live.shown : null;
-  fill($("v3d-live-stat"), h("b", null, `단계 ${f.step}`),
-    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 단계에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
+  fill($("v3d-live-stat"), h("b", null, `반복 ${f.step}회`),
+    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 반복에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
     h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `${shown.toLocaleString("ko-KR")}칸 표시` : null].filter(Boolean).join(" · ")));
 }
 // J against its first value, step by step: is the run still getting better? `steps` = [[step, J]].
@@ -105,7 +124,7 @@ function drawLiveCurve(body) {
   const W = 200, H = 40, c = liveCurvePath(body.steps, body.j0, W, H), box = $("v3d-curve");
   box.hidden = !c;
   if (!c) return;
-  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 단계 ${c.to}에서 처음의 ${(100 * c.now).toFixed(0)}%` });
+  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 반복 ${c.to}회에서 처음의 ${(100 * c.now).toFixed(0)}%` });
   s.append(svg("path", { d: c.d }), svg("rect", { x: c.end[0] - 3, y: c.end[1] - 3, width: 6, height: 6 }));
   fill(box, s, h("span", { class: "num" }, `J가 처음의 ${(100 * c.now).toFixed(c.now < 0.1 ? 1 : 0)}%`));
 }

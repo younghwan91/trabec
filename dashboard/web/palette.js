@@ -59,24 +59,24 @@ function palRank(query, entries, recent = []) {
 }
 
 // ---- what can be found -----------------------------------------------------------------------------
-const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["결정", "확인", "inbox"], runs: ["실험", "runs"],
+const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["질문", "결정", "확인", "inbox"], runs: ["실험", "runs"],
   gallery: ["이미지", "사진", "gallery", "media"], spend: ["비용", "돈", "spend", "cost"], research: ["판정", "작업 갈래", "research"], editor: ["editor"] };
 const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
 const PAL_MAX = 40, PAL_RECENT = 5;
-// {id, group, label, names, detail, glyph, marks: () => chips, key, weight, run}
+// {id, group, label, face: () => the label as drawn, names, detail, glyph, marks: () => chips, key, weight, run}
 function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
     glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
   for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || [])
-    out.push({ id: "decide:" + d.id, group: "기다리는 일", label: d.title, detail: "정할 것", glyph: "inbox", weight: 4, run: () => goTo("inbox") });
+    out.push({ id: "decide:" + d.id, group: "기다리는 일", label: d.title, detail: "질문", glyph: "inbox", weight: 4, run: () => { goTo("inbox"); inboxAsk(d.id); } });
   for (const s of pendingScenes())
     out.push({ id: `scene:${s.root}/${s.path}`, group: "기다리는 일", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
       marks: () => h("span", { class: "vbadge need" }, "확인 필요"), run: () => palScene(s) });
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
     if (!r.design || r.design.too_large || !mediaUrl(r.design.url)) continue;
     const nr = notResult(r);  // the same words as the 3D view itself: no shape looks like a result here either
-    out.push({ id: "run:" + r.id, group: "실행 3D 보기", label: runTitle(r), detail: `${ago(r.started_at)} · ${r.out_dir}`, names: ["3d"], glyph: "cube", weight: 3,
-      marks: () => [nr ? verChip(nr, true) : null, flagBadges(r)], run: () => open3d(r) });
+    out.push({ id: "run:" + r.id, group: "실행 3D 보기", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at), names: ["3d", runName(r)], glyph: "cube", weight: 3,
+      marks: () => [nr ? verChip(nr, true) : runVerdict(r) === "result" ? verChip("fem", true) : null, flagBadges(r)], run: () => open3d(r) });
   }
   for (const c of COMMANDS) if (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
@@ -121,7 +121,7 @@ function palDraw(keep) {
 }
 function palRow(e, i) {
   return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: () => { if (palAt !== i) palMove(i); } },
-    glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
+    glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
       e.detail ? h("span", { class: "pal-detail" }, e.detail) : null),
     e.key ? palKbd(e.key) : e.glyph === "cube" ? h("span", { class: "pal-kind" }, "3D") : null);
 }
