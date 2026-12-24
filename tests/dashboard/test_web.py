@@ -609,7 +609,7 @@ def _raw(css: str) -> list[str]:
                     and re.search(r"\d(?:px|rem|pt)?$", value)
                     and "var(" not in value
                 )
-                or (prop == "font" and re.search(r"^\d|\d(?:px|rem)(?!/)\s", value))
+                or (prop == "font" and re.search(r"^\d|(?<![/\d.])\d+(?:px|rem)\b", value))
                 or (prop == "font-weight" and re.match(r"\d|bold", value))
                 or (
                     prop.startswith("border")
@@ -632,7 +632,7 @@ def test_the_check_of_raw_values_finds_one():
         border-radius: 0 5px }
       .c { mask: repeating-linear-gradient(90deg, #000 0 1px); font-size: 0; border-radius: 0 }
       .d { font-weight: 650; font-size: var(--fs-1); border-radius: var(--r-1); margin: 5px }
-      #fade { font: var(--fw-text) var(--fs-1)/1.6 var(--mono) }"""
+      #fade { font: var(--fw-text) var(--fs-1)/36px var(--mono) }"""
     assert [x.split(" {")[0] for x in _raw(css)] == [".a", ".a", ".b", ".b", ".d"]
 
 

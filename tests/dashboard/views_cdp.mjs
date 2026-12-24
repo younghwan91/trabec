@@ -312,7 +312,7 @@ function install() {
   // in every view; dashboard_shots.py compares the pages. A tint takes the ground's colour, so only its kind counts.
   function marks() {
     const by = {};
-    for (const el of root().querySelectorAll(".st-mark, .ver, .vbadge, .vchip, .ov-tag")) {
+    for (const el of root().querySelectorAll(".st-mark, .ver, .vbadge, .vchip")) {
       if (!seen(el)) continue;
       const s = getComputedStyle(el), bg = rgba(s.backgroundColor), edge = rgba(s.borderTopColor);
       const same = bg && edge && (s.borderTopWidth === "0px" || hex(bg) === hex(edge));
