@@ -64,15 +64,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .num { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--mono); font-size: var(--fs-1); }
 .muted { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---- panels ---- */
+/* ---- the page and its panels ----
+   A view is open grey. Headline figures, sentences and toolbars lie on it; a .card holds one table, list,
+   form or stage, never another .card. A .toolbar stands right above the card it drives: search first,
+   filters next, view options at the right end (.push). One of few = segmented(), one of many = select,
+   several = a menu with ticks. The columns are minmax(0, 1fr): no name, however long, widens the page. */
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-4) var(--s-5) var(--s-5); min-width: 0; }
 .card h2 { font-size: var(--fs-4); font-weight: 650; margin: 0 0 var(--s-3); letter-spacing: -.01em; }
 .card h2 .muted { font-weight: 400; font-size: var(--fs-2); margin-left: 6px; letter-spacing: 0; }
 .sunken { background: var(--sunken); border-radius: var(--r-2); padding: var(--s-3); }
-.row { display: grid; gap: var(--s-4); margin-top: var(--s-4); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); margin-top: var(--s-4); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
+.toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
+.toolbar .search { flex: 0 1 300px; }
+.toolbar select { min-height: var(--control); max-width: min(100%, 260px); padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); text-overflow: ellipsis; }
+.view > .toolbar { margin-bottom: calc(-1 * var(--s-1)); }  /* nearer to its card than two cards are */
+@media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; } }
 .foot { font-size: var(--fs-1); color: var(--muted); margin-top: var(--s-3); }
 
 /* ---- controls (ui.js) ---- */
@@ -116,6 +127,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .empty { display: grid; justify-items: start; gap: var(--s-2); padding: var(--s-5) 0; max-width: 56ch; }
 .empty b { font-size: var(--fs-4); font-weight: 650; }
 .empty p { margin: 0; color: var(--muted); }
+.card > .empty:first-child { padding-top: var(--s-2); }
 .empty.lost b { color: var(--bad-ink); }
 .empty.lost .why { font-size: var(--fs-1); overflow-wrap: anywhere; }
 .skel { display: block; height: 14px; border-radius: var(--r-1); background: var(--track); animation: skel 1.4s ease-in-out infinite; }

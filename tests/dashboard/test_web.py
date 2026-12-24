@@ -456,7 +456,7 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
             fg = _resolve(rules[sel]["color"], theme)
             assert _ratio(fg, theme["--bg"]) >= 4.5, (theme_name, sel, fg)
         card = _resolve(theme["--card"], theme)
-        for sel in (".dlist .go", ".v3d-btn"):
+        for sel in (".inbox-since .go", ".v3d-btn"):
             fg = _resolve(rules[sel]["color"], theme)
             assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
 

@@ -12,8 +12,8 @@
 .brand h1 { margin: 0; font-size: var(--fs-4); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
 .brand h1 small { display: block; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); }
 /* a T of solid voxels; the cells the optimiser took away stay as a trace */
-.mark { width: 28px; height: 28px; flex: none; fill: var(--accent); }
-.mark .void { fill: var(--track); }
+.logo { width: 28px; height: 28px; flex: none; fill: var(--accent); }
+.logo .void { fill: var(--track); }
 .tabs { display: grid; gap: 2px; }
 .tabs button, .more-tab, .rail-foot { position: relative; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: max(36px, var(--control)); padding: 0 var(--s-2) 0 var(--s-3); border: 0;
   border-radius: var(--r-2); background: transparent; color: var(--fg); font-size: var(--fs-3); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--fast); }
@@ -23,13 +23,16 @@
 .tabs button[aria-selected="true"] .gl { color: var(--accent); }
 .tabs .n { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: var(--r-1); background: var(--warn); color: #191919; font-size: var(--fs-1); font-weight: 700; line-height: 20px; text-align: center; }
 .tabs .n.bad { background: var(--bad-fill); color: #fff; }
+.tabs .n.ask { background: var(--accent-fill); color: #fff; }
+.tabs .q { margin: 0 calc(-1 * var(--s-1)) 0 auto; color: var(--muted); font-size: var(--fs-1); font-weight: 400; }
+.tabs .q:not([hidden]) + .n { margin-left: 0; }
 .more-tab { display: none; }
 .rail-foot { margin-top: auto; color: var(--muted); font-size: var(--fs-2); }
 .rail-foot kbd { margin-left: auto; }
 /* after "g", each view shows its letter in place of its count */
 .tabs .go { display: none; margin-left: auto; border-color: var(--accent); color: var(--accent); }
 [data-go] .tabs .go { display: inline-block; }
-[data-go] .tabs .n { display: none; }
+[data-go] .tabs :is(.n, .q) { display: none; }
 
 /* ---- the top line: which view, how current, the tools ---- */
 .top { display: flex; align-items: center; gap: var(--s-1); height: 56px; }
@@ -66,7 +69,8 @@
 .offline > .glyph { color: var(--bad-ink); }
 .offline[data-state="back"] { border-color: var(--good); }
 .offline[data-state="back"] > .glyph { color: var(--good-ink); }
-.view { display: grid; gap: var(--s-4); }
+/* the address #editor is also the view's id: the browser's jump to it ends at the top of the page */
+#editor { scroll-margin-top: 100vh; }
 
 /* ---- the command palette ---- */
 dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; border-color: var(--line-strong); overflow: hidden; }
@@ -84,6 +88,7 @@ dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; border-
 .pal-label { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
 .pal-marks { display: inline-flex; gap: var(--s-1); flex: none; }
 .pal-marks:empty { display: none; }
+.pal-marks .need { background: var(--accent-fill); color: #fff; }  /* waiting for the reader: blue, as in the rail */
 .pal-detail { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); color: var(--muted); }
 .pal-kind { flex: none; font-size: var(--fs-1); color: var(--muted); }
 .pal-kbd { display: inline-flex; flex: none; gap: 3px; }
@@ -103,6 +108,8 @@ dialog.keys { width: min(640px, calc(100% - 24px)); }
 .keys-body dd { margin: 0; }
 
 /* ---- the phone's sheet ---- */
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-2); }
+.sheet-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
 dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) var(--s-3) calc(var(--s-4) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--r-3) var(--r-3) 0 0; }
 .sheet-views button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 48px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: transparent; font-size: var(--fs-4); text-align: left; }
 .sheet-views .glyph { color: var(--muted); }
@@ -127,22 +134,23 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) var(--s-3) cal
   .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
   .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: 550; line-height: 20px; pointer-events: none; opacity: 0; }
+  .tabs .q { display: none; }
   .tabs button:hover .lab, .tabs button:focus-visible .lab, .rail-foot:hover .lab, .rail-foot:focus-visible .lab { opacity: 1; }
-  .tabs .n, .tabs .go { position: absolute; top: 3px; left: calc(50% + 6px); box-shadow: 0 0 0 2px var(--card); margin: 0; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; }
+  .tabs .n, .tabs .go { position: absolute; top: 3px; left: calc(50% + 6px); box-shadow: 0 0 0 2px var(--card); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
 }
 @media (max-width: 900px) {
   /* the rail becomes a bar at the bottom, in the thumb's reach */
   .app { grid-template-columns: minmax(0, 1fr); }
   .main { padding: 0 var(--s-3) calc(80px + env(safe-area-inset-bottom)); }
   .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--line); }
-  .brand, .rail-foot, .tabs .wide, #tab-research, #tab-editor, .theme { display: none; }
+  .brand, .rail-foot, .tabs .wide, .tabs .q, #tab-research, #tab-editor, .theme { display: none; }
   .rail nav { display: grid; grid-template-columns: 5fr 1fr; }
   .tabs { grid-template-columns: repeat(5, 1fr); gap: 0; }
   .tabs button, .more-tab { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; border-radius: 0; color: var(--muted); font-size: var(--fs-1); line-height: 16px; }
   .tabs button[aria-selected="true"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
   .more-tab[data-on] .gl { color: var(--accent); }
   .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { content: ""; position: absolute; top: -1px; width: 24px; height: 3px; background: var(--accent); }
-  .tabs .n, .tabs .go { position: absolute; top: 4px; left: calc(50% + 7px); margin: 0; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; }
+  .tabs .n, .tabs .go { position: absolute; top: 4px; left: calc(50% + 7px); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
   .find { width: var(--control); margin: 0; padding: 0; border-color: transparent; background: transparent; }
   .find .lab, .find kbd { display: none; }
   .keys-body { columns: 1; }
