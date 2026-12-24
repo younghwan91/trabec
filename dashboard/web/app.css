@@ -131,7 +131,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .empty.lost .why { font-size: var(--fs-1); overflow-wrap: anywhere; }
 .skel { display: block; height: 14px; border-radius: var(--r-1); background: var(--track); animation: skel 1.4s ease-in-out infinite; }
 @keyframes skel { 50% { opacity: .45; } }
-.toasts { position: fixed; left: 50%; bottom: var(--s-6); transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; z-index: 60; pointer-events: none; }
+/* a popover (ui.js), so over every dialog; the browser's own box around one is undone */
+.toasts { position: fixed; inset: auto auto var(--s-6) 50%; transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; z-index: 60;
+  width: max-content; max-width: calc(100vw - 2 * var(--s-4)); margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none; }
 .toast { background: var(--fg); color: var(--bg); padding: var(--s-2) var(--s-4); border-radius: var(--r-2); font-size: var(--fs-2); box-shadow: var(--shadow); }
 
 /* ---- dialogs and the side drawer ---- */
