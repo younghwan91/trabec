@@ -127,6 +127,13 @@ export function timeoutForCap(maxUsd) {
 }
 
 const finite = v => typeof v === "number" && Number.isFinite(v);
+// What is wrong with a cap, as its field and the run bar say it, or null: any amount under the least,
+// zero and less included, is told what the least is.
+export function capError(maxUsd) {
+  if (!finite(maxUsd)) return "비용 상한을 적어 주세요";
+  if (maxUsd <= 0) return TOO_SMALL;
+  try { timeoutForCap(maxUsd); return null; } catch (e) { return e.message; }
+}
 
 // Budget.refusal over a `GET budget` snapshot: why a job of worst case `worst` and cap `maxUsd`
 // may not run now (the server's words), or null.
@@ -148,7 +155,7 @@ export function stopReason(s, worst, maxUsd) {
 // what the editor cap and the 10 USD stop leave.
 export function costLine(maxUsd, s) {
   let worst;
-  try { worst = worstCaseUsd(timeoutForCap(maxUsd)).toFixed(3) + " USD"; } catch (e) { worst = "— (" + e.message + ")"; }
+  try { worst = worstCaseUsd(timeoutForCap(maxUsd)).toFixed(3) + " USD"; } catch (e) { worst = "—"; }  // capError says why
   const left = s && s.ok && finite(s.remaining_editor_usd) && finite(s.remaining_total_usd)
     ? Math.min(s.remaining_editor_usd, s.remaining_total_usd).toFixed(3) + " USD" : "—";
   const cap = s && finite(s.editor_cap_usd) ? ` (편집기 상한 ${s.editor_cap_usd.toFixed(2)} USD)` : "";
@@ -207,6 +214,80 @@ export function changeName(field) {
   return f;
 }
 export const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- an edit that was not saved --------------------------------------------------------------------
+export const PHYSICS_KO = { elasticity: "탄성", conduction: "열전도", thermoelastic: "열-탄성" };
+export const ROLE_KO = { design: "설계", keep_solid: "고체", keep_out: "비움", void: "설계 밖" };
+export const regionLabel = n => String(n).startsWith("face_") ? `격자 면 ${n.slice(5)}` : String(n);
+const short = v => finite(v) ? signText(Number(v.toPrecision(6))) : "없음";
+const closeTo = (a, b) => a === b || (finite(a) && finite(b) && Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
+// The server writes a force as a vector, so an angle comes back rounded and turned (270 as -90).
+function sameForce(a, b) {
+  const u = forceFromAngles(a.magnitude_N, a.azimuth_deg, a.elevation_deg), v = forceFromAngles(b.magnitude_N, b.azimuth_deg, b.elevation_deg);
+  return Math.hypot(...u.map((c, i) => c - v[i])) <= 1e-5 * Math.max(Math.hypot(...u), Math.hypot(...v));
+}
+// The conditions of a form as [key, name, value, words, same?], only those its physics has: the
+// server leaves the others out of the revision (form.py `_Apply`).
+function conditions(f) {
+  const out = [], put = (key, name, value, words, same = closeTo) => out.push([key, name, value, words, same]);
+  const force = f.physics !== "conduction", heat = f.physics !== "elasticity";
+  put("physics", "물리", f.physics, PHYSICS_KO[f.physics] || f.physics);
+  for (const [k, v] of Object.entries(f.constraint)) put(`constraint.${k}`, changeName(`constraint.${k}`), v, short(v) + (k === "mass_g" ? " g" : ""));
+  const loads = Object.entries(f.loads).filter(([, l]) => l.force ? force : heat);
+  for (const [n, l] of loads) {
+    put(`loads.${n}.region`, `하중 ${n} 영역`, l.region, regionLabel(l.region));
+    if (l.force) {
+      put(`loads.${n}.force_N`, `하중 ${n} 힘`, l.force, `${short(l.force.magnitude_N)} N, ${dirText(l.force.azimuth_deg, l.force.elevation_deg)}`, sameForce);
+      put(`loads.${n}.plane`, `하중 ${n} 평면`, l.plane || null, l.plane || "고정 방향");
+    } else put(`loads.${n}.power_W`, `하중 ${n} 열량`, l.power_W, `${short(l.power_W)} W`);
+  }
+  if (loads.some(([, l]) => l.force && l.plane)) put("sigma_deg", "방향 σ", f.sigma_deg, `${short(f.sigma_deg)}°`);
+  if (f.physics === "thermoelastic") put("delta_T_K", "균일 온도 차", f.delta_T_K, `${short(f.delta_T_K)} K`);
+  const supports = f.supports.map(s => ({ region: s.region, fix: force ? s.fix : [], cooled: heat && !!s.cooled })).filter(s => s.fix.length || s.cooled);
+  supports.forEach((s, i) => {
+    put(`supports[${i}].region`, `지지 ${i + 1} 영역`, s.region, regionLabel(s.region));
+    put(`supports[${i}].fix`, `지지 ${i + 1} 고정 축`, s.fix.join(" "), s.fix.join(" ") || "없음");
+    put(`supports[${i}].cooled`, `지지 ${i + 1} 냉각`, s.cooled, s.cooled ? "켬" : "끔");
+  });
+  if (supports.some(s => s.cooled)) put("temperature_K", "냉각면 온도", f.temperature_K, `${short(f.temperature_K)} K`);
+  return new Map(out.map(x => [x[0], x]));
+}
+// What `form` would change in `now`, the draft's form as the server gives it: [{name, from, to}].
+// Empty when the two are the same conditions, however the server wrote them.
+export function formDiff(now, form) {
+  const a = conditions(now), b = conditions(form), out = [], whole = new Set();
+  const row = k => /^(?:loads\.[^.]+|supports\[\d+\])/.exec(k);
+  for (const [k, x] of new Map([...a, ...b])) {
+    const was = a.get(k), to = b.get(k), part = row(k), id = part && part[0];
+    if (was && to) { if (!x[4](was[2], to[2])) out.push({ name: x[1], from: was[3], to: to[3] }); continue; }
+    // a load or a support only one of them has is one change, not one per field
+    const one = id && ![...(was ? b : a).keys()].some(q => q.startsWith(id + "."));
+    if (one && whole.has(id)) continue;
+    if (one) whole.add(id);
+    out.push(one ? { name: changeName(id), from: was ? "있음" : "없음", to: to ? "추가" : "지움" } : { name: x[1], from: was ? was[3] : "없음", to: to ? to[3] : "없음" });
+  }
+  const sited = new Set([...Object.values(form.loads), ...form.supports].map(x => x.region));
+  for (const [n, to] of Object.entries(form.roles)) {
+    const was = now.roles[n];
+    // the server keeps the cells under a load or a support solid, whatever the form asked for
+    if (was === undefined || was === to || (was === "keep_solid" && sited.has(n))) continue;
+    out.push({ name: `${n} 역할`, from: ROLE_KO[was] || was, to: ROLE_KO[to] || to });
+  }
+  return out;
+}
+// An edit this browser kept because it could not send it, against the draft as it is now: null when
+// there is nothing left to do (it arrived after all, or cannot be read), else {changes, ok, form}.
+// ok: the draft still stands at the revision the edit was made on, so it may be offered. `via` is the
+// form of a request that was still on its way when the page was left: when that one arrived, the
+// revision it made is the edit's own. record: {base, form, via}.
+export function keptEdit(record, draft) {
+  try {
+    const latest = Math.max(...draft.revisions.map(r => r.rev)), changes = formDiff(draft.form, record.form);
+    if (!changes.length) return null;
+    const ok = record.base === latest || (record.base + 1 === latest && !!record.via && !formDiff(draft.form, record.via).length);
+    return { changes, ok, form: record.form };
+  } catch (e) { return null; }
+}
 
 // The forms of one draft since it was opened, for undo and redo. A step back is written as a new
 // revision like any edit (revisions are never rewritten). `record` drops what was undone; the
@@ -388,7 +469,9 @@ export function enrollCode(text) {
 // ---- requests ----------------------------------------------------------------------------------
 // Never rejects: a request that does not reach the dashboard (a restart, the tailnet dropping)
 // answers {status: 0, offline: true}, which every caller shows as an error.
-export const OFFLINE = "대시보드에 닿지 못했습니다. 잠시 뒤 다시 시도합니다.";
+export const OFFLINE = "대시보드에 닿지 못했습니다.";
+export const RETRY_MS = 3000;  // the editor and the enrolment page ask again after this long
+export const everyText = ms => `${ms / 1000}초마다 다시 시도합니다.`;
 export async function request(url, init) {
   let r;
   try { r = await fetch(url, { cache: "no-store", ...init }); }
@@ -398,10 +481,12 @@ export async function request(url, init) {
   return { status: r.status, ok: r.ok, body };
 }
 export const getJson = url => request(url);
-export const postJson = (url, data) => request(url, { method: "POST", credentials: "same-origin",
-  headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
-// What the reader sees of a failed request: the server's Korean `error`, else the status.
-export const refusal = res => res.offline ? OFFLINE
+export const postJson = (url, data, init = {}) => request(url, { method: "POST", credentials: "same-origin",
+  headers: { "content-type": "application/json" }, body: JSON.stringify(data), ...init });
+// What the reader sees of a failed request: the server's Korean `error`, else the status. One that
+// did not reach the dashboard says what follows: `next`, the caller's interval when it asks again by
+// itself (everyText), else the reader's own turn.
+export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세요.") => res.offline ? `${OFFLINE} ${next}`
   : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `요청이 실패했습니다 (HTTP ${res.status}).`;
 
 // A failed preview's text: its Korean line, then (an engine refusal) the engine's own words.

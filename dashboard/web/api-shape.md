@@ -48,6 +48,8 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "id": "p0-opt/t8r5-drone-h6-gpu-20261220T150126Z/case-00",
     "source": "modal | local", "root": "p0-opt", "out_dir": "t8r5-drone-h6-gpu-20261220T150126Z", "case": "case-00",
     "editor": false,                 // true: a problem-editor run (a path segment starts `editor-`)
+    "job": null,                     // the problem editor's job number (`editor-<job>-<stamp>`), else null; the page
+                                     // says "작업 #1" where another run's folder stands
     "kind": "script | cli | tests | unknown",
     "example": "drone_frame", "h_mm": 6.0,
     "device": "cuda (Tesla T4)", "gpu": "T4 | none | null", "threads": 2,

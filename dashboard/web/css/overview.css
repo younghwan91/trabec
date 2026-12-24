@@ -75,6 +75,7 @@
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
 .ov-runrow:hover { background: var(--sunken); }
 .ov-runrow > .st-mark { justify-self: start; }
+.ov-runrow > .ver { justify-self: start; padding-block: 1px; white-space: normal; }  /* 미수렴 — / 결과 아님, whole in the marks' column */
 .ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
 .ov-run > .muted { font-size: var(--fs-1); }
 

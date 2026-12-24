@@ -165,6 +165,28 @@ def test_a_stored_choice_is_checked():
                    "sort": {"key": "at", "dir": -1}}  # fmt: skip
 
 
+def test_a_kept_entry_is_checked_and_an_empty_one_is_the_plain_list():
+    """Two picks never share a letter or a run; what an older page kept cannot break this one."""
+    keep = {"q": 3, "state": ["failed", "gone"], "sort": {"key": "j", "dir": 1}, "choosing": 1,
+            "picked": [{"id": "a", "slot": 1}, {"id": "b", "slot": 1}, {"id": "a", "slot": 2},
+                       {"id": "c", "slot": 9}, None, {"id": "d", "slot": 0}]}  # fmt: skip
+    plain, got = _js(
+        (*LIST, "savedChoice", "runsKept"), f"[null, {json.dumps(keep)}].map(runsKept)"
+    )
+    assert plain == {"q": "", "state": [], "problem": [], "place": [], "picked": [], "all": False,
+                     "sort": {"key": "at", "dir": -1}, "choosing": False}  # fmt: skip
+    assert (got["q"], got["state"], got["sort"]["key"]) == ("", ["failed"], "j")
+    assert got["picked"] == [{"id": "a", "slot": 1}, {"id": "d", "slot": 0}]
+
+
+def test_an_address_finds_a_run_by_the_id_of_any_copy():
+    runs = [_run("x/a", copies=["y/a"]), _run("x/b,c")]
+    names = ("runIds", "runsHash", "runsOfHash")
+    ask = "['#compare=y%2Fa,x%2Fa,x%2Fb%2Cc,gone', '#run=%', runsHash('compare', ['x/a', 'x/b,c'])]"
+    got = _js(names, f"{ask}.map(a => runsOfHash(a, {json.dumps(runs)}).map(r => r && r.id))")
+    assert got == [["x/a", "x/b,c", None], [None], ["x/a", "x/b,c"]]
+
+
 def test_the_verdict_in_words_never_softens():
     """The sentence of every run that is no result says so; only a result reads as one."""
     split = (
@@ -271,6 +293,55 @@ def test_neighbours_with_nothing_to_compare_take_one_row():
     assert got == ["abc", "d", "e", "f", "g", "h"]
     assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_an_unconverged_run_has_one_mark_and_it_is_the_full_one():
+    """Never two marks for one fact, and never the short one alone; other chips stay beside."""
+    runs = [
+        _run("a", 0.05, converged=False),
+        _run("b", 0.05, verification="unknown"),
+        _run("c", 0.05),
+    ]
+    stub = "globalThis.verChip = k => 'chip ' + k; globalThis.runState = r => 'state';"
+    got = _js(
+        (*WORDS, "runMarkPair"),
+        f"(() => {{ {stub} return {json.dumps(runs)}.map(r => runMarkPair(r)); }})()",
+    )
+    assert got == [["chip unconverged", None], ["state", "chip unknown"], ["state", None]]
+
+
+def test_a_fold_says_why_its_runs_ended():
+    """The reason they share, else the most frequent one and how many more there are; test runs
+    share theirs whatever the number of failures; without a reason the row lists its folders."""
+
+    def why(*tails):
+        rs = [_run("f", status="failed", returncode=1, error_tail=t) for t in tails]
+        return _js((*WORDS, "runsWhy"), f"runsWhy({json.dumps(rs)})")
+
+    slow, other = "timed out after 130.0 s", "ValueError: x"
+    assert why(slow, slow) == "시간 초과 130초"
+    assert why(slow, other, slow) == "시간 초과 130초 2회 외 1가지"
+    assert why("19 failed, 5 passed in 5.0s", "9 failed, 7 passed in 5.0s") == "테스트 9~19개 실패"
+    ok = _run("ok", converged_by=None)
+    assert _js((*WORDS, "runsWhy"), f"runsWhy([{json.dumps(ok)}])") is None
+
+
+def test_what_an_agent_needs_is_copied_in_one_go():
+    """Path, state, reason and the raw output; it never reads as a result."""
+    failed = _run("lab/x/case-00", root="lab", out_dir="x", case="case-00", status="failed",
+                  returncode=None, error_tail="timed out after 220.0 s\n")  # fmt: skip
+    local = _run("l", source="local", root="lab", history="build/a/history.json", converged=False,
+                 stopped_by="max_iter")  # fmt: skip
+    a, b = _js((*WORDS, "runRecord", "runBrief"), f"{json.dumps([failed, local])}.map(runBrief)")
+    assert a.split("\n") == [
+        "실행: drone_frame · h 3 mm (lab/x/case-00)",
+        "기록: lab/build/modal/x/case-00.json",
+        "상태: 실패, 종료 코드 없음, 결과 아님",
+        "이유: 시간 초과 220초",
+        "마지막 출력:",
+        "timed out after 220.0 s",
+    ]
+    assert "기록: lab/build/a/history.json" in b and "상태: 미수렴, 결과 아님" in b
 
 
 def test_a_curve_counts_iterations_as_the_record_does():

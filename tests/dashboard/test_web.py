@@ -657,3 +657,16 @@ def test_the_browser_scripts_look_for_what_the_page_draws():
     assert len(found) > 20, found  # the pattern still reads the scripts
     assert _asked_for("""q.querySelector('#a .b[data-x="c.d"] i.e').closest(".f")""") == {
         "#a", ".b", ".e", ".f"}  # fmt: skip
+
+
+def test_only_the_layers_write_history():
+    """ui.js alone writes the browser's history, and opens and closes the dialogs. A dialog opened
+    past layer() stays when Back changes the view behind it; one closed past layerShut() keeps its
+    entry until its "close" event comes, and the next Back goes nowhere."""
+    past = re.compile(
+        r"history\.(?:pushState|replaceState|back|forward|go)\(|\.showModal\("
+        r"|(?:\$\([^()]*\)|\b(?:d|dlg|dialog|lb))\.close\("
+    )
+    found = {p.name: past.findall(p.read_text()) for p in WEB.glob("*.js") if p.name != "ui.js"}
+    assert not {n: f for n, f in found.items() if f}
+    assert len(past.findall("d.close(); $(id).close(); LAYER.close(); $('v3d').showModal()")) == 3

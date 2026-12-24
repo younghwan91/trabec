@@ -225,7 +225,7 @@ def _drafts(repo: Path) -> dict[str, tuple[str, list[str]]]:
     return out
 
 
-OFFLINE_KO = "대시보드에 닿지 못했습니다. 잠시 뒤 다시 시도합니다."
+OFFLINE_KO = "대시보드에 닿지 못했습니다. 3초마다 다시 시도합니다."
 
 
 @needs_node

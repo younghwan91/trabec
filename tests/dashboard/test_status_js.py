@@ -105,26 +105,24 @@ def test_stop_reasons_are_korean():
     assert got == ["시간 상한", "반복 상한", "수렴: 목적함수"]
 
 
-def test_an_editor_job_run_is_titled_by_its_job():
-    """A problem-editor run (`p0 run build/editor/jobs/0001/scene.yaml`) is "편집기 작업 #1",
-    not the module name "trabec.cli"."""
+def test_an_editor_run_is_named_as_in_the_editor():
+    """The problem and h, then its job number where another run's folder stands: the job list of the
+    problem editor says the same. Without a recorded problem it is no module name ("trabec.cli")."""
+    cli = ["-m", "trabec.cli", "p0", "run", "build/editor/jobs/0013/scene.yaml", "--h", "5"]
+    folder = "editor-0013-20261222T015533Z"
     runs = [
-        {
-            "args": [
-                "-m",
-                "trabec.cli",
-                "p0",
-                "run",
-                "build/editor/jobs/0001/scene.yaml",
-                "--h",
-                "5",
-            ]
-        },
-        {"example": "cantilever", "h_mm": 2.5, "args": []},
+        {"job": 13, "example": "cantilever", "h_mm": 2.5, "args": cli, "out_dir": folder},
+        {"job": 13, "h_mm": 5.0, "args": cli, "out_dir": folder},
+        {"example": "cantilever", "h_mm": 2.5, "out_dir": "t8-slow-20261220T140836Z"},
         {"args": ["-m", "spikes.scan2to.run", "--stage", "optimise"]},
     ]
-    got = _js(("runTitle",), f"{json.dumps(runs)}.map(runTitle)")
-    assert got == ["편집기 작업 #1", "cantilever · h 2.5 mm", "spikes.scan2to.run"]
+    got = _js(("runTitle", "runName"), f"{json.dumps(runs)}.map(r => [runTitle(r), runName(r)])")
+    assert got == [
+        ["cantilever · h 2.5 mm", "작업 #13"],
+        ["편집기 실행 · h 5 mm", "작업 #13"],
+        ["cantilever · h 2.5 mm", "t8-slow"],
+        ["spikes.scan2to.run", ""],
+    ]
 
 
 LIVE = ("LIVE_LIST_MS", "LIVE_IDLE_MS", "LIVE_LABEL", "liveBadge", "liveDelay", "liveRetry",
@@ -170,7 +168,8 @@ def test_page_wiring():
     src = page_js()
     row = _decl(src, "runRow")
     assert "runVerdict(r)" in row and "FEM 확인" not in row
-    assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
+    assert "runMarkPair(r, true)" in row and "runChip(r)" in _decl(src, "runMarkPair")
+    assert "notResult(r)" in _decl(src, "open3d")
     tick = _decl(src, "liveTick")
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)

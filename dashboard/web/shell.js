@@ -87,13 +87,12 @@ const VIEW_KEYS = { overview: "o", inbox: "i", runs: "r", gallery: "m", spend: "
 const SHELL_REST = ["research", "editor"], SHELL_PHONE = matchMedia("(max-width: 900px)");
 function viewOf(hash) {
   if (/^#editor(=|$)/.test(hash)) return "editor";
-  if (/^#(3d|live)=/.test(hash)) return "runs";
+  if (/^#(3d|live|run|compare)=/.test(hash)) return "runs";
   const m = /^#\/([a-z]+)/.exec(hash);
   return m && m[1] in VIEWS && m[1] !== "editor" ? m[1] : "overview";
 }
-function viewUrl(name = VIEW) {  // the address of a view, without a run's 3D view
-  return location.pathname + location.search + (name === "editor" ? "#editor" : name === "overview" ? "" : "#/" + name);
-}
+const viewBase = name => name === "editor" ? "#editor" : name === "overview" ? "" : "#/" + name;
+const viewUrl = (name = VIEW) => location.pathname + location.search + viewBase(name);  // without a layer's own
 // The editor view appears only when GET /api/editor/whoami answers 200 (the editor is on); its
 // script (editor.js, which brings the 3D viewer) is loaded the first time the view opens.
 let EDITOR = null, WHO = null;
@@ -123,7 +122,7 @@ function showTab(name) {
   }
 }
 function goTo(name) {  // a reader's move to a view: a step of the browser's history
-  if (name !== VIEW) try { history.pushState(null, "", viewUrl(name)); } catch (e) { /* file: or sandbox */ }
+  histTurn(name);  // ui.js
   showTab(name);
   scrollTo(0, 0);
 }
@@ -152,21 +151,20 @@ async function setupTabs() {
     $("tab-" + v).addEventListener("click", () => goTo(v));
     $("tab-" + v).append(h("kbd", { class: "go", "aria-hidden": "true" }, VIEW_KEYS[v]));
   }
-  SHELL_PHONE.addEventListener("change", () => { $("more").close(); showTab(VIEW); });
+  SHELL_PHONE.addEventListener("change", () => { layerShut($("more")); showTab(VIEW); });
   $("refresh").addEventListener("click", refreshNow);
   $("more-open").addEventListener("click", openMore);
-  $("more").addEventListener("click", e => { if (e.target === $("more")) $("more").close(); });
-  addEventListener("popstate", () => showTab(viewOf(location.hash)));
+  $("more").addEventListener("click", e => { if (e.target === $("more")) layerShut($("more")); });
   // its "#view-title" is no address of a view: following it would open 개요
   document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); $("view-title").focus(); });
-  showTab(viewOf(location.hash));
+  histStart();
   let r;
   try { r = await fetch("/api/editor/whoami", { cache: "no-store" }); } catch (e) { return; }
   if (r.status === 200) {
     WHO = {};
     try { WHO = await r.json() || {}; } catch (e) { /* the tab still opens; POSTs will say why they fail */ }
     $("tab-editor").hidden = false;
-    if (viewOf(location.hash) === "editor") showTab("editor");
+    if (HIST.page.view === "editor") showTab("editor");
   }
 }
 // The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
@@ -196,12 +194,12 @@ function renderTitle(s) {
 // The phone's sheet: the views its bar has no place for, the theme, and the record's age.
 function openMore() {
   const d = $("more"), at = D.state && D.state.data ? D.state.data.updated_at : null;
-  fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", null, "더보기"), closeButton(() => d.close())),
+  fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", null, "더보기"), closeButton(() => layerShut(d))),
     h("div", { class: "sheet-views" }, SHELL_REST.filter(v => !$("tab-" + v).hidden).map(v =>
-      h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { d.close(); goTo(v); } }, glyph(v), VIEWS[v]))),
+      h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { layerShut(d); goTo(v); } }, glyph(v), VIEWS[v]))),
     h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),
     at ? h("div", { class: "sheet-row" }, h("span", null, "진행 기록"), h("span", { class: "num" + (isStale(at) ? " old" : "") }, when(at))) : null);
-  d.showModal();
+  layer({ dialog: d, again: openMore });
   d.focus();
 }
 
