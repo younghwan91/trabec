@@ -638,3 +638,22 @@ def test_editor_copy_attaches_particles_and_avoids_translationese():
             assert not SPACED_PARTICLE.search(line), f"{path.name}:{n}: {code}"
             for word in ("최악 비용", "작업 상한", "사례 반환"):
                 assert word not in line, f"{path.name}:{n}: {word}"
+
+
+@needs_node
+def test_an_engine_refusal_reads_korean_then_the_engines_words():
+    """Final review M5: the preview's Korean line first, the engine's English on a second line."""
+    got = _many([
+        ("previewErrorText", [{"message": "엔진이 이 조건을 받아들이지 않았습니다.",
+                               "detail": "direction must lie in the swing plane"}]),
+        ("previewErrorText", [{"message": "미리보기가 60 초 안에 끝나지 않았습니다",
+                               "detail": None}]),
+        ("previewErrorText", [{}]),
+        ("previewErrorText", [None]),
+    ])  # fmt: skip
+    assert [g["ok"] for g in got] == [
+        "엔진이 이 조건을 받아들이지 않았습니다.\ndirection must lie in the swing plane",
+        "미리보기가 60 초 안에 끝나지 않았습니다",
+        "미리보기가 실패했습니다.",
+        "미리보기가 실패했습니다.",
+    ]

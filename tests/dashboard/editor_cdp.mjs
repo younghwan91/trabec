@@ -393,7 +393,8 @@ try {
     await type("f-template", "heated_bracket", "change");
     out.steps.refused = await until(s => s.state === "error" && s.template === "heated_bracket");
     out.steps.refusedPage = await evaluate(`(() => ({ stale: document.getElementById("editor").dataset.stale || null,
-      note: document.getElementById("ed-switching")?.textContent || null, again: !!document.getElementById("ed-start-again") }))()`);
+      note: document.getElementById("ed-switching")?.textContent || null, again: !!document.getElementById("ed-start-again"),
+      view: (document.querySelector("#ed-stage .v3d-msg") || {}).textContent || "" }))()`);
     await sleep(3500);  // nothing retries a refusal by itself
     out.steps.stillRefused = await snap();
     refusing = false;

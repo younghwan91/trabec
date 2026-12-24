@@ -8,7 +8,11 @@ checks the repo (`repo_state`: `src/` and `cloud/` clean, HEAD recorded), asks
 can never both pass on the same money. The runner is a subprocess with list arguments and no
 shell (`submit_command`), in a new session (its pid is its process group), its output in
 `build/editor/jobs/<id>/log.txt`. Its result folder is `build/modal/editor-<id>-<UTC stamp>/`
-(`--tag editor-<id>`); the job is `running` once that folder exists.
+(`--tag editor-<id>`); the job is `running` once that folder exists. Only a folder stamped at or
+after the job's start is its own (`clock` is wall time, as the runner's stamp is): an older one is
+a run of the same id whose record was lost. Ids never repeat while any trace of one is left: the
+next id is one more than any the record, `build/editor/jobs/`, `build/modal/` or its spend lines
+name.
 
 States: queued, submitting, running, done, refused, failed, cancelled, stopped, budget_refused,
 aborted. `refused`: the case ran to its end but exited CUT_REFUSED_RC (the run's 0/1 design was
@@ -20,7 +24,10 @@ current state and fields are its events folded in order. When a job ends, its sp
 runner's `build/modal/spend.jsonl` line whose `out_dir` is the job's folder) gives `usd` and
 `complete`; without one the job's worst case is recorded as `usd` (`estimate: true`), and a job
 that never started (refused, or a dirty repo) records 0. The reservation is released whenever a
-job ends, whatever the end (`try`/`finally` around every path that holds one).
+job ends, whatever the end (`try`/`finally` around every path that holds one). A job that ended
+with a spend (`usd` > 0) is also appended to the editor's spend log (`Budget.log_spend`, outside
+the repository), and `start` logs every ended job the log does not have yet: the editor cap
+counts them after their worktree and its spend file are gone.
 
 The runner is a `subprocess.Popen` polled by its watcher (asyncio's subprocess transport would
 kill it when finalised at shutdown); a job is alive while its leader runs or any process of its
@@ -59,7 +66,7 @@ from urllib.parse import quote
 from .. import media
 from ..files import Root
 from ..walk import EDITOR_PREFIX
-from .budget import JOB_MAX_USD, TOTAL_STOP_USD, Budget
+from .budget import JOB_MAX_USD, TOTAL_STOP_USD, Budget, spend_log_key
 from .cost import MAX_TIMEOUT_S, MIN_TIMEOUT_S, worst_case_usd
 
 MODAL_COMMAND = ("uv", "run", "--extra", "cloud", "modal")
@@ -105,6 +112,7 @@ STATE_KO = {
 }
 JOB_ID = re.compile(r"\d{4,}")  # always fullmatch: "$" would let a final newline in
 STAMP = re.compile(r"\d{8}T\d{6}Z")
+RESULT_NAME = re.compile(rf"{re.escape(EDITOR_PREFIX)}(?P<job>\d{{4,}})-\d{{8}}T\d{{6}}Z")
 ABORTED_REASON = "대시보드 재시작 뒤 실행기가 없고 summary.json도 없습니다"
 FROZEN_KEYS = ("draft", "rev", "file_sha256", "digest", "run", "worst_usd", "timeout_s", "login",
                "credential")  # fmt: skip
@@ -146,6 +154,22 @@ def _bounded(x, lo: float, hi: float, *, integer: bool = False) -> bool:
     if isinstance(x, float) and not math.isfinite(x):
         return False
     return lo < x <= hi
+
+
+def _stamp_s(stamp: str) -> int | None:
+    """The UTC time (whole seconds) of a result folder's stamp `YYYYMMDDTHHMMSSZ`, or None."""
+    if not STAMP.fullmatch(stamp):
+        return None
+    try:
+        return int(datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp())
+    except ValueError:
+        return None
+
+
+def _result_job(name: str) -> str | None:
+    """The job id of a result folder name `editor-<id>-<stamp>`, or None."""
+    m = RESULT_NAME.fullmatch(name)
+    return m["job"] if m else None
 
 
 def submit_command(job: dict, *, modal_command: tuple[str, ...] = MODAL_COMMAND) -> list[str]:
@@ -398,14 +422,36 @@ class Jobs:
         return ev
 
     def new_id(self) -> str:
-        """The next job id: one more than any in the record, issued before or with a folder."""
+        """The next job id: one more than any id the record, this server or any folder or spend
+        line of a job names (`build/editor/jobs/<id>`, `build/modal/editor-<id>-<stamp>` and
+        its spend line): a record lost while the results stay never gives an id again."""
         used = set(self._jobs) | self._issued
         jobs_dir = self.repo / JOBS_DIR
         if jobs_dir.is_dir():
             used |= {p.name for p in jobs_dir.iterdir() if JOB_ID.fullmatch(p.name)}
+        results = self.repo / RESULTS_DIR
+        if results.is_dir():
+            used |= {j for p in results.iterdir() if (j := _result_job(p.name))}
+        used |= {j for name in self._spend_out_dirs() if (j := _result_job(name))}
         jid = f"{max((int(j) for j in used), default=0) + 1:04d}"
         self._issued.add(jid)
         return jid
+
+    def _spend_out_dirs(self) -> list[str]:
+        """Every `out_dir` the repo's spend lines name (unreadable lines skipped)."""
+        try:
+            lines = (self.repo / RESULTS_DIR / "spend.jsonl").read_text().splitlines()
+        except OSError:
+            return []
+        out = []
+        for raw in lines:
+            try:
+                doc = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(doc, dict) and isinstance(doc.get("out_dir"), str):
+                out.append(doc["out_dir"])
+        return out
 
     # ---- reservations (budget.JobsView) -------------------------------------------------------
 
@@ -480,6 +526,7 @@ class Jobs:
         self.lock, self._wake = asyncio.Lock(), asyncio.Event()  # bound to the running loop
         self._loop_thread = threading.get_ident()
         self._load()
+        self._log_unlogged()
         for jid, rec in list(self._jobs.items()):
             if rec["state"] not in ACTIVE:
                 continue
@@ -545,12 +592,11 @@ class Jobs:
         if dirty:
             self._append(jid, "failed", reason=dirty, repo_sha=sha, usd=0.0)
             return
-        refusal = await asyncio.to_thread(self.budget.refusal, rec["worst_usd"],
-                                          rec["run"]["max_usd"])  # fmt: skip
-        snap = None if refusal else await asyncio.to_thread(self.budget.snapshot)
-        if refusal or not snap["ok"]:
-            reason = refusal or f"예산을 확인할 수 없어 실행하지 않습니다: {snap['errors'][0]}"
-            self._append(jid, "budget_refused", reason=reason, repo_sha=sha, usd=0.0)
+        # one read of the budget: the check and the runner's --spent-usd are the same figures
+        snap = await asyncio.to_thread(self.budget.snapshot)
+        refusal = self.budget.refusal(rec["worst_usd"], rec["run"]["max_usd"], snap)
+        if refusal:
+            self._append(jid, "budget_refused", reason=refusal, repo_sha=sha, usd=0.0)
             return
         spent = snap["floor_usd"] + snap["reserved_usd"]  # this job is not reserved yet
         self._reserve(jid, rec["worst_usd"])
@@ -588,11 +634,31 @@ class Jobs:
 
     # ---- watching and ending ------------------------------------------------------------------
 
+    def _since(self, jid: str) -> int | None:
+        """The whole second this job's runner may first have stamped a folder: its start
+        (`started_s`), or its queued time when that is earlier or the start is not recorded."""
+        rec = self._jobs.get(jid, {})
+        times = []
+        if _bounded(rec.get("started_s"), 0.0, math.inf):
+            times.append(rec["started_s"])
+        try:
+            times.append(datetime.fromisoformat(rec.get("created_at")).timestamp())
+        except (TypeError, ValueError):
+            pass
+        return math.floor(min(times)) if times else None
+
     def result_dir(self, jid: str) -> Path | None:
+        """This job's result folder: the newest `editor-<id>-<stamp>` stamped at or after the
+        job's start (`_since`). An older one is another run's that had the same id (a record
+        lost), never this job's; a job with no known start has none."""
+        since = self._since(jid)
+        if since is None:
+            return None
         base = self.repo / RESULTS_DIR
         prefix = f"{TAG_PREFIX}{jid}-"
         found = [p for p in base.glob(f"{prefix}*")
-                 if p.is_dir() and STAMP.fullmatch(p.name.removeprefix(prefix))]  # fmt: skip
+                 if p.is_dir() and (t := _stamp_s(p.name.removeprefix(prefix))) is not None
+                 and t >= since]  # fmt: skip
         return max(found, key=lambda p: p.name) if found else None
 
     def _see_running(self, jid: str) -> None:
@@ -649,7 +715,48 @@ class Jobs:
                 with self._rlock:  # memory at least
                     self._jobs[jid].update(state="failed", **ended)
         finally:
-            self._release(jid)
+            try:
+                self._log_spend(jid)
+            finally:
+                self._release(jid)
+
+    # ---- the editor's spend log (budget.Budget.log_spend) -------------------------------------
+
+    def _log_row(self, jid: str) -> dict | None:
+        """The log entry of an ended job that spent something, else None."""
+        rec = self._jobs[jid]
+        usd = rec.get("usd")
+        if rec["state"] not in ENDED or not _bounded(usd, 0.0, math.inf):
+            return None
+        return {"job": jid, "repo": str(self.repo), "out_dir": rec.get("out_dir"),
+                "usd": float(usd), "estimate": rec.get("estimate") is True,
+                "state": rec["state"], "at": _iso(self.clock())}  # fmt: skip
+
+    def _log_spend(self, jid: str) -> None:
+        """Log what job `jid` spent, once it ended (a failure is an error, never a crash)."""
+        try:
+            row = self._log_row(jid)
+            if row is not None:
+                self.budget.log_spend(row)
+        except Exception as err:
+            self._error(
+                f"작업 {jid}: 편집기 지출 기록에 쓰지 못했습니다: {type(err).__name__}: {err}"
+            )
+
+    def _log_unlogged(self) -> None:
+        """Log every ended job of the record that spent something and is not in the log yet
+        (jobs that ended before the log existed, or whose line could not be written)."""
+        try:
+            logged, errors = self.budget.logged()
+        except Exception as err:
+            errors = [f"{type(err).__name__}: {err}"]
+        if errors:  # never append to a log that cannot be read; the budget refuses meanwhile
+            self._error(f"편집기 지출 기록을 읽지 못해 보충하지 않았습니다: {errors[0]}")
+            return
+        for jid in sorted(self._jobs):
+            row = self._log_row(jid)
+            if row is not None and spend_log_key(row["repo"], jid, row["out_dir"]) not in logged:
+                self._log_spend(jid)
 
     def _settle(self, jid: str) -> None:
         """After a watcher ended its job: no reservation, and the manager looks at the queue."""

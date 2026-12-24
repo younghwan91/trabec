@@ -55,8 +55,11 @@ def run(coro):
 
 
 class Clock:
-    def __init__(self, t: float = 1_800_000_000.0):
-        self.t = t
+    """Wall time at its start, then moved only by `advance` (the runner stamps its result folder
+    with the wall clock, and a job takes only a folder stamped at or after its start)."""
+
+    def __init__(self, t: float | None = None):
+        self.t = time.time() if t is None else t
 
     def __call__(self) -> float:
         return self.t
@@ -102,7 +105,8 @@ def make_jobs(repo, tmp_path, monkeypatch):
 
     repos = {repo}
 
-    def make(budget_usd: float = 0.50, max_running: int = 2, at: Path | None = None) -> Jobs:
+    def make(budget_usd: float = 0.50, max_running: int = 2, at: Path | None = None,
+             spend_log: Path | None = None) -> Jobs:  # fmt: skip
         r = repo if at is None else at  # `at`: another repo, as a second dashboard's
         repos.add(r)
         data = {
@@ -111,7 +115,8 @@ def make_jobs(repo, tmp_path, monkeypatch):
             "editor": {"budget_usd": budget_usd},
         }  # fmt: skip
         service = Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))
-        budget = Budget(service, service.config.editor, NoJobs())
+        log = spend_log or tmp_path / "state" / "editor-spend.jsonl"
+        budget = Budget(service, service.config.editor, NoJobs(), spend_log=log)
         jobs = Jobs(r, budget, max_running=max_running, modal_command=FAKE_CMD, clock=Clock())
         jobs.POLL_S = 0.02
         jobs.REATTACH_POLL_S = 0.05
@@ -482,6 +487,25 @@ def test_runner_budget_refusal(jobs_fake, monkeypatch):
     assert jobs_fake.reserved() == []
 
 
+def test_the_refusal_and_the_spent_usd_come_from_one_budget_read(jobs_fake):
+    """Final review M2: the check and the runner's --spent-usd use the same snapshot (a second
+    read could see other spend than the one the check passed on)."""
+    real, seen = jobs_fake.budget.snapshot, []
+
+    def snapshot():
+        s = real()
+        if seen:  # the files moved between two reads
+            s = {**s, "floor_usd": s["floor_usd"] + 5.0}
+        seen.append(s)
+        return s
+
+    jobs_fake.budget.snapshot = snapshot
+    v = run(finish(jobs_fake))
+    assert v["state"] == "done" and len(seen) == 1, seen
+    spent = [e["spent_usd"] for e in events(jobs_fake, v["id"]) if "spent_usd" in e]
+    assert spent == [pytest.approx(seen[0]["floor_usd"] + seen[0]["reserved_usd"])]
+
+
 def test_max_running_and_queue_limit(make_jobs, monkeypatch):
     monkeypatch.setenv("FAKE_MODAL_MODE", "hang")
     jobs = make_jobs(max_running=2)
@@ -595,6 +619,81 @@ def test_ids_are_the_record_max_plus_one(jobs_fake):
     jobs_fake.record_path.write_text(json.dumps({"job": "0041", "state": "done", "at": "x"}) + "\n")
     jobs_fake._load()
     assert jobs_fake.new_id() == "0042"
+
+
+def _log_rows(jobs: Jobs) -> list[dict]:
+    p = jobs.budget.spend_log
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def test_an_ended_jobs_spend_is_logged_outside_the_repo(jobs_fake, make_jobs):
+    """Final review M4: the editor cap still counts a job's spend once its worktree (and so its
+    spend file) is gone; a start logs the ended jobs the log does not have yet, once."""
+    v = run(finish(jobs_fake))
+    rows = _log_rows(jobs_fake)
+    assert [{k: r[k] for k in ("job", "repo", "out_dir", "usd", "estimate")} for r in rows] == [
+        {"job": v["id"], "repo": str(jobs_fake.repo), "out_dir": v["out_dir"], "usd": FAKE_USD,
+         "estimate": False}]  # fmt: skip
+    assert not jobs_fake.budget.spend_log.is_relative_to(jobs_fake.repo)
+    shutil.rmtree(jobs_fake.repo / "build" / "modal")  # the results went with their worktree
+    assert jobs_fake.budget.snapshot()["editor_used_usd"] == pytest.approx(FAKE_USD)
+
+    jobs_fake.budget.spend_log.unlink()  # a job that ended before the log existed
+    again = make_jobs()
+    for _ in range(2):
+        run(again.start())
+        run(again.close())
+    assert [r["job"] for r in _log_rows(again)] == [v["id"]]
+
+
+def test_a_job_that_spent_nothing_is_not_logged(jobs_fake, monkeypatch):
+    monkeypatch.setenv("FAKE_MODAL_MODE", "refuse")
+    assert run(finish(jobs_fake))["usd"] == 0.0
+    assert _log_rows(jobs_fake) == []
+
+
+def test_ids_count_result_folders_and_spend_lines_too(jobs_fake):
+    """A record lost (build/editor deleted, build/modal kept) never gives an id again whose
+    result folder or spend line is still there."""
+    modal = jobs_fake.repo / "build" / "modal"
+    (modal / "editor-0007-20261201T000000Z").mkdir(parents=True)
+    (modal / "editor-x-20261201T000000Z").mkdir()  # not a job's folder
+    assert jobs_fake.new_id() == "0008"
+    with (modal / "spend.jsonl").open("a") as fh:
+        fh.write(json.dumps({"out_dir": "editor-0011-20261201T000000Z", "usd": 0.01}) + "\n")
+        fh.write("not json\n")
+    assert jobs_fake.new_id() == "0012"
+
+
+def _stale_result(jobs: Jobs, jid: str, stamp: str = "20261201T000000Z") -> Path:
+    """An older run's result folder of job id `jid` (a done run: summary, design, spend line)."""
+    d = jobs.repo / "build" / "modal" / f"editor-{jid}-{stamp}"
+    (d / "case-00" / "run").mkdir(parents=True)
+    (d / "case-00" / "run" / "design.stl").write_text("solid old\nendsolid old\n")
+    (d / "summary.json").write_text(json.dumps({"returncodes": [0]}))
+    with (jobs.repo / "build" / "modal" / "spend.jsonl").open("a") as fh:
+        fh.write(json.dumps({"out_dir": d.name, "usd": FAKE_USD, "complete": True}) + "\n")
+    return d
+
+
+def test_a_reused_id_never_takes_an_older_runs_folder(jobs_fake, monkeypatch):
+    """Final review I1: a job ends by its own result folder only, one stamped at or after its
+    start; an older run of the same id (its record lost) is not this job's."""
+    monkeypatch.setenv("FAKE_MODAL_MODE", "refuse")
+    f = frozen(jobs_fake)
+    _stale_result(jobs_fake, f["job"])
+    v = run(finish(jobs_fake, f))
+    assert v["state"] == "budget_refused" and v["usd"] == 0.0, v
+    assert v["out_dir"] is None and v["label"] is None and v["files"] == {}, v
+
+
+def test_a_reused_id_after_a_restart_never_takes_an_older_runs_folder(jobs_fake):
+    jid = _record_running(jobs_fake, pid=_dead_pid())  # submitted 2026-12-22T00:00:01
+    _stale_result(jobs_fake, jid, "20261221T235959Z")
+    run(jobs_fake.start())
+    v = jobs_fake.get(jid)
+    assert v["state"] == "aborted" and v["out_dir"] is None and v["label"] is None, v
+    assert v["usd"] == pytest.approx(W) and v["estimate"] is True
 
 
 # ---- after a restart --------------------------------------------------------------------------
@@ -765,7 +864,8 @@ def test_restart_after_a_crash_before_the_pid_was_written(jobs_fake, make_jobs):
     assert _record_running(jobs_fake, pid=None) == jid
 
     async def go():
-        await until(lambda: jobs_fake.result_dir(jid) is not None)  # it is past its start
+        modal = jobs_fake.repo / "build" / "modal"
+        await until(lambda: any(modal.glob(f"editor-{jid}-*")))  # it is past its start
         await asyncio.sleep(0.1)
         await jobs_fake.start()
         try:

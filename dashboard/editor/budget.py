@@ -17,6 +17,18 @@ restart): each counts, on both sides of the floor and in editor use, until a spe
 it has none). Editor use is the spend of lines whose `out_dir` starts with `editor-`, whatever
 the phase rules say.
 
+Editor use outlives the spend files (final review M4): when a job ends with a spend (`usd` > 0),
+the queue appends `{job, repo, out_dir, usd, estimate}` to the editor's own spend log,
+`editor-spend.jsonl` in the editor's state folder (`editor.passkey_dir`, outside every
+repository, so removing a worktree or its build/ never takes it), and on start logs every ended
+job not logged yet. Editor use is the larger of the live sum above and the log's sum (one entry
+per `out_dir`, or per repo and job when the job has none; a logged estimate gives way to its
+run's spend line while that line is still there), so the log can only raise it. A log that
+cannot be read refuses, like the files. The total floor reads it too: a logged run whose spend
+line is in no root any more counts as that line did (in the files side, and in `unrecorded`
+while the ledger body does not name it; a logged estimate on both sides, as a live one), so
+removing a worktree never lowers the floor and the log only adds runs the files lack.
+
 A job of worst case W and cap M runs only if W <= M, floor + reserved + W <= TOTAL_STOP_USD and
 editor used + editor reserved + W <= the editor cap. Every check reads the files afresh (the spend
 section's cache would hide a line that just appeared, after its job's reservation was released).
@@ -24,8 +36,11 @@ section's cache would hide a line that just appeared, after its job's reservatio
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
+import threading
 from pathlib import Path
 from typing import Protocol
 
@@ -37,7 +52,20 @@ from ..spend import floor as spend_floor
 
 TOTAL_STOP_USD = 10.0  # the project's Modal stop line (CLAUDE.md); a constant, not configurable
 JOB_MAX_USD = 0.25  # the largest cap one job may have
+SPEND_LOG = "editor-spend.jsonl"  # in the editor's state folder (editor.passkey_dir)
 __all__ = ["EDITOR_PREFIX", "TOTAL_STOP_USD", "Budget", "recorded"]  # recorded: moved to spend
+_LOG_LOCK = threading.Lock()
+
+
+def default_spend_log(cfg: EditorConfig) -> Path | None:
+    """The editor's spend log: in its state folder when the editor is on, else None."""
+    return Path(cfg.passkey_dir).expanduser() / SPEND_LOG if cfg.enabled else None
+
+
+def spend_log_key(repo: str, job: str, out_dir: str | None) -> str:
+    """One log entry per run: its `out_dir` (unique across repos by its stamp), else the job in
+    its repo (job ids are per repo)."""
+    return out_dir if out_dir else f"{repo}#{EDITOR_PREFIX}{job}"
 
 
 class JobsView(Protocol):
@@ -103,10 +131,63 @@ def _finite(x) -> bool:
 
 
 class Budget:
-    def __init__(self, service: Service, cfg: EditorConfig, jobs: JobsView):
+    def __init__(self, service: Service, cfg: EditorConfig, jobs: JobsView,
+                 spend_log: Path | None = None):  # fmt: skip
+        """`spend_log`: the editor's spend log; None is `default_spend_log(cfg)`."""
         self.service = service
         self.cfg = cfg
         self.jobs = jobs
+        self.spend_log = spend_log if spend_log is not None else default_spend_log(cfg)
+
+    # ---- the editor's spend log --------------------------------------------------------------
+
+    def log_spend(self, row: dict) -> None:
+        """Append `{job, repo, out_dir, usd, estimate}` (and any other fields) to the log."""
+        if self.spend_log is None:
+            return
+        line = json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
+        with _LOG_LOCK:
+            self.spend_log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(self.spend_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(line)
+                f.flush()
+                os.fsync(f.fileno())
+
+    def logged(self) -> tuple[dict[str, dict], list[str]]:
+        """({key: entry} of the log, the larger `usd` where a key repeats; Korean errors)."""
+        if self.spend_log is None:
+            return {}, []
+        try:
+            text = self.spend_log.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}, []
+        except (OSError, UnicodeDecodeError) as err:
+            return {}, [f"편집기 지출 기록 {self.spend_log}: 읽지 못했습니다: {err}"]
+        out: dict[str, dict] = {}
+        errors = []
+        for k, raw in enumerate(text.splitlines(), 1):
+            if not raw.strip():
+                continue
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                errors.append(f"편집기 지출 기록 {self.spend_log} {k}번째 줄: JSON이 아닙니다")
+                continue
+            ok = (isinstance(e, dict) and isinstance(e.get("job"), str)
+                  and isinstance(e.get("repo"), str)
+                  and (e.get("out_dir") is None or isinstance(e.get("out_dir"), str))
+                  and _finite(e.get("usd")) and e["usd"] >= 0
+                  and isinstance(e.get("estimate"), bool))  # fmt: skip
+            if not ok:
+                errors.append(
+                    f"편집기 지출 기록 {self.spend_log} {k}번째 줄: 항목이 올바르지 않습니다"
+                )
+                continue
+            key = spend_log_key(e["repo"], e["job"], e["out_dir"])
+            if key not in out or e["usd"] > out[key]["usd"]:
+                out[key] = e
+        return out, errors
 
     def _spend(self) -> dict:
         c = self.service.config
@@ -168,21 +249,57 @@ class Budget:
         unrecorded = spend["floor"]["unrecorded"]
         if spend["floor"]["error"]:
             errors.append(f"원장: {ledger_error_ko(spend['floor']['error'])}")
-        estimates = []
-        if candidates and ledger["source"]:
+        # the editor's own log: what its jobs spent, also once their spend files are gone
+        log, log_errors = self.logged()
+        errors += log_errors
+        # the log's runs whose spend line is in no root any more (a worktree removed): each
+        # counts in the total floor as its line did, so a removal never lowers it
+        queue_repo = getattr(self.jobs, "repo", None)
+
+        def live_estimate(e: dict) -> bool:  # the queue still reports this job's estimate
+            return any((c["out_dir"] == e["out_dir"]) if e["out_dir"] else
+                       (c["out_dir"] is None and c["job"] == e["job"]
+                        and (queue_repo is None or str(queue_repo) == e["repo"]))
+                       for c in candidates)  # fmt: skip
+
+        gone = [e for e in log.values() if e["out_dir"] not in lines and e["usd"] > 0
+                and not (e["estimate"] and live_estimate(e))]  # fmt: skip
+
+        estimates, body = [], None
+        if (candidates or gone) and ledger["source"]:
             try:
                 body = self.service.guard.read_text(Path(ledger["source"]))
             except (OSError, Refused) as err:
                 errors.append(f"원장: 원장을 읽지 못했습니다: {err}")
-            else:
-                estimates = [c for c in candidates
-                             if not recorded(c["out_dir"] or f"{EDITOR_PREFIX}{c['job']}",
-                                             body)]  # fmt: skip
+        if body is not None:
+            estimates = [c for c in candidates
+                         if not recorded(c["out_dir"] or f"{EDITOR_PREFIX}{c['job']}",
+                                         body)]  # fmt: skip
         estimated = sum((c["usd"] for c in estimates), 0.0)
         editor_used += estimated
 
+        def named(e: dict) -> bool:
+            return body is not None and recorded(e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}", body)
+
+        # a gone line: in the files side always, and on the ledger side while the ledger does not
+        # name it (as `unrecorded` does for a live line); a gone estimate: on both sides until the
+        # ledger names it (as a live estimate)
+        gone_lines = [e for e in gone if not e["estimate"]]
+        gone_files_usd = sum((e["usd"] for e in gone_lines), 0.0)
+        gone_unrecorded = [{"out_dir": e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}",
+                            "usd": e["usd"], "logged": True}
+                           for e in gone_lines if not named(e)]  # fmt: skip
+        gone_estimated = sum((e["usd"] for e in gone if e["estimate"] and not named(e)), 0.0)
+
+        live_lines = {e["out_dir"]: e["usd"] for e in editor}
+        logged_usd = sum((live_lines[e["out_dir"]] if e["estimate"] and e["out_dir"] in live_lines
+                          else e["usd"] for e in log.values()), 0.0)  # fmt: skip
+        editor_used = max(editor_used, logged_usd)
+
         ok = not errors
-        floor = spend_floor(ledger_usd, unrecorded, files_usd)["usd"] + estimated if ok else None
+        floor = (spend_floor(ledger_usd, unrecorded + gone_unrecorded,
+                             files_usd + gone_files_usd)["usd"]
+                 + estimated + gone_estimated) if ok else None  # fmt: skip
         cap = self.cfg.budget_usd
         return {
             "ok": ok,
@@ -193,22 +310,26 @@ class Budget:
             "reserved_usd": reserved,
             "editor_cap_usd": cap,
             "editor_used_usd": editor_used,
+            "editor_logged_usd": logged_usd,
             # every reservation is an editor job's, so the two sums are the same set
             "editor_reserved_usd": reserved,
             "remaining_total_usd": TOTAL_STOP_USD - floor - reserved if ok else None,
             "remaining_editor_usd": cap - editor_used - reserved if ok else None,
             "job_default_usd": self.cfg.job_default_usd,
             "job_max_usd": JOB_MAX_USD,
-            "unrecorded": unrecorded,
+            "unrecorded": unrecorded + gone_unrecorded,
             "estimates": estimates,
             "estimated_usd": estimated,
+            "logged_gone_usd": gone_files_usd + gone_estimated,
         }
 
-    def refusal(self, worst: float, max_usd: float) -> str | None:
-        """Why a job of worst case `worst` and cap `max_usd` may not run now (Korean), or None."""
+    def refusal(self, worst: float, max_usd: float, snap: dict | None = None) -> str | None:
+        """Why a job of worst case `worst` and cap `max_usd` may not run now (Korean), or None.
+        `snap`: the snapshot to judge by (a caller that also uses its figures passes the one it
+        read, so the check and the figures are the same read); None reads one."""
         if not (_finite(worst) and worst >= 0 and _finite(max_usd) and max_usd > 0):
             return f"비용 값이 올바르지 않습니다 (최대 {worst!r}, 상한 {max_usd!r} USD)"
-        s = self.snapshot()
+        s = self.snapshot() if snap is None else snap
         if not s["ok"]:
             return f"예산을 확인할 수 없어 실행하지 않습니다: {s['errors'][0]}"
         if worst > max_usd:
