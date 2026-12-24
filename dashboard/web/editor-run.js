@@ -40,6 +40,18 @@ const ADVICE = {
 };
 export const adviceFor = field => Object.hasOwn(ADVICE, field) ? ADVICE[field] : "";
 
+// ---- these conditions as a job ------------------------------------------------------------------
+// The job that runs, will run or ran exactly revision `rev` of `draft` with these run settings, or
+// null: one still going before one that is done; one that was cancelled or failed counts for nothing.
+const SAME = { queued: "대기열에 있습니다", submitting: "시작하는 중입니다", running: "실행 중입니다", done: "이미 끝까지 실행했습니다" };
+export function sameRun(jobs, draft, rev, run) {
+  const same = jobs.filter(j => Object.hasOwn(SAME, j.state) && j.draft === draft && j.rev === rev
+    && ["h_mm", "max_iter", "max_usd"].every(k => j.run && j.run[k] === run[k]));
+  return same.find(j => j.state !== "done") || same[0] || null;
+}
+// "#14로" but "#13으로": the particle follows the number as it is read (영/십, 삼, 육 end in a consonant).
+export const sameRunText = job => `이 조건은 작업 #${Number(job.id)}${/[036]$/.test(job.id) ? "으로" : "로"} ${SAME[job.state]}.`;
+
 // ---- the job list ------------------------------------------------------------------------------
 export const STAGES = ["대기", "준비", "실행", "끝"];
 
@@ -78,30 +90,6 @@ export function jobCost(job) {
   const used = finite(job.usd) ? job.usd : finite(job.reserved_usd) && job.reserved_usd > 0 ? job.reserved_usd : null;
   if (!(finite(cap) && cap > 0) || used === null) return null;
   return { cap, percent: Math.min(100, used / cap * 100), over: used > cap, held: !finite(job.usd) };
-}
-
-// The words of a job's reason: [pattern of jobs.py's reason, plain words with what to do]. The
-// first match wins; a reason nothing matches is shown as the server wrote it.
-const REASONS = [
-  [/^편집기 상한/, "편집기 예산이 모자라 시작하지 않았습니다. 비용 상한을 낮추거나 앞선 작업이 끝난 뒤 다시 실행하세요."],
-  [/^총 정지선/, "프로젝트의 총 정지선을 넘게 되어 시작하지 않았습니다. 비용 상한을 낮춰 다시 실행하세요."],
-  [/^예산을 확인할 수 없어/, "예산을 읽지 못해 시작하지 않았습니다. 지출 화면의 오류를 먼저 해결하세요."],
-  [/^실행기가 거절했습니다/, "실행기가 시작 전에 거절했습니다. 원문의 이유를 확인하세요."],
-  [/^얼린 장면 파일/, "확인한 조건의 사본이 없어 시작하지 않았습니다. 다시 확인하고 실행하세요."],
-  [/커밋하지 않은 변경/, "엔진 코드에 커밋하지 않은 변경이 있어 시작하지 않았습니다. 커밋한 뒤 다시 실행하세요."],
-  [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다. 잠시 뒤 다시 실행하세요."],
-  [/^실행기를 띄우지 못했습니다/, "실행기를 시작하지 못했습니다. 원문의 오류를 확인하세요."],
-  [/^끝을 기록하지 못했습니다/, "작업의 끝을 기록하지 못했습니다. 결과로 쓰지 말고 디스크 여유를 확인하세요."],
-  [/^시간 초과/, "제한 시간을 넘겨 멈췄습니다. 최대 반복을 줄이거나 h를 키워 다시 실행하세요."],
-  [/^대시보드 재시작/, "대시보드가 다시 시작된 사이 실행기가 사라져 끝을 알 수 없습니다. 필요하면 다시 실행하세요."],
-  [/0\/1 형상이 거부/, "계산은 끝났지만 0/1로 확정한 형상이 이어지지 않는 등의 이유로 거부되었습니다. 조건을 바꿔 다시 실행하세요."],
-  [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다. 원문의 오류를 보고 조건을 고친 뒤 다시 실행하세요."],
-  [/^실행기가 종료 코드/, "실행기가 결과를 남기지 못하고 끝났습니다. 원문의 오류를 확인하세요."],
-];
-// {text, raw}: the plain words, and the server's own reason when they differ from it (else null).
-export function jobReason(why) {
-  const hit = REASONS.find(([re]) => re.test(why));
-  return hit ? { text: hit[1], raw: why } : { text: why, raw: null };
 }
 
 // The parts of jobStatus grouped by the place they take in a row, [[slot, [text, ...]], ...]: the
