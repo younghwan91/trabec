@@ -102,15 +102,19 @@ export function statusSlots(parts) {
 
 // ---- the convergence curve -----------------------------------------------------------------------
 // GET /api/live/steps as {d, first, last, lo, hi, now, x, y} in a w x h box, or null with fewer than
-// two readable steps or no J0. J/J0 grows upwards; (x, y) is the last point.
+// two readable steps. J/J0 grows upwards; (x, y) is the last point. Where the live file does not hold J0
+// the values are of the first step, and `name` says which of the two they are.
 export function curveShape(curve, w, h, pad = 3) {
   const pts = ((curve && curve.steps) || []).filter(p => Array.isArray(p) && finite(p[0]) && finite(p[1]));
-  if (!(pts.length > 1 && finite(curve.j0) && curve.j0 !== 0)) return null;
-  const v = pts.map(p => p[1] / curve.j0), lo = Math.min(...v), hi = Math.max(...v);
+  if (pts.length < 2) return null;
+  const known = finite(curve.j0) && curve.j0 > 0, base = known ? curve.j0 : pts[0][1];
+  if (!base) return null;
+  const name = known ? "J/J0" : pts[0][0] > 0 ? `J, 반복 ${pts[0][0]}회 = 1` : "J, 첫 반복 = 1";
+  const v = pts.map(p => p[1] / base), lo = Math.min(...v), hi = Math.max(...v);
   const first = pts[0][0], last = pts[pts.length - 1][0];
   const x = s => last === first ? 0 : (s - first) / (last - first) * w;
   const y = j => hi === lo ? h / 2 : pad + (hi - j) / (hi - lo) * (h - 2 * pad);
   const now = v[v.length - 1];
   return { d: pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(v[i]).toFixed(1)).join(""),
-    first, last, lo, hi, now, x: x(last), y: y(now), points: pts.length };
+    name, first, last, lo, hi, now, x: x(last), y: y(now), points: pts.length };
 }

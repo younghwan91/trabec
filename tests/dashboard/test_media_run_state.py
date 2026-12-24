@@ -306,7 +306,9 @@ def test_the_page_labels_and_ranks_every_state():
     js_ver = dict(re.findall(r"(\w+): \"([^\"]+)\"", _js_object("VER")))
     js_rank = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", _js_object("RANK"))}
     js_tip = set(re.findall(r"^\s*(\w+): \"", _js_object("VER_TIP"), re.M))
-    assert set(js_ver) == set(js_rank) == js_tip == set(media.RANK)
+    assert set(js_rank) == set(media.RANK)
+    # "given": a reference shape, which is no outcome of a run (the item's `given`)
+    assert set(js_ver) == js_tip == {*media.RANK, "given"} and js_ver["given"] == "참조"
     assert js_rank == media.RANK
     assert js_ver["fem"] == "FEM 확인" and js_ver["running"] == "진행 중"
     assert js_ver["unconverged"] == "미수렴 — 결과 아님"

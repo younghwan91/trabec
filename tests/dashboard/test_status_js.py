@@ -328,7 +328,7 @@ def test_the_newest_designs_are_the_runs_own_pictures():
         ["build/x/design.png", "rx", ["rx"]],
     ]
     tile = _decl(page_js(), "ovTile")
-    assert "trabecVer.chip(m.verification" in tile and "flagBadges(run)" in tile
+    assert "trabecVer.chipFor(m" in tile and "flagBadges(run)" in tile
     assert _js(names, "ovDesigns(undefined, null)") == []
 
 

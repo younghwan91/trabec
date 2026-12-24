@@ -328,7 +328,8 @@ def _volume(rec: FolderRecords, hist: dict, *options) -> float | None:
 
 
 def _gain(rec: FolderRecords, row: dict) -> float | None:
-    """J of the reference over J of the design at equal mass, for a confirmed plain design."""
+    """The reference's mean compliance over the design's, minus 1 (trabec/problem/reference.py), at
+    equal mass, for a confirmed plain design."""
     doc = rec.get("comparison.json")
     if (
         row["verification"] != "fem"

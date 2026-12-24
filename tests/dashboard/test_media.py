@@ -647,3 +647,32 @@ def test_design_names_are_pictures_the_library_lists():
     from dashboard.media import DESIGN_NAMES, MEDIA_SUFFIXES
 
     assert all(Path(n).suffix in MEDIA_SUFFIXES for n in DESIGN_NAMES)
+
+
+def test_a_reference_shape_is_given_not_an_outcome(lib):
+    """R7-23: reference.png beside a run's records shows the shape the run was given. Its state says
+    nothing about the run's own design; a refused reference and synthetic data still do."""
+    a, _, roots, guard = lib
+    for name, over in {
+        "late": {"history.json": {"result": {"converged": False, "stopped_by": "max_iter"}}},
+        "done": {},
+        "refused": {"reference.json": {"refused": True}},
+        "both": {
+            "reference.json": {"refused": True},
+            "history.json": {"result": {"converged": False, "stopped_by": "max_iter"}},
+        },
+        "made": {"history.json": {**CONVERGED, "synthetic": True}},
+    }.items():
+        put_records(a / "build/runs" / name, cli_done(**over))
+        for pic in ("reference", "reference_v2", "design", "references_final"):
+            put(a / f"build/runs/{name}/{pic}.png", f"{name} {pic}")
+    put(a / "build/notes/reference.png", b"nobody's run")
+    body = scan(roots, guard)
+    given = {i["path"] for _, i in items(body) if i["given"]}
+    given |= {i["path"] for p in body["projects"] for r in p["runs"] for i in r["older_items"]
+              if i["given"]}  # fmt: skip
+    assert given == {
+        f"build/runs/{n}/reference{v}.png" for n in ("late", "done") for v in ("", "_v2")
+    }
+    design = by_path(body)["build/runs/late/design.png"][1]
+    assert design["verification"] == "unconverged" and design["given"] is False

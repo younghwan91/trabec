@@ -222,6 +222,11 @@ function runBriefCopy(r) {
 function runFacts(rows) {
   return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))));
 }
+// A confirmed design beside its reference, or null. `gain` is reference / design - 1 of the mean compliance, not of J.
+function runGain(r) {
+  if (runVerdict(r) !== "result" || !isNum(r.gain) || r.gain <= -1) return null;
+  return `같은 질량의 참조 설계는 평균 컴플라이언스가 이 설계의 ${(1 + r.gain).toFixed(1)}배입니다.`;
+}
 // over: one step further in the drawer that shows a comparison; Back returns to it
 function openRun(r, { over = false } = {}) {
   const result = runVerdict(r) === "result", [state, chip] = runMarkPair(r), own = runJ(r), tail = runTail(r.curve), curve = runCurve(r).filter(p => p && isNum(p.j_ratio)), end = curve.length ? curve[curve.length - 1] : null;
@@ -257,10 +262,11 @@ function openRun(r, { over = false } = {}) {
     own != null ? h("div", { class: "fig" }, fig, where) : null,
     own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
       ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,
+    runGain(r) ? h("p", { class: "foot" }, runGain(r)) : null,
     curve.length > 1 ? host : null,
     runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
       ["마지막 10% 구간의 변화", tail == null ? null : fmtPercent(tail, { digits: 1, signed: true })],
-      ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
+      ["J0", isNum(r.J0) ? [r.J0.toPrecision(4), h("small", { class: "muted" }, ` ${J0_BLOCK}`)] : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
       ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", fullTime(r.started_at)]]),
     args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true, "aria-label": "인자 복사" })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "runs-sub" }, h("h3", null, "파일")),
@@ -276,7 +282,7 @@ function openRun(r, { over = false } = {}) {
 function compareRows(rs) {
   const flags = rs.map(r => runFlags(r.args)), of = (k, f) => [k, rs.map(r => f(r) ?? "—")];
   return [of("문제", runTitle), of("실행 이름", runName), of("J/J0", jWords),
-     of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
+     of(`J0, ${J0_BLOCK}`, r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
     of("반복", r => r.iterations == null ? null : r.iterations + "회"), of("멈춘 이유", runWhy), of("장치", device), of("장소", r => RUN_PLACES[runTrait(r, "place")]),
     of("시간", r => fmtSecs(r.seconds)), of("비용", runCost),
     ...[...new Set(flags.flatMap(Object.keys))].map(k => [k, flags.map(f => f[k] ?? "—")])];
