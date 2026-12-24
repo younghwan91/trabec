@@ -17,7 +17,8 @@ WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refus
          "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName", "runJ", "ofDesign",
          "jWhat", "jWords", "runAt", "runOthers")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits",
-        "RUN_TEXTS", "runText", "runMatches", "runCounts", "sortRuns")  # fmt: skip
+        "RUN_TEXTS", "FLAG_WORD", "runStateWords", "runText", "runSays",
+        "runMatches", "runCounts", "sortRuns")  # fmt: skip
 BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 
 

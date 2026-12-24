@@ -127,7 +127,8 @@ def test_the_title_counts_what_waits_or_is_broken():
     assert got == ["(3) 실행 · trabec", "개요 · trabec", "끊김 · 개요 · trabec"]
 
 
-MATCH = ("PAL_JONG", "PAL_PAIR", "PAL_SEEN", "palKeys", "palSpell", "palScore", "palRank")
+MATCH = ("PAL_JONG", "PAL_PAIR", "PAL_SEEN", "PAL_OWN", "palKeys", "palSpell", "palScore",
+         "palRank")  # fmt: skip
 
 
 def test_a_word_matches_while_it_is_typed():
@@ -156,6 +157,28 @@ def test_the_best_and_the_recent_come_first():
         f" palRank('drone 지출', es)].map(r => r.map(e => e.id)))({json.dumps(entries)})",
     )
     assert ids == [["b", "c", "a"], ["c", "b", "a"], ["d"], []]
+
+
+def test_a_run_is_found_by_its_record_and_buries_no_action():
+    """The palette asks the search of 실행 itself (runSays). Of many runs the first five stand here,
+    then the row that opens 실행 with this search and its count; what else fits stays."""
+    out = _js(
+        (*MATCH, "PAL_RECENT", "palFold"),
+        """(() => {
+          const run = (i, text) => ({ id: "run:" + i, label: "beam " + i, says: q => text.includes(q) });
+          const act = { id: "act", label: "실패 알림" };
+          palAll = [...Array.from({ length: 9 }, (_, i) => run(i, "제한 시간 실패")), run(9, "수렴"), act];
+          const ids = q => palFold(palRank(q, palAll), q).map(e => e.detail ? [e.id, e.detail] : e.id);
+          return [ids("실패"), ids("제한 시간"), ids("수렴"), ids("없는 말")];
+        })()""",  # noqa: E501
+        pre="let palAll;",
+    )
+    five, row = [f"run:{i}" for i in range(5)], ["find:runs", "9건"]
+    assert out == [["act", *five, row], [*five, row], ["run:9"], []]
+    src = page_js()
+    assert "runSays(r, q)" in _decl(src, "palEntries") and "runSays(r, f.q)" in _decl(
+        src, "runMatches"
+    )
 
 
 def test_a_key_runs_the_shown_views_command_first():

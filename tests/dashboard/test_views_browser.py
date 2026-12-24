@@ -592,6 +592,22 @@ def key_flows() -> dict[str, list[list[str]]]:
         ["the keys of a view rest under it", "key:/",
          "$('drawer').contains(document.activeElement)"],
     ]  # fmt: skip
+    on = "document.activeElement"
+    title = f"{on} === $('view-title')"
+    out["from the title into the list"] = [
+        ["runs", "goTo('runs'); $('view-title').focus()", title],
+        ["Down is the first run", "key:ArrowDown",
+         f"{on} === document.querySelector('.runs-table tbody .ttl')"],
+        ["a view without a list", "goTo('overview'); document.body.style.minHeight = '3000px'; "
+         "$('view-title').focus()", title],
+        ["scrolls", "key:ArrowDown", f"{title} && scrollY > 0"],
+        ["the palette knows a state", "window.word = RUN_ST[runVerdict(D.runs.runs[0])][3]; "
+         "$('palette-open').click(); $('pal-q').value = word; "
+         "$('pal-q').dispatchEvent(new Event('input', { bubbles: true }))",
+         "palShown.some(e => e.id === 'run:' + D.runs.runs[0].id || e.id === 'find:runs')"],
+        ["and hands many runs to their list", "layerShut($('palette')); runsFind(word)",
+         "VIEW === 'runs' && document.querySelector('#runs .search input').value === word"],
+    ]  # fmt: skip
     return out
 
 
