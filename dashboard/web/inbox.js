@@ -115,7 +115,7 @@ const SAID_LINES = 6;  // = .inbox-said .fold
 const inboxLong = (height, line) => height / line > SAID_LINES + 2;  // never a tap for two lines
 function inboxRequest(text) {
   const p = h("p", { class: text.length > 90 ? "long" : null }, unparted(text.replace(/\n\s*\n/g, "\n")));  // no empty line: the fold could end on it
-  const b = btn("요청 끝까지 보기", () => { open = !open; fit(); if (!open) p.scrollIntoView({ block: "nearest" }); }, { quiet: true, icon: "down", "data-f": "rest" });
+  const b = btn("요청 끝까지 보기", () => { open = !open; fit(); if (!open) p.scrollIntoView({ block: "nearest" }); }, { quiet: true, "data-f": "rest" });
   let open = false;
   b.classList.add("inbox-rest");
   function fit() {
@@ -124,13 +124,13 @@ function inboxRequest(text) {
     p.classList.toggle("fold", long && !open);
     b.hidden = !long;
     b.setAttribute("aria-expanded", String(open));
-    fill(b, glyph(open ? "up" : "down"), open ? "접기" : "요청 끝까지 보기");
+    fill(b, open ? "접기" : "요청 끝까지 보기", chevron("down"));
   }
   b.hidden = true;
   new ResizeObserver(fit).observe(p);
   return [p, b];
 }
-const sceneMark = (state, n) => state === "unconfirmed" ? null : h("span", { class: "inbox-mark" }, SCENE_STATE[state] || state, n > 1 ? ` ${n}` : null);
+const sceneMark = (state, n) => state === "unconfirmed" ? null : mark((SCENE_STATE[state] || state) + (n > 1 ? ` ${n}` : ""), "warn", { small: true });
 function sceneDetail(s, inDrawer) {
   const said = inboxSaid(s), copies = s.also_in || [];
   const place = p => h("li", null, h("span", { class: "muted" }, p.root + "/"), p.path);
@@ -156,7 +156,7 @@ function sceneDetail(s, inDrawer) {
 // ---- the list ----
 function inboxRow(s, { member = false } = {}) {
   const said = inboxSaid(s).text;
-  return h("li", null, h("button", { type: "button", class: "inbox-row" + (member ? " member" : ""), "data-key": inboxKey(s), "data-f": "scene:" + inboxKey(s), tabindex: "-1" },
+  return h("li", null, h("button", { type: "button", class: "inbox-row opens" + (member ? " member" : ""), "data-key": inboxKey(s), "data-f": "scene:" + inboxKey(s), tabindex: "-1" },
     h("span", { class: "t" }, member ? said || h("span", { class: "muted" }, "요청 문장 없음") : s.name, sceneMark(s.state)),
     h("span", { class: "at num" }, when(s.modified_at)),
     h("span", { class: "d", title: member ? s.path : said }, member ? h("span", { class: "mono" }, s.path.split("/").slice(-2).join("/")) : said || inboxFile(s.path)),
@@ -164,11 +164,11 @@ function inboxRow(s, { member = false } = {}) {
 }
 function inboxGroupRow(g, open) {
   const odd = ["stale", "unknown"].map(st => [st, g.items.filter(s => s.state === st).length]).filter(([, n]) => n);
-  return h("li", null, h("button", { type: "button", class: "inbox-row group", "data-group": g.name, "data-f": "group:" + g.name, "aria-expanded": String(open), tabindex: "-1" },
+  return h("li", null, h("button", { type: "button", class: "inbox-row opens group", "data-group": g.name, "data-f": "group:" + g.name, "aria-expanded": String(open), tabindex: "-1" },
     h("span", { class: "t" }, g.name, odd.map(([st, n]) => sceneMark(st, n))),
     h("span", { class: "at num" }, when(g.at)),
     h("span", { class: "d", title: inboxSaid(g.items[0]).text }, inboxSaid(g.items[0]).text || inboxFile(g.items[0].path)),
-    h("span", { class: "as inbox-n num" }, `${g.items.length}건`, glyph(open ? "up" : "down"))),
+    h("span", { class: "as inbox-n num" }, `${g.items.length}건`, chevron("down"))),
   open ? h("ul", null, g.items.map(s => inboxRow(s, { member: true }))) : null);
 }
 const inboxWide = () => INBOX.el.detail.getClientRects().length > 0;
@@ -344,7 +344,7 @@ function buildInboxScenes() {
   el.split = h("div", { class: "inbox-split" },
     h("div", null, el.list, h("p", { class: "inbox-keys" }, h("kbd", null, "↑"), h("kbd", null, "↓"), h("span", null, "이동"), h("kbd", null, "c"), h("span", null, "명령 복사"))), el.detail);
   el.box = h("section", { class: "inbox-scenes", "aria-label": "조건 확인" },
-    h("div", { class: "inbox-head" }, h("h2", null, "조건 확인 ", el.n), el.sum),
+    h("div", { class: "inbox-head" }, h("h2", { class: "sec-title" }, "조건 확인 ", el.n), el.sum),
     h("p", { class: "inbox-lead" }, "에이전트가 요청을 읽고 하중, 지지, 형상을 적은 장면입니다. 조건이 틀려도 계산은 끝까지 돌기 때문에 사람이 먼저 확인해야 합니다."),
     el.quiet, h("div", { class: "toolbar" }, el.search, el.states, el.folder), el.split);
 }
@@ -376,7 +376,7 @@ function askItem(d) {
   const href = safeHref(d.link), note = h("div", { class: "inbox-copied" }, inboxCopiedNote(d));
   const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); said(`답을 복사했습니다: ${o}. 에이전트에 붙여 넣으세요.`); };
   return h("li", { "data-ask": d.id, "data-f": `ask:${d.id}`, tabindex: "-1" },
-    h("div", null, h("h3", { id: `ask-${d.id}` }, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
+    h("div", null, h("h3", { class: "headline", id: `ask-${d.id}` }, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
     d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map((o, i) => inboxOption(d, o, done(o), i))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
       href ? h("a", { class: "go", "data-f": `more:${d.id}`, "aria-describedby": `ask-${d.id}`, href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ", h("span", { "aria-hidden": "true" }, "↗"), h("span", { class: "sr" }, "새 탭")) : null));
@@ -387,14 +387,14 @@ function drawAsks(el, scenes) {
   if (sig === INBOX.drawn.asks) return;
   INBOX.drawn.asks = sig;
   if (!items) {
-    fill(el, h("h2", null, "질문"), quiet("state") ||
+    fill(el, secTitle("질문"), quiet("state") ||
       h("div", { class: "empty lost" }, h("b", null, "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
         st && st.errors && st.errors.length ? h("p", { class: "why" }, "받은 오류: " + st.errors.join("; ")) : null));
   } else if (!items.length) {
     fill(el, quiet("state"), scenes.length || FAILED.scenes ? h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null)
-      : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "word" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
+      : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "headline big" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
   } else {
-    fill(el, h("h2", null, "질문 ", h("span", { class: "muted num" }, `${items.length}건`)), quiet("state"),
+    fill(el, secTitle("질문", `${items.length}건`), quiet("state"),
       h("p", { class: "inbox-lead" }, "답은 작업을 맡긴 에이전트에게 알려 주세요. [답 복사]를 누르면 질문과 답이 함께 복사됩니다."),
       h("ol", { class: "inbox-qs" }, items.map(askItem)));
   }

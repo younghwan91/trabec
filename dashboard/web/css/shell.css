@@ -8,8 +8,8 @@
 /* ---- the rail of views ---- */
 .rail { position: sticky; top: 0; z-index: 12; height: 100dvh; display: flex; flex-direction: column; padding: 0 var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); border-right: 1px solid var(--line); background: var(--card); }
 .brand { display: flex; align-items: center; gap: 10px; height: 56px; margin-bottom: var(--s-3); padding: 0 7px; }
-.brand p { margin: 0; font-size: var(--fs-4); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
-.brand p small { display: block; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.brand p { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-title); letter-spacing: -.02em; line-height: 1.15; }
+.brand p small { display: block; font-size: var(--fs-1); font-weight: var(--fw-text); letter-spacing: 0; color: var(--muted); }
 /* a T of solid voxels; the cells the optimiser took away stay as a trace */
 .logo { width: 28px; height: 28px; flex: none; fill: var(--accent); }
 .logo .void { fill: var(--track); }
@@ -17,13 +17,13 @@
 .tabs button, .more-tab, .rail-foot { position: relative; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: max(36px, var(--control)); padding: 0 var(--s-2) 0 var(--s-3); border: 0;
   border-radius: var(--r-2); background: transparent; color: var(--fg); font-size: var(--fs-3); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--fast); }
 .tabs .gl, .more-tab .gl, .rail-foot .gl { color: var(--muted); }
-@media (hover: hover) { .tabs button:hover, .rail-foot:hover { background: color-mix(in srgb, var(--sunken) 55%, transparent); } }
-.tabs button[aria-current="page"] { background: var(--sunken); color: var(--fg); font-weight: 650; }
+@media (hover: hover) { .tabs button:hover, .rail-foot:hover { background: var(--hover); } }
+.tabs button[aria-current="page"] { background: var(--accent-soft); font-weight: var(--fw-strong); }  /* the one of all views that is open: as a chosen row */
 .tabs button[aria-current="page"] .gl { color: var(--accent); }
-.tabs .n { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: var(--r-1); background: var(--warn); color: #191919; font-size: var(--fs-1); font-weight: 700; line-height: 20px; text-align: center; }
-.tabs .n.bad { background: var(--bad-fill); color: #fff; }
-.tabs .n.ask { background: var(--accent-fill); color: #fff; }
-.tabs .q { margin: 0 calc(-1 * var(--s-1)) 0 auto; color: var(--muted); font-size: var(--fs-1); font-weight: 400; }
+.tabs .n { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: var(--r-1); background: var(--done-fill); color: var(--done-on); font-size: var(--fs-1); font-weight: var(--fw-strong); line-height: 20px; text-align: center; }
+.tabs .n.bad { background: var(--bad-fill); color: var(--bad-on); }
+.tabs .n.ask { background: var(--accent-fill); color: var(--accent-on); }
+.tabs .q { margin: 0 calc(-1 * var(--s-1)) 0 auto; color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-text); }
 .tabs .q:not([hidden]) + .n { margin-left: 0; }
 .more-tab { display: none; }
 .rail-foot { margin-top: auto; color: var(--muted); font-size: var(--fs-2); }
@@ -35,12 +35,12 @@
 
 /* ---- the top line: which view, how current, the tools ---- */
 .top { display: flex; align-items: center; gap: var(--s-1); height: 56px; }
-.view-title { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.view-title { margin: 0; font-size: var(--fs-5); font-weight: var(--fw-title); letter-spacing: -.02em; white-space: nowrap; }
 .view-title:focus-visible { outline-width: 1px; outline-offset: 5px; border-radius: var(--r-1); }  /* where the reader landed: a heading, not a button */
 .fresh { margin-left: auto; font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
 #fresh { display: flex; align-items: center; gap: 6px; }
 .fresh .dot { width: 8px; height: 8px; background: var(--good); }
-.fresh b { font-weight: 600; color: var(--fg); }
+.fresh b { font-weight: var(--fw-strong); color: var(--fg); }
 .fresh .rec { margin-right: 6px; padding-right: var(--s-3); border-right: 1px solid var(--line-strong); line-height: 12px; }
 .fresh .rec.old, .sheet-row .old { color: var(--warn-ink); }
 .fresh[data-state="wait"] .dot { background: var(--line-strong); }
@@ -50,17 +50,16 @@
 @media (hover: hover) { .top .icon:hover { color: var(--fg); } }
 #refresh[aria-busy="true"] .glyph { animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(-360deg); } }
-.find { gap: var(--s-2); padding: 0 6px 0 var(--s-2); margin: 0 var(--s-1); color: var(--muted); font-weight: 400; }
-@media (hover: hover) { .find:hover { background: var(--card); color: var(--fg); } }
+.find { gap: var(--s-2); padding: 0 6px 0 var(--s-2); margin: 0 var(--s-1); color: var(--muted); font-weight: var(--fw-text); }
 .find kbd { margin-left: var(--s-4); }
 .theme { position: relative; }
-.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; min-width: 148px; padding: var(--s-1); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--card); box-shadow: var(--shadow); }
+.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; min-width: 148px; padding: var(--s-1); }  /* its look is .layer */
 .menu button { display: flex; align-items: center; gap: var(--s-2); min-height: max(34px, var(--control)); padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: transparent; font-size: var(--fs-2); text-align: left; cursor: pointer; }
-.menu button:focus-visible { background: var(--sunken); }
-@media (hover: hover) { .menu button:hover { background: var(--sunken); } }
+.menu button:focus-visible { background: var(--hover); }
+@media (hover: hover) { .menu button:hover { background: var(--hover); } }
 .menu button:focus-visible { outline-offset: -2px; }
 .menu .on { display: none; margin-left: auto; color: var(--accent); }
-.menu [aria-checked="true"] { font-weight: 600; }
+.menu [aria-checked="true"] { font-weight: var(--fw-strong); }
 .menu [aria-checked="true"] .on { display: inline-flex; }
 
 /* the server is silent: one band, in sight while the page scrolls */
@@ -75,7 +74,7 @@
 #editor { scroll-margin-top: 100vh; }
 
 /* ---- the command palette ---- */
-dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; border-color: var(--line-strong); overflow: hidden; }
+dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; overflow: hidden; }
 .pal-head { display: flex; align-items: center; gap: var(--s-3); height: 52px; padding: 0 var(--s-2) 0 20px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .pal-head input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font-size: var(--fs-4); }
 .pal-head:focus-within { box-shadow: inset 0 -2px var(--accent); }
@@ -88,10 +87,9 @@ dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; border-
 .pal-row[aria-selected="true"] { background: var(--accent-soft); }
 .pal-row[aria-selected="true"] > .glyph { color: var(--accent); }
 .pal-text { display: flex; align-items: center; gap: var(--s-2); flex: 1; min-width: 0; white-space: nowrap; }
-.pal-label { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+.pal-label { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-strong); }
 .pal-marks { display: inline-flex; gap: var(--s-1); flex: none; }
 .pal-marks:empty { display: none; }
-.pal-marks .need { background: var(--accent-fill); color: #fff; }  /* waiting for the reader: blue, as in the rail */
 .pal-detail { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); color: var(--muted); }
 .pal-kind { flex: none; font-size: var(--fs-1); color: var(--muted); }
 .pal-kbd { display: inline-flex; flex: none; gap: 3px; }
@@ -106,18 +104,19 @@ dialog.keys { width: min(640px, calc(100% - 24px)); }
 .keys-cols { columns: 2; column-gap: var(--s-6); }  /* apart from the box that scrolls: a low one would add columns at the side */
 .keys-body { max-height: 70dvh; overflow-y: auto; padding: var(--s-4) var(--s-5) var(--s-5); }
 .keys-body section { break-inside: avoid; margin-bottom: var(--s-5); }
-.keys-body h3 { margin: 0 0 var(--s-1); font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.keys-body h3 { margin: 0 0 var(--s-1); font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 .keys-body dl { margin: 0; }
 .keys-body dl > div { display: flex; align-items: center; justify-content: space-between; min-height: 32px; border-bottom: 1px solid var(--line); }
+.keys-body dt { font-size: var(--fs-3); color: var(--fg); }
 .keys-body dd { margin: 0; }
 
 /* ---- the phone's sheet ---- */
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-2); }
-.sheet-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
+.sheet-head h2 { margin: 0; }
 dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3) + env(safe-area-inset-right)) calc(var(--s-4) + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: var(--r-3) var(--r-3) 0 0; }
 .sheet-views button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 48px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: transparent; font-size: var(--fs-4); text-align: left; }
 .sheet-views .glyph { color: var(--muted); }
-.sheet-views [aria-current] { background: var(--sunken); font-weight: 650; }
+.sheet-views [aria-current] { background: var(--accent-soft); font-weight: var(--fw-strong); }
 .sheet-views [aria-current] .glyph { color: var(--accent); }
 .sheet-row { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 var(--s-2); border-top: 1px solid var(--line); font-size: var(--fs-2); }
 .sheet-views + .sheet-row { margin-top: var(--s-2); }
@@ -126,7 +125,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .find kbd, .rail-foot, .pal-kbd { display: none; }  /* no keys to press */
 }
 @media (hover: none) {
-  .tabs button:active, .more-tab:active, .sheet-views button:active { background: var(--sunken); }
+  .tabs button:active, .more-tab:active, .sheet-views button:active { background: var(--press); }
 }
 @media (max-width: 1180px) {
   .fresh .rec:not(.old) { display: none; }
@@ -141,7 +140,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .rail-foot kbd { display: none; }
   .brand p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
-  .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: 550; line-height: 20px; pointer-events: none; opacity: 0; }
+  .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: var(--fw-strong); line-height: 20px; pointer-events: none; opacity: 0; }
   .tabs .q { position: absolute; bottom: 2px; left: calc(50% + 10px); margin: 0; line-height: 16px; }
   .tabs button:focus-visible .lab, .rail-foot:focus-visible .lab { opacity: 1; }
   @media (hover: hover) { .tabs button:hover .lab, .rail-foot:hover .lab { opacity: 1; } }
@@ -158,7 +157,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   #tab-inbox { flex-flow: row wrap; align-content: center; column-gap: var(--s-1); }
   #tab-inbox .gl { flex: 0 0 100%; justify-content: center; }
   .tabs .q { margin: 0; line-height: 16px; }
-  .tabs button[aria-current="page"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
+  .tabs button[aria-current="page"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: var(--fw-strong); }
   .more-tab[data-on] .gl { color: var(--accent); }
   .tabs button[aria-current="page"]::before, .more-tab[data-on]::before { content: ""; position: absolute; background: var(--accent); }
   .tabs .n, .tabs .go { position: absolute; top: 4px; left: calc(50% + 7px); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
