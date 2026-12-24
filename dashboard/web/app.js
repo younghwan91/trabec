@@ -99,7 +99,8 @@ document.addEventListener("toggle", e => {
 
 // ---- loading -----------------------------------------------------------------------------------
 async function fetchJson(k) {
-  const r = await fetch("/api/" + k, { cache: "no-store" });
+  // a request that hangs fails before the next refresh, so none pile up or answer late
+  const r = await fetch("/api/" + k, { cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
