@@ -710,7 +710,10 @@ try {
         focus: document.activeElement && document.activeElement.id }; })()`);
     out.steps.media = await poll(mediaTabs, m => m.n > 0, 20000);
     if (out.steps.media.n > 1) {
+      // the library is a view of its own: a tab in a hidden view cannot take the focus
+      await evaluate(`document.getElementById("tab-gallery").click()`);
       await evaluate(`document.querySelector('#media .ptab[aria-selected="true"]').focus()`);
+      out.steps.mediaFocused = await mediaTabs();
       await key("ArrowRight");
       out.steps.mediaMoved = await mediaTabs();
     }
