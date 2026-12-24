@@ -173,6 +173,7 @@ def test_the_saved_picture_carries_every_badge():
     assert '$("v3d-badges").replaceChildren(...marks)' in who
     assert "VIEWER.called(v3dName(V3D_WHO))" in who and "v3dNamed()" in who
     assert len(re.findall(r'\$\("v3d-(?:badges|title)"\)', src)) == 2  # written there alone
+    assert "head.title = title" in who  # whole, though a new line leaves its dot out
     assert "liveBadgeEl(" in re.search(r"v3dBlank\(.*", _decl(src, "openLive")).group(0)
 
 

@@ -21,7 +21,9 @@ function v3dName(who, words = "") {
 }
 function v3dWho(title, dir, marks) {
   V3D_WHO = { title, dir, marks };
-  fill($("v3d-title"), v3dBits(title.split(" ·\u00a0")));
+  const head = $("v3d-title");
+  fill(head, v3dBits(title.split(" ·\u00a0")));
+  head.title = title;  // in one piece, with the dot that a new line leaves out
   $("v3d-badges").replaceChildren(...marks);
   v3dLine();
   if (VIEWER) VIEWER.called(v3dName(V3D_WHO));
