@@ -76,7 +76,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .card h2 { font-size: var(--fs-4); font-weight: 650; margin: 0 0 var(--s-3); letter-spacing: -.01em; }
 .card h2 .muted { font-weight: 400; font-size: var(--fs-2); margin-left: 6px; letter-spacing: 0; }
 .sunken { background: var(--sunken); border-radius: var(--r-2); padding: var(--s-3); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); margin-top: var(--s-4); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
 .toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
@@ -168,12 +167,6 @@ dialog.drawer[open] { display: grid; grid-template-rows: auto 1fr; animation: dr
 .quiet { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
 .quiet::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-1);
   border: 1px solid var(--warn); color: var(--warn-ink); font-size: var(--fs-1); line-height: 1; font-weight: 700; }
-.ico { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-1); color: #fff; font-size: 15px; font-weight: 700; flex: none; }
-.ico.ok { background: var(--good-fill); }
-.ico.unk { background: var(--done-fill); }
-.ico.warn { background: var(--warn); color: #191919; }
-.ico.bad { background: var(--bad-fill); }
-.ico.sm { width: 18px; height: 18px; font-size: var(--fs-1); }
 /* a run's name (ui.js runLabel): the problem gives way first, h and the folder stay */
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
 .run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
@@ -189,11 +182,6 @@ details.more > summary::before { content: "▸"; margin-right: 6px; }
 details.more[open] > summary::before { content: "▾"; }
 details.more > summary::-webkit-details-marker { display: none; }
 .chip { border-color: transparent; background: color-mix(in srgb, var(--c, #888) 16%, transparent); color: var(--fg); }
-.pr { white-space: nowrap; font-size: var(--fs-1); color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-1); padding: 0 4px; margin-left: 4px; text-decoration: none; }
-.money { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.money .big { font-size: 30px; font-weight: 700; }
-.money .of { color: var(--muted); }
-.st { font-size: 12px; font-weight: 700; display: inline-flex; gap: 5px; align-items: center; }
 .spark { display: flex; align-items: center; gap: 8px; }
 .spark svg { display: block; overflow: visible; }
 .spark .v { font-size: 12px; font-weight: 700; }
@@ -202,7 +190,6 @@ details.more > summary::-webkit-details-marker { display: none; }
 .vchip.pass { background: var(--good-fill); border-color: var(--good-fill); color: #fff; }
 .vchip.fail { background: var(--bad-fill); border-color: var(--bad-fill); color: #fff; }
 .vchip.incomplete, .vchip.unknown { border-color: var(--warn); color: var(--warn-ink); }
-.kb { font-size: var(--fs-1); background: var(--track); border-radius: var(--r-1); padding: 1px 6px; }
 .ver.fem { background: var(--good-fill); border-color: var(--good-fill); color: #fff; }
 .ver.fem_final { border-color: var(--good); color: var(--good-ink); }
 .ver.synthetic { background: var(--syn-fill); border-color: var(--syn-fill); color: #fff; }

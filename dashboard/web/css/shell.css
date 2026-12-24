@@ -1,7 +1,6 @@
 /* shell: the frame around every view (shell.js, palette.js). Loaded after app.css, whose tokens and parts it uses. */
 .skip { position: absolute; left: var(--s-3); top: -60px; z-index: 70; padding: var(--s-2) var(--s-3); background: var(--fg); color: var(--bg); border-radius: var(--r-2); }
 .skip:focus { top: var(--s-3); }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gl { display: inline-flex; }
 .app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
 .main { width: 100%; max-width: 1360px; padding: 0 var(--s-6) var(--s-7); }

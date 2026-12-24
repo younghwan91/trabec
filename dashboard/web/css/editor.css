@@ -163,7 +163,7 @@
 .ed-form .dial .ring { fill: none; stroke: var(--line-strong); }
 .ed-form .dial .needle { stroke: var(--accent); stroke-width: 2.5; }
 .ed-form .dial .knob { fill: var(--accent); }
-.ed-form .dial text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.ed-form .dial text { fill: var(--muted); font-size: 12px; text-anchor: middle; }
 .ed-form .vec { margin: 0; font-size: var(--fs-1); white-space: pre-wrap; }
 
 /* the run bar: the most it can cost, why it may not run, the one button */

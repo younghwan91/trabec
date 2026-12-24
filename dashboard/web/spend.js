@@ -188,7 +188,7 @@ function spendControls(s) {
     const search = searchBox("실행·장치 찾기", "", q => { SPEND.q = q; SPEND.all = false; drawSpendDetail(); });
     const head = h("tr", { role: "row" }, [["run", "실행"], ["date", "시작"], ["device", "장치"], ["phase", "단계"], ["usd", "비용, USD"]].map(([k, name]) =>
       h("th", { role: "columnheader", scope: "col", class: "c-" + k, "data-by": k }, h("button", { type: "button", onclick: () => spendSortBy(k) }, h("span", null, name), glyph("down")))),
-      h("th", { role: "columnheader", class: "c-go" }, h("span", { class: "vh" }, "열기")));
+      h("th", { role: "columnheader", class: "c-go" }, h("span", { class: "sr" }, "열기")));
     const sum = h("p", { class: "spend-sum num", role: "status" }), gaps = h("div", { class: "spend-gaps" }), rows = h("tbody", { role: "rowgroup" }), none = h("div"), pick = h("div", { class: "spend-pick" });
     const table = h("table", { class: "spend-table", role: "table", "aria-label": "실행별 지출" }, h("thead", { role: "rowgroup" }, head), rows);
     const plot = h("div", { class: "spend-plot", tabindex: "0", role: "group" }), legend = h("div", { class: "spend-legend" }), read = h("p", { class: "spend-read num", "aria-live": "polite" });

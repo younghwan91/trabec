@@ -88,7 +88,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
 FEM numbers and is neither refused, disconnected nor reached through a link; a run still writing has
 none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
 (tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
-shows a "design" value as the run's J/J0 and marks a "step" value "마지막 단계"; it never ranks one
+shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
 against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
 so its end differs from a "design" value.
 

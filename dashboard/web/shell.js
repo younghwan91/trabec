@@ -177,7 +177,7 @@ function renderCounts() {
   SHELL_N.wait = ((D.state && D.state.data && D.state.data.decisions_pending) || []).length;
   const scenes = pendingScenes().length;
   try { SHELL_N.bad = problems().filter(p => p.level === "bad").length; } catch (e) { SHELL_N.bad = 0; }
-  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "vh" }, before + " "), String(n), h("span", { class: "vh" }, "건")); };
+  const put = (id, n, before) => { $(id).hidden = !n; fill($(id), h("span", { class: "sr" }, before + " "), String(n), h("span", { class: "sr" }, "건")); };
   put("n-overview", SHELL_N.bad, "고장");
   put("n-inbox", SHELL_N.wait, "질문");
   put("n-scenes", scenes, "확인할 장면");

@@ -240,7 +240,7 @@ function openCompare() {
   const caveat = compareCaveat(rs);
   runDrawer(`실행 ${lines.length}건 비교`, h("div", { class: "runs-detail" },
     caveat ? h("p", { class: "runs-caveat" }, caveat) : null,
-    h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "vh" }, "실행")), h("th", { class: "val" }, at))),
+    h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "val" }, at))),
       h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result"; return h("tr", null, h("td", null, runKey(l.slot)),
         h("td", { class: "stroke" }, (l.r.curve || []).length > 1 ? h("i", { class: `runs-k${l.slot}${no ? " no" : ""}` }) : null),
         h("td", null, h("b", null, runTitle(l.r)), " ", h("span", { class: "muted" }, runName(l.r)), h("div", { class: "marks" }, runState(l.r), flagBadges(l.r), no ? mark("결과 아님", "warn") : null)), vals[i]); }))),
