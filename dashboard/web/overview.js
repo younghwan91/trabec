@@ -65,13 +65,16 @@ function ovCapWords(p) {
 }
 // The 주의 lines of the last 24 hours' research runs: a failed or refused run. Editor runs are
 // the owner's own experiments, never research health (they show in their own group instead).
+// When a run was: its start by the folder's stamp, else, for a local run, when its last record was written.
+const ovRunAt = r => r.started_at || r.ended_at || r.written_at || null;
 function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
-    if (!r.started_at || now - Date.parse(r.started_at) > DAY) continue;
+    const at = ovRunAt(r);
+    if (!at || now - Date.parse(at) > DAY) continue;
     if (!failed(r) && !r.refused) continue;
-    out.push({ level: "warn", title: failed(r) ? "실행이 실패했습니다" : "FEM 확인에서 0/1 설계가 거부되었습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
-      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at: r.started_at, view: "runs", run: r.id });
+    out.push({ level: "warn", title: r.refused ? "FEM 확인에서 0/1 설계가 거부되었습니다" : "실행이 실패했습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
   }
   return out;
 }
@@ -97,7 +100,7 @@ function ovWaits(decisions, scenes) {
     const late = scenes.filter(s => s.state === "stale"), names = [...new Set([...late, ...scenes].map(s => s.name))];
     const list = names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "");
     rows.push({ tag: "장면", scenes: true, title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
-      sub: late.length ? `확인받은 뒤 조건이 바뀐 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
+      sub: late.length ? `확인 기록과 맞지 않는 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
   }
   return { asks: ds.length, scenes: scenes.length, known: decisions != null, rows };
 }
@@ -181,7 +184,7 @@ function ovDesigns(media, runs) {
 function ovRunRows(runs) {
   const out = [];
   for (const r of runs) {
-    const key = [runTitle(r), runVerdict(r), runChip(r), ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
+    const key = [runTitle(r), runVerdict(r), runChip(r), r.verification, ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
     const dir = runName({ ...r, batch_cases: 1 });
     if (last && last.key === key) { last.n++; if (!last.dirs.includes(dir)) last.dirs.push(dir); }
     else out.push({ key, r, n: 1, dirs: [dir] });
@@ -289,7 +292,7 @@ function ovRunRow({ r, n, dirs }) {
   return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
     h("span", { class: "ov-run" }, n > 1 ? [ovRunsLabel(r, dirs), h("span", { class: "muted num" }, `${n}회`)] : runLabel(r), flagBadges(r), chip),
-    h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
+    h("span", { class: "ov-at num" }, when(ovRunAt(r))), chevron()));
 }
 // Several runs under one name: a folder is named only when it is that of all.
 const ovRunsLabel = (r, dirs) => h("span", { class: "run-id", title: [runTitle(r), ...dirs].join("\n") }, h("b", null, runTitle(r)), dirs.length === 1 ? h("span", { class: "dir" }, dirs[0]) : null);
@@ -341,12 +344,12 @@ function renderFigures() {
         return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(!guess && p.estimate)));
       }))];
   });
-  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : ovMissing("verdicts"), m => {
+  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status, questionWord(v), questionJudged(v)]) : ovMissing("verdicts"), m => {
     if (typeof m === "string") return [ovTitle("판정", "research"), quietNote(m, { lost: true })];
     return [ovTitle("판정", "research"),
-      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[1] === "pass").length), h("small", null, ` / ${m.length} 통과`)),
-        h("ul", { class: "ov-qs" }, m.map(([q, s]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
-          h("span", { class: "vchip " + (VCLS.has(s) ? s : "unknown") }, VLAB[s] || s))))]
+      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[3]).length), h("small", null, ` / ${m.length} 판정`)),
+        h("ul", { class: "ov-qs" }, m.map(([q, s, word]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
+          verdictMark(s, word))))]
         : emptySmall("아직 판정이 없습니다.")];
   });
 }

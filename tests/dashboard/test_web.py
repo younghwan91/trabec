@@ -170,7 +170,7 @@ def test_verdict_evidence_shows_each_sigmas_numbers():
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [
         "σ 30° IoU 0.62 · 이득 0.180 · 산포 0.031",
-        "σ 45° 무효",
+        "σ 45° 0/1 거부",
         "σ 60° IoU — · 이득 — · 산포 —",
     ]
 

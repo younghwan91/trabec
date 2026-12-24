@@ -210,23 +210,36 @@ of them only), says how many come from `unlisted`, and adds them to the headline
 {
   "generated_at": "…",
   "verdicts": [{
-    "question": "Q1", "status": "none | pass | fail | incomplete | unknown",  // newest non-supplementary file
-    "headline": 0,                   // index in results of that file; null if every file is supplementary
-    "supplementary_results": 0,      // files never used for status
+    "question": "Q1", "status": "none | pass | fail | refused | running | aborted | unknown | mixed",
+    "examples": [{                   // one answer per example, by name; [] without a file that counts
+      "example": "drone_frame", "status": "pass",
+      "record": 0,                   // index in results of the record that answers; null: none does
+      "records": [0]                 // all its records but the supplementary ones, newest first
+    }],
+    "supplementary_results": 0,      // files that never answer
     "results": [{"status": "…", "pass": true, "complete": true, "example": "drone_frame", "h_mm": 6.0,
                  "supplementary": false, "badge": null,   // true: "보조 결과(연결 보정)"; repaired 0/1 cut
                  "repaired_designs": null, "label": null, // the file's own count and status text, if any
                  "rule": "…", "sigmas": {}, "passed_sigmas": [30], "invalid_sigmas": [], "error": null,
-                 "root": "p0-cli", "path": "build/…/q4.json", "file_mtime": "…"}]
+                 "root": "p0-cli", "path": "build/…/q4.json",
+                 "at": "…", "at_from": "stamp | record | file", "file_mtime": "…"}]
   }],
   "errors": []
 }
 ```
 
+An example's answer is that of its newest record that finished, measured something and is not
+supplementary, at whatever h. The question has the status all its examples share; when they differ
+it is "mixed" (no rule that joins them is registered) and the page counts them, `통과 2 · 실패 1`.
+"refused": every sigma was refused, so nothing was measured. A record without `complete: true` is
+"running" while its run goes on, "aborted" once that is over (`dashboard/ended.py`).
+`at` is the stamp of the record's folder, else a time in the record; the file's time is the last
+resort, and the page then says `파일 시각`. `results` are newest first by `at`.
+
 A file is supplementary when it says `supplementary: true` or names a 0/1 cut other than
 "plain" (`options.cut`, e.g. "connect", or the older "connected" written before the label
 existed). Its designs were joined by `connect_cut`, so it is listed with the badge and never
-becomes the question's status or the card's evidence line.
+answers for its example.
 
 Files under a problem-editor run (a path segment starting `editor-`) are never read: an editor
 run is not evidence for a research question.
@@ -363,10 +376,17 @@ A lane links to a PR when `lane.pr` matches a PR's `number`, or when `lane.branc
 Scene files (`schema: trabec.scene/1`) under each root's `problems/` and `build/`, listed once per
 content (`also_in` names the other places). `state` is "not needed" (written by a human; an
 agent's or the problem editor's scene needs a person's confirmation),
-"confirmed", "stale" (confirmed, then the conditions changed), "unconfirmed" or "unknown" (the
+"confirmed", "stale" (confirmed, but the files no longer match the digest), "unconfirmed" or "unknown" (the
 digest could not be computed here). `needs_confirmation` is true for the last three; those come
 first and the page shows them under 내가 정할 것 with a "확인 필요" badge and `command`, the CLI
 call that prints the conditions (confirming is `--yes` on it, never a page action).
+`written_after` names what the digest covers and was written after the confirmation, by file times
+(`kind`: "scene", "shape" or, with `at` null, a "missing" shape file); a run that writes its own
+`reference.stl` over the scene's is such a case. `confirmation_says` is what the file says about
+who confirmed it and when, whether or not it still holds; `confirmed_by` and `confirmed_at` are set
+only while it does. `of_ended_run`: every copy lies in the folder of a run that is over. Such a
+scene keeps its state and command, but it does not wait: `pending` leaves it out, and the page
+lists it last, in a group of its own.
 `said` is the request the scene was written from, whole: the reader checks the conditions against it.
 Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_cut` is true.
 
@@ -377,7 +397,8 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
     {"name": "shelf_bracket", "root": "p0-baseline", "path": "problems/scenes/shelf_bracket.yaml",
      "also_in": [{"root": "p-confirm", "path": "problems/scenes/shelf_bracket.yaml"}],
      "author": "agent", "state": "unconfirmed", "needs_confirmation": true,
-     "confirmed_by": null, "confirmed_at": null, "said": "A bracket to hold a shelf ...",
+     "of_ended_run": false, "confirmed_by": null, "confirmed_at": null,
+     "confirmation_says": null, "written_after": [], "said": "A bracket to hold a shelf ...",
      "said_cut": false,
      "assumed": 7, "command": "uv run trabec scene confirm problems/scenes/shelf_bracket.yaml --by <이름>",
      "modified_at": "2026-12-20T16:00:00+00:00"}

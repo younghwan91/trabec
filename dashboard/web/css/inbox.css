@@ -40,6 +40,7 @@
 .inbox-list, .inbox-list ul { list-style: none; margin: 0; padding: 0; }
 .inbox-list > li { border-bottom: 1px solid var(--line); }
 .inbox-list > li > .empty { padding: var(--s-3) var(--pad); }
+.inbox-past { padding: var(--s-4) var(--s-4) var(--s-2) var(--pad); color: var(--muted); font-size: var(--fs-2); }
 .inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-4) 10px var(--pad);
   border: 0; background: transparent; text-align: left; cursor: pointer; }
 .inbox-row:focus-visible { outline-offset: -2px; }

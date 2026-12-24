@@ -8,17 +8,15 @@
 // wrote (/api/scenes) is confirmed by the CLI command shown with it.
 // Everything is built once: a refresh redraws a part only when what it shows has changed, so the
 // reader keeps the focus, the typed search, the open groups and the chosen scene.
-const SCENE_STATE = { unconfirmed: "아직 확인 안 함", stale: "조건이 바뀜", unknown: "알 수 없음" };
-const SCENE_NOTE = {
-  unconfirmed: "아직 아무도 확인하지 않았습니다.",
-  stale: "확인을 받은 뒤에 조건이 바뀌었습니다. 다시 확인해야 합니다.",
-  unknown: "확인 기록은 있지만 그 뒤로 조건이 바뀌었는지 이 화면에서는 알 수 없습니다. 아래 명령을 실행해 확인하세요.",
-};
+const SCENE_STATE = { unconfirmed: "아직 확인 안 함", stale: "확인과 다름", unknown: "알 수 없음" };
 const INBOX = {
   q: "", state: pref("inbox.state", "all"), folder: pref("inbox.folder", "all"),
   open: new Set(), key: null, drawn: {}, el: null,
 };
-const pendingScenes = () => ((D.scenes && D.scenes.scenes) || []).filter(s => s && s.needs_confirmation);
+// Every scene no valid confirmation stands for. Those in the folder of a run that is over are inputs of the
+// past: listed last, in a group of their own, and counted nowhere as waiting.
+const openScenes = () => ((D.scenes && D.scenes.scenes) || []).filter(s => s && s.needs_confirmation);
+const pendingScenes = () => openScenes().filter(s => !s.of_ended_run);
 
 // ---- scenes: pure helpers (tests/dashboard/test_inbox_js.py) ----
 const inboxKey = s => s.root + "/" + s.path;
@@ -30,13 +28,30 @@ function inboxSaid(s) {  // an edit's request is recorded as "edit: ..."
   const edit = /^edit:\s*/i.exec(s.said);
   return { label: edit ? "수정 요청" : "요청", text: s.said.slice(edit ? edit[0].length : 0) + (s.said_cut ? "… (뒤는 파일에 있습니다)" : "") };
 }
+// Why the scene stands here. Which file was written after the confirmation is known, by its file time; what
+// changed in it, or who did it, is not.
+const SCENE_FILE = { scene: "장면 파일", shape: "형상 파일", missing: "형상 파일" };
+function sceneNote(s, time) {
+  const past = s.of_ended_run ? ["끝난 실행의 폴더에 있는 입력이라 정할 것으로 세지 않습니다."] : [];
+  if (s.state === "unconfirmed") return ["아직 아무도 확인하지 않았습니다.", ...past];
+  if (s.state === "unknown") return ["확인 기록은 있지만 지금 파일과 맞는지 이 화면에서는 알 수 없습니다.", ...(past.length ? past : ["아래 명령을 실행해 확인하세요."])];
+  if (s.state !== "stale") return [s.state];
+  const files = (s.written_after || []).map(f => `${SCENE_FILE[f.kind]} ${f.file}(${f.at ? time(f.at) : "지금은 없음"})`);
+  return ["지금 파일과 확인 기록이 맞지 않습니다.", files.length ? `확인한 뒤에 쓰인 파일: ${files.join(", ")}.` : "어느 파일이 달라졌는지는 파일 시각만으로 알 수 없습니다.",
+    ...(past.length ? past : ["다시 확인해야 합니다."])];
+}
+// Who confirmed it and when, as the file says, and that it does not hold any more.
+function sceneConfirmed(s, time) {
+  const c = s.confirmation_says;
+  return c && [c.by || "이름 없음", c.at ? time(c.at) : "시각 없음", s.state === "stale" ? "더 이상 유효하지 않습니다" : "지금도 유효한지 알 수 없습니다"].join(" · ");
+}
 function inboxMatch(s, { q, state, folder }) {
   if (state !== "all" && s.state !== state) return false;
   if (folder !== "all" && !inboxPlaces(s).some(p => inboxFolder(p) === folder)) return false;
   const text = [s.name, s.said, ...inboxPlaces(s).map(p => p.root + "/" + p.path)].join("\n").toLowerCase();
   return q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 }
-// One group per problem name. A scene whose conditions changed after a person confirmed them comes
+// One group per problem name. A scene that no longer matches its confirmation comes
 // first, its group with it: someone may still rely on that confirmation. Then the newest. `at` is the
 // group's newest time.
 function inboxGroups(scenes) {
@@ -48,6 +63,9 @@ function inboxGroups(scenes) {
   }
   return [...by].map(([name, items]) => ({ name, items, at: items.reduce((a, s) => at(s) > at(a) ? s : a).modified_at }));
 }
+// The list from top to bottom: the groups that wait, then the inputs of runs that are over.
+const inboxGroupOf = s => (s.of_ended_run ? "past:" : "") + s.name;  // one name can stand in both parts
+const inboxParts = scenes => [false, true].map(past => inboxGroups(scenes.filter(s => !!s.of_ended_run === past)).map(g => ({ ...g, id: inboxGroupOf(g.items[0]) })));
 // What [답 복사] puts on the clipboard: the agent gets the question with the answer, so it can be
 // pasted into any session.
 const inboxAnswer = (d, option) => `질문: ${d.title}${d.id ? ` (${d.id})` : ""}\n답: ${option}`;
@@ -130,18 +148,19 @@ function inboxRequest(text) {
   new ResizeObserver(fit).observe(p);
   return [p, b];
 }
-const sceneMark = (state, n) => state === "unconfirmed" ? null : mark((SCENE_STATE[state] || state) + (n > 1 ? ` ${n}` : ""), "warn", { small: true });
+const sceneMark = (state, n, all) => state === "unconfirmed" && !all ? null : mark((SCENE_STATE[state] || state) + (n > 1 ? ` ${n}` : ""), "warn", { small: true });
 function sceneDetail(s, inDrawer) {
   const said = inboxSaid(s), copies = s.also_in || [];
   const place = p => h("li", null, h("span", { class: "muted" }, p.root + "/"), p.path);
   return [
-    h("div", { class: "inbox-who" }, inDrawer ? null : h("h3", null, s.name), h("span", { class: "vbadge need" }, "확인 필요"), sceneMark(s.state)),
-    h("p", { class: "inbox-note" }, SCENE_NOTE[s.state] || s.state),
+    h("div", { class: "inbox-who" }, inDrawer ? null : h("h3", null, s.name), s.of_ended_run ? sceneMark(s.state, 0, true) : [h("span", { class: "vbadge need" }, "확인 필요"), sceneMark(s.state)]),
+    h("p", { class: "inbox-note" }, unparted(sceneNote(s, fullTime).join(" "))),
     h("div", { class: "inbox-said" }, h("span", { class: "muted" }, said.label),
       said.text ? inboxRequest(said.text) : h("p", { class: "muted unsaid" }, "파일에 요청 문장이 없습니다.")),
     h("dl", { class: "inbox-facts" },
       h("dt", null, "가정한 값"), h("dd", null, s.assumed ? [h("b", { class: "num" }, `${s.assumed}개`), " · 에이전트가 스스로 정했습니다"] : "적힌 것이 없습니다."),
-      h("dt", null, "고친 때"), h("dd", null, when(s.modified_at)),
+      s.confirmation_says ? [h("dt", null, "확인 기록"), h("dd", null, sceneConfirmed(s, fullTime))] : null,
+      h("dt", null, "파일 시각"), h("dd", null, when(s.modified_at)),
       h("dt", null, "파일"), h("dd", null, h("ul", { class: "mono" }, place(s))),
       copies.length ? [h("dt", null, "다른 사본"), h("dd", null, copies.length > 3
         ? h("details", { class: "more", "data-k": "inbox-copies" }, h("summary", { "data-f": "copies" }, `${copies.length}곳`), h("ul", { class: "mono" }, copies.map(place)))
@@ -164,7 +183,7 @@ function inboxRow(s, { member = false } = {}) {
 }
 function inboxGroupRow(g, open) {
   const odd = ["stale", "unknown"].map(st => [st, g.items.filter(s => s.state === st).length]).filter(([, n]) => n);
-  return h("li", null, h("button", { type: "button", class: "inbox-row opens group", "data-group": g.name, "data-f": "group:" + g.name, "aria-expanded": String(open), tabindex: "-1" },
+  return h("li", null, h("button", { type: "button", class: "inbox-row opens group", "data-group": g.id, "data-f": "group:" + g.id, "aria-expanded": String(open), tabindex: "-1" },
     h("span", { class: "t" }, g.name, odd.map(([st, n]) => sceneMark(st, n))),
     h("span", { class: "at num" }, when(g.at)),
     h("span", { class: "d", title: inboxSaid(g.items[0]).text }, inboxSaid(g.items[0]).text || inboxFile(g.items[0].path)),
@@ -173,7 +192,7 @@ function inboxGroupRow(g, open) {
 }
 const inboxWide = () => INBOX.el.detail.getClientRects().length > 0;
 const inboxRows = () => [...INBOX.el.list.querySelectorAll(".inbox-row")];
-const inboxSelected = () => pendingScenes().find(s => inboxKey(s) === INBOX.key) || null;
+const inboxSelected = () => openScenes().find(s => inboxKey(s) === INBOX.key) || null;
 // The filters in force: a remembered folder that no longer holds a scene hides nothing.
 function inboxFilter(scenes) {
   const known = INBOX.folder === "all" || scenes.some(s => inboxPlaces(s).some(p => inboxFolder(p) === INBOX.folder));
@@ -181,12 +200,13 @@ function inboxFilter(scenes) {
 }
 function drawInboxList() {
   const { list, detail, sum, split } = INBOX.el;
-  const scenes = pendingScenes(), f = inboxFilter(scenes), shown = scenes.filter(s => inboxMatch(s, f)), groups = inboxGroups(shown);
+  const scenes = openScenes(), f = inboxFilter(scenes), shown = scenes.filter(s => inboxMatch(s, f)), [waits, past] = inboxParts(shown), groups = [...waits, ...past];
   const filtered = f.q || f.state !== "all" || f.folder !== "all";
   fill(sum, filtered ? [h("span", { class: "num" }, `${shown.length}건만 보입니다`), btn("필터 지우기", clearInbox, { quiet: true, icon: "close" })] : null);
   split.classList.toggle("no-rows", !shown.length);
   if (!groups.some(g => g.items.some(s => inboxKey(s) === INBOX.key))) INBOX.key = groups.length ? inboxKey(groups[0].items[0]) : null;
-  keepFocus(list, () => { fill(list, groups.length ? groups.map(g => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, !!f.q || INBOX.open.has(g.name)))
+  const row = g => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, !!f.q || INBOX.open.has(g.id));
+  keepFocus(list, () => { fill(list, groups.length ? [waits.map(row), past.length ? h("li", { class: "inbox-past" }, "끝난 실행의 입력 ", h("span", { class: "num" }, `${shown.filter(s => s.of_ended_run).length}건`)) : null, past.map(row)]
     : h("li", null, emptyState("찾는 장면이 없습니다", "찾는 말을 줄이거나 필터를 지우면 다시 나옵니다."))); markInbox(); });
   if (list.contains(document.activeElement)) inboxStop(document.activeElement);
   const s = inboxSelected(), sig = JSON.stringify(s);
@@ -195,13 +215,13 @@ function drawInboxList() {
 // Where the reader is in the scenes: the chosen one's row, without rows the search, without scenes the questions.
 function inboxHere() {
   if (INBOX.el.box.hidden) return document.querySelector("#decide :is([data-ask], .inbox-noask, .inbox-none)") || $("view-title");
-  return inboxRows().find(r => r.tabIndex === 0) || (pendingScenes().length ? INBOX.el.search.querySelector("input") : $("view-title"));
+  return inboxRows().find(r => r.tabIndex === 0) || (openScenes().length ? INBOX.el.search.querySelector("input") : $("view-title"));
 }
 function inboxStop(row) { for (const r of inboxRows()) r.tabIndex = r === row ? 0 : -1; }  // one tab stop in the list
 // The chosen scene's row, or its group's while the group is closed.
 function markInbox() {
   const s = inboxSelected(), rows = inboxRows();
-  const on = s && (rows.find(r => r.dataset.key === INBOX.key) || rows.find(r => r.dataset.group === s.name));
+  const on = s && (rows.find(r => r.dataset.key === INBOX.key) || rows.find(r => r.dataset.group === inboxGroupOf(s)));
   for (const r of rows) r === on ? r.setAttribute("aria-current", "true") : r.removeAttribute("aria-current");
   inboxStop(on || rows[0]);
 }
@@ -212,9 +232,9 @@ function chooseScene(key) {
   if (sig !== INBOX.drawn.detail) { INBOX.drawn.detail = sig; fill(INBOX.el.detail, s ? sceneDetail(s) : null); }
 }
 // A closed group stands for its first scene.
-const inboxFirst = name => inboxKey(inboxGroups(pendingScenes().filter(s => s.name === name && inboxMatch(s, inboxFilter(pendingScenes()))))[0].items[0]);
-function toggleInboxGroup(name, open) {
-  open ? INBOX.open.add(name) : INBOX.open.delete(name);
+const inboxFirst = id => inboxKey(inboxParts(openScenes().filter(s => inboxGroupOf(s) === id && inboxMatch(s, inboxFilter(openScenes())))).flat()[0].items[0]);
+function toggleInboxGroup(id, open) {
+  open ? INBOX.open.add(id) : INBOX.open.delete(id);
   drawInboxList();
 }
 function clickInbox(e) {
@@ -262,14 +282,14 @@ function setInbox(k, v) {
   inboxSay();
 }
 function inboxSay() {  // what the reader's own search or filter left
-  const all = pendingScenes(), f = inboxFilter(all), n = all.filter(s => inboxMatch(s, f)).length;
+  const all = openScenes(), f = inboxFilter(all), n = all.filter(s => inboxMatch(s, f)).length;
   said(!n ? "찾는 장면이 없습니다." : n < all.length ? `장면 ${all.length}건 중 ${n}건` : `장면 ${n}건 모두`);
 }
 function resetInbox() {
   INBOX.el.search.querySelector("input").value = "";
   INBOX.q = "";
   for (const k of ["state", "folder"]) { INBOX[k] = "all"; setPref("inbox." + k, "all"); }
-  drawInboxFilters(pendingScenes());
+  drawInboxFilters(openScenes());
 }
 function clearInbox() {
   resetInbox();
@@ -280,10 +300,10 @@ function clearInbox() {
 // For the command palette, which shows this view first: the waiting scene "<root>/<path>", its
 // group opened, filters that hide it cleared. False when no such scene waits any more.
 function inboxOpen(id) {
-  const scenes = pendingScenes(), s = scenes.find(x => inboxKey(x) === id);
+  const scenes = openScenes(), s = scenes.find(x => inboxKey(x) === id);
   if (!s || !INBOX.el) return false;
   if (!inboxMatch(s, inboxFilter(scenes))) resetInbox();
-  INBOX.open.add(s.name);
+  INBOX.open.add(inboxGroupOf(s));
   INBOX.key = id;
   drawInboxList();
   const row = inboxRows().find(r => r.dataset.key === id);
@@ -305,8 +325,8 @@ function inboxAsk(id) {
 }
 function inboxScenes() {
   if (!INBOX.el || INBOX.el.box.hidden) return;
-  const all = inboxGroups(pendingScenes());
-  if (all.length && !inboxMatch(all[0].items[0], inboxFilter(pendingScenes()))) resetInbox();
+  const all = inboxParts(openScenes()).flat();
+  if (all.length && !inboxMatch(all[0].items[0], inboxFilter(openScenes()))) resetInbox();
   INBOX.key = all.length ? inboxKey(all[0].items[0]) : null;
   drawInboxList();
   overEdges();
@@ -355,7 +375,8 @@ function sceneBlock(scenes) {
   INBOX.drawn.scenes = sig;
   box.hidden = !scenes.length && !FAILED.scenes;
   box.classList.toggle("bare", !scenes.length);
-  fill(n, scenes.length ? `${scenes.length}건` : null);
+  const waits = scenes.filter(s => !s.of_ended_run).length;
+  fill(n, waits ? `${waits}건` : null);
   fill(q, quiet("scenes"));
   drawInboxFilters(scenes);
   drawInboxList();
@@ -403,7 +424,7 @@ function drawAsks(el, scenes) {
 // the question in its place (then the last one, then the words that none is left), or on the scenes' list: never
 // on another scene's copy button, which looks the same.
 function renderDecisions() {
-  const el = $("decide"), scenes = pendingScenes(), at = document.activeElement;
+  const el = $("decide"), scenes = openScenes(), at = document.activeElement;
   const li = at && at.closest("[data-ask]"), i = li ? [...li.parentElement.children].indexOf(li) : INBOX.asks && INBOX.asks.contains(at) ? 0 : -1;
   keepFocus(el, () => {
     if (!INBOX.asks || !el.contains(INBOX.asks)) {
@@ -411,7 +432,7 @@ function renderDecisions() {
       INBOX.drawn = {};
       fill(el, INBOX.asks, sceneBlock(scenes));
     }
-    drawAsks(INBOX.asks, scenes);
+    drawAsks(INBOX.asks, scenes.filter(s => !s.of_ended_run));
     sceneBlock(scenes);
   }, () => {
     if (i < 0) return inboxHere();
