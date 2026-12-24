@@ -26,7 +26,11 @@ jobs:
       - run: uv run ruff format --check .
       # One xdist worker per vCPU; tests/conftest.py pins each to one
       # thread.
-      - run: uv run pytest -n auto --durations=15 -m "not fem and not gpu and not slow"
+      - run: uv run pytest -n auto --durations=15 --ignore=tests/dashboard -m "not fem and not gpu and not slow"
+      # After the engine's tests, not beside them: a browser that draws 3D on a CPU got so little of it
+      # that pages took minutes. loadgroup keeps a file whose fixture visits every page on one worker.
+      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard
+        if: ${{ !cancelled() }}
   fem:
     runs-on: ubuntu-latest
     timeout-minutes: 15

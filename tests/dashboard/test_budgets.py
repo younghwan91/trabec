@@ -36,6 +36,7 @@ CHROME = shots.find_chrome()
 pytestmark = [
     pytest.mark.skipif(CHROME is None, reason="needs Chromium (TRABEC_CHROMIUM)"),
     pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium)"),
+    pytest.mark.xdist_group("budgets"),  # its fixture visits every page: once, not once per worker
 ]
 DRIVER = Path(__file__).with_name("budgets_cdp.mjs")
 KB = 1000
@@ -133,7 +134,7 @@ def made_lab(at: Path) -> Path:
 
 
 def _drive(what: str, base: str) -> dict:
-    run = run_driver([CHROME, what, base], timeout=300, driver=DRIVER)
+    run = run_driver([CHROME, what, base], timeout=600, driver=DRIVER)
     try:
         got = json.loads(run.stdout)
     except ValueError:

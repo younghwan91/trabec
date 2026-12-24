@@ -31,6 +31,7 @@ _spec.loader.exec_module(shots)
 pytestmark = [
     pytest.mark.skipif(shots.find_chrome() is None, reason="needs Chromium (TRABEC_CHROMIUM)"),
     pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium)"),
+    pytest.mark.xdist_group("views"),  # its fixture visits every page: once, not once per worker
 ]
 # What fails here; the tool's other checks are for the design review.
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
