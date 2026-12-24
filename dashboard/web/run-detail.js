@@ -107,7 +107,7 @@ function runChart(host, lines, onread) {
     const ax = curveAxis(Math.min(...vals), Math.max(...vals), log), f = log ? Math.log : v => v;
     X = v => L + v / far * (W - L - R);
     Y = v => T + (f(ax.hi) - f(Math.max(v, log ? ax.lo : 0))) / (f(ax.hi) - f(ax.lo)) * (H - T - B);
-    el = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "runs-chart", tabindex: 0, role: "slider", "aria-label": "수렴 곡선, 좌우 화살표로 읽기", "aria-valuemin": 0, "aria-valuemax": far });
+    el = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "runs-chart", tabindex: 0, role: "slider", "aria-label": `${many ? lines.map(l => "ABCD"[l.slot]).join(", ") : runHeard(lines[0].r)} 수렴 곡선, 좌우 화살표로 읽기`, "aria-valuemin": 0, "aria-valuemax": far });
     const text = (x, y, anchor, t) => { const n = svg("text", { x, y, "text-anchor": anchor }); n.textContent = t; return n; };
     for (const v of ax.ticks) el.append(svg("path", { d: `M${L} ${Y(v)}H${W - R}`, class: v === ax.lo ? "axis" : "grid" }), text(L - 8, Y(v) + 4, "end", String(v)));
     const xs = curveAxis(0, far, false).ticks.filter(v => v <= far && Number.isInteger(v));
@@ -147,6 +147,8 @@ function curvePoint(pts, it) {
   return it > pts[pts.length - 1].iteration ? null : pts.findLast(p => p.iteration <= it) || null;
 }
 
+command({ id: "drawer.read", label: "곡선의 값 읽기", layer: "drawer", key: ["ArrowLeft", "ArrowRight"] });  // runChart
+
 // ---- the drawer --------------------------------------------------------------------------------------------
 let runDrawerEnd = null;  // stops the open chart's size watch
 const runDrawerStop = () => { if (runDrawerEnd) runDrawerEnd(); runDrawerEnd = null; };
@@ -168,6 +170,7 @@ const runsKnown = () => D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : nul
 function runsLost(text) {  // the address is the view's again; the list says why
   RUNS_UI.lost = text;
   renderRuns();
+  said(text);
   return false;
 }
 layerAddress(/^#run=/, hash => {
@@ -260,7 +263,7 @@ function openRun(r, { over = false } = {}) {
       ["마지막 10% 구간의 변화", tail == null ? null : fmtPercent(tail, { digits: 1, signed: true })],
       ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
       ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", fullTime(r.started_at)]]),
-    args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true })), h("div", { class: "sunken cmd" }, cmd)] : null,
+    args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true, "aria-label": "인자 복사" })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "runs-sub" }, h("h3", null, "파일")),
     h("dl", { class: "runs-paths" }, path("실행 기록", record), path("수렴 기록", r.history), path("설계", r.design && r.design.path), path("조건", r.scene && r.scene.path)),
     r.copies && r.copies.length ? h("p", { class: "foot" }, `다른 작업 폴더에 같은 실행의 사본이 ${r.copies.length}건 있습니다.`) : null),
@@ -317,7 +320,7 @@ function openCompare(picks = RUNS_UI.picked, missing = 0) {
     h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "val" }, at))),
       h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result"; return h("tr", null, h("td", null, runKey(l.slot)),
         h("td", { class: "stroke" }, (l.r.curve || []).length > 1 ? h("i", { class: `runs-k${l.slot}${no ? " no" : ""}` }) : null),
-        h("td", null, h("button", { type: "button", class: "runs-open", "data-f": l.r.id + "|legend", onclick: () => openRun(l.r, { over: true }) }, runLabel(l.r), chevron()), h("div", { class: "marks" }, runMarks(l.r))), vals[i]); }))),
+        h("th", { scope: "row", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r)}` }, h("button", { type: "button", class: "runs-open", "aria-label": `${"ABCD"[l.slot]}, ${runHeard(l.r, true)}`, "data-f": l.r.id + "|legend", onclick: () => openRun(l.r, { over: true }) }, runLabel(l.r), chevron()), h("div", { class: "marks" }, runMarks(l.r))), vals[i]); }))),
     drawn.length ? host : h("p", { class: "muted" }, "고른 실행에는 수렴 곡선이 없습니다."),
     drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
     drawn.some(l => ofDesign(l.r)) ? h("p", { class: "foot" }, "곡선은 0/1로 자르기 전 중간 밀도의 값이라 끝이 0/1 설계의 값과 다릅니다.") : null,

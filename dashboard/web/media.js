@@ -158,31 +158,37 @@ function galleryPartner(list, i, older) {
     return [v, h("span", { class: "g-play" }, glyph("play"))];
   }
   function tile(e) {
-    const m = e.m, vid = m.media === "video", name = figure(e), full = (e.run ? runTitle(e.run) + " " : "") + name;
+    const m = e.m, vid = m.media === "video", name = figure(e);
     const quietly = e.k !== "design" && !vid ? CLASS[e.k] || e.k : null;
     return h("div", { class: "g-tile" },
       h("button", { type: "button", class: "g-pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
-        "aria-label": `${full} ${vid ? "재생" : "크게 보기"}, ${VER[m.verification] || VER.unknown}` }, thumb(m)),
+        "aria-label": galleryName(e, vid ? "재생" : "크게 보기") }, thumb(m)),
       h("div", { class: "g-cap" },
         h("b", { title: `${m.root}/${m.path}` }, name),
         h("span", { class: "g-meta" }, verChip(m.verification), quietly ? h("span", null, quietly) : null,
           m.places > 1 ? h("span", { title: "같은 파일이 있는 곳:\n" + (m.copies || []).map(c => `${c.root}/${c.path}`).join("\n") }, `${m.places}곳에 있음`) : null),
-        vid ? null : btn("비교", () => choose(e), { icon: "compare", class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": full + " 비교에 담기" })));
+        vid ? null : btn("비교", () => choose(e), { icon: "compare", class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": galleryName(e, "비교에 담기") })));
   }
 
   // ---- comparing: the first [비교] waits for a second one ---------------------------------------------
   function choose(e) {
     if (pick && pick.m.id !== e.m.id) {
       const first = pick;
-      setPick(null);
+      setPick(null);  // what opens now speaks for itself
+      saidForget();
       openLb(first, entriesFor(first), { other: e });
     } else setPick(pick ? null : e);
   }
   function setPick(e) {
+    const old = pick;
     pick = e;
     for (const b of P.list.querySelectorAll("[data-cmp]")) b.setAttribute("aria-pressed", String(!!e && b.dataset.cmp === e.m.id));
-    P.tray.hidden = !e;
-    fill(P.tray, e ? [label(e), h("span", { class: "hint" }, "함께 볼 그림의 [비교]를 누르세요"), btn("취소", () => setPick(null), { quiet: true })] : null);
+    // the tray goes away with its [취소]: back to the picture that was in it
+    keepFocus(P.tray, () => {
+      P.tray.hidden = !e;
+      fill(P.tray, e ? [label(e), " ", h("span", { class: "hint" }, "함께 볼 그림의 [비교]를 누르세요"), btn("취소", () => setPick(null), { quiet: true, "data-f": "cancel" })] : null);
+    }, () => old && P.list.querySelector(`[data-cmp="${CSS.escape(old.m.id)}"]`) || P.search);
+    said(e ? `${galleryName(e)}, 비교에 담았습니다. 함께 볼 그림의 [비교]를 누르세요.` : "비교를 취소했습니다.");
   }
 
   // ---- the list --------------------------------------------------------------------------------------
@@ -248,15 +254,15 @@ function galleryPartner(list, i, older) {
       j ? h("span", { class: "num" }, "J/J0 " + j) : null,
       h("span", { class: "g-when num" }, when(r.time)),
       h("span", { class: "g-go" },
-        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runTitle(run)} ${n.name} 3D 보기` }) : null,
-        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runTitle(run)} ${n.name} 실행 기록`, title: "이 실행의 수치와 기록" }))];
+        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runHeard(run)}, 3D 보기` }) : null,
+        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runHeard(run, true)}, 실행 기록`, title: "이 실행의 수치와 기록" }))];
   }
   function group(g, many, room) {  // room: how many of its pictures are drawn by now
     const { r } = g, key = F.project + "|" + r.run_id, k = "mold:" + key, run = (g.list[0] || g.old[0]).run;
     let had = groups.get(key);
     if (!had) {
       had = { head: h("div", { class: "g-head" }), grid: h("div", { class: "g-grid" }), tiles: new Map(), sig: null, oldSig: null, prev: null };
-      had.el = h("section", { class: "g-run", "aria-label": galleryRunName(r.folder).name }, had.head, had.grid);
+      had.el = h("section", { class: "g-run", "aria-label": run ? `${runTitle(run)} ${runName(run)}` : galleryRunName(r.folder).name }, had.head, had.grid);
       groups.set(key, had);
     }
     const sig = JSON.stringify([r.time, many, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design, NOT_RESULT_FLAGS.map(f => run[f])]]);
@@ -304,7 +310,8 @@ function galleryPartner(list, i, older) {
     if (!all.length) want.push(!p
       ? emptyState("아직 그림이 없습니다", "실행이 build 폴더에 그림이나 영상을 남기면 여기에 나타납니다.")
       : !p.count ? emptyState("아직 그림이 없습니다", "이 프로젝트의 실행이 그림이나 영상을 남기면 여기에 나타납니다.")
-      : emptyState("찾는 그림이 없습니다", null, btn("모두 보기", clear)));
+      : emptyState("찾는 그림이 없습니다", null, btn("모두 보기", () => keepFocus(P.root, clear, () => P.search))));
+    P.found = !p ? "" : all.length ? `그림·영상 ${all.reduce((n, g) => n + g.list.length, 0)}개` : "찾는 그림이 없습니다.";
     sync(P.list, want);
     P.end.hidden = room > 0;
     const left = p ? p.count - p.runs.reduce((n, r) => n + (r.items || []).length, 0) : 0;
@@ -320,6 +327,7 @@ function galleryPartner(list, i, older) {
     setPref("gallery.view", keep);
     shown = STEP;
     draw();
+    if (!("size" in part)) said(P.found);  // how many are left, also none; the 30 s refresh says nothing
   }
   function clear() { P.search.value = ""; change({ kind: "all", ver: "all", place: "all", q: "" }); }
   // Draws a control again only when its choices changed, and gives the focus back to the same one.
@@ -347,6 +355,7 @@ function galleryPartner(list, i, older) {
     const faces = ps.map(p => [p, cover(p)]);
     redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.id, c && c.verification]), () => faces.map(([p, c]) =>
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
+        "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[c.verification] || VER.unknown}` : null].filter(Boolean).join(", "),
         onclick: () => change({ project: p.id, place: "all" }) },
         p.count ? h("span", { class: "g-cover" }, c ? [thumb(c), verChip(c.verification, true)] : glyph("play")) : null,
         h("span", { class: "g-name" }, p.name), h("span", { class: "n num" }, String(p.count)))));
@@ -356,7 +365,11 @@ function galleryPartner(list, i, older) {
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
     }
-    if (project()) P.panel.setAttribute("aria-labelledby", tabId(F.project));
+    // named after its tab, or after what it shows where there is no choice and so no tab
+    const p = project();
+    P.panel.setAttribute("role", P.tabs.hidden ? "group" : "tabpanel");
+    if (P.tabs.hidden || !p) P.panel.removeAttribute("aria-labelledby"); else P.panel.setAttribute("aria-labelledby", tabId(p.id));
+    P.panel.setAttribute("aria-label", p ? `${p.name} 그림·영상` : "그림·영상");
   }
   function drawFilters() {
     const p = project(), all = p ? p.runs.flatMap(entries) : [];
@@ -401,11 +414,11 @@ function galleryPartner(list, i, older) {
   }
 
   function build() {
-    const search = searchBox("이름으로 찾기", F.q, q => change({ q }));
+    const search = searchBox("이름으로 찾기", F.q, q => change({ q }), () => P.list.querySelectorAll(".g-pic"));
     P = { note: h("div"), tabs: h("div", { class: "ptabs", role: "tablist", "aria-label": "프로젝트" }), kind: h("div"), place: h("div"),
       states: h("div"), search: search.querySelector("input"),
       list: h("div", { class: "g-list" }), end: h("div", { class: "g-end", "aria-hidden": "true" }), capped: h("p", { class: "foot" }), hidden: h("p", { class: "foot" }),
-      tray: h("div", { class: "g-tray compare-bar", role: "status", hidden: true }) };
+      tray: h("div", { class: "g-tray compare-bar", role: "group", "aria-label": "비교할 그림", hidden: true }) };
     P.controls = h("div", { class: "g-controls" },
       h("div", { class: "toolbar" }, search, P.kind, P.states, P.place,
         h("div", { class: "push" }, segmented("그림 크기", [["big", "크게"], ["small", "작게"]], F.size, size => change({ size })))));
@@ -465,11 +478,17 @@ function galleryPartner(list, i, older) {
     const el = P.list.querySelector(`.g-pic[data-id="${CSS.escape(id)}"]`);
     if (!el) return;
     const r = el.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: "instant" });
+    if (r.top < 0 || r.bottom > innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0)) el.scrollIntoView({ block: "center", behavior: "instant" });
     el.focus({ preventScroll: true });
   };
   window.galleryOlder = e => olderOf(e.r).filter(o => o.m.id !== e.m.id && galleryFigure(o.m.path) === galleryFigure(e.m.path)
     && o.m.path.split("/").slice(0, -1).join("/") === e.m.path.split("/").slice(0, -1).join("/"));
+  // A picture's one name, wherever it stands: its run (problem, h, folder), which figure it is, and its state,
+  // since a shape that is no result says so in its name, too. act: what the control does with it.
+  window.galleryName = (e, act = "") => {
+    const dir = e.run ? runName(e.run) : galleryRunName(e.r.folder).name;
+    return [e.run ? runTitle(e.run) : null, dir, [figure(e), act].filter(Boolean).join(" "), VER[e.m.verification] || VER.unknown].filter(Boolean).join(", ").replace(/\u00a0/g, " ");
+  };
   window.galleryThumb = thumb;
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };
   window.galleryWhat = e => ({ label: label(e), figure: figure(e), rest: e.run ? runName(e.run) : galleryRunName(e.r.folder).name, kind: CLASS[e.k] || e.k });

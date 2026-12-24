@@ -7,8 +7,30 @@ const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];  /
 const V3D_VIEWS = [["iso", "등각"], ["front", "앞"], ["side", "옆"], ["top", "위"]];  // keys 1 to 4
 let VIEWER = null, V3D_RUN = null, V3D_LAYER = null;
 // The widths css/view3d.css has its phone layout for, and a phone on its side among them.
-const V3D_SMALL = matchMedia("(max-width: 900px), (max-height: 500px)"), V3D_SIDE = matchMedia("(max-height: 500px) and (orientation: landscape)");
+// V3D_TINY is a desk at 400 % zoom: the picture keeps the upper half and the rest scrolls under it.
+const V3D_SMALL = matchMedia("(max-width: 900px), (max-height: 500px)"), V3D_SIDE = matchMedia("(min-width: 561px) and (max-height: 500px) and (orientation: landscape)");
+const V3D_TINY = matchMedia("(max-width: 560px) and (max-height: 500px) and (orientation: landscape)");
 function v3dState(state) { $("v3d").dataset.state = state; }
+// Whose shape this is and what it is worth: title (problem and h), dir (the run's folder) and marks (the
+// badges). The heading, the saved picture and the names of the dialog and the canvas all have their words
+// from here, so a shape that is no result is one for the ear, too.
+let V3D_WHO = { title: "", dir: "", marks: [] }, V3D_WORDS = "";  // V3D_WORDS: what is drawn (viewer3d.js describe)
+function v3dName(who, words = "") {
+  const name = [who.title, who.dir, ...who.marks.map(m => m.textContent)].filter(Boolean).join(", ").replace(/\u00a0/g, " ");
+  return [name, words].filter(Boolean).join(". ");
+}
+function v3dWho(title, dir, marks) {
+  V3D_WHO = { title, dir, marks };
+  $("v3d-title").textContent = title;
+  $("v3d-badges").replaceChildren(...marks);
+  v3dLine();
+  if (VIEWER) VIEWER.called(v3dName(V3D_WHO));
+  v3dNamed();
+}
+function v3dNamed(words = V3D_WORDS) {
+  V3D_WORDS = words;
+  $("v3d").setAttribute("aria-label", v3dName(V3D_WHO, words) || "3D 보기");
+}
 // The layers on and drawn, on the dialog (data-layers, read by the tests) like on the stage.
 function v3dLayers() {
   $("v3d").dataset.layers = VIEWER ? VIEWER.shown().join(",") : "";
@@ -58,28 +80,37 @@ function v3dError(text) {
   if (VIEWER) VIEWER.message(text, "err");
   else $("v3d-stage").replaceChildren(h("div", { class: "v3d-msg err" }, text));
   v3dState("error");
+  said(text);
 }
 async function ensureViewer() {
   if (VIEWER) return VIEWER;
   const mod = await import("./viewer3d.js");
-  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin }); }
+  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed }); }
   catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL 을 쓸 수 없습니다."); }
+  VIEWER.called(v3dName(V3D_WHO));
+  v3dOrder();
   return VIEWER;
 }
 // The px each side's panels cover, for the viewer to fit the part into the rest.
 function v3dInsets() {
   const f = $("v3d-frame").getBoundingClientRect(), box = id => $(id).getBoundingClientRect(), gap = 12;
+  if (V3D_TINY.matches) return { top: gap, bottom: gap };  // nothing lies over the picture
   const side = box("v3d-side"), bottom = f.bottom - box("v3d-bottom").top + gap;
   if (V3D_SIDE.matches) return { top: gap, bottom, left: side.right - f.left + gap };
   if (V3D_SMALL.matches) return { top: box("v3d-head").bottom - f.top + gap, bottom };
-  const lg = $("v3d-stage").querySelector(".v3d-legend"), l = lg ? lg.getBoundingClientRect() : { width: 0, height: 0 };
+  const lg = $("v3d-frame").querySelector(".v3d-legend"), l = lg ? lg.getBoundingClientRect() : { width: 0, height: 0 };
   return { top: 56, bottom, left: side.right - f.left + gap, right: l.height > 60 ? f.right - l.left + gap : 0 };
 }
 // What lies over the stage: no force label is drawn under these.
-const v3dCovers = () => ["v3d-side", "v3d-head", "v3d-layers", "v3d-top", "v3d-cut-box", "v3d-bar"].map($).concat($("v3d-bottom").lastElementChild);
+const v3dCovers = () => V3D_TINY.matches ? ["v3d-top", "v3d-badges", "v3d-live-badge"].map($) : ["v3d-side", "v3d-head", "v3d-layers", "v3d-top", "v3d-cut-box", "v3d-bar"].map($).concat($("v3d-bottom").firstElementChild);
 function v3dView(name) {  // the preset shown, or none once the reader turned the view
+  if (VIEWER && !VIEWER.cut && !$("v3d-cut-box").hidden) v3dCutShow(null);  // 0 on the picture took the section away
   const seg = $("v3d-presets").firstChild;
-  if (seg) for (const b of seg.children) b.setAttribute("aria-checked", String(b.dataset.v === name));
+  if (!seg) return;
+  for (const b of seg.children) {
+    b.setAttribute("aria-checked", String(b.dataset.v === name));
+    if (name) b.tabIndex = b.dataset.v === name ? 0 : -1;
+  }
 }
 function v3dSpin(on) {
   const b = $("v3d-spin");
@@ -87,15 +118,37 @@ function v3dSpin(on) {
   fill(b, glyph(on ? "pause" : "play"));
 }
 // ---- the phone's layout ----
-// The shape's facts in one line; the desk has them as v3d-run and v3d-more.
+// The shape's facts in one line: its run's folder, J/J0, its size.
 function v3dLine() {
-  const r = LIVE_RUN ? null : V3D_RUN, j = r && jWords(r);
-  $("v3d-line").textContent = [r && runName(r), j && "J/J0 " + j, $("v3d-size").textContent].filter(Boolean).map(t => t.replace(/ /g, "\u00a0")).join(" · ");
+  const r = LIVE_RUN ? null : V3D_RUN, j = r && jWords(r), size = $("v3d-size").textContent;
+  const who = [r && V3D_WHO.dir, j && h("span", { class: "j" }, "J/J0\u00a0" + j)].filter(Boolean);
+  fill($("v3d-who"), who.flatMap((w, i) => i ? [" · ", w] : [w]), who.length && size ? " · " : null);
+  $("v3d-line").hidden = !who.length && !size;
+}
+function v3dSized(text) {
+  $("v3d-size").textContent = text.replace(/ /g, "\u00a0");
+  $("v3d-line").title = text ? "가로(x) × 세로(y) × 높이(z)" : "";
+  v3dLine();
+}
+// The Tab key walks what stands on the page: where a layout puts the legend or the layers elsewhere, they
+// move in the document, too. A desk: views, section, layers, legend. A phone: the legend lies on the
+// picture, and the layers unfold from [표시].
+function v3dOrder() {
+  const small = V3D_SMALL.matches && !V3D_TINY.matches, live = $("v3d").dataset.mode === "live";
+  v3dPut($("v3d-layers"), small && (live || !V3D_SIDE.matches) ? $("v3d-show") : $("v3d-head"));
+  if (VIEWER) v3dPut(VIEWER.legendEl, small ? VIEWER.renderer.domElement : $("v3d-layers"));
+}
+function v3dPut(el, before) {  // right after `before`; the focus stays where it is
+  if (before.nextElementSibling === el) return;
+  const at = el.contains(document.activeElement) ? document.activeElement : null;
+  before.after(el);
+  if (at) at.focus({ preventScroll: true });
 }
 // [표시]: the layers folded into one button that says how many of them are drawn.
 function v3dShowLayers(open) {
   $("v3d-frame").dataset.show = String(open);
   $("v3d-show").setAttribute("aria-expanded", String(open));
+  v3dCutSays();
 }
 // What stands at the foot (the views, the cut) sets how high the legend, the scale and the layers lie.
 function v3dFoot() {
@@ -129,17 +182,18 @@ function setLayerButtons(info) {
   v3dLayers();
 }
 // The dialog's parts that belong to one run, before that run is read.
-function v3dBlank(title) {
+function v3dBlank(title, dir, marks) {
   const dlg = $("v3d");
   v3dState("loading");
   dlg.dataset.scene = "";
   dlg.dataset.layers = "";
-  $("v3d-title").textContent = title;
-  $("v3d-size").textContent = "";
+  V3D_WORDS = "";
+  v3dWho(title, dir, marks);
+  v3dSized("");
   $("v3d-more").open = false;
   $("v3d-run").hidden = $("v3d-go").hidden = $("v3d-show").hidden = true;
   v3dShowLayers(false);
-  v3dLine();
+  v3dOrder();
   for (const k of LAYERS) { $("v3d-" + k).disabled = true; $("v3d-" + k).hidden = true; }
   v3dTools(false);
   v3dCutShow(null);
@@ -152,23 +206,15 @@ function v3dTools(on) {  // what needs a drawn part
 function v3dFacts(rows) {
   fill($("v3d-foot"), rows.filter(Boolean).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
 }
-// Which run this shape is from and its J/J0; a press opens the run's numbers over the view.
-function v3dRunLine(r) {
-  const j = jWords(r);
-  fill($("v3d-run"), h("span", { class: "v3d-run-name" }, runName(r)), j ? h("span", { class: "num" }, "J/J0 " + j) : null, glyph("right"));
-  $("v3d-run").hidden = $("v3d-go").hidden = false;
-  v3dLine();
-}
 async function open3d(r, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
   const dlg = $("v3d");
   stopLive();
   V3D_RUN = r;
-  v3dBlank(runTitle(r));
   const nr = notResult(r);
   // what the run's records say about the shape, good or bad (notResult: null for a result or a flagged run)
   const flags = flagBadges(r);
-  $("v3d-badges").replaceChildren(...[nr ? verChip(nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
-  v3dRunLine(r);
+  v3dBlank(runTitle(r), runName(r), [nr ? verChip(nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
+  $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);
   v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
@@ -187,9 +233,7 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   if (V3D_RUN !== r || !info) return;  // another run was opened meanwhile
   setLayerButtons(info);
   if (info.stl) {
-    $("v3d-size").textContent = v3dSize(info.stl.size);
-    $("v3d-size").title = "가로(x) × 세로(y) × 높이(z)";
-    v3dLine();
+    v3dSized(v3dSize(info.stl.size));
     v3dTools(true);
     VIEWER.resize();  // the panels have their words now: fit the part into the room they leave
     if (at && at.cut) v3dCutSet(v3dCutIn(at.cut));
@@ -229,35 +273,38 @@ function v3dCutSet(cut) {
   VIEWER.setCut(cut);
   v3dCutShow(cut);
 }
+// The button says whether the section's own controls stand open; [표시] on a phone lies over them.
+function v3dCutSays() { $("v3d-cut").setAttribute("aria-expanded", String(!$("v3d-cut-box").hidden && $("v3d-frame").dataset.show !== "true")); }
 function v3dCutShow(cut) {
   $("v3d-cut-box").hidden = !cut;
-  $("v3d-cut").setAttribute("aria-pressed", String(!!cut));
+  v3dCutSays();
   if (!cut) return;
   const seg = $("v3d-cut-axis").firstChild, at = $("v3d-cut-at"), box = VIEWER.partBox();
   for (const b of seg.children) { const on = b.dataset.v === String(cut.axis); b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; }
   const lo = box.min.getComponent(cut.axis), hi = box.max.getComponent(cut.axis);
-  at.min = String(lo); at.max = String(hi); at.step = String((hi - lo) / 200);
-  at.value = String(cut.at);
+  at.min = "0"; at.max = String(hi - lo); at.step = String((hi - lo) / 200);  // mm from the part's own edge, as the words beside it
+  at.value = String(cut.at - lo);
   const cell = v3dCell(), far = cell ? `한 칸(${v3dMm(cell)} mm)` : "조금";
   for (const [id, word, end] of [["v3d-cut-less", "앞으로", lo], ["v3d-cut-more", "뒤로", hi]]) {
     $(id).title = `${far} ${word}`;
     $(id).setAttribute("aria-label", `단면을 ${far} ${word}`);
     $(id).setAttribute("aria-disabled", String(Math.abs(cut.at - end) < 1e-6));
   }
-  $("v3d-cut-v").textContent = v3dMm(cut.at - lo) + " mm";  // from the part's own edge
+  $("v3d-cut-v").textContent = v3dMm(cut.at - lo) + "\u00a0mm";  // from the part's own edge
+  at.setAttribute("aria-valuetext", `${"xyz"[cut.axis]} 방향 ${v3dMm(cut.at - lo)} mm, 전체 ${v3dMm(hi - lo)} mm`);
 }
 
 // ---- what leaves the page: a picture, a link --------------------------------------------------------
-// The view as a PNG with its title and every badge the title carries: a shape that is no result says
-// so in the picture too, wherever the picture goes.
+// The view as a PNG with the same words as on the page (V3D_WHO), every badge among them: a shape that is
+// no result says so in the picture too, wherever the picture goes.
 function v3dPicture() {
   const ratio = 2, c = VIEWER.picture(ratio), x = c.getContext("2d"), cs = getComputedStyle($("v3d")), w = c.width / ratio;
   x.textBaseline = "alphabetic";
   x.fillStyle = cs.color;
   x.font = `650 20px ${cs.fontFamily}`;
-  x.fillText($("v3d-title").textContent, 20, 36, w - 40);
+  x.fillText(V3D_WHO.title, 20, 36, w - 40);
   let left = 20;
-  for (const b of $("v3d-badges").children) {
+  for (const b of V3D_WHO.marks) {
     const s = getComputedStyle(b), text = b.textContent;
     x.font = `700 13px ${cs.fontFamily}`;
     const bw = x.measureText(text).width + 16;
@@ -266,13 +313,14 @@ function v3dPicture() {
     x.fillStyle = s.color; x.fillText(text, left + 8, 65);
     left += bw + 8;
   }
-  x.fillStyle = getComputedStyle($("v3d-size")).color;
+  x.fillStyle = getComputedStyle($("v3d-line")).color;
   x.font = `400 13px ${cs.fontFamily}`;
-  x.fillText($("v3d-size").textContent, left > 20 ? left + 4 : 20, 65);
+  if (left > 20) left += 4;
+  x.fillText([V3D_WHO.dir, $("v3d-size").textContent].filter(Boolean).join(" · "), left, 65, w - left - 20);
   return c;
 }
 function v3dSave() {
-  const name = ($("v3d-title").textContent.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "trabec") + ".png";
+  const name = ([V3D_WHO.title, V3D_WHO.dir].filter(Boolean).join(" ").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "trabec") + ".png";
   v3dPicture().toBlob(blob => {
     if (!blob) { toast("그림을 만들지 못했습니다. 다시 눌러 주세요."); return; }
     const url = URL.createObjectURL(blob), a = h("a", { href: url, download: name });
@@ -296,15 +344,15 @@ async function v3dCopyLink() {
   }
   toast(ok ? "링크를 복사했습니다" : "복사하지 못했습니다. 주소창의 주소를 쓰세요.");
 }
-function v3dKeys(e) {
-  if (e.altKey || e.ctrlKey || e.metaKey || !VIEWER) return;
-  const i = "1234".indexOf(e.key), busy = $("v3d-reset").disabled;
-  if (e.key.length === 1 && i >= 0) { if (!busy) VIEWER.fit(V3D_VIEWS[i][0]); }
-  else if (e.target === $("v3d")) { VIEWER.key3d(e); return; }  // nothing focused yet: the arrows turn the part
-  else return;
-  e.preventDefault();
-  e.stopPropagation();
-}
+// The keys work wherever the focus is in the view; a slider and a choice keep their own arrows (palette.js).
+const V3D_TURN = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+const v3dPress = key => { if (VIEWER && !$("v3d-reset").disabled) VIEWER.press(key); };
+command({ id: "v3d.turn", label: "돌리기", layer: "v3d", key: V3D_TURN, run: v3dPress });
+command({ id: "v3d.zoom", label: "확대, 축소", layer: "v3d", key: ["+", "-"], run: v3dPress });
+command({ id: "v3d.views", label: V3D_VIEWS.map(v => v[1]).join(", "), layer: "v3d", key: V3D_VIEWS.map((_, i) => String(i + 1)),
+  run: key => { if (!$("v3d-reset").disabled) VIEWER.fit(V3D_VIEWS[key - 1][0]); } });
+command({ id: "v3d.reset", label: "처음 시점으로, 단면 없이", layer: "v3d", key: "0", run: v3dPress });
+command({ id: "v3d.legend", label: "범례 안에서 옮기기", layer: "v3d", key: ["ArrowUp", "ArrowDown", "Home", "End"] });
 
 // "#3d=<run id>", for ui.js layerAddress: null while the run list is still loading. A link opens the
 // run's drawer first, so closing the shape leads to its run; Forward and a reload have their own drawer.
@@ -323,11 +371,16 @@ function v3dFromAddress(hash) {
 }
 // A link to a run that is not in the list: one sentence over 실행 that stays until the reader closes it.
 function v3dGone(id) {
-  const old = $("v3d-gone"), line = h("div", { id: "v3d-gone", class: "v3d-gone", role: "status" },
+  const old = $("v3d-gone"), line = h("div", { id: "v3d-gone", class: "v3d-gone" },
     h("p", null, id ? [h("b", null, id), " 실행을 찾지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."] : "링크의 주소를 읽지 못했습니다. 링크를 다시 복사해 주세요."),
-    closeButton(() => line.remove(), { title: "닫기" }));
+    closeButton(() => {
+      line.remove();
+      const box = $("view-runs").querySelector(".search input");  // the list this note stood over
+      if (box) box.focus({ preventScroll: true });
+    }, { title: "닫기" }));
   if (old) old.remove();
   $("view-runs").prepend(line);
+  said(line.querySelector("p").textContent);
 }
 function setup3d() {
   const dlg = $("v3d");
@@ -352,8 +405,9 @@ function setup3d() {
   });
   $("v3d-cut-less").addEventListener("click", () => v3dCutBy(-1));
   $("v3d-cut-more").addEventListener("click", () => v3dCutBy(1));
-  $("v3d-cut-at").addEventListener("input", e => { if (VIEWER.cut) v3dCutSet({ ...VIEWER.cut, at: Number(e.target.value) }); });
+  $("v3d-cut-at").addEventListener("input", e => { if (VIEWER.cut) v3dCutSet({ ...VIEWER.cut, at: VIEWER.partBox().min.getComponent(VIEWER.cut.axis) + Number(e.target.value) }); });
   $("v3d-cut-flip").addEventListener("click", () => { if (VIEWER.cut) v3dCutSet({ ...VIEWER.cut, keep: -VIEWER.cut.keep }); });
+  fill($("v3d-run"), "실행 기록", glyph("right"));
   v3dSpin(false);
   $("v3d-spin").addEventListener("click", () => VIEWER && VIEWER.spin(!VIEWER.spinning));
   $("v3d-reset").addEventListener("click", () => { if (VIEWER) { VIEWER.reset(); v3dCutShow(null); } });
@@ -370,13 +424,12 @@ function setup3d() {
   for (const id of ["v3d-run", "v3d-go"]) $(id).addEventListener("click", () => { if (V3D_RUN) openRun(V3D_RUN); });
   $("v3d-show").addEventListener("click", () => v3dShowLayers($("v3d-frame").dataset.show !== "true"));
   $("v3d-etc").addEventListener("click", v3dMore);
-  V3D_SIDE.addEventListener("change", () => v3dShowLayers(false));
+  for (const m of [V3D_SMALL, V3D_SIDE, V3D_TINY]) m.addEventListener("change", () => { v3dShowLayers(false); v3dOrder(); });
   const foot = new ResizeObserver(v3dFoot);
   for (const id of ["v3d-bottom", "v3d-head"]) foot.observe($(id));
   $("v3d-png").addEventListener("click", v3dSave);
   $("v3d-link").addEventListener("click", v3dCopyLink);
   $("v3d-close").addEventListener("click", () => V3D_LAYER.close());
-  dlg.addEventListener("keydown", v3dKeys);
   $("v3d-thr").addEventListener("input", () => {
     const t = threshold();
     $("v3d-thr-v").textContent = t.toFixed(2);

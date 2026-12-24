@@ -23,7 +23,7 @@ function researchPanel(id, title, tool) {
   let body = el.querySelector(".rs-body");
   if (!body) {
     body = h("div", { class: "rs-body card" });
-    fill(el, h("div", { class: "rs-head" }, h("h2", null, title, h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
+    fill(el, h("div", { class: "rs-head" }, h("h2", null, title, " ", h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
   }
   return { body, count: text => { el.querySelector(".rs-count").textContent = text; } };
 }
@@ -90,8 +90,8 @@ function researchEvidence(r) {
     r.error ? h("p", { class: "err" }, String(r.error)) : null,
     rows.length ? h("table", { class: "rs-ev" },
       h("thead", null, h("tr", null, h("th", { scope: "col" }, "σ"),
-        h("th", { scope: "col" }, "겹침 IoU", h("span", { class: "rs-key" }, "0.9 미만")),
-        h("th", { scope: "col" }, "이득", h("span", { class: "rs-key" }, "산포의 2배 초과")),
+        h("th", { scope: "col" }, "겹침 IoU ", h("span", { class: "rs-key" }, "0.9 미만")),
+        h("th", { scope: "col" }, "이득 ", h("span", { class: "rs-key" }, "산포의 2배 초과")),
         h("th", { scope: "col", class: "r" }, "산포"), h("th", { scope: "col", class: "r" }, "기준"))),
       h("tbody", null, rows.map(x => h("tr", null, h("th", { scope: "row", class: "num" }, x.s + "°"),
         x.invalid ? [h("td", { colspan: 3, class: "muted" }, "설계를 평가하지 못했습니다"), h("td", { class: "r" }, "무효")] : [
@@ -122,12 +122,12 @@ function researchQuestion(v) {
   const rs = v.results || [], main = rs.filter(x => !x.supplementary), sup = rs.filter(x => x.supplementary);
   const q = QDEF[v.question] || [v.question, "", ""];
   return h("article", { class: "rs-q" + (main.length ? " has" : ""), "aria-labelledby": "rs-" + v.question },
-    h("div", { class: "rs-verdict" }, h("span", { class: "rs-id" }, v.question),
+    h("div", { class: "rs-verdict" }, h("span", { class: "rs-id" }, v.question), " ",
       h("span", { class: v.status === "none" ? "vchip" : "vchip " + (VCLS.has(v.status) ? v.status : "unknown") }, VLAB[v.status] || v.status)),
     h("div", { class: "rs-ask" }, h("h3", { id: "rs-" + v.question }, q[0]),
-      h("p", null, h("span", { class: "rs-lab" }, "통과 기준"), q[1])),
+      h("p", null, h("span", { class: "rs-lab" }, "통과 기준"), " ", q[1])),
     h("div", { class: "rs-proof" },
-      main.length ? researchEvidence(main[0]) : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), q[2]),
+      main.length ? researchEvidence(main[0]) : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), " ", q[2]),
       sup.map(x => h("p", { class: "rs-sup", title: [x.label, researchFile(x)].filter(Boolean).join("\n") || null },
         h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x), " ", h("span", { class: "muted" }, when(x.file_mtime))))),
     researchPast(v.question, main.slice(1)));
@@ -178,9 +178,9 @@ function lanePr(l, prs) {
 }
 function laneRow(l, by, prs) {
   return h("li", { class: "rs-lane", id: "lane-" + l.id, tabindex: "-1", "data-f": "lane-" + l.id },
-    h("div", { class: "rs-what" }, h("div", { class: "rs-name" }, by === "phase" ? laneChip(l.status) : null, h("span", { class: "rs-lid" }, l.id), h("b", null, l.name)),
+    h("div", { class: "rs-what" }, h("div", { class: "rs-name" }, by === "phase" ? laneChip(l.status) : null, " ", h("span", { class: "rs-lid" }, l.id), " ", h("b", null, l.name)),
       h("p", null, l.summary)),
-    l.status === "done" && /^[-–—]?$/.test(l.next || "") ? h("span") : h("p", { class: "rs-next" }, h("span", { class: "rs-lab" }, "다음"), l.next || "정해지지 않았습니다"),
+    l.status === "done" && /^[-–—]?$/.test(l.next || "") ? h("span") : h("p", { class: "rs-next" }, h("span", { class: "rs-lab" }, "다음"), " ", l.next || "정해지지 않았습니다"),
     h("div", { class: "rs-meta", title: l.branch || l.worktree || null }, when(l.updated_at), by === "phase" ? null : h("span", null, l.phase || NO_PHASE), lanePr(l, prs)));
 }
 function laneGroup(g, by, prs) {
@@ -189,8 +189,8 @@ function laneGroup(g, by, prs) {
   const list = ls => h("ul", { class: "rs-lanes" }, ls.map(l => laneRow(l, by, prs)));
   const fold = done.length ? h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `완료한 갈래 ${done.length}개`), list(done)) : null;
   if (fold && OPEN.has(key)) fold.open = true;
-  const head = by === "phase" ? [h("b", null, g.key), g.name ? h("span", { class: "muted" }, g.name) : null]
-    : [laneChip(g.key), h("span", { class: "num muted" }, g.lanes.length)];
+  const head = by === "phase" ? [h("b", null, g.key), " ", g.name ? h("span", { class: "muted" }, g.name) : null]
+    : [laneChip(g.key), " ", h("span", { class: "num muted" }, g.lanes.length)];
   return h("section", { class: "rs-group" }, h("h3", null, head),
     h("div", null, open.length ? list(open) : null, fold, g.lanes.length ? null : h("p", { class: "muted" }, "갈래가 없습니다.")));
 }
@@ -198,7 +198,7 @@ function laneGroup(g, by, prs) {
 function laneMap(lanes, phases) {
   return h("div", { class: "rs-map", role: "group", "aria-label": "단계별 갈래" }, laneGroups(lanes, "phase", phases).map(g => {
     const open = g.lanes.filter(l => l.status !== "done"), done = g.lanes.length - open.length;
-    return h("div", null, h("div", { class: "rs-phase", title: g.name }, h("b", null, g.key), g.name ? h("span", null, g.name) : null),
+    return h("div", null, h("div", { class: "rs-phase", title: g.name }, h("b", null, g.key), " ", g.name ? h("span", null, g.name) : null),
       h("div", { class: "rs-cells" }, open.map(l => {
         const s = LANE[l.status] || [l.status, "--s-done"];
         return h("button", { type: "button", style: `--c:var(${s[1]})`, title: `${l.name} · ${s[0]}`, "aria-label": `${l.id} ${l.name}, ${s[0]}`, "data-f": "cell-" + l.id,
