@@ -49,6 +49,8 @@
 //     confirmation is refused, the page's confirmation answered by it, then that authenticator
 //     replaced by a fresh one (the new device) which registers; [shots dir]/enroll.png at the
 //     end. broken: only the page as it opened (a store the test corrupted).
+//   dom: the page once it is there: every source answered and drawn, and the 3D view settled (ready, refused,
+//     failed, or live with a frame). steps.dom is its html, also when that never came (steps.settled false).
 //   hang (tests only): a page call that never returns, to check that the deadline or the caller's
 //     kill leaves no Chromium and no profile behind (any url, about:blank will do).
 //   ux: the editor's usability and accessibility checks (docs in test_editor_browser.py's
@@ -345,7 +347,7 @@ try {
   phase("navigate");
   await send("Page.navigate", { url });
   ready();
-  if (scenario !== "layers" && scenario !== "hang" && !enrolling) out.steps.start = await until(s => s && s.state === "ready");
+  if (!["layers", "dom", "hang"].includes(scenario) && !enrolling) out.steps.start = await until(s => s && s.state === "ready");
 
   if (scenario === "loop") {
     await type("f-load-tip-az", "90");
@@ -768,6 +770,17 @@ try {
     out.steps.on = await poll(v3d, v => v.layers.split(",").includes("void"), 10000);
     await evaluate(`document.getElementById("v3d-void").click()`);
     out.steps.off = await poll(v3d, v => !v.layers.split(",").includes("void"), 10000);
+  } else if (scenario === "dom") {
+    // By the page's own words and the real clock. Chromium's --virtual-time-budget does not count a body still being
+    // read: on a busy machine its 6 s passed in a moment, and the page was dumped while it loaded.
+    const there = await poll(() => evaluate(`(() => {
+      if (document.readyState !== "complete" || !ENDPOINTS.every(k => D[k] || FAILED[k]) || drawTimer) return false;
+      const { state, step } = document.getElementById("v3d").dataset;
+      return ["ready", "refused", "error"].includes(state) || (state === "live" && step !== undefined);
+    })()`).catch(() => false), v => v === true, 60000);
+    out.steps.settled = there === true;
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))");
+    out.steps.dom = await evaluate("document.documentElement.outerHTML");
   } else if (scenario === "hang") {
     out.steps.hanging = true;
     await evaluate("new Promise(() => {})");  // never answers: only the deadline or a kill ends this
