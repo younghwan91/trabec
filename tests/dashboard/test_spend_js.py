@@ -13,10 +13,11 @@ from tests.dashboard.page_src import page_js
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
-NAMES = ("isNum", "fmtUsd", "fmtSpend", "ratio", "PHASE_KO", "SPEND_WARN", "spendLevel",
+NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio",
+         "PHASE_KO", "SPEND_WARN", "spendLevel",
          "spendAlerts", "spendStep", "spendDate", "spendTimeline", "phaseRows", "SPEND_NONE",
          "spendParts", "spendIn", "spendRun", "spendDevice", "spendPhase", "SPEND_SORT",
-         "spendFind")  # fmt: skip
+         "spendRows", "spendGaps", "spendFind")  # fmt: skip
 
 
 def _js(expr: str):
@@ -42,19 +43,20 @@ def test_a_cap_gets_a_sentence_from_80_percent():
     the cap is not over; an estimate says so; a ledger that names another cap is quoted."""
     total = {"used": 7.99, "cap": 10.0, "estimate": False}
     rows = [
-        {"phase": "P1", "used": 4.97, "cap": 5.0, "estimate": True, "ledgerCap": 5.0},
-        {"phase": "P0", "used": 5.58, "cap": 3.3, "estimate": False, "ledgerCap": 5.6},
-        {"phase": "P2", "used": 3.0, "cap": 3.0, "estimate": False},
-        {"phase": "P3", "used": 1.0, "cap": None, "estimate": False},
+        {"key": "P1", "phase": "P1", "used": 4.97, "cap": 5.0, "estimate": True, "ledgerCap": 5.0},
+        {"key": "P0", "phase": "P0", "used": 5.58, "cap": 3.3, "estimate": False, "ledgerCap": 5.6},
+        {"key": "P2", "phase": "P2", "used": 3.0, "cap": 3.0, "estimate": False},
+        {"key": "P3", "phase": "P3", "used": 1.0, "cap": None, "estimate": False},
         {"phase": "예비", "used": None, "cap": 0.75, "estimate": False},
     ]
     assert _alerts(total, rows) == [
-        {"level": "bad", "text": "P0 지출이 상한 3.30 USD를 2.28 USD 넘었습니다. "
+        {"key": "P0", "level": "bad", "text": "P0 지출이 상한 3.30 USD를 2.28 USD 넘었습니다. "
                                  "원장에는 상한이 5.60 USD로 적혀 있습니다."},
-        {"level": "warn", "text": "P1 지출이 상한의 99 %입니다. 0.03 USD 남았습니다 (추정)."},
-        {"level": "warn", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
+        {"key": "P1", "level": "warn", "text": "P1 지출이 상한의 99%입니다. "
+                                                "0.03 USD 남았습니다 (추정)."},
+        {"key": "P2", "level": "warn", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
     ]  # fmt: skip
-    assert _alerts({**total, "used": 8.0}, [])[0]["text"].startswith("전체 지출이 상한의 80 %")
+    assert _alerts({**total, "used": 8.0}, [])[0]["text"].startswith("전체 지출이 상한의 80%")
 
 
 def test_dates_the_runner_and_people_write():
@@ -104,3 +106,19 @@ def test_runs_without_a_phase_are_a_row():
     row = _js(f"spendParts({json.dumps(s)})")[0]
     assert (row["phase"], row["used"], row["cap"], row["estimate"]) == ("미지정", 0.4, None, True)
     assert _js("spendParts({phases: [], unassigned: {spent_usd: 0}})") == []
+
+
+def test_every_paid_batch_is_one_row_under_its_runs_name():
+    """A spend line and a batch without one each give one row, whatever number of cases the run list
+    has for them; the row takes the runs' name, and the search finds both names."""
+    s = {"entries": [{"out_dir": "a-1", "usd": 0.25}], "unlisted": [{"out_dir": "b-2", "usd": 0.5}]}
+    case = {"source": "modal", "out_dir": "b-2", "example": "drone_frame", "h_mm": 3}
+    runs = [case, {**case, "h_mm": 6}, {**case, "source": "local"}]
+    rows = f"spendRows({json.dumps(s)}, {json.dumps(runs)})"
+    got = _js(f"{rows}.map(e => [e.out_dir, e.title, e.runs.length, !!e.unlisted])")
+    assert got == [["a-1", None, 0, False], ["b-2", "drone_frame · h 3 mm 외 1가지", 2, True]]
+    assert _js(f"['drone', 'b-2', 'a-1'].map(q => spendFind({rows}, {{q}}).length)") == [1, 1, 1]
+    few, over = _js(f"[spendGaps({rows}, 5), spendGaps({rows}, 0.25)]")
+    assert len(few) == 1 and "1건 0.50 USD" in few[0]
+    assert len(over) == 2 and "0.25 USD보다 큽니다" in over[1]
+    assert _js("spendGaps([{usd: 1}], 1)") == []
