@@ -101,6 +101,12 @@ def test_no_editor_module_names_a_label():
     assert files
     for p in files:
         t = p.read_text()
+        if (
+            p.name == "jobs.py"
+        ):  # who refused a 0/1 design: a sentence, never the green mark's words
+            refusal = "FEM 확인에서 0/1 설계가"
+            assert t.count(refusal) == 1
+            t = t.replace(refusal, "")
         assert "FEM 확인" not in t and "검증됨" not in t, p
         assert "def run_label" not in t and "RANK" not in t, p  # no second rule
 
@@ -247,7 +253,7 @@ def _node(body: str) -> object:
                    "runJ", "ofDesign", "runMatches", "sortRuns", "runsFold",
                    "NOT_RESULT_FLAGS", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
-                   "runProblems")  # fmt: skip
+                   "runProblems", "runWhy", "runReason", "runTimeout")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -286,10 +292,9 @@ console.log(JSON.stringify({{ rows: walk(sec, false, []), title: sec.childNodes[
     got = _node(probe)
     assert got["rows"] == [["research-ok", False], ["old-research", False], ["editor-failed", True]]
     # research only: the editor run's failure is not in the section's counts
-    assert " ".join(got["title"].split()) == "최근 실행 24시간 2건 · 실패 0"
-    assert (
-        got["groupTag"] == "h3" and " ".join(got["group"].split()) == "편집기 24시간 1건 · 실패 1"
-    )
+    assert " ".join(got["title"].split()) == "최근 실행 지난 24시간 2건, 실패 0건"
+    assert got["groupTag"] == "h3"
+    assert " ".join(got["group"].split()) == "편집기 지난 24시간 1건, 실패 1건"
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -304,6 +309,6 @@ console.log(JSON.stringify({{ editorOnly: runProblems(rows, now),
 """
     got = _node(probe)
     assert got["editorOnly"] == []
-    assert got["both"] == [["warn", "research-failed · t8-x"]]
-    # wired into the 이상 여부 list
+    assert got["both"] == [["warn", "research-failed · 종료 코드 2"]]  # which run, and why
+    # wired into the 고장 and 주의 rows of 개요
     assert "...runProblems((D.runs && D.runs.runs) || []" in page_js()

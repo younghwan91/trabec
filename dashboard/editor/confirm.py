@@ -85,16 +85,16 @@ SUBMIT_KEYS = ("draft", "rev", "file_sha256", "digest", "typed", "run", "asserti
 _NO_CELLS = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 
 NO_PASSKEY = "먼저 패스키를 등록하세요"
-NO_PASSKEY_HERE = "이 로그인으로 등록한 패스키가 없습니다. 이 로그인으로 패스키를 먼저 등록하세요."
-STALE = "확인 요청이 만료되었거나 이미 쓰였습니다. 확인 창을 다시 여세요."
-NOT_THIS = "확인 창에서 받은 요청과 다른 초안·판·사용자입니다. 확인 창을 다시 여세요."
-CHANGED = "판 파일이나 조건이 확인 창을 연 뒤 바뀌었습니다. 확인 창을 다시 여세요."
-TYPED = "입력한 8자가 digest 앞 8자와 다릅니다."
-BOUND = "서명한 요청과 실행 설정이 다릅니다(파일·조건·설정·상한이 함께 묶여 있습니다)."
-PASSKEY_FAILED = "패스키 확인에 실패했습니다(사용자 확인·주소·서명을 확인하세요)."
+NO_PASSKEY_HERE = "이 로그인으로 등록한 패스키가 없습니다. 먼저 등록하세요."
+STALE = "확인 요청이 만료되었거나 이미 쓰였습니다."
+NOT_THIS = "이 확인 요청은 다른 초안이나 판, 다른 로그인으로 받은 것입니다."
+CHANGED = "판 파일이나 조건이 확인 창을 연 뒤 바뀌었습니다."
+TYPED = "적은 8자가 digest의 큰 글자 8개와 다릅니다."
+BOUND = "패스키로 확인한 파일, 조건, 설정, 상한이 지금 보낸 것과 다릅니다."
+PASSKEY_FAILED = "패스키를 확인하지 못했습니다. 등록한 기기와 등록할 때의 주소가 맞는지 확인하세요."
 NOT_YOURS = ("이 패스키는 다른 로그인이 등록했거나, 등록한 로그인이 더 이상 허용되지 않습니다. "
              "이 로그인으로 등록한 패스키로 확인하세요.")  # fmt: skip
-STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 기록을 확인하세요."
+STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 로그를 확인하세요."
 TOO_MANY = "확인 요청이 너무 많이 쌓였습니다. 2분 뒤 다시 하세요."
 FREEZE_FAILED = "실행할 사본을 쓰지 못했습니다"
 ENQUEUE_FAILED = "작업을 대기열에 넣지 못했습니다"
@@ -230,15 +230,16 @@ class Confirmations:
         _, sha, _, digest = self._read(path)
         preview = await self.previewer.ok_preview(path, run["h_mm"])
         if preview is None:
-            raise Refusal(409, f"판 r{rev}: h {run['h_mm']:g} mm로 미리보기해 통과해야 확인할 "
-                          "수 있습니다.", "h_mm")  # fmt: skip
+            josa = "은" if rev % 10 in (0, 1, 3, 6, 7, 8) else "는"  # as the number is read
+            raise Refusal(409, f"판 r{rev}{josa} h {run['h_mm']:g} mm에서 통과한 미리보기가 "
+                          "있어야 확인할 수 있습니다.", "h_mm")  # fmt: skip
         if preview.get("digest") != digest:  # the engine's digest and the dashboard's twin
-            raise Refusal(409, "미리보기의 digest가 판 파일의 조건과 다릅니다. 다시 "
-                          "미리보기하세요.", "digest")  # fmt: skip
+            raise Refusal(409, "미리보기의 digest가 판 파일의 조건과 "
+                          "다릅니다.", "digest")  # fmt: skip
         grid = preview.get("grid")
         bounds = grid.get("bounds_mm") if isinstance(grid, dict) else None
         if not (isinstance(bounds, list) and len(bounds) == 2):
-            raise Refusal(409, "미리보기에 격자 범위가 없습니다. 다시 미리보기하세요.", "h_mm")
+            raise Refusal(409, "미리보기에 격자 범위가 없습니다.", "h_mm")
         run = check_run(run, bounds, self.cfg.max_cells)  # the engine's cells at this h
         entries = [e for e in self._entries() if e["login"] == login]  # this login's own only
         if not entries:

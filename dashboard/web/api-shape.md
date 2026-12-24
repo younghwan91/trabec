@@ -97,7 +97,7 @@ so its end differs from a "design" value.
 `error_tail` is the end of `stderr_tail`, else of `stdout`, of a Modal case that failed: at most 6
 lines and 600 characters, null for any other run. Programs wrote it, so a line that looks like it
 carries a secret (token, key, password, a URL with credentials, a long opaque string) is dropped
-whole. The list shortens it to a reason ("시간 초과 520초", "19 failed, 1054 passed").
+whole. The list shortens it to a reason ("제한 시간 520초 초과", "19 failed, 1054 passed").
 
 `verification` is `media.folder_label` of the run's own folder: its records alone, never those
 of a byte-identical copy elsewhere (the gallery labels a deduplicated file from its oldest copy's
@@ -124,7 +124,7 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and adds "묶음 전체" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
 
 ## `GET /api/spend`
 
@@ -280,7 +280,7 @@ reference_refused, mass_refused, not_a_result, supplementary, unverified, unknow
 fem. The card chip on the page is
 recomputed from the files the filters show.
 
-The page shows fem as "FEM 확인", fem_final as "최종 FEM 확인" (with "영상 끝의 최종 설계만 FEM 으로
+The page shows fem as "FEM 확인", fem_final as "최종 FEM 확인" (with "영상 끝의 최종 설계만 FEM으로
 확인했습니다. 중간 프레임은 확인 대상이 아닙니다." as tooltip and as lightbox caption text),
 synthetic as "SYNTHETIC", unverified as "UNVERIFIED", unknown as "미상" and the states above as
 in the table. Videos load nothing until they scroll into view; then the frame at 0.5 s is
@@ -342,7 +342,7 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
   the runs row says `too_large: true`, so the page does not ask for it.
 - `scene.json` (served by that exact name only; no other JSON is served): validated by
   `scene.validate_scene` and sent as `application/json`; a malformed file answers 422
-  `{"error": "scene.json 형식이 맞지 않습니다: loads[0].force 는 숫자 3개 목록이어야 합니다"}`.
+  `{"error": "scene.json 형식이 맞지 않습니다: loads[0].force: 숫자 3개 목록이어야 합니다"}`.
   The schema is `SceneSpec.to_json()` (`trabec.viz.scene`) plus `"schema": "trabec-scene-view/1"`
   and `"units": {"length": "mm", "force": "N"}`; `trabec p0 run` writes it next to design.stl.
 
@@ -444,7 +444,7 @@ argument or YAML. Draft ids match `^d\d{8}T\d{6}-[0-9a-f]{6}$`, revision numbers
   "is_result": false, "scene_url": null}`. `scene_url` is set only when `scene_json_status` is
   `"written"`. Paths are repo-relative. One preview per (revision sha256, h) ever runs (cached in
   `preview.json` beside it); at most 2 run at once; one over 60 s is killed and answers
-  `{"ok": false, "error": {"field": null, "message": "미리보기가 60 초 안에 끝나지 않았습니다"}}`
+  `{"ok": false, "error": {"field": null, "message": "미리보기가 60초 안에 끝나지 않았습니다"}}`
   (not cached). The page shows every preview as "조건 미리보기 — 계산 전", never as a result.
 - `GET passkey` (not guarded, like `whoami`): `{"devices": [{"name", "created_at"}], "banner":
   true}`, the enrolled devices and whether the last enrolment is under 7 days old. A store that
@@ -518,12 +518,12 @@ result folder (queued, cancelled, refused before starting) has `label: null`. Th
 label with media.js's words (p-badge), so "FEM 확인" appears only for `fem`. The test runner's
 fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
 
-## How the page judges "이상 여부"
+## How the page judges 고장 and 주의
 
 The page computes this itself, so the API has no health endpoint.
 - **고장**: a failed endpoint (other than `prs`), `state.ok == false`, a non-empty `errors` list
   in runs, spend or verdicts, total spend above `cap_usd`, or a phase above its cap. When no
-  endpoint answers, that is one 고장 (the server is lost), dated from the last answer.
+  endpoint gives data, that is one 고장 (the server is silent, or answers with errors), dated from the last answer.
 - **주의**: a run in the last 24 h with `status == "failed"` or a non-null `refused`, a
   `warnings` line from state or runs, a phase at 80-100 % of its cap, a `ledger.error`, or a `prs.error`.
 

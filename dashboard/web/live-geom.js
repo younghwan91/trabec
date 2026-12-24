@@ -11,7 +11,7 @@
 let SCRATCH = null;
 export function surfaceCells(rho, shape, threshold, cut = null) {
   const [nx, ny, nz] = shape, n = nx * ny * nz;
-  if (!rho || rho.length !== n) throw new Error(`밀도 칸 수가 격자 ${nx}×${ny}×${nz} 와 맞지 않습니다.`);
+  if (!rho || rho.length !== n) throw new Error(`밀도 값 ${rho ? rho.length : 0}개가 격자 ${nx}×${ny}×${nz}의 셀 ${n}개와 맞지 않습니다.`);
   const min = threshold * 255, sx = ny * nz, sy = nz;
   const on = idx => rho[idx] >= min;
   const lo = [0, 0, 0], hi = [nx, ny, nz];

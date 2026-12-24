@@ -213,11 +213,23 @@ def test_no_force_label_stays_under_a_control(tmp_path):
                    "none": [None]}  # fmt: skip
 
 
+def test_the_mark_of_a_failed_or_refused_run_gives_its_own_reason():
+    """No status was written about such a shape: the tooltip is the drawer's sentence, and the word
+    on the mark stays the gallery's."""
+    stubs = """const verChip = (k, small) => ({ k, small, title: "tip of " + k });
+      const runSay = r => "say " + r.v, runVerdict = r => r.v;"""
+    marks = '["failed", "refused", "unconverged"].map(v => verChipOf({ v }, "x", true))'
+    expr = f"(() => {{ {stubs} {_decl(page_js(), 'verChipOf')} return {marks}; }})()"
+    failed, refused, other = _js((), expr)
+    assert failed == {"k": "x", "small": True, "title": "say failed"}
+    assert refused["title"] == "say refused" and other["title"] == "tip of x"
+
+
 def test_the_3d_view_states_a_good_shape_too():
     """A verified design carries its mark as a failed one does: silence never means 'unknown'."""
     src = page_js()
     body = _decl(src, "open3d")
-    assert 'flags.length ? null : verChip("fem")' in body and "nr ? verChip(nr)" in body
+    assert 'flags.length ? null : verChip("fem")' in body and "nr ? verChipOf(r, nr)" in body
     assert "openRun(V3D_RUN)" in _decl(src, "setup3d")
     assert "open3d(LB.on[LB.at].run)" in src and "openRun(LB.on[LB.at].run)" in src
 

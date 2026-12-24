@@ -1,7 +1,7 @@
 """The research page's status words (dashboard/web/app.js, its pure helpers run under node): an
 unconverged run is never FEM 확인 and is no result, a live view's badge follows its frame (a run
-that ended or stopped is never 진행 중) and stops reading frames after the last one, and 이상 여부's
-headline is amber while it lists 주의 lines. Skipped without node."""
+that ended or stopped is never 진행 중) and stops reading frames after the last one, and the
+headline of 개요 is amber while it lists 주의 lines. Skipped without node."""
 
 import json
 import re
@@ -84,9 +84,9 @@ def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
     # the chips: the gallery's words; a flagged run carries its own badge instead
     u = "unconverged"
     assert [g[2] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, u, u, u, None, None, None, None]  # fmt: skip
+                                   None, u, u, u, None, "refused", None, None]  # fmt: skip
     assert [g[3] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, u, u, u, "not_a_result", "not_a_result", "unknown",
+                                   None, u, u, u, "not_a_result", "refused", "unknown",
                                    "unknown"]  # fmt: skip
 
 
@@ -102,7 +102,7 @@ def test_a_linked_design_is_never_green():
 
 def test_stop_reasons_are_korean():
     got = _js(("STOP",), '["max_seconds", "max_iter", "objective"].map(k => STOP[k])')
-    assert got == ["시간 상한", "반복 상한", "수렴: 목적함수"]
+    assert got == ["시간 상한", "반복 상한", "목적함수 수렴"]
 
 
 def test_an_editor_run_is_named_as_in_the_editor():
@@ -177,7 +177,7 @@ def test_page_wiring():
     assert "liveBadgeEl(f)" in tick and "liveDelay(f)" in tick and "liveRetry(" in tick
     assert "liveEvery(" in tick and "liveEvery(" in _decl(src, "openLive")
     assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "open3d")
-    assert "화면은 30초마다 자동" in _decl(src, "renderFresh")
+    assert "화면을 30초마다 자동" in _decl(src, "renderFresh")
     assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f)" in _decl(
         src, "liveBadgeEl"
     )
@@ -219,7 +219,10 @@ def test_the_editor_row_and_the_chip_colours():
 
 # ---- the overview (overview.js) ----------------------------------------------------------------
 
-PROBLEMS = ("ENDPOINTS", "OV_SOURCE", "ovDown", "problems", "runProblems")
+PROBLEMS = (
+    *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "serverLost", "lostText", "serverAdvice"),
+    *("OV_SOURCE", "problems", "runProblems"),
+)
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
 
@@ -240,6 +243,11 @@ def test_a_lost_server_is_one_fault():
     assert (p["level"], p["title"]) == ("bad", "서버가 응답하지 않습니다")
     assert p["at"] == "2026-12-24T10:00:00.000Z"
     assert [p["at"] for p in _problems(lost)] == [None]  # it never answered
+    assert "사설망" in p["sub"]
+    # an answer with an error is no silence: the advice is the server's log, not the network
+    [p] = _problems("for (const k of ENDPOINTS) FAILED[k] = 'HTTP 500';")
+    assert p["title"] == "서버가 오류로 답했습니다(HTTP\u00a0500)"
+    assert "로그" in p["sub"] and "사설망" not in p["sub"]
     some = _problems("FAILED.runs = 'HTTP 500'; FAILED.prs = 'HTTP 502';")
     assert [(p["level"], p["title"]) for p in some] == [
         ("bad", "실행 기록을 불러오지 못했습니다"),

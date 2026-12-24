@@ -190,3 +190,21 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
   .lb-ctl { flex-direction: column; gap: 0; }
   .lb-ctl .seg button { padding: 0 6px; }
 }
+/* a desk at 400 % zoom (lightbox.js LB_TINY): whose picture it is in one row, the picture under it at full
+   width, its controls behind 더보기; the details scroll in under the picture */
+@media (max-width: 560px) and (max-height: 500px) and (orientation: landscape) {
+  dialog.lb[open] { grid-template: "cap tools close" auto "mid mid mid" minmax(0, 1fr) / minmax(0, 1fr) auto auto; }
+  .lb-ctl, .lb-tools .btn:not(.lb-more) { display: none; }
+  .lb-tools { border-top: 0; }
+  .lb-tools .btn:not([hidden]) ~ .btn { border-left-width: 0; }
+  .lb-tools .btn, .lb-close { min-height: var(--control); }
+  .lb-more:focus-visible { outline-offset: -2px; }
+  .lb-close { align-self: center; margin: 0; }
+  .lb-cap { padding: var(--s-1) 0 var(--s-1) var(--s-3); }
+  .lb-cap .run-id, .lb-cap .lb-sub { flex-wrap: nowrap; }
+  .lb-cap .run-id { white-space: nowrap; }
+  .lb-cap .lb-sub :is(.dir, .lb-fig) { display: none; }
+  .lb-mid { display: block; overflow-y: auto; border-right: 0; border-top: 1px solid var(--line); }
+  .lb-stage { height: 100%; }
+  .lb-info { width: auto; border-left: 0; border-top: 1px solid var(--line-strong); }
+}

@@ -9,7 +9,7 @@ function render() {
   guarded("home", "", renderHome);
   renderCounts();
   guarded("decide", "내가 정할 것", renderDecisions);
-  guarded("health", "이상 여부", renderHealth);
+  guarded("health", "지금 상황", renderHealth);
   guarded("lanes", "작업 갈래", renderLanes);
   guarded("spend", "Modal 지출", renderSpend);
   guarded("runs", "최근 실행", renderRuns);

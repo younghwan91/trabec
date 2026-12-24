@@ -20,31 +20,32 @@ function ovTitle(text, view) {
   return h("h2", { class: "ov-h" }, h("button", { type: "button", "data-f": "h:" + view + ":" + text, onclick: () => goTo(view) }, text, glyph("right")));
 }
 
-// ---- 이상 여부: 고장 (bad) and 주의 (warn), judged on the page ----------------------------------
+// ---- 지금 상황: 고장 (bad) and 주의 (warn), judged on the page ----------------------------------
 // What each endpoint holds, with its object particle, and the view that shows it.
 const OV_SOURCE = {
   state: ["진행 기록을", "research"], runs: ["실행 기록을", "runs"], spend: ["지출 기록을", "spend"], verdicts: ["판정 기록을", "research"],
   media: ["그림 목록을", "gallery"], prs: ["PR 목록을", "research"], scenes: ["장면 목록을", "inbox"],
 };
-const ovDown = () => ENDPOINTS.every(k => FAILED[k]);
+// The line in place of a figure: no answer came, or the answer holds no figure.
+const ovMissing = k => `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
 function problems() {
-  const out = [];  // {level, title, sub, at, view, raw, line}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
-  // no endpoint answers: one lost server, one fault, since the last answer (the rail counts these)
-  if (ovDown()) out.push({ level: "bad", title: "서버가 응답하지 않습니다", sub: "대시보드 서버와 사설망 연결을 확인해 주세요. 30초마다 다시 연결합니다.",
+  const out = [], lost = serverLost();  // {level, title, sub, at, view, raw, line}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
+  // no endpoint gives data: one lost server, one fault, since the last answer (the rail counts these)
+  if (lost) out.push({ level: "bad", title: lostText(lost).replace(/\.$/, ""), sub: `${serverAdvice(lost)} ${RETRY_KO}`,
     at: lastOk ? new Date(lastOk).toISOString() : null, view: "overview", server: true });
   else for (const k of ENDPOINTS) if (FAILED[k]) out.push({ level: k === "prs" ? "warn" : "bad", title: `${OV_SOURCE[k][0]} 불러오지 못했습니다`,
-    sub: D[k] ? "마지막으로 받은 내용을 보여 줍니다. 30초마다 다시 시도합니다." : "30초마다 다시 시도합니다.", raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1], line: k === "prs" ? "last" : null });
+    sub: D[k] ? `마지막으로 받은 내용을 보여 줍니다. ${RETRY_KO}` : RETRY_KO, raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1], line: k === "prs" ? "last" : null });
   if (D.state && D.state.ok === false) out.push({ level: "bad", title: "진행 기록 파일을 읽지 못했습니다", sub: (D.state.errors || []).join("; "), view: "research" });
   for (const w of (D.state && D.state.warnings) || []) out.push({ level: "warn", title: "진행 기록에서 형식이 틀린 항목을 뺐습니다", sub: w, view: "research", line: /^lanes\[/.test(w) ? "first" : null });
   for (const w of (D.runs && D.runs.warnings) || []) out.push({ level: "warn", title: "읽지 못한 실행 폴더를 건너뛰었습니다", sub: w, view: "runs" });
   if (D.state && D.state.data) {
     const sd = D.state.data, ahead = [sd.updated_at, ...(sd.lanes || []).map(l => l.updated_at)].filter(t => t && isFuture(t));
-    if (ahead.length) out.push({ level: "warn", title: "진행 기록의 시각이 미래입니다", view: "research", sub: `${ahead.length}곳 · 시간대를 확인하세요 (KST를 UTC로 적었을 수 있음)` });
+    if (ahead.length) out.push({ level: "warn", title: "진행 기록의 시각이 미래입니다", view: "research", sub: `시각 ${ahead.length}개의 시간대를 확인하세요. KST를 UTC로 적었을 수 있습니다.` });
     if (isStale(sd.updated_at)) out.push({ level: "warn", title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
   }
-  for (const k of ["runs", "spend", "verdicts"]) for (const e of (D[k] && D[k].errors) || []) out.push({ level: "bad", title: `${OV_SOURCE[k][0]} 일부 읽지 못했습니다`, sub: e, view: OV_SOURCE[k][1] });
+  for (const k of ["runs", "spend", "verdicts"]) for (const e of (D[k] && D[k].errors) || []) out.push({ level: "bad", title: `${OV_SOURCE[k][0].slice(0, -1)} 일부를 읽지 못했습니다`, sub: e, view: OV_SOURCE[k][1] });
   if (D.spend && D.spend.ledger && D.spend.ledger.error) out.push({ level: "warn", title: "지출 원장의 머리말을 읽지 못했습니다", sub: D.spend.ledger.error, view: "spend" });
-  if (D.prs && D.prs.error) out.push({ level: "warn", title: "PR 목록을 가져오지 못했습니다", sub: D.prs.error, view: "research", line: "last" });
+  if (D.prs && D.prs.error) out.push({ level: "warn", title: "PR 목록을 불러오지 못했습니다", sub: D.prs.error, view: "research", line: "last" });
   if (D.spend && D.spend.total) {
     const t = spendTotal();
     if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
@@ -68,8 +69,9 @@ function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
     if (!r.started_at || now - Date.parse(r.started_at) > DAY) continue;
-    if (failed(r)) out.push({ level: "warn", title: `실행 실패 · ${r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode}`, sub: runTitle(r) + " · " + r.out_dir, at: r.started_at, view: "runs", run: r.id });
-    else if (r.refused) out.push({ level: "warn", title: "출력 검사가 설계를 거절했습니다", sub: runTitle(r) + " · " + r.refused, at: r.started_at, view: "runs", run: r.id });
+    if (!failed(r) && !r.refused) continue;
+    out.push({ level: "warn", title: failed(r) ? "실행이 실패했습니다" : "FEM 확인에서 0/1 설계가 거부되었습니다", sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+      raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at: r.started_at, view: "runs", run: r.id });
   }
   return out;
 }
@@ -122,9 +124,9 @@ function ovOpen(r) {
   if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
 function ovRow(r, kind) {
-  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
+  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? r.run ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
     h("span", { class: "ov-tag " + (r.level || "wait"), "aria-hidden": r.scenes ? "true" : null }, r.tag || (r.level === "bad" ? "고장" : "주의")),
-    h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.sub }, unparted(r.sub)) : null),
+    h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.raw ? null : r.sub }, unparted(r.sub)) : null),
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
 function ovFold(key, rows, kind) {
@@ -135,8 +137,8 @@ function ovFold(key, rows, kind) {
 }
 function ovLegend() {
   const d = h("details", { class: "more ov-legend", "data-k": "ov-legend" }, h("summary", { "data-f": "ov-legend" }, "고장과 주의의 기준"),
-    h("p", null, h("b", null, "고장"), " 서버 응답 없음, 기록 읽기 오류, 총예산이나 단계 상한 초과"),
-    h("p", null, h("b", null, "주의"), " 24시간 안에 실패하거나 거절된 실행, 상한의 80% 이상 지출, 일부만 읽은 기록, 6시간 넘게 멈춘 진행 기록"));
+    h("p", null, h("b", null, "고장"), " 서버 응답 없음, 불러오거나 읽지 못한 기록, 총예산이나 단계 상한 초과"),
+    h("p", null, h("b", null, "주의"), ` 24시간 안에 실패했거나 FEM 확인에서 거부된 실행, 상한의 80% 이상을 쓴 단계, 일부 항목을 건너뛴 기록, ${STALE_H}시간 넘게 멈춘 진행 기록`));
   d.open = OPEN.has("ov-legend");
   return d;
 }
@@ -151,7 +153,8 @@ function renderHealth() {
   ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length) }, m => [
     h("h2", { class: "ov-head num" }, m.down ? h("span", { class: "bad" }, m.down.title)
       : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),
-    m.down ? h("p", { class: "ov-lead" }, m.down.sub, m.down.at ? [" 마지막 응답은 ", when(m.down.at), "이고, 아래는 그때 받은 내용입니다."] : null) : null,
+    m.down ? h("p", { class: "ov-lead" }, m.down.sub, m.down.at ? [" 아래는 ", when(m.down.at), "에 받은 내용입니다."] : null) : null,
+    m.down ? btn("다시 연결", refreshNow, { "data-f": "again" }) : null,
     m.waits.rows.length || m.ps.length ? h("div", { class: "ov-lists" },
       m.waits.rows.length ? h("ul", { class: "ov-waits", "aria-label": "정할 것" }, m.waits.rows.map(r => ovRow(r, "wait"))) : null,
       m.ps.length ? h("div", null, h("ul", { class: "plist", "aria-label": "고장과 주의" }, m.ps.slice(0, OV_ROWS).map(r => ovRow(r, "health"))),
@@ -274,7 +277,7 @@ function ovTile({ m, run }) {
   return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
     h("span", { class: "ov-pic" }, url ? ovPicture(url, m.file_mtime) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
-      run ? flagBadges(run) : null, h("span", { class: "ov-open" }, glyph(d3 ? "cube" : run ? "runs" : "gallery"), d3 ? "3D" : run ? "실행" : "그림")),
+      run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 || !run ? glyph(d3 ? "cube" : "gallery") : null, d3 ? "3D" : run ? "실행 기록" : "그림")),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
@@ -282,7 +285,7 @@ function ovRunRow({ r, n }) {
   const [state, chip] = runMarkPair(r, true);
   return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
-    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `같은 실행 ${n}회`) : null, flagBadges(r), chip),
+    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip),
     h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
 }
 function renderHome() {
@@ -303,8 +306,8 @@ function renderHome() {
 // ---- 진행, 지출, 판정: figures that lead to their views --------------------------------------------------
 function renderProgress() {
   const st = D.state && D.state.data;
-  ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : null, m => {
-    if (!m) return [ovTitle("진행", "research"), h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다.")];
+  ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : ovMissing("state"), m => {
+    if (typeof m === "string") return [ovTitle("진행", "research"), h("p", { class: "quiet" }, m)];
     const allEst = m.o.estimate && isNum(m.o.percent) && m.phases.every(p => p.estimate);
     return [ovTitle("진행", "research"),
       h("div", { class: "ov-fig num", title: m.o.note || null }, h("b", null, fmtPct(m.o.percent)), "%", allEst ? [" ", h("span", { class: "est" }, "모두 추정")] : est(m.o.estimate && isNum(m.o.percent))),
@@ -318,8 +321,8 @@ const OV_OVER = { bad: "상한 초과", warn: "상한의 80% 이상" };  // the 
 const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : null;
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
-  ovDraw("ov-spend", t ? { ...t, phases: phaseRows().filter(p => p.used > 0) } : null, m => {
-    if (!m) return [ovTitle("지출", "spend"), h("p", { class: "quiet" }, "지출 기록을 읽지 못했습니다.")];
+  ovDraw("ov-spend", t ? { ...t, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
+    if (typeof m === "string") return [ovTitle("지출", "spend"), h("p", { class: "quiet" }, m)];
     const r = ratio(m.used, m.cap), left = isNum(m.used) && isNum(m.cap) ? m.cap - m.used : null;
     if (left == null) return [ovTitle("지출", "spend"), h("p", { class: "muted" }, "아직 지출 기록이 없습니다.")];
     return [ovTitle("지출", "spend"),
@@ -331,8 +334,8 @@ function renderFigures() {
         return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(p.estimate)));
       }))];
   });
-  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : null, m => {
-    if (!m) return [ovTitle("판정", "research"), h("p", { class: "quiet" }, "판정 기록을 읽지 못했습니다.")];
+  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : ovMissing("verdicts"), m => {
+    if (typeof m === "string") return [ovTitle("판정", "research"), h("p", { class: "quiet" }, m)];
     return [ovTitle("판정", "research"),
       m.length ? [h("div", { class: "ov-fig num" }, h("b", null, String(m.filter(v => v[1] === "pass").length)), ` / ${m.length} 통과`),
         h("ul", { class: "ov-qs" }, m.map(([q, s]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),

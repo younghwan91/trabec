@@ -100,14 +100,14 @@ ACTIVE = frozenset({"submitting", "running"})
 ENDED = frozenset(STATES) - ACTIVE - {"queued"}
 STATE_KO = {
     "queued": "대기",
-    "submitting": "제출 중",
+    "submitting": "준비 중",
     "running": "진행 중 — 결과 아님",
     "done": "끝남",
-    "refused": "완료 — 0/1 형상 거부 (결과 아님)",
+    "refused": "0/1 거부 — 결과 아님",
     "failed": "실패 — 결과 아님",
     "cancelled": "취소됨",
     "stopped": "중지됨 — 결과 아님",
-    "budget_refused": "예산 거절",
+    "budget_refused": "시작 안 함(예산)",
     "aborted": "중단됨 — 결과 아님",
 }
 JOB_ID = re.compile(r"\d{4,}")  # always fullmatch: "$" would let a final newline in
@@ -404,7 +404,7 @@ class Jobs:
             jid = ev.get("job") if isinstance(ev, dict) else None
             ok_id = isinstance(jid, str) and JOB_ID.fullmatch(jid) is not None
             if not ok_id or ev.get("state") not in STATES:
-                self._error(f"{RECORD} {k}번째 줄: 작업 사건이 아닙니다")
+                self._error(f"{RECORD} {k}번째 줄: 작업 기록이 아닙니다")
                 continue
             self._fold(ev)
 
@@ -756,7 +756,7 @@ class Jobs:
         except Exception as err:
             errors = [f"{type(err).__name__}: {err}"]
         if errors:  # never append to a log that cannot be read; the budget refuses meanwhile
-            self._error(f"편집기 지출 기록을 읽지 못해 보충하지 않았습니다: {errors[0]}")
+            self._error(f"편집기 지출 기록을 읽지 못해 빠진 줄을 채우지 않았습니다: {errors[0]}")
             return
         for jid in sorted(self._jobs):
             row = self._log_row(jid)
@@ -826,13 +826,14 @@ class Jobs:
             if jid in self._stopping or rec.get("stop"):
                 state, reason = "stopped", rec.get("stop_reason") or "중지 요청으로 멈췄습니다"
             elif refused and d is None:
-                state, reason = "budget_refused", f"실행기가 거절했습니다: {refused}"
+                state, reason = "budget_refused", f"실행기가 거부했습니다: {refused}"
             elif summary is not None and ok_codes and rc in (0, None):
                 state, reason = "done", None
             elif summary is not None and cut_refused and rc in (0, None):
                 state = "refused"
-                reason = (f"케이스별 종료 코드 {codes}: 실행은 끝났지만 0/1 형상이 거부되었습니다"
-                          "(연결되지 않음 등). 결과가 아닙니다")  # fmt: skip
+                reason = (f"케이스별 종료 코드 {codes}: 계산은 끝났지만 FEM 확인에서 0/1 설계가 "
+                          "거부되었습니다(하중과 지지가 이어지지 않는 등). "
+                          "결과가 아닙니다")  # fmt: skip
             elif summary is not None:
                 state, reason = "failed", f"케이스별 종료 코드 {codes}"
             elif adopted:
@@ -912,7 +913,11 @@ class Jobs:
         t, started = rec.get("timeout_s"), rec.get("started_s")
         if (rec["state"] in ACTIVE and _bounded(started, 0.0, math.inf)
                 and self.clock() >= started + t + OVERDUE_ALLOWANCE_S):  # fmt: skip
-            self._stop(jid, f"시간 초과로 멈췄습니다(제한 {t} 초 + {OVERDUE_ALLOWANCE_S:.0f} 초)")
+            self._stop(
+                jid,
+                f"제한 시간 {t}초에 여유 {OVERDUE_ALLOWANCE_S:.0f}초를 더해도 끝나지 않아 "
+                "멈췄습니다",
+            )
 
     async def cancel(self, job_id: str) -> dict:
         """A queued job is cancelled; a submitting or running one gets SIGINT now and SIGTERM

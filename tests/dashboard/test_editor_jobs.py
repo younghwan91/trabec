@@ -307,7 +307,11 @@ def test_a_job_past_its_timeout_is_stopped(jobs_fake, monkeypatch):
             await jobs_fake.close()
 
     v = run(go())
-    assert "시간 초과" in v["reason"] and v["usd"] == pytest.approx(W)
+    assert (
+        v["reason"].startswith("제한 시간 ")
+        and "여유 " in v["reason"]
+        and v["usd"] == pytest.approx(W)
+    )
     assert jobs_fake.reserved() == []
 
 
@@ -381,7 +385,7 @@ def test_a_refused_design_is_a_finished_job_but_no_result(jobs_fake, monkeypatch
     monkeypatch.setenv("FAKE_MODAL_MODE", "cut_refused")
     v = run(finish(jobs_fake))
     assert states(jobs_fake, v["id"]) == ["queued", "submitting", "running", "refused"]
-    assert v["state_text"] == STATE_KO["refused"] == "완료 — 0/1 형상 거부 (결과 아님)"
+    assert v["state_text"] == STATE_KO["refused"] == "0/1 거부 — 결과 아님"
     assert f"[{CUT_REFUSED_RC}]" in v["reason"] and "결과가 아닙니다" in v["reason"]
     assert set(v["files"]) == {"design.stl", "scene.json", "history.json"}
     assert v["usd"] == pytest.approx(FAKE_USD) and v["complete"] is True and v["estimate"] is False

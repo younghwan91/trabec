@@ -416,16 +416,18 @@ def _unknown_key(body: dict, allowed: set[str]) -> Response | None:
     return _error(422, f"모르는 칸입니다: {extra[0]}", extra[0]) if extra else None
 
 
-STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 기록을 확인하세요."
+STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 로그를 확인하세요."
 BAD_CODE = "등록 코드가 맞지 않거나 만료되었습니다. 터미널에서 새 코드를 만드세요."
-NEED_ASSERTION = "이미 등록된 패스키로 먼저 확인해야 두 번째 기기를 등록할 수 있습니다."
+NEED_ASSERTION = "등록된 패스키로 먼저 확인해야 새 기기를 등록할 수 있습니다."
 NOT_ALLOWED = ("이 패스키를 등록한 로그인이 더 이상 허용되지 않습니다. "
                "허용된 로그인으로 등록한 패스키로 확인하세요.")  # fmt: skip
-NONE_ALLOWED = ("등록된 패스키의 로그인이 모두 더 이상 허용되지 않습니다. "
+NONE_ALLOWED = ("등록된 패스키의 로그인 가운데 허용된 것이 없습니다. "
                 "설정 [editor] allowed_logins를 확인하세요.")  # fmt: skip
 STALE = "등록 요청이 만료되었거나 이미 쓰였습니다. 처음부터 다시 하세요."
 TOO_MANY = "확인 요청이 너무 많이 쌓였습니다. 2분 뒤 다시 하세요."
-NOT_VERIFIED = "패스키 등록을 확인하지 못했습니다(사용자 확인·주소·요청을 확인하세요)."
+NOT_VERIFIED = (
+    "패스키 등록을 확인하지 못했습니다. 이 페이지의 주소가 맞는지 보고 처음부터 다시 하세요."
+)
 
 
 def passkey_routes(cfg: EditorConfig) -> list[Route]:

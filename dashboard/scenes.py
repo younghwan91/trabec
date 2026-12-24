@@ -175,7 +175,7 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
             try:
                 raw = yaml.safe_load(text)
             except (yaml.YAMLError, RecursionError) as err:
-                warnings.append(f"{root.id}/{rel}: YAML 을 읽지 못했습니다 ({type(err).__name__})")
+                warnings.append(f"{root.id}/{rel}: YAML을 읽지 못했습니다 ({type(err).__name__})")
                 continue
             if not (isinstance(raw, dict) and raw.get("schema") == SCHEMA):
                 continue
