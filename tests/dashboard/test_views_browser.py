@@ -9,6 +9,7 @@ import functools
 import http.server
 import importlib.util
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 
@@ -31,6 +32,159 @@ pytestmark = [
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
 
 
+# ---- layers and the browser's Back ---------------------------------------------------------------
+# What opens over a view: {name: (its file, its view, js that opens it, the dialog)}. A layer whose
+# file does not open it through ui.js's layer() yet is skipped, by name.
+LAYERS = {
+    "run": ("ui.js", "runs", "document.querySelector('.runs-row .ttl').click()", "drawer"),
+    "comparison": ("ui.js", "runs", "openCompare()", "drawer"),
+    "3d": ("view3d.js", "runs", "document.querySelector('.runs-row .v3d-btn').click()", "v3d"),
+    "picture": ("lightbox.js", "gallery", "GALLERY_OPEN", "lb"),
+    "palette": ("palette.js", "runs", "$('palette-open').click()", "palette"),
+    "shortcuts": ("palette.js", "runs", "$('keys-open').click()", "keys"),
+    "more": ("shell.js", "runs", "openMore()", "more"),
+}  # fmt: skip
+# Forward, and the browser has landed: what follows may be true before it moves at all.
+FORWARD = (
+    "window.landed = 0; addEventListener('popstate', () => landed = 1, { once: true });"
+    "history.forward()"
+)
+LANDED = "landed && !HIST.moving"
+SHUT = "!document.querySelector('dialog[open]')"
+# Dialogs of the test's own: every rule is checked whatever the views do. #t=<name> opens one.
+OWN = """
+for (const k of ["a", "b", "c"]) {
+  const d = document.createElement("dialog"); d.id = "t-" + k; d.append(h("button", {}, k)); document.body.append(d);
+}
+window.own = (k, more = {}) => layer({ dialog: $("t-" + k), address: "#t=" + k, again: () => own(k, more), ...more });
+window.up = () => HIST.open.map(l => l.dialog.id.slice(2)).join("") + "|" + [...document.querySelectorAll("dialog[open]")].map(d => d.id.slice(2)).sort().join("");
+layerAddress(/^#t=[abc]$/, x => own(x.slice(3)));
+layerAddress(/^#t=late$/, x => window.here ? own("a", { address: x }) : null);
+layerAddress(/^#t=gone$/, x => false);
+"""  # noqa: E501
+
+
+def _due(name: str) -> bool:
+    file = LAYERS[name][0]
+    return "layer({" in (ROOT / "dashboard" / "web" / file).read_text()
+
+
+def flows() -> dict[str, list[list[str]]]:
+    """{name: [[what, js to do, js that must come true], ...]}, each on a page of its own."""
+    out = {}
+    for name, (_, view, act, dialog) in LAYERS.items():
+        if not _due(name):
+            continue
+        at = f"location.hash === '#/{view}' && VIEW === '{view}'"
+        still = f"{at} && {SHUT} && Math.abs(scrollY - window.y) < 2"
+        shown = f"$('{dialog}').open"
+        pick = "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id);" * (name == "comparison")
+        act = act.replace("GALLERY_OPEN", "document.querySelector('#media .g-pic').click()")
+        go = f"scrollTo(0, 60); window.y = scrollY; {act}"
+        out[name] = [
+            ["the view", f"document.body.style.minHeight = '2000px'; goTo('{view}'); {pick}", at],
+            ["it opens", go, shown],
+            ["Back closes it and nothing else", "history.back()", still],
+            ["Forward leaves a whole page", FORWARD, f"{LANDED} && ({shown} || {SHUT})"],
+            ["its X closes it", f"if (!{shown}) {{ {act} }} "
+             f"setTimeout(() => $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(), 50)",
+             f"{at} && {SHUT}"],
+            ["Back then leaves the view: no dead entry", "history.back()", "VIEW === 'overview'"],
+        ]  # fmt: skip
+    base = "location.hash === '#/runs' && VIEW === 'runs' && up() === '|'"
+    out["own"] = [
+        ["the view", OWN + "goTo('runs'); $('view-title').focus()", base],
+        ["three, one over the other", "own('a'); own('b'); own('c')",
+         "up() === 'abc|abc' && location.hash === '#t=c'"],
+        ["Back closes the top one", "history.back()",
+         "up() === 'ab|ab' && location.hash === '#t=b'"],
+        ["a double Back", "history.back(); history.back()", base],
+        ["the focus is where it was", "", "document.activeElement === $('view-title')"],
+        ["Forward opens it again", "history.forward()",
+         "up() === 'a|a' && location.hash === '#t=a'"],
+        ["a long way forward", "history.go(2)", "up() === 'abc|abc' && location.hash === '#t=c'"],
+        ["one closed under the others takes them along", "HIST.open[0].close()", base],
+        ["one replaces another in its entry",
+         "own('a'); window.n = history.length; $('t-a').close(); own('b')",
+         "up() === 'b|b' && history.length === n && location.hash === '#t=b'"],
+        ["two closed, a view chosen", "own('c'); $('t-c').close(); $('t-b').close(); goTo('spend')",
+         "VIEW === 'spend' && location.hash === '#/spend' && up() === '|'"],
+        ["no dead entry between the views", "history.back()", base],
+        ["a view chosen over an open layer", "own('a'); goTo('spend')",
+         "VIEW === 'spend' && up() === '|'"],
+        ["Back leads to that layer", "history.back()", "VIEW === 'runs' && up() === 'a|a'"],
+        ["Esc", "$('t-a').close()", base],
+        ["a layer that nothing opens again", "own('a', { address: null, again: null })",
+         "up() === 'a|a' && location.hash === '#/runs'"],
+        ["is closed", "history.back()", base],
+        ["and Forward passes it over", FORWARD, f"{LANDED} && {base}"],
+        ["Back still works", "history.back()", "VIEW === 'overview' && up() === '|'"],
+        ["a typed address", "location.hash = '#t=a'", "up() === 'a|a' && location.hash === '#t=a'"],
+        ["closes to its view", "history.back()", "location.hash === '' && up() === '|'"],
+        ["a dead address becomes the view's", "location.hash = '#t=gone'",
+         "location.hash === '' && up() === '|'"],
+        ["an address whose data is late waits", "location.hash = '#t=late'", "up() === '|'"],
+        ["and opens with the data", "window.here = true; layerFollow()",
+         "up() === 'a|a' && location.hash === '#t=late'"],
+        ["a reload draws two layers again", "own('b'); const s = history.state.trabec; "
+         "for (const l of HIST.open) l.dialog.close(); HIST.open = []; HIST.past.clear(); "
+         "HIST.page.v = ''; histEnter(s, true)", "up() === 'ab|ab' && location.hash === '#t=b'"],
+        ["Back goes through them", "history.back()", "up() === 'a|a'"],
+        ["what a view keeps", "HIST.open[0].close(); setTimeout(() => { goTo('runs'); "
+         "viewKeep('q', 'beam'); own('a'); viewKeep('q', 'arch') }, 200)", "up() === 'a|a'"],
+        ["outlives a layer", "history.back()", base + " && viewKept('q') === 'arch'"],
+        ["and stays with its entry", "goTo('spend')", "viewKept('q') === null"],
+        ["comes back with it", "history.back()", base + " && viewKept('q') === 'arch'"],
+    ]  # fmt: skip
+    step = ("openDrawer('one', h('div', { style: 'height:3000px' }, 'one'), null, "
+            "{ address: '#t=1', again: () => one() })")  # fmt: skip
+    title = "$('drawer-title').textContent"
+    out["a step inside the drawer"] = [
+        ["open", f"window.one = () => {step}; one(); $('drawer-body').scrollTop = 700",
+         f"{title} === 'one' && $('drawer-body').scrollTop === 700"],
+        ["the step", "openDrawer('two', 'two', null, { address: '#t=2', over: true })",
+         f"{title} === 'two' && location.hash === '#t=2'"],
+        ["Back draws the first again, where it was", "history.back()",
+         f"{title} === 'one' && location.hash === '#t=1' && $('drawer-body').scrollTop === 700"],
+        ["its X closes the drawer", "$('drawer-close').click()", f"{SHUT} && location.hash === ''"],
+    ]  # fmt: skip
+    # pointer-events is off on a toast, so that it never takes a press: on for the look
+    top = """(() => {
+      const t = document.querySelector(".toast");
+      if (!t) return false;
+      t.style.pointerEvents = "auto";
+      const r = t.getBoundingClientRect();
+      return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;
+    })()"""
+    out["toast"] = [
+        ["over the page", "toast('word')", top],
+        ["over an open drawer", "openDrawer('t', 'b'); toast('word')",
+         f"$('drawer').open && {top}"],
+        ["and once it is closed", "$('drawer-close').click()", f"{SHUT} && {top}"],
+        ["under a drawer opened after it", "toast('word'); openDrawer('t', 'b')", top],
+    ]  # fmt: skip
+    return out
+
+
+def walk(base: str) -> dict[str, dict]:
+    with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
+        feeds = shots.scenarios(shots.record(base), ("normal",), Path(tmp))
+    page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
+    page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
+    jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    pages = shots.visit(base, jobs, feeds, None, browsers=1)
+    return {p["key"]: p for p in pages}
+
+
+@pytest.mark.parametrize("name", [*LAYERS, "own", "a step inside the drawer", "toast"])
+def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
+    if name in LAYERS and not _due(name):
+        pytest.skip(f"{LAYERS[name][0]} does not open it through layer() yet")
+    page = report["flows"][name]
+    wrong = [f"{f['element']}: {f['detail']} ({f['text']})" for f in page["findings"]]
+    assert page["steps"] and not wrong, "\n".join(wrong)
+
+
 @pytest.fixture(scope="module")
 def report(tmp_path_factory):
     roots, state = shots.made_up_site(tmp_path_factory.mktemp("views"))
@@ -39,7 +193,12 @@ def report(tmp_path_factory):
         feeds = ("normal", "empty", "failing")
         pc = shots.run(base, None, names=feeds, sizes=(1440,), themes=("light",))
         phone = shots.run(base, None, names=("normal", "failing"), sizes=(390,), themes=("dark",))
-    return {"pages": pc["pages"] + phone["pages"], "findings": pc["findings"] + phone["findings"]}
+        flows = walk(base)
+    return {
+        "flows": flows,
+        "pages": pc["pages"] + phone["pages"],
+        "findings": pc["findings"] + phone["findings"],
+    }
 
 
 @pytest.mark.parametrize("view", shots.VIEWS)
