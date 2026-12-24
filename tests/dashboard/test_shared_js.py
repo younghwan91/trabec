@@ -188,7 +188,7 @@ def test_a_verified_run_is_the_only_green_mark():
 def test_every_dialog_closes_with_the_same_button():
     """closeButton is an X with the accessible name 닫기."""
     got = _js(
-        ("SVG", "svg", "GLYPHS", "glyph", "btn", "closeButton"),
+        ("SVG", "svg", "GLYPHS", "glyph", "onceSaid", "btn", "closeButton"),
         """let n = 0; const b = closeButton(() => n++); b.onclick();
         console.log(JSON.stringify([b.attrs["aria-label"], b.className, b.text, n]))""",
     )

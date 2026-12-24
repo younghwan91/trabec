@@ -286,8 +286,10 @@ console.log(JSON.stringify({{ rows: walk(sec, false, []), title: sec.childNodes[
     got = _node(probe)
     assert got["rows"] == [["research-ok", False], ["old-research", False], ["editor-failed", True]]
     # research only: the editor run's failure is not in the section's counts
-    assert got["title"] == "최근 실행 24시간 2건 · 실패 0"
-    assert got["groupTag"] == "h3" and got["group"] == "편집기 24시간 1건 · 실패 1"
+    assert " ".join(got["title"].split()) == "최근 실행 24시간 2건 · 실패 0"
+    assert (
+        got["groupTag"] == "h3" and " ".join(got["group"].split()) == "편집기 24시간 1건 · 실패 1"
+    )
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")

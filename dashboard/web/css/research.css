@@ -45,7 +45,7 @@
 .rs-phase { display: flex; gap: var(--s-2); font-size: var(--fs-2); white-space: nowrap; }
 .rs-phase span { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-2); font-size: var(--fs-1); }
-.rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-1); background: var(--card); cursor: pointer; }
+.rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--card); cursor: pointer; }
 .rs-cells button::before { content: ""; width: 8px; height: 8px; background: var(--c); }
 @media (hover: hover) { .rs-cells button:hover { border-color: var(--accent); } }
 

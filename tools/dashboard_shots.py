@@ -87,6 +87,8 @@ CHECKS = {
     "field": "a field under 16 px on the phone (iOS zooms the page in)",
     "inset": "under the notch or the home bar",
     "duplicate-id": "an id used twice",
+    "spoken": "a refresh writes into a live region (a screen reader speaks it)",
+    "covered": "a control with the focus lies under a bar or outside the window",
     "shift": "a refresh moves the page",
 }
 
@@ -395,7 +397,7 @@ def sheet(view: str, pages: list[dict], out: Path) -> Path:
 
 
 def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
-        sizes=tuple(SIZES), themes=THEMES) -> dict:  # fmt: skip
+        sizes=tuple(SIZES), themes=THEMES, browsers: int = BROWSERS) -> dict:  # fmt: skip
     """Photograph (when `out` is given) and check; the report as a dict."""
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
@@ -405,7 +407,7 @@ def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
     jobs = make_jobs([v for v in views if v in VIEWS], names, sizes, themes, design)
     if PHONE in sizes:
         jobs += layer_jobs([v for v in views if v in LAYERS], names, themes, design)
-    pages = visit(base, jobs, feeds, out)
+    pages = visit(base, jobs, feeds, out, browsers=browsers)
     findings = merge(pages)
     if out:
         with ThreadPoolExecutor(4) as pool:

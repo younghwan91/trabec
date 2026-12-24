@@ -32,7 +32,7 @@
 #runs { position: relative; }
 .runs-order { display: none; position: relative; }
 .runs-order .glyph { position: absolute; right: 10px; top: calc(50% - 7px); width: 14px; height: 14px; pointer-events: none; }
-.runs-order select { appearance: none; width: 100%; min-height: var(--control); padding: 0 28px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
+.runs-order select { appearance: none; width: 100%; min-height: var(--control); padding: 0 28px 0 10px; border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
 .runs-menu { position: relative; }
 .runs-menu > summary { list-style: none; }
 .runs-menu > summary::-webkit-details-marker { display: none; }
@@ -45,7 +45,7 @@
 #runs input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
 .runs-tokens { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); font-size: var(--fs-2); }
 .runs-tokens:empty { display: none; }
-.runs-token { display: inline-flex; align-items: center; gap: 6px; min-height: calc(var(--control) - 4px); padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-1); background: var(--sunken); font-size: var(--fs-2); cursor: pointer; }
+.runs-token { display: inline-flex; align-items: center; gap: 6px; min-height: calc(var(--control) - 4px); padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--sunken); font-size: var(--fs-2); cursor: pointer; }
 .runs-token .glyph { width: 12px; height: 12px; color: var(--muted); }
 @media (hover: hover) { .runs-token:hover .glyph { color: var(--fg); } }
 
@@ -62,7 +62,7 @@
 .runs-row .chev { vertical-align: middle; }
 .runs-row.fold .go .chev { display: none; }  /* it stands where the tick would be */
 .runs-table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
-.runs-table thead th { position: sticky; top: 0; z-index: 3; padding: var(--s-2) var(--s-2); background: var(--card); box-shadow: inset 0 -1px var(--line-strong); font-size: var(--fs-1); font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; }
+.runs-table thead th { position: sticky; top: var(--band); z-index: 3; padding: var(--s-2) var(--s-2); background: var(--card); box-shadow: inset 0 -1px var(--line-strong); font-size: var(--fs-1); font-weight: 500; color: var(--muted); text-align: left; white-space: nowrap; }
 .runs-table th.spark { display: table-cell; }
 .runs-table.nil thead { display: none; }
 .runs-table thead button { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
