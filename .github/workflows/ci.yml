@@ -26,7 +26,10 @@ jobs:
       - run: uv run ruff format --check .
       # One xdist worker per vCPU; tests/conftest.py pins each to one
       # thread.
-      - run: uv run pytest -n auto --durations=15 -m "not fem and not gpu and not slow"
+      - run: uv run pytest -n auto --durations=15 -m "not fem and not gpu and not slow" --ignore=tests/dashboard
+      # On their own and one worker per file: the browser tests have time limits, so they do not
+      # share the cores with the solver tests, and a module's browser pages are opened once.
+      - run: uv run pytest tests/dashboard -n auto --dist loadfile --durations=15 -m "not fem and not gpu and not slow"
   fem:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -197,7 +197,7 @@ def test_void_layer_toggle_in_a_browser(tmp_path):
         out = run_driver([CHROME, url, "layers"], timeout=180)
     assert out.returncode == 0, out.stderr
     seen = json.loads(out.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen["steps"])
     s = seen["steps"]
     for name, step in s.items():
         assert not step.get("timedOut"), (name, step)
