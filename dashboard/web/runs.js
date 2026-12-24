@@ -533,7 +533,7 @@ function runsHead(all) {
 // with its focus, so one record that changed costs one row. `slice`: a long list is drawn from the top, and what comes
 // after so many new rows follows in slices, between which the page answers; a changed row that can be seen never
 // waits for its slice. `after` runs when a slice has come.
-const ROWS_SLICE = 30;
+const ROWS_SLICE = 20;
 function keptRows(el, items, { slice = Infinity, after = null } = {}) {
   clearTimeout(el._later);
   const had = el._rows || new Map(), now = new Map(), nodes = [];
@@ -688,7 +688,7 @@ function runsCurveStop(p, f) {
 }
 function renderRuns() {
   const none = !D.runs || !Array.isArray(D.runs.runs), wait = none && !FAILED.runs;
-  $("runs-wait").hidden = !wait;
+  fill($("runs-wait"), wait ? waitLine("runs") : null).hidden = !wait;
   $("runs").hidden = wait;
   if (none) {
     RUNS_UI.parts = null;

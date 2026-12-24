@@ -534,7 +534,8 @@ def key_flows() -> dict[str, list[list[str]]]:
         ["a loss is told", "FAILED.runs = 'HTTP 500'; renderRuns()",
          "!$('runs').hidden && $('runs-wait').hidden && $('runs').textContent.includes('못했')"],
         ["the list is back", "delete FAILED.runs; D.runs = runs0; renderRuns()",
-         "!$('runs').hidden && $('runs-wait').hidden && document.querySelector('.runs-row')"],
+         "!$('runs').hidden && $('runs-wait').hidden && document.querySelector('.runs-row') "
+         "&& !document.querySelector('#view-runs [data-wait]')"],
         ["연구: the lanes start under the window", "goTo('research'); "
          "$('verdicts').style.minHeight = ''; window.v0 = D.verdicts; "
          "delete D.verdicts; renderVerdicts(); window.low = $('lanes').getBoundingClientRect().top",

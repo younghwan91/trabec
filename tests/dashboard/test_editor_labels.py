@@ -223,7 +223,7 @@ El.prototype.querySelectorAll = () => [];
 const btn = () => null, glyph = () => null, emptyState = () => null;
 const keepFocus = (el, draw) => draw();
 const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
-const leftOut = () => null, runVolumeTold = () => null;
+const leftOut = () => null, waitLine = () => null, runVolumeTold = () => null;
 const runCalled = r => r.id, runsBy = (all, s) => s;
 const runsTools = () => ({ find: true, sort: true, pick: true });
 const runsKeep = () => {}, runsReadEnd = () => {};
