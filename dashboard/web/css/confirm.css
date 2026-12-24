@@ -162,7 +162,7 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 .en-cmd code span { white-space: nowrap; }
 .en-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2); }
 .en-fields { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: flex-start; }
-.en-fields label { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
+.en-field { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
 .en-fields .ferr { max-width: 32ch; }
 .en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: max(var(--fs-3), var(--fs-field)); }
 .en-code { width: 11em; font: 600 var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
@@ -195,7 +195,7 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
   .en-step { padding-left: 0; }
   .en-step h2 { padding-left: 36px; }
   .en-cmd { flex-wrap: wrap; }
-  .en-fields label, .en-input { width: 100%; }
+  .en-field, .en-input { width: 100%; }
   .en-step .btn { justify-self: stretch; }
   .en-devices { padding: var(--s-3) var(--s-1); }
 }

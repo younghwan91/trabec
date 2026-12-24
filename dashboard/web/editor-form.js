@@ -213,6 +213,42 @@ export function changeName(field) {
   if ((m = /^cases\.([^.]+)/.exec(f))) return `하중 경우 ${m[1]}`;
   return f;
 }
+// ---- particles -------------------------------------------------------------------------------------
+// The last sound of what comes before a particle: "" (a vowel), "l" (ㄹ) or "c" (another consonant), of
+// Hangul, a digit, a unit after a number, or a name in Latin letters (as it is read, a guess).
+function lastSound(text) {
+  const t = String(text).trim(), c = t.slice(-1), code = c.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code < 11172) return code % 28 === 0 ? "" : code % 28 === 8 ? "l" : "c";
+  if (/\d/.test(c)) return /[178]/.test(c) ? "l" : /[036]/.test(c) ? "c" : "";
+  if (/(?:^|[\d ])(?:N|g|K)$/.test(t)) return "c";  // 뉴턴, 그램, 켈빈
+  return /[a-z]l$/i.test(t) ? "l" : /[a-z](?:m|n|ng|ck|p|b)$/i.test(t) ? "c" : "";
+}
+export const withObject = t => t + (lastSound(t) ? "을" : "를");
+export const withTo = t => t + (lastSound(t) === "c" ? "으로" : "로");
+// What an undo (or a redo) brought back, in one sentence: from the form `now` to `form`.
+export function stepText(now, form, back = true) {
+  const did = back ? "되돌렸습니다." : "다시 바꿨습니다.";
+  // a support that lost its last axis is still a row of the form, though no condition any more
+  const n = now.supports.length === form.supports.length ? form.supports.findIndex((s, i) => s.fix.join() !== now.supports[i].fix.join()) : -1;
+  if (n >= 0 && JSON.stringify({ ...now, supports: now.supports.map((s, i) => i === n ? { ...s, fix: form.supports[n].fix } : s) }) === JSON.stringify(form))
+    return `지지 ${n + 1} 고정 축을 ${withTo(form.supports[n].fix.join(" ") || "없음")} ${did}`;
+  const list = formDiff(now, form);
+  // a switch of physics takes others along, and so does the last load that swings or support that cools
+  const own = list.filter(x => !["방향 σ", "냉각면 온도"].includes(x.name));
+  const one = list.find(x => x.name === "물리") || (list.length === 1 ? list[0] : own.length === 1 && /^(추가|지움)$/.test(own[0].to) ? own[0] : null);
+  if (!list.length) return back ? "앞의 값으로 되돌렸습니다." : did;
+  if (!one) return `${list[0].name} 등 ${list.length}곳을 ${did}`;
+  if (one.to === "추가") return `${withObject(one.name)} ${back ? "되살렸습니다." : "다시 추가했습니다."}`;
+  if (one.to === "지움") return back ? `${one.name} 추가를 되돌렸습니다.` : `${withObject(one.name)} 다시 지웠습니다.`;
+  let { name, to } = one;
+  const m = /^하중 (.+) 힘$/.exec(name), a = m && now.loads[m[1]].force, b = m && form.loads[m[1]].force;
+  if (b) {  // a force is one value to the server; the reader changed its size or its direction
+    const words = f => dirText(f.azimuth_deg, f.elevation_deg), axis = axisOf(b.azimuth_deg, b.elevation_deg);
+    if (words(a) === words(b)) [name, to] = [`하중 ${m[1]} 크기`, `${short(b.magnitude_N)} N`];
+    else if (closeTo(a.magnitude_N, b.magnitude_N)) [name, to] = [`하중 ${m[1]} 방향`, axis ? signText(axis) : words(b)];
+  }
+  return `${withObject(name)} ${withTo(to)} ${did}`;
+}
 export const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- an edit that was not saved --------------------------------------------------------------------

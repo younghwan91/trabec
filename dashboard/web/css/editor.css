@@ -43,6 +43,8 @@
   content: ""; display: inline-block; width: 7px; height: 7px; background: var(--accent); }
 #ed-changes.diff::before { margin-right: 6px; vertical-align: 1px; }
 .ed-turns { display: inline-flex; margin: 0 -6px; }
+.ed-turns .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+@media (hover: hover) { .ed-turns .btn[aria-disabled="true"]:hover { background: transparent; } }
 .ed-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s-2); }
 .ed-card { display: grid; align-content: start; gap: 2px; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card);
   color: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
@@ -63,6 +65,11 @@
 .ed-body { display: grid; grid-template-columns: clamp(330px, 36%, 400px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); margin-top: var(--s-3); align-items: start; }
 .ed-form { grid-column: 1; grid-row: 1; padding: 0 var(--s-4); }
 .ed-form > .skel, .ed-form > [aria-hidden], .ed-form > #ed-switching, .ed-form > .empty { margin: var(--s-4) 0; }
+/* a control that takes the keyboard stands clear of what is fixed: the run bar, the note, the bar of views,
+   and in one column the picture over the fields */
+.editor { --ed-foot: calc(30px + var(--views-foot) + var(--s-2)); }
+.editor :is(a, button, input, select, summary), .ed-job-list .job { scroll-margin-bottom: var(--ed-foot); }
+.ed-form :is(button, input, select, summary) { scroll-margin-block: var(--s-3) calc(var(--ed-bar, 150px) + var(--ed-foot)); }
 /* a step: its number, name and values on one line; open, its fields under it */
 .ed-form .sec { min-width: 0; margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); scroll-margin: var(--s-2) 0 150px; }
 .ed-form .sec:last-child { border-bottom: 0; }
@@ -321,6 +328,7 @@
   #ed-view-foot { margin: 0; padding: 0; }
   .ed-runbar { position: static; }
   .ed-form .sec { scroll-margin: calc(clamp(200px, 32vh, 300px) + var(--s-2)) 0 110px; }
+  :is(.ed-form, .ed-summary, .ed-runbar) :is(a, button, input, select, summary) { scroll-margin-block: calc(clamp(200px, 32vh, 300px) + var(--s-3)) var(--ed-foot); }
   /* every target a finger presses is a full control high */
   .undo, .ed-head .changes button, .ed-form .radio, .ed-form .tick, .ed-summary summary { min-height: var(--control); min-width: var(--control); }
   .ed-summary summary { align-content: center; }
@@ -329,7 +337,8 @@
   .ed-job-list .job:focus { outline-offset: var(--s-1); }  /* the row has no side padding here */
   .job-actions { flex-wrap: wrap; }
 }
-@media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; } .ed-form .sec { scroll-margin-top: var(--s-2); } }  /* a phone on its side */
+@media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; } .ed-form .sec { scroll-margin-top: var(--s-2); }
+  :is(.ed-form, .ed-summary, .ed-runbar) :is(a, button, input, select, summary) { scroll-margin-top: var(--s-2); } }  /* a phone on its side */
 @media (max-width: 560px) {
   .ed-head { grid-template-columns: minmax(0, 1fr); }
   .ed-start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); }

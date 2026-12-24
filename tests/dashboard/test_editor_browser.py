@@ -332,7 +332,12 @@ def test_editor_usability_and_access(repo, tmp_path):
     order = s["phoneOrder"]
     # a phone shows the preview over the fields it answers, then the run button
     assert order["stage"] < order["form"] < order["run"], order
-    assert order["domOrder"], order  # the keyboard's order: the fields, the view, the run button
+    assert order["domOrder"] and s["deskOrder"], order  # the keyboard's order is the one seen
+    stops = s[
+        "formStops"
+    ]  # each control can be found again after a redraw, and told from the others
+    for kind in ("keys", "names"):
+        assert all(stops[kind]) and len(set(stops[kind])) == len(stops[kind]), stops[kind]
     swipes = s["swipes"]  # the preview, two dials and four sliders: scrolled over, never changed
     assert len(swipes) == 7 and all(w["same"] and abs(w["moved"]) > 60 for w in swipes), swipes
     end = s["viewEnd"]  # 900 px high, summary open: the view's last line can be reached
