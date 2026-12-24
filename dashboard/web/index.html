@@ -62,10 +62,17 @@
     <div role="status"><div class="offline" id="offline" hidden></div></div>
     <main id="research">
       <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <div class="overall card" id="progress" aria-live="polite"></div>
-        <section class="card" id="health" aria-label="이상 여부"></section>
-        <div id="live-row" hidden><section class="card" id="live" aria-label="실시간"></section></div>
-        <section class="card" id="home" aria-label="한눈에"></section>
+        <section id="health" aria-label="지금 상황" aria-live="polite">
+          <div class="ov-head"><span class="skel"></span></div>
+          <p class="ov-lead">기록을 읽고 있습니다.</p>
+        </section>
+        <div id="live-row" hidden><section id="live" aria-label="실시간"></section></div>
+        <section id="home" aria-label="새 설계와 실행"></section>
+        <div class="ov-figures">
+          <section id="progress" aria-label="진행"></section>
+          <section id="ov-spend" aria-label="지출"></section>
+          <section id="ov-verdicts" aria-label="판정"></section>
+        </div>
       </section>
       <section class="view" id="view-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden>
         <div class="decide" id="decide"><p class="muted">불러오는 중입니다.</p></div>
