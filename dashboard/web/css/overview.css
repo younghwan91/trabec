@@ -97,6 +97,13 @@
 .ov-qs .vchip { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
 .ov-qs li + li { margin-top: 2px; }
 
+@media (hover: none) {
+  .ov-row:active, .ov-runrow:active { background: var(--sunken); }
+  .ov-tile:active .ov-pic { border-color: var(--accent); }
+  /* no tooltip holds the rest of a cut text here */
+  .ov-what .sub { display: block; }
+  .ov-figures .name { white-space: normal; line-height: 18px; }
+}
 @media (max-width: 1180px) {
   #home { grid-template-columns: minmax(0, 1fr); }
   .ov-figures { gap: var(--s-5); }
@@ -108,6 +115,7 @@
   .ov-figures { grid-template-columns: minmax(0, 1fr); }
   .ov-head { font-size: var(--fs-6); }
 }
+@media (max-height: 480px) { .ov-head { font-size: var(--fs-6); } .ov-lists { margin-top: var(--s-2); } }  /* a phone on its side */
 @media (max-width: 560px) {
   .liverun { grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
   .liverun b { display: block; }

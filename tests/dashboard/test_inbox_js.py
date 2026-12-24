@@ -128,3 +128,14 @@ def test_an_answer_is_text_and_its_button_says_it_copies():
 def test_the_page_never_fills_in_who_confirms_or_posts():
     assert not re.search(r"\.replace\([^)]*이름", SRC)
     assert "fetch(" not in SRC and "copyButton(s.command)" in SRC
+
+
+@needs_node
+def test_a_long_request_folds_and_a_tap_never_hides_two_lines_only():
+    fn = re.search(r"^const SAID_LINES = .*?^const inboxLong = .*?$", SRC, re.M | re.S).group(0)
+    code = f"{fn}\nconsole.log(JSON.stringify([1, 6, 8, 9, 30].map(n => inboxLong(n * 22, 22))));"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout) == [False, False, False, True, True]
+    css = (WEB / "css" / "inbox.css").read_text()
+    lines = re.search(r"SAID_LINES = (\d+)", SRC).group(1)
+    assert f"-webkit-line-clamp: {lines};" in css

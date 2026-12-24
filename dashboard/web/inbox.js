@@ -109,6 +109,27 @@ function inboxCopy(text, label, attrs, source, done) {
 const copyButton = text => inboxCopy(text, "복사", { class: "btn copy", "aria-label": "명령 복사", title: "명령 복사 (c)" }, b => b.parentElement && b.parentElement.querySelector("code"));
 
 // ---- one scene ----
+// The request, whole. A long one shows its first lines and folds the rest away behind one tap; how long it is
+// is known only once it has a width, so the box is watched (the drawer, a turned phone).
+const SAID_LINES = 6;  // = .inbox-said .fold
+const inboxLong = (height, line) => height / line > SAID_LINES + 2;  // never a tap for two lines
+function inboxRequest(text) {
+  const p = h("p", { class: text.length > 90 ? "long" : null }, unparted(text.replace(/\n\s*\n/g, "\n")));  // no empty line: the fold could end on it
+  const b = btn("요청 끝까지 보기", () => { open = !open; fit(); if (!open) p.scrollIntoView({ block: "nearest" }); }, { quiet: true, icon: "down" });
+  let open = false;
+  b.classList.add("inbox-rest");
+  function fit() {
+    if (!p.clientHeight) return;
+    const long = inboxLong(p.scrollHeight, parseFloat(getComputedStyle(p).lineHeight));
+    p.classList.toggle("fold", long && !open);
+    b.hidden = !long;
+    b.setAttribute("aria-expanded", String(open));
+    fill(b, glyph(open ? "up" : "down"), open ? "접기" : "요청 끝까지 보기");
+  }
+  b.hidden = true;
+  new ResizeObserver(fit).observe(p);
+  return [p, b];
+}
 const sceneMark = (state, n) => state === "unconfirmed" ? null : h("span", { class: "inbox-mark" }, SCENE_STATE[state] || state, n > 1 ? ` ${n}` : null);
 function sceneDetail(s, inDrawer) {
   const said = inboxSaid(s), copies = s.also_in || [];
@@ -117,7 +138,7 @@ function sceneDetail(s, inDrawer) {
     h("div", { class: "inbox-who" }, inDrawer ? null : h("h3", null, s.name), h("span", { class: "vbadge need" }, "확인 필요"), sceneMark(s.state)),
     h("p", { class: "inbox-note" }, SCENE_NOTE[s.state] || s.state),
     h("div", { class: "inbox-said" }, h("span", { class: "muted" }, said.label),
-      said.text ? h("p", { class: said.text.length > 90 ? "long" : null }, said.text) : h("p", { class: "muted unsaid" }, "파일에 요청 문장이 없습니다.")),
+      said.text ? inboxRequest(said.text) : h("p", { class: "muted unsaid" }, "파일에 요청 문장이 없습니다.")),
     h("dl", { class: "inbox-facts" },
       h("dt", null, "가정한 값"), h("dd", null, s.assumed ? [h("b", { class: "num" }, `${s.assumed}개`), " · 에이전트가 스스로 정했습니다"] : "적힌 것이 없습니다."),
       h("dt", null, "고친 때"), h("dd", null, when(s.modified_at)),
@@ -269,7 +290,7 @@ function inboxOpen(id) {
 function inboxAsk(id) {
   const li = [...document.querySelectorAll("#decide [data-ask]")].find(x => x.dataset.ask === String(id));
   if (!li) return;
-  const at = li.getBoundingClientRect(), foot = SHELL_PHONE.matches ? $("tabs").offsetHeight : 0;  // the phone's bar of views
+  const at = li.getBoundingClientRect(), bar = $("tabs").getBoundingClientRect(), foot = bar.top > innerHeight / 2 ? innerHeight - bar.top : 0;  // the bar of views, when it lies below
   if (at.top < 0 || at.bottom > innerHeight - foot) li.scrollIntoView({ block: "start" });
   li.focus({ preventScroll: true });
 }
@@ -332,7 +353,7 @@ function sceneBlock(scenes) {
 }
 // One possible answer: words to read, and a button that copies them with the question.
 function inboxOption(d, o, done) {
-  const text = inboxAnswer(d, o), li = h("li", null, h("span", { class: "o" }, o));
+  const text = inboxAnswer(d, o), li = h("li", null, h("span", { class: "o" }, unparted(o)));
   const shown = () => {  // no clipboard: the text itself, to select
     let p = li.querySelector("code");
     if (!p) li.append(p = h("code", { class: "sunken", oncopy: done }, text));
@@ -345,7 +366,7 @@ function askItem(d) {
   const href = safeHref(d.link), note = h("div", { class: "inbox-copied", role: "status" }, inboxCopiedNote(d));
   const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); };
   return h("li", { "data-ask": d.id, tabindex: "-1" },
-    h("div", null, h("h3", null, d.title), d.detail ? h("p", { class: "d" }, d.detail) : null),
+    h("div", null, h("h3", null, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
     d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map(o => inboxOption(d, o, done(o)))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
       href ? h("a", { class: "go", href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ↗") : null));

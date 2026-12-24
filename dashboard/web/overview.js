@@ -126,7 +126,7 @@ function ovOpen(r) {
 function ovRow(r, i, kind) {
   return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${i}`, title: r.raw || null, onclick: () => ovOpen(r) },
     h("span", { class: "ov-tag " + (r.level || "wait") }, r.tag || (r.level === "bad" ? "고장" : "주의")),
-    h("span", { class: "ov-what" }, h("b", null, r.title), r.sub ? h("span", { class: "sub", title: r.sub }, r.sub) : null),
+    h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.sub }, unparted(r.sub)) : null),
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
 function ovFold(key, rows, kind) {
@@ -278,7 +278,7 @@ function ovTile({ m, run }, i) {
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, glyph(d3 ? "cube" : run ? "runs" : "gallery"), d3 ? "3D" : run ? "실행" : "그림")),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
-    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0 ${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
+    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
 function ovRunRow({ r, n }, i) {
   const [state, chip] = runMarkPair(r, true);
