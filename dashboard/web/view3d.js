@@ -71,26 +71,83 @@ function v3dShow(address, again) {
   dlg.focus();  // the window itself takes the focus: the arrow keys turn the part at once
 }
 function v3dClosed() {
+  v3dFine();
   stopLive();
   V3D_RUN = null;
   if (document.fullscreenElement) document.exitFullscreen();
   if (VIEWER) VIEWER.release();
 }
-function v3dError(text) {
-  if (VIEWER) VIEWER.message(text, "err");
-  else $("v3d-stage").replaceChildren(h("div", { class: "v3d-msg err" }, text));
-  v3dState("error");
-  said(text);
+// ---- when the shape does not come ----
+// V3D_FAIL: what could not be shown, while the view is open: {e: a Trouble (viewer3d.js), again(): once more, shape:
+// whether the shape itself is missing, timer}. What the server may still give is asked for again every 30 s and when
+// it is back; the reader may ask at any time. A picture of the run stands in for its shape.
+let V3D_FAIL = null;
+function v3dFine() {  // nothing is missing (any more)
+  if (V3D_FAIL) clearTimeout(V3D_FAIL.timer);
+  V3D_FAIL = null;
+  const pic = $("v3d-instead");
+  if (pic) pic.remove();
 }
+function v3dSays(text, acts, raw) {  // the stage's one message, also before there is a viewer
+  if (VIEWER) VIEWER.message(text, "err", acts, raw);
+  else {
+    $("v3d-stage").querySelectorAll(".v3d-msg").forEach(m => m.remove());
+    $("v3d-stage").append(h("div", { class: "v3d-msg err", title: raw || null }, text, acts));
+  }
+}
+function v3dFailed(e, again, { shape = true, lead = "" } = {}) {
+  const first = !V3D_FAIL, had = V3D_FAIL && V3D_FAIL.shape === shape;
+  if (V3D_FAIL) clearTimeout(V3D_FAIL.timer);
+  const text = lead + ((e && e.message) || String(e)), auto = e.why === "down", run = V3D_RUN;
+  const once = () => { if (V3D_FAIL && V3D_RUN === run) again(); };
+  V3D_FAIL = { e, again: once, shape, timer: auto ? setTimeout(once, REFRESH_MS) : 0 };
+  const more = shape && v3dHasPicture() ? "" : e.why === "gl" ? "브라우저 설정에서 하드웨어 가속을 켠 뒤 다시 여세요." : "";
+  const act = ["gl", "size"].includes(e.why) ? [] : [btn("다시 시도", () => { $("v3d").focus({ preventScroll: true }); saidForget(); once(); }, { "data-f": "again" })];
+  keepFocus($("v3d"), () => v3dSays([text, auto ? RETRY_KO : more].filter(Boolean).join(" "), act, e.raw), () => $("v3d"));
+  if (shape) { v3dState("error"); v3dInstead(); }
+  if (first || !had) said(text);
+}
+const v3dHasPicture = () => !!(V3D_RUN && !LIVE_RUN && galleryOfRun(V3D_RUN));
+// The run's own picture on the stage, with its own mark, in the room the panels leave.
+function v3dInstead() {
+  if (!V3D_FAIL || !V3D_FAIL.shape || $("v3d-instead") || !v3dHasPicture()) return;
+  const e = galleryOfRun(V3D_RUN);
+  $("v3d-stage").prepend(h("div", { id: "v3d-instead", class: "v3d-instead" },
+    h("div", { class: "pic full" }, galleryPlate(e.m, { eager: true, attrs: { alt: galleryName(e) } })),
+    h("p", null, "3D 대신 보여 주는 이 실행의 그림입니다. ", trabecVer.chipFor(e.m))));
+  v3dInsteadFit();
+}
+function v3dInsteadFit() {
+  const pic = $("v3d-instead"), msg = $("v3d-stage").querySelector(".v3d-msg");
+  if (!pic) return;
+  const { top = 12, right = 12, bottom = 12, left = 12 } = v3dInsets(), f = $("v3d-stage").getBoundingClientRect(), m = msg && msg.getBoundingClientRect();
+  Object.assign(pic.style, { top: top + "px", left: left + "px", right: Math.max(12, right) + "px", bottom: Math.max(bottom, m && m.height ? f.bottom - m.top + 12 : 0) + "px" });
+}
+addEventListener("medialist", v3dInstead);  // a link may open the shape before the library is here
 async function ensureViewer() {
   if (VIEWER) return VIEWER;
-  const mod = await import("./viewer3d.js");
-  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed,
-    oninks: inks => { for (const [k, c] of Object.entries(inks)) $("v3d-" + k).style.setProperty("--k", c); } }); }
-  catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL을 쓸 수 없습니다."); }
+  let mod;
+  try { mod = await import("./viewer3d.js"); }
+  catch (e) {  // the browser does not say why: the server does
+    const status = await fetch("./viewer3d.js", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10000) }).then(r => r.status, () => 0);
+    const why = !status || status === 502 || status === 504 ? "서버가 응답하지 않습니다." : status >= 400 ? `서버가 오류로 답했습니다(HTTP ${status}).` : "";
+    throw Object.assign(new Error(["3D 화면을 불러오지 못했습니다.", why].filter(Boolean).join(" ")), { why: "down", raw: (e && e.message) || String(e) });
+  }
+  if (VIEWER) return VIEWER;  // opened twice while it loaded
+  const viewer = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed, onlost: v3dLost,
+    oninks: inks => { for (const [k, c] of Object.entries(inks)) $("v3d-" + k).style.setProperty("--k", c); } });
+  $("v3d-stage").querySelectorAll(".v3d-msg").forEach(m => { if (m !== viewer.msg) m.remove(); });  // what was said before there was one
+  VIEWER = viewer;
   VIEWER.called(v3dName(V3D_WHO));
   v3dOrder();
   return VIEWER;
+}
+// The graphics were lost under the shape, or are back: the tools go and come with it.
+function v3dLost(on) {
+  if (!$("v3d").open || !VIEWER || !VIEWER.home) return;
+  $("v3d").dataset.graphics = on ? "lost" : "";
+  v3dTools(!on && !!(VIEWER.groups.shape || VIEWER.groups.live));
+  if (on) said("3D 그래픽이 끊겼습니다."); else said("형상을 다시 그렸습니다.");
 }
 // The px each side's panels cover, for the viewer to fit the part into the rest.
 function v3dInsets() {
@@ -185,6 +242,7 @@ function setLayerButtons(info) {
 // The dialog's parts that belong to one run, before that run is read.
 function v3dBlank(title, dir, marks) {
   const dlg = $("v3d");
+  v3dFine();
   v3dState("loading");
   dlg.dataset.scene = "";
   dlg.dataset.layers = "";
@@ -226,31 +284,51 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);
   v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
+  await v3dRead(r, layers, at, file, mb);
+}
+async function v3dRead(r, layers, at, file, mb) {
+  const mine = () => V3D_RUN === r && !LIVE_RUN, failing = !!V3D_FAIL;
+  const facts = info => v3dFacts([["형상", file], ["크기", mb], info.stl ? ["삼각형", h("span", { class: "num" }, `${info.stl.triangles.toLocaleString("ko-KR")}개`)] : null,
+    ["조건", info.scene ? "scene.json" : info.sceneError ? "읽지 못함" : "기록 없음"],
+    info.scene && (info.scene.credits || []).length ? ["출처", info.scene.credits.join(" · ")] : null]);  // a phone has no room for it on the stage
+  const scened = info => {  // the conditions came or did not: with a shape that is drawn either way
+    setLayerButtons(info);
+    facts(info);
+    $("v3d").dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
+    v3dFine();
+    if (!info.sceneError) return;
+    v3dFailed({ message: info.sceneError, why: info.sceneWhy, raw: info.sceneRaw }, async () => {
+      const again = await VIEWER.addScene(r);
+      if (mine() && again) scened({ ...info, ...again });
+    }, { shape: false, lead: "조건을 그리지 못했습니다: " });
+  };
   let info;
+  if (failing) v3dSays("설계 형상을 다시 불러오는 중입니다.", []);
   try {
     await ensureViewer();
-    if (V3D_RUN !== r) return;  // closed, or another run opened, while the viewer loaded
+    if (!mine()) return;  // closed, or another run opened, while the viewer loaded
     if (layers) VIEWER.setLayers(layers);
     // the address names the layers the viewer now shows (an earlier run's choice, or the link's)
     V3D_LAYER.address(viewHash(r));
     info = await VIEWER.load(r);
   } catch (e) {
-    if (V3D_RUN === r) v3dError((e && e.message) || String(e));
+    if (mine()) v3dFailed(e, () => v3dRead(r, layers, at, file, mb));
     return;
   }
-  if (V3D_RUN !== r || !info) return;  // another run was opened meanwhile
-  setLayerButtons(info);
+  if (!mine() || !info) return;  // another run was opened meanwhile
+  scened(info);
   if (info.stl) {
     v3dSized(v3dSize(info.stl.size));
     v3dTools(true);
     VIEWER.resize();  // the panels have their words now: fit the part into the room they leave
     if (at && at.cut) v3dCutSet(v3dCutIn(at.cut));
     if (at && at.cam) VIEWER.setPose(at.cam);
+    if (failing) said("설계 형상을 그렸습니다.");
+    if (document.activeElement === document.body) $("v3d").focus({ preventScroll: true });  // [다시 시도] went away under it
+  } else {  // too large for the page: the viewer has said so
+    V3D_FAIL = { e: { why: "size" }, again: () => {}, shape: true, timer: 0 };
+    v3dInstead();
   }
-  v3dFacts([["형상", file], ["크기", mb], info.stl ? ["삼각형", h("span", { class: "num" }, `${info.stl.triangles.toLocaleString("ko-KR")}개`)] : null,
-    ["조건", info.scene ? "scene.json" : info.sceneError ? "읽지 못함" : "기록 없음"],
-    info.scene && (info.scene.credits || []).length ? ["출처", info.scene.credits.join(" · ")] : null]);  // a phone has no room for it on the stage
-  dlg.dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
   v3dState(info.stl ? "ready" : "refused");
 }
 
@@ -433,7 +511,7 @@ function setup3d() {
   $("v3d-show").addEventListener("click", () => v3dShowLayers($("v3d-frame").dataset.show !== "true"));
   $("v3d-etc").addEventListener("click", v3dMore);
   for (const m of [V3D_SMALL, V3D_SIDE, V3D_TINY]) m.addEventListener("change", () => { v3dShowLayers(false); v3dOrder(); });
-  const foot = new ResizeObserver(v3dFoot);
+  const foot = new ResizeObserver(() => { v3dFoot(); v3dInsteadFit(); });
   for (const id of ["v3d-bottom", "v3d-head"]) foot.observe($(id));
   $("v3d-png").addEventListener("click", v3dSave);
   $("v3d-link").addEventListener("click", v3dCopyLink);
@@ -443,6 +521,7 @@ function setup3d() {
     $("v3d-thr-v").textContent = t.toFixed(2);
     if (VIEWER && LIVE_RUN) { VIEWER.setThreshold(t); if (LIVE_LAST) showLive(LIVE_LAST); }
   });
+  addEventListener("resize", v3dInsteadFit);
   layerAddress(/^#3d=/, v3dFromAddress);
   layerAddress(/^#live=/, liveFromAddress);
   addEventListener("viewentry", () => { if ($("v3d-gone")) $("v3d-gone").remove(); });

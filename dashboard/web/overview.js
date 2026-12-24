@@ -259,15 +259,12 @@ function ovCut(img) {
 }
 function ovPicture(url, m) {
   const key = url + "|" + m.file_mtime;
-  const el = h("img", { src: url, alt: "", onload: e => {
-    const img = e.target;
+  return galleryPlate(m, { eager: true, onload: img => {  // media.js: a picture that does not come says so and is asked for again
     if (!OV_CUTS.has(key)) OV_CUTS.set(key, ovCut(img));
     const cut = OV_CUTS.get(key);
     if (cut) { Object.assign(img.style, cut); img.parentElement.classList.add("cut"); }
     img.classList.add("in");
   } });
-  if (window.galleryLook) galleryLook(el, m);  // how it looks in the dark (media.js, css/parts.css)
-  return el;
 }
 // A design leads to its 3D view, else to its run, else to the picture in 그림·영상.
 function ovShow(m, run, d3) {
@@ -283,7 +280,7 @@ function ovTile({ m, run }) {
     h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
-    run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
+    run ? runLabel(run) : D.runs ? h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")) : galleryFolder(ovDir(m.path).replace(/\/$/, "")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `${jWhat(run)}입니다. ${J0_TITLE}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
 function ovRunRow({ r, n, dirs }) {
@@ -299,9 +296,9 @@ function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
   const shown = new Set(designs.flatMap(d => d.ids)), rs = all ? runGroups(all).research : null;
   const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))) : [];
-  ovDraw("home", { designs, others, media: !!D.media, runs: !!rs }, m => [
+  ovDraw("home", { designs, others, media: !!D.media, runs: !!rs, lost: !!FAILED.runs }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
-      m.designs.length ? h("ul", null, m.designs.map(ovTile))
+      m.designs.length ? [h("ul", null, m.designs.map(ovTile)), D.runs || !FAILED.runs ? null : emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.")]
         : m.media ? emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")
           : quietNote("그림 목록을 불러오지 못했습니다.", { lost: true })),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),

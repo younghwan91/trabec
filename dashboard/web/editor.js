@@ -881,18 +881,18 @@ function wirePointing() {
 // and enlarge, as in the full window. What to do is said until the reader has done it once.
 const HELD_ONCE = "editor.held";
 function holdStage() {
-  const c = S.viewer.controls, canvas = S.viewer.renderer.domElement, { ONE, TWO } = c.touches, DOLLY_ROTATE = 3;  // three.js TOUCH
+  const c = S.viewer.controls, canvas = () => S.viewer.renderer.domElement, { ONE, TWO } = c.touches, DOLLY_ROTATE = 3;  // three.js TOUCH
   const line = h("p", { class: "ed-hold", role: "status" });
   S.stage.append(line);
   const tell = on => {
-    canvas.style.touchAction = on ? "none" : "pan-y";
+    canvas().style.touchAction = on ? "none" : "pan-y";
     c.touches = on ? { ONE, TWO } : { ONE: null, TWO: DOLLY_ROTATE };
     if (on) setPref(HELD_ONCE, true);
     line.textContent = on ? "잡았습니다. 밖을 누르면 놓습니다." : pref(HELD_ONCE, false) ? "" : "눌러서 잡거나 두 손가락으로 돌리세요.";
     line.classList.toggle("on", on);
   };
   // two fingers never scroll the page: the browser may take them for its own until told otherwise
-  for (const ev of ["touchstart", "touchmove"]) canvas.addEventListener(ev, e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+  for (const ev of ["touchstart", "touchmove"]) S.stage.addEventListener(ev, e => { if (e.target === canvas() && e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
   tell(false);
   return tell;
 }

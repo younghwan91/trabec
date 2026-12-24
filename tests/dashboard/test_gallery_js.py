@@ -20,8 +20,10 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 def _js(expr: str):
     """`expr` evaluated beside every top-level gallery*/lb* function of the two scripts."""
     src = (WEB / "media.js").read_text() + (WEB / "lightbox.js").read_text()
-    decls = re.findall(r"^function (?:gallery|lb(?:Zoom|Clamp|Ids)\().*?^\}$", src, re.M | re.S)
-    consts = r"galleryBase|LB_MAX|LB_SEEK|lbSwipes|GALLERY_\w+"
+    decls = re.findall(
+        r"^function (?:gallery|plateWords|lb(?:Zoom|Clamp|Ids)\().*?^\}$", src, re.M | re.S
+    )
+    consts = r"galleryBase|plateWhy|LB_MAX|LB_SEEK|lbSwipes|GALLERY_\w+"
     decls += re.findall(rf"^const (?:{consts}) = .*?;(?= *//|$)", src, re.M)
     code = "\n".join(decls) + f"\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
@@ -163,9 +165,28 @@ def test_a_picture_has_one_name_with_its_run_folder_and_state():
     name = re.search(r"window\.galleryName = .*?\n  \};", media, re.S).group(0)
     assert "runName(e.run)" in name and "VER[verOf(e.m)]" in name
     assert media.count('"aria-label": galleryName(') == 2  # the picture and its [비교]
-    for use in ('h("video", { "aria-label": galleryName(e)', "alt: galleryName(e)",
+    for use in ('attrs: { "aria-label": galleryName(e)', "alt: galleryName(e)",
                 "said(galleryName(entry))", "LB.on.map(galleryName)"):  # fmt: skip
         assert use in box, use
+
+
+def test_a_picture_is_called_deleted_only_after_a_404():
+    """R8-08: an error of the server or no answer leaves the file unknown and is tried again; only
+    a file that came and is no picture is called broken."""
+    got = _js("[[404], [500], [0], [200], [200, true], [500, true]].map(a => plateWhy(...a))")
+    assert got == ["gone", "down", "down", "down", "bad", "down"]
+    words = _js("['gone', 'down', 'bad'].map(w => plateWords(w, false).join(' '))")
+    assert [("지워" in w, "다시 시도" in w) for w in words] == [
+        (True, False), (False, True), (False, False)]  # fmt: skip
+    assert _js("plateWords('gone', true)")[0].startswith("영상")
+
+
+def test_a_run_folder_names_a_picture_without_the_run_list():
+    """R8-24: two parts tell the runs apart, without the case and the time stamp."""
+    folders = {"build/photo/wrench/run": "wrench/run", "build/dronev3-h3": "dronev3-h3",
+               "build/modal/drone-h3-20261222T082504Z/case-00/run": "drone-h3",
+               "build": "build", "": "build"}  # fmt: skip
+    assert _js(f"{json.dumps(list(folders))}.map(galleryDir)") == list(folders.values())
 
 
 def test_a_files_mark_and_sentence_say_what_its_records_hold():
