@@ -303,16 +303,28 @@ function runsTicks(p) {
 // A row's first line: the name and its marks, and, where the columns are folded (runs.css), the value the list is
 // ordered by at its end, with its unit.
 const runsLine = (name, by, ...marks) => h("div", { class: "l0" }, h("div", { class: "l1" }, name, marks), h("div", { class: "by num" }, by));
-// Neighbours in the list with the same name and outcome take one row that opens, when there is nothing to
-// compare in them: a run with a J/J0, a curve or a design keeps its own row. -> [{key, runs}]
+// Neighbours in the list take one row that opens, when there is nothing to compare in them: a run with a J/J0, a
+// curve, a design or a flag of its own keeps its row. Tests join whatever their name and outcome (a log of checks is
+// no list of designs), other runs with the same name and outcome.
+// -> [{key, runs, tests}]; key: the run's id, or a name for the fold that stays when a newer run joins it.
+const isTest = r => r.kind === "tests" || r.task === "tests";
 function runsFold(rs) {
   const out = [];
   for (const r of rs) {
-    const bare = runJ(r) == null && !(r.curve || []).length && !r.design, last = out[out.length - 1];
-    const key = bare ? [runTitle(r), ...runStates(r), ...NOT_RESULT_FLAGS.map(k => r[k] === true)].join("|") : null;
-    if (key && last && last.key === key) last.runs.push(r); else out.push({ key, runs: [r] });
+    const bare = runJ(r) == null && !(r.curve || []).length && !r.design, tests = isTest(r), last = out[out.length - 1];
+    const like = !bare ? null : tests && !flagged(r) ? "tests" : [runTitle(r), ...runStates(r), ...NOT_RESULT_FLAGS.map(k => r[k] === true)].join("|");
+    if (like && last && last.like === like) last.runs.push(r); else out.push({ like, runs: [r], tests });
   }
-  return out;
+  return out.map(({ runs, tests }) => ({ key: runs.length > 1 ? "fold|" + runs[runs.length - 1].id : runs[0].id, runs, tests }));
+}
+// A fold in words, in every view that shows one: {title: "테스트 12회", note: "실패 9", worst: the run whose state marks it}.
+// No failure is said only where every run has an exit record. Other runs share their outcome: their note is why they ended.
+const FOLD_WORST = ["refused", "failed", "aborted", "unconverged", "running", "unknown", "ended", "result"];
+function foldTold(runs) {
+  const at = r => FOLD_WORST.indexOf(runVerdict(r)), worst = runs.reduce((a, r) => at(r) < at(a) ? r : a);
+  if (!runs.every(isTest)) return { title: `${runTitle(runs[0])} ${runs.length}회`, note: runsWhy(runs), worst };
+  const bad = runs.filter(failed).length;
+  return { title: `테스트 ${runs.length}회`, note: bad ? `실패 ${bad}` : runs.every(r => runStatus(r) === "ok") ? "실패 없음" : null, worst };
 }
 // Why the runs of a fold ended, the most frequent reason first, or null when none says: "제한 시간 130초
 // 초과 3회, 다른 이유 1가지"; one reason they all share stands alone. Test runs share theirs whatever the number that failed.
@@ -339,22 +351,25 @@ function runsCostOf(rs) {
   return exact ? "합계" : `${all.reduce((a, b) => a + Math.max(b.of, b.mine), 0)}건 합계`;
 }
 // The rows of a group for keptRows(): the run's own, or the fold's and, while it is open, those of its runs.
-function runsGroup({ runs }) {
+function runsGroup({ key, runs }) {
   if (runs.length === 1) return [{ key: runs[0].id, sig: rowSig(runs[0]), build: () => runRow(runs[0]) }];
-  const id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id);
-  return [{ key: id, sig: [open, RUNS_UI.by.key, ...runs.map(runSig)].join("\n"), build: () => runsFoldRow(runs) },
+  const open = RUNS_UI.open.has(key);
+  return [{ key, sig: [open, JSON.stringify(RUNS_UI.by), ...runs.map(runSig)].join("\n"), build: () => runsFoldRow(key, runs) },
     ...(open ? runs.map(r => ({ key: r.id, sig: rowSig(r, true), build: () => { const row = runRow(r); row.classList.add("in"); return row; } })) : [])];
 }
-function runsFoldRow(runs) {
-  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), usd = runsCost(runs), covers = usd == null ? null : h("span", { class: "sub" }, runsCostOf(runs)), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
+function runsFoldRow(id, runs) {
+  const { title, note, worst } = foldTold(runs), r = runs[0], open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], usd = runsCost(runs), covers = usd == null ? null : h("span", { class: "sub" }, runsCostOf(runs));
+  const heard = [title, runs.every(isTest) ? note : null, runStateWords(worst)].filter(Boolean).join(", ");
+  // ordered by time the fold stands where its first run belongs, so that run's time is its value
+  const secs = RUNS_UI.by.key === "secs" && isNum(r.seconds) ? [fmtSecs(r.seconds), h("span", { class: "sub" }, RUNS_UI.by.dir < 0 ? " 최장" : " 최단")] : null;
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
-    cell("pick", chevron("down")), cell("state", runMarkPair(r, true)[0]),
-    h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
-      { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.by.key]?.(), flagBadges(r)),
-      h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
-    cell("spark no"), cell("dev"), cell("r num at", runWhen(r)), cell("r num secs"),
+    cell("pick", chevron("down")), cell("state", runMarkPair(worst, true)[0]),
+    h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title }, h("b", null, title))),
+      { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)], secs: () => secs || "시간 기록 없음" }[RUNS_UI.by.key]?.(), flagBadges(worst)),
+      h("div", { class: "l2", title: names.join("\n") }, h("span", { class: "num" }, note || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
+    cell("spark no"), cell("dev"), cell("r num at", runWhen(r)), cell("r num secs", secs && secs.map(x => x.cloneNode ? x.cloneNode(true) : x)),
     cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down")));
 }
 // Problem-editor runs (`editor: true`: a path segment starts `editor-`) are kept apart from the
@@ -723,7 +738,7 @@ function renderRuns() {
   RUNS_UI.drawn = now;
   if (p.best !== runSig(all)) { p.best = runSig(all); renderRunsBest(rs); }
   const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by);
-  const rows = RUNS_UI.q ? hits.map(r => ({ runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
+  const rows = RUNS_UI.q ? hits.map(r => ({ key: r.id, runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
   const left = D.runs.left_out || [], filters = Object.keys(RUN_DIMS).some(dim => RUNS_UI[dim].length);
   const bare = p.table.classList.contains("nil");  // the button of the empty list was pressed: back to the search
   p.table.className = `tbl bleed runs-table by-${RUNS_UI.by.key}` + (hits.length || ed.length ? "" : " nil") + (RUNS_UI.tools.pick || rows.some(g => g.runs.length > 1) ? "" : " nopick");

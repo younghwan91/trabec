@@ -45,6 +45,14 @@ function sceneConfirmed(s, time) {
   const c = s.confirmation_says;
   return c && [c.by || "이름 없음", c.at ? time(c.at) : "시각 없음", s.state === "stale" ? "더 이상 유효하지 않습니다" : "지금도 유효한지 알 수 없습니다"].join(" · ");
 }
+// What the agent assumed: the count opens to its lines, as the file has them. The engine's own notes stand in the
+// same place of the file, but nobody has to judge them: they are named apart, once.
+function assumedLeft(s) {  // what the lines below the count do not show, or null
+  const left = s.assumed - (s.assumed_lines || []).length;
+  return [left ? `${left}개는 여기에 다 담지 못했습니다.` : null, s.assumed_cut ? `“…”로 끝나는 긴 줄 ${s.assumed_cut}개는 뒤를 줄였습니다.` : null,
+    left || s.assumed_cut ? "전체는 파일에 있습니다." : null].filter(Boolean).join(" ") || null;
+}
+const engineNotes = s => s.engine_notes ? `엔진이 적은 메모 ${s.engine_notes}개는 세지 않았습니다.${s.engine_warnings ? ` 그중 ${s.engine_warnings}개는 경고입니다.` : ""}` : null;
 function inboxMatch(s, { q, state, folder }) {
   if (state !== "all" && s.state !== state) return false;
   if (folder !== "all" && !inboxPlaces(s).some(p => inboxFolder(p) === folder)) return false;
@@ -150,6 +158,13 @@ function inboxRequest(text) {
   new ResizeObserver(fit).observe(p);
   return [p, b];
 }
+function sceneAssumed(s) {
+  const key = "inbox-assumed", left = assumedLeft(s), notes = engineNotes(s);
+  const d = s.assumed ? h("details", { class: "more", "data-k": key }, h("summary", { "data-f": "assumed" }, h("span", null, h("b", { class: "num" }, `${s.assumed}개`), " · 에이전트가 스스로 정했습니다")),
+    h("ul", null, (s.assumed_lines || []).map(t => h("li", null, unparted(t)))), left ? h("p", { class: "muted" }, left) : null) : h("p", null, "에이전트가 가정했다고 적은 값이 없습니다.");
+  if (s.assumed) d.open = OPEN.has(key);
+  return [d, notes ? h("p", { class: "muted" }, notes) : null];
+}
 const sceneMark = (state, n, all) => state === "unconfirmed" && !all ? null : mark((SCENE_STATE[state] || state) + (n > 1 ? ` ${n}` : ""), "warn", { small: true });
 function sceneDetail(s, inDrawer) {
   const said = inboxSaid(s), copies = s.also_in || [];
@@ -160,7 +175,7 @@ function sceneDetail(s, inDrawer) {
     h("div", { class: "inbox-said" }, h("span", { class: "muted" }, said.label),
       said.text ? inboxRequest(said.text) : h("p", { class: "muted unsaid" }, "파일에 요청 문장이 없습니다.")),
     h("dl", { class: "inbox-facts" },
-      h("dt", null, "가정한 값"), h("dd", null, s.assumed ? [h("b", { class: "num" }, `${s.assumed}개`), " · 에이전트가 스스로 정했습니다"] : "적힌 것이 없습니다."),
+      h("dt", null, "가정한 값"), h("dd", { class: "inbox-assumed" }, sceneAssumed(s)),
       s.confirmation_says ? [h("dt", null, "확인 기록"), h("dd", null, sceneConfirmed(s, fullTime))] : null,
       h("dt", null, "파일 시각"), h("dd", null, when(s.modified_at)),
       h("dt", null, "파일"), h("dd", null, h("ul", { class: "mono" }, place(s))),

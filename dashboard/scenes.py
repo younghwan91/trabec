@@ -29,8 +29,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -59,6 +60,12 @@ MAX_MESH_BYTES = 64 * 1024 * 1024
 MAX_NODES = 200_000  # values canonicalised per scene (aliases could expand a small file)
 CONFIRM_WRITE_S = 5  # a confirmation names its second and is written right after
 MAX_SAID = 4000  # characters of `provenance.said` sent; a longer one says so (`said_cut`)
+# = trabec.agent.draft.ENGINE (the test keeps them equal): starts each line of `assumed` that the
+# engine wrote itself (the grid, the sizes of the regions, warnings), beside what the agent assumed
+ENGINE = "[engine] "
+ENGINE_WARNING = ENGINE + "warning: "  # = trabec.agent.edit.WARNING
+MAX_ASSUMED = 40  # the agent's lines sent per scene; `assumed` counts all of them
+MAX_ASSUMED_LINE = 600  # characters of one; a longer one is shortened between two words
 
 
 class _TooBig(Exception):
@@ -179,6 +186,50 @@ def written_after(shape: str | None, path: Path, at: object) -> list[dict]:
     return out
 
 
+def _as_text(v: object) -> str | None:
+    """A line of `assumed` as it stands in the file: YAML reads `- wall: 3 mm` as a mapping. None
+    for what is no line (nested deeper, where aliases could make a small file large)."""
+    if not isinstance(v, dict | list):
+        return str(v).strip()
+    parts = [(f"{k}: ", x) for k, x in v.items()] if isinstance(v, dict) else [("", x) for x in v]
+    if len(parts) > 20 or any(isinstance(x, dict | list) for _, x in parts):
+        return None
+    return ", ".join(f"{k}{x}" for k, x in parts)
+
+
+def _shortened(line: str) -> str | None:
+    """The beginning of a line that is too long, with "…": it ends between two words of which
+    neither has a digit, so no number, unit or size is parted. None without such a place."""
+    words = re.finditer(r"\S+", line[: MAX_ASSUMED_LINE + 1])
+    ends, last = None, None
+    for w in words:
+        if last and not re.search(r"\d", last.group() + w.group()):
+            ends = last.end()
+        last = w
+    return line[:ends] + " …" if ends else None
+
+
+def assumed_lines(assumed: object) -> dict:
+    """What `provenance.assumed` holds, by who wrote it: `assumed` counts the agent's lines,
+    `assumed_lines` are the first of them, `assumed_cut` says how many of these are shortened, and
+    `engine_notes` counts the engine's, `engine_warnings` of which are warnings."""
+    every = [
+        a for a in (assumed if isinstance(assumed, list) else [assumed]) if a not in (None, "")
+    ]
+    own = [a for a in every if not (isinstance(a, str) and a.startswith(ENGINE))]
+    warned = sum(isinstance(a, str) and a.startswith(ENGINE_WARNING) for a in every)
+    lines, cut = [], 0
+    for line in map(_as_text, own[:MAX_ASSUMED]):
+        whole = line is None or len(line) <= MAX_ASSUMED_LINE
+        line = line if whole else _shortened(line)
+        if line is None:
+            continue  # counted, not sent: the page says that it is not all
+        cut += not whole
+        lines.append(shown(line))
+    return {"assumed": len(own), "assumed_lines": lines, "assumed_cut": cut,
+            "engine_notes": len(every) - len(own), "engine_warnings": warned}  # fmt: skip
+
+
 def _str(v: object) -> str | None:
     return shown(v) if isinstance(v, str) else None
 
@@ -192,7 +243,7 @@ class _Scene:
     name: str | None = None
     author: str | None = None
     said: str | None = None
-    assumed: int = 0
+    assumed: dict = field(default_factory=lambda: assumed_lines(None))
     confirmation: dict | None = None  # its digest, by and at
     shape: str | None = None  # the path of its mesh, on which its digest depends as well
 
@@ -213,13 +264,12 @@ def _read_scene(text: str) -> _Scene | None:
     geometry = raw.get("geometry") if isinstance(raw.get("geometry"), dict) else {}
     source = geometry.get("source") if isinstance(geometry.get("source"), dict) else {}
     shape = source.get("path") if source.get("kind") == "mesh" else None
-    assumed = prov.get("assumed")
     return _Scene(
         key,
         name=_str(raw.get("name")),
         author=_str(prov.get("author")),
         said=_str(prov.get("said")),
-        assumed=len(assumed) if isinstance(assumed, list) else 0,
+        assumed=assumed_lines(prov.get("assumed")),
         confirmation={k: conf[k] for k in ("digest", "by", "at") if k in conf}
         if conf is not None
         else None,
@@ -325,7 +375,7 @@ def _collect(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
             else [],
             "said": said[:MAX_SAID] if said else None,
             "said_cut": len(said or "") > MAX_SAID,
-            "assumed": scene.assumed,
+            **scene.assumed,
             "command": f"uv run trabec scene confirm {rel} --by <이름>" if needs else None,
             "modified_at": mtime_iso(path),
         }

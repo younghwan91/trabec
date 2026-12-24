@@ -259,7 +259,7 @@ def _node(body: str) -> object:
                    "RUN_DIMS", "RUN_KEYS", "runsHave", "runJ", "ofDesign", "RUN_TEXTS",
                    "runText", "runMatches", "sortRuns", "RUN_SIGS", "runSig", "ROWS_SLICE",
                    "keptRows", "rowSig", "runsTicks", "runsCurveStop",
-                   "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
+                   "isTest", "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
                    "ovRunAt", "runProblems", "q4Refused", "runWhy", "runReason",
                    "runTimeout")  # fmt: skip

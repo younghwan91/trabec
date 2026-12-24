@@ -153,6 +153,42 @@ def roots(tmp_path: Path) -> list[Root]:
     return [Root("wt-a", a.resolve()), Root("wt-b", b.resolve())]
 
 
+def test_what_the_agent_assumed_is_told_apart_from_the_engines_notes(roots, tmp_path):
+    """The number a person judges by counts the agent's lines only; they come as written."""
+    from trabec.agent.edit import ENGINE, WARNING
+
+    assert (ds.ENGINE, ds.ENGINE_WARNING) == (ENGINE, WARNING)  # what starts the engine's own lines
+    raw = yaml.safe_load(SHELF.read_text())
+    own = ["the lug's heat input is now 0.04 W (assumed), lowered from 2 W", {"wall": "3 mm"}]
+    raw["provenance"]["assumed"] = [f"{ENGINE}grid h 2.5 mm", *own, f"{WARNING}hot"]
+    raw["name"] = "mixed"
+    _put(roots[0].path / "problems/scenes/mixed.yaml", yaml.safe_dump(raw))
+    out = ds.collect_scenes(roots, Guard(home=tmp_path), list(DEFAULT_EXCLUDE_DIRS))
+    s = next(s for s in out["scenes"] if s["name"] == "mixed")
+    assert s["assumed_lines"] == [own[0], "wall: 3 mm"]
+    assert (s["assumed"], s["engine_notes"], s["assumed_cut"]) == (2, 2, 0)
+    assert s["engine_warnings"] == 1
+
+
+def test_the_agents_lines_have_a_limit_that_parts_no_number():
+    none = {"assumed": 0, "assumed_lines": [], "assumed_cut": 0, "engine_notes": 0,
+            "engine_warnings": 0}  # fmt: skip
+    assert [ds.assumed_lines(v) for v in (None, "", [], [None])] == [none] * 4
+    assert ds.assumed_lines("wall 3 mm")["assumed_lines"] == ["wall 3 mm"]  # a text, not a list
+    many = ds.assumed_lines([f"line {i}" for i in range(ds.MAX_ASSUMED + 5)])
+    assert (many["assumed"], len(many["assumed_lines"])) == (ds.MAX_ASSUMED + 5, ds.MAX_ASSUMED)
+    deep = ds.assumed_lines([{"a": {"b": 1}}, "x"])
+    assert (deep["assumed"], deep["assumed_lines"]) == (2, ["x"])  # not sent, still counted
+    for pad in range(12):  # wherever the limit falls: the number keeps its unit and its size
+        start = "w" * (ds.MAX_ASSUMED_LINE - 14 - pad)
+        got = ds.assumed_lines([f"{start} plate of 10 x 20 mm and then more words follow here"])
+        [line] = got["assumed_lines"]
+        assert got["assumed_cut"] == 1 and len(line) <= ds.MAX_ASSUMED_LINE + 2
+        kept = line.removeprefix(start).removesuffix(" …").split()
+        assert kept in (["plate"], ["plate", "of"], []) or kept[:6] == "plate of 10 x 20 mm".split()
+    assert ds.assumed_lines(["9" * 2000])["assumed_lines"] == []  # no place to end it
+
+
 def test_collect_scenes_marks_what_needs_a_person(roots, tmp_path):
     out = ds.collect_scenes(roots, Guard(home=tmp_path), list(DEFAULT_EXCLUDE_DIRS))
     by = {s["name"]: s for s in out["scenes"]}
@@ -164,7 +200,8 @@ def test_collect_scenes_marks_what_needs_a_person(roots, tmp_path):
     assert shelf["path"] == "problems/scenes/shelf.yaml"
     assert shelf["also_in"] == [{"root": "wt-b", "path": "problems/scenes/shelf.yaml"}]
     assert shelf["command"] == "uv run trabec scene confirm problems/scenes/shelf.yaml --by <이름>"
-    assert shelf["assumed"] == 7 and shelf["said"].startswith("A bracket")
+    assert shelf["assumed"] == len(shelf["assumed_lines"]) == 7 and shelf["engine_notes"] == 0
+    assert shelf["said"].startswith("A bracket")
     assert by["stale"]["state"] == "stale" and by["stale"]["confirmed_by"] is None
     assert (by["ok"]["state"], by["ok"]["confirmed_by"]) == ("confirmed", "Kim")
     assert by["ok"]["confirmed_at"] == "2026-12-21T10:00:00+00:00" and by["ok"]["command"] is None
