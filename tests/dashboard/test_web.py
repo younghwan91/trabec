@@ -223,7 +223,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
         {"phase": "P3", "used": 0.01, "cap": 1.0, "estimate": False, "from": "원장"},
     ]
     assert texts == ["0.0044", "1.13", "0.00", "—"]
-    assert "fmtSpend(p.used)" in src  # the rows print with it
+    assert "spendSum(p.used)" in src  # the rows print with it (fmtMoney, a sum)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")

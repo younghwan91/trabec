@@ -107,13 +107,13 @@ def test_a_step_value_never_ranks_against_a_design_value():
     assert group["best"] == [] and group["low"] is None
     pair = _js(("isNum", "runTitle", "ofDesign", "compareCaveat"),
                f"compareCaveat({json.dumps(runs[:2])})")  # fmt: skip
-    assert "마지막 단계" in pair and "우열을 가릴 수 없습니다" in pair
+    assert "마지막 반복" in pair and "우열을 가릴 수 없습니다" in pair
 
 
 def test_every_view_says_what_a_ratio_measures():
     runs = [_run("d", 0.041), _run("s", 0.054, j_ratio_of="step"), _run("none")]
     got = _js(WORDS, f"{json.dumps(runs)}.map(jWords)")
-    assert got == ["0.041", "0.054 (마지막 단계, 설계 값 아님)", None]
+    assert got == ["0.041", "0.054 (마지막 반복, 설계 값 아님)", None]
     src = page_js()
     for view in ("runRow", "openRun", "ovTile"):
         body = re.search(rf"^function {view}\(.*?^\}}", src, re.M | re.S).group(0)
@@ -242,6 +242,43 @@ def test_end_letters_keep_apart_inside_the_plot():
 def test_a_run_that_is_no_result_is_drawn_as_none():
     """The list's curve, the chart's line, the legend and the comparison all ask runVerdict."""
     src = page_js()
-    assert 'spark(r.curve, { result: v === "result" })' in src
+    assert 'spark(runCurve(r), { result: v === "result" })' in src
     assert 'runVerdict(l.r) === "result" ? "" : " no"' in src
     assert src.count('"결과 아님"') >= 2
+
+
+def test_neighbours_with_nothing_to_compare_take_one_row():
+    """Failed test runs side by side fold; a run with a J/J0, another outcome or another run between
+    them does not. A batch is billed once, however many of its cases are in the fold."""
+
+    def bare(rid, batch, **over):
+        over = {"status": "failed", **over}
+        return _run(rid, example=None, kind="tests", args=["pytest"], design=None,
+                    out_dir=batch, batch_usd=0.1, **over)  # fmt: skip
+
+    runs = [
+        bare("a", "x"),
+        bare("b", "x"),
+        bare("c", "y"),
+        _run("d", 0.05),
+        _run("e", 0.05),
+        bare("f", "z"),
+        bare("g", "z", status="ok"),
+        bare("h", "z", synthetic=True),
+    ]
+    names = (*LIST, "runsFold", "runsCost")
+    got = _js(names, f"runsFold({json.dumps(runs)}).map(g => g.runs.map(r => r.id).join(''))")
+    assert got == ["abc", "d", "e", "f", "g", "h"]
+    assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
+    assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_a_curve_counts_iterations_as_the_record_does():
+    """534 iterations are steps 0 to 533: the page says 534 in both places, and leaves alone a
+    curve that already counts from 1 or whose record says nothing."""
+    curve = [{"iteration": 0, "j_ratio": 1.0}, {"iteration": 533, "j_ratio": 0.1}]
+    rows = [{"curve": curve, "iterations": n} for n in (534, 533, None)] + [{}]
+    got = _js(
+        ("isNum", "runCurve"), f"{json.dumps(rows)}.map(r => runCurve(r).map(p => p.iteration))"
+    )
+    assert got == [[1, 534], [0, 533], [0, 533], []]

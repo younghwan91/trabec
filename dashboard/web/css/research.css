@@ -1,6 +1,9 @@
 /* research: loaded after app.css, whose tokens and parts it uses. */
 .rs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--control); margin-bottom: var(--s-2); }
-.card .rs-head h2 { margin: 0; }
+.rs-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
+.rs-count { margin-left: 6px; font-size: var(--fs-2); font-weight: 400; letter-spacing: 0; }
+.rs-body > :first-child { border-top: 0; }
+.rs-body > .rs-q:first-child { padding-top: 0; }
 .rs-body p { margin: 0; }
 .rs-body p.quiet { margin: 0 0 var(--s-3); }
 .rs-lab { margin-right: var(--s-2); font-size: var(--fs-1); color: var(--muted); }

@@ -20,6 +20,11 @@ same lines, so a line counts once per `out_dir` (a billed, non-estimate line win
 estimate of the same run; otherwise the first seen in root order). A line's phase is its own
 `phase` field, else the first `[[spend.phase_rule]]` whose `match` fits `<root id>/<out_dir>`,
 else null (counted as unassigned, never guessed). Totals are estimates when any line in them is.
+
+A Modal batch may have a cost in its own summary.json and no spend line (its worktree's file is
+gone, or it ran before the runner wrote one). `unlisted_batches` names those, so that a cost the
+run list shows is found on the spend page too. They are kept out of `entries` and of every total:
+the ledger usually holds them already, and the editor's budget counts by its own rule.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from .config import PhaseRule
 from .files import Guard, Refused, Root
 from .state import mtime_iso
 
+STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
 NUM = r"\d+(?:\.\d+)?"
 # "Modal spend so far: 4.40 USD of 10.00 (P0: 3.24 of ~3.30; P1: 1.13 of 5.00; ...)": a cap may
 # be approximate ("~3.30": the number counts); the parenthesis names any phases, in any order.
@@ -374,3 +380,46 @@ def collect_spend(
         "entries": rows,
         "errors": errors,
     }
+
+
+def unlisted_batches(
+    roots: list[Root], guard: Guard, rules: list[PhaseRule], listed: set[str]
+) -> dict:
+    """{unlisted: [...] newest first, unlisted_errors: [...]}: the Modal batches with a cost in
+    their summary.json and no spend line (`listed`: the `out_dir`s that have one), once per
+    `out_dir` (the first in root order). Rows look like `entries`; every cost is an estimate."""
+    found: dict[str, dict] = {}
+    errors: list[str] = []
+    for root in roots:
+        for path in sorted((root.path / "build" / "modal").glob("*/summary.json")):
+            name = path.parent.name
+            if name in listed or name in found:
+                continue
+            try:
+                doc = guard.read_json(path, within=root.path)
+            except (OSError, ValueError, Refused) as err:
+                errors.append(f"{root.id}/{name}/summary.json: {err}")
+                continue
+            usd = doc.get("usd_estimate") if isinstance(doc, dict) else None
+            if isinstance(usd, bool) or not isinstance(usd, int | float):
+                continue  # no cost recorded: the run list shows none either
+            if not math.isfinite(usd) or usd < 0:
+                errors.append(f"{root.id}/{name}/summary.json: bad usd_estimate {usd!r}")
+                continue
+            stamp = STAMP.search(name)
+            phase, phase_from = _phase({"out_dir": name}, root.id, rules)
+            found[name] = {
+                "out_dir": name,
+                "root": root.id,
+                "date": stamp[1] if stamp else None,
+                "gpu": doc.get("gpu"),
+                "cpu": doc.get("cpu_cores"),
+                "cases": doc.get("cases"),
+                "usd": float(usd),
+                "estimate": True,
+                "complete": None,
+                "phase": phase,
+                "phase_from": phase_from,
+            }
+    rows = sorted(found.values(), key=lambda r: str(r["date"] or ""), reverse=True)
+    return {"unlisted": rows, "unlisted_errors": errors}
