@@ -161,11 +161,38 @@ def test_a_picture_has_one_name_with_its_run_folder_and_state():
     name. The tile, the strip, the film, the picture and what is said all take the one name."""
     media, box = ((WEB / n).read_text() for n in ("media.js", "lightbox.js"))
     name = re.search(r"window\.galleryName = .*?\n  \};", media, re.S).group(0)
-    assert "runName(e.run)" in name and "VER[e.m.verification]" in name
+    assert "runName(e.run)" in name and "VER[verOf(e.m)]" in name
     assert media.count('"aria-label": galleryName(') == 2  # the picture and its [비교]
     for use in ('h("video", { "aria-label": galleryName(e)', "alt: galleryName(e)",
                 "said(galleryName(entry))", "LB.on.map(galleryName)"):  # fmt: skip
         assert use in box, use
+
+
+def test_a_files_mark_and_sentence_say_what_its_records_hold():
+    """R7-23: a reference shape is 참조 whatever became of the run; 미상 stays and says which
+    kind of nothing it is; a state of the run's own is never replaced."""
+    src = (WEB / "media.js").read_text()
+    parts = [re.search(rf"^  const {n} = .*?(?:^  \}}|;)(?=;?$)", src, re.M | re.S).group(0)
+             for n in ("VER", "VER_TIP", "GAP", "verOf", "verTipOf")]  # fmt: skip
+    files = [{"verification": "unconverged", "given": True}, {"verification": "unconverged"},
+             {"verification": "unknown"}, {"verification": "unknown", "gap": "folder"},
+             {"verification": "unknown", "gap": "unreadable"}, {"verification": "new"}]  # fmt: skip
+    code = (
+        ";\n".join(parts)
+        + f""";
+      console.log(JSON.stringify({json.dumps(files)}.map(m => [VER[verOf(m)], verTipOf(m)])));"""
+    )
+    run = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    got = json.loads(run.stdout)
+    assert [w for w, _ in got] == ["참조", "미수렴 — 결과 아님", "미상", "미상", "미상", "미상"]
+    assert "결과" not in got[0][1] and got[2][1].startswith("확인 기록이 없습니다.")
+    assert "볼 수 없" in got[3][1] and "읽지 못했습니다" in got[4][1]
+    assert not any("기록이 없습니다" in got[k][1] for k in (3, 4)) and got[5] == got[2]
+    # every view asks for a file's mark with the file, never with its bare state
+    for page in ("media.js", "lightbox.js", "overview.js"):
+        assert not re.search(r"(?:chip|tip|word|verChip)\((?:\w+\.)?m\.verification",
+                             (WEB / page).read_text()), page  # fmt: skip
 
 
 def test_letters_are_read_by_key_in_the_lightbox():

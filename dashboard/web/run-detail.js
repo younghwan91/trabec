@@ -260,7 +260,7 @@ function openRun(r, { over = false } = {}) {
     curve.length > 1 ? host : null,
     runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
       ["마지막 10% 구간의 변화", tail == null ? null : fmtPercent(tail, { digits: 1, signed: true })],
-      ["J0", isNum(r.J0) ? r.J0.toPrecision(4) : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
+      ["J0", isNum(r.J0) ? [r.J0.toPrecision(4), h("small", { class: "muted" }, ` ${J0_BLOCK}`)] : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
       ["시간", isNum(r.seconds) ? fmtSecs(r.seconds) : null], ["비용", runCost(r)], ["시작", fullTime(r.started_at)]]),
     args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true, "aria-label": "인자 복사" })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "runs-sub" }, h("h3", null, "파일")),
@@ -276,7 +276,7 @@ function openRun(r, { over = false } = {}) {
 function compareRows(rs) {
   const flags = rs.map(r => runFlags(r.args)), of = (k, f) => [k, rs.map(r => f(r) ?? "—")];
   return [of("문제", runTitle), of("실행 이름", runName), of("J/J0", jWords),
-     of("J0", r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
+     of(`J0, ${J0_BLOCK}`, r => isNum(r.J0) ? r.J0.toPrecision(4) : null),
     of("반복", r => r.iterations == null ? null : r.iterations + "회"), of("멈춘 이유", runWhy), of("장치", device), of("장소", r => RUN_PLACES[runTrait(r, "place")]),
     of("시간", r => fmtSecs(r.seconds)), of("비용", runCost),
     ...[...new Set(flags.flatMap(Object.keys))].map(k => [k, flags.map(f => f[k] ?? "—")])];

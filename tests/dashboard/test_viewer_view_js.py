@@ -133,11 +133,26 @@ def test_no_mark_of_a_shape_is_folded_away():
 
 
 def test_the_running_curve():
-    names = ("isNum", "liveCurvePath")
-    got = _js(names, "liveCurvePath([[0, 2], [5, 1.5], [10, 1]], 2, 100, 40)")
+    names = ("isNum", "liveCurvePath", "liveCurveWords")
+    got = _js(names, "liveCurvePath([[0, 2], [5, 1.5], [10, 1]], 100, 40)")
     assert got["d"] == "M0.0 0.0L50.0 20.0L100.0 40.0"
     assert got["end"] == [100, 40] and got["now"] == 0.5 and got["to"] == 10
-    assert _js(names, "liveCurvePath([[0, 2]], 2, 100, 40)") is None  # one step is no curve
+    assert _js(names, "liveCurvePath([[0, 2]], 100, 40)") is None  # one step is no curve
+
+
+def test_the_running_percentage_says_what_it_is_of():
+    """R7-10: J/J0 as in the run list where J0 is known, and the share of the first step the file
+    holds; a resumed run's file does not begin at the first iteration."""
+    say = "(s, j0) => liveCurveWords(liveCurvePath(s, 100, 40), j0)"
+    names = ("isNum", "liveCurvePath", "liveCurveWords")
+    got = _js(
+        names,
+        f"""[[[[0, 1.2781], [299, 0.3831]], 7.6663], [[[0, 1.2781], [299, 0.3831]], null],
+        [[[167, 2], [200, 1]], null],
+        [[[0, 100], [5, 1.5]], null]].map(([s, j]) => ({say})(s, j))""",
+    )
+    assert got == ["J/J0 0.050 · 첫 반복의 30%", "J가 첫 반복의 30%", "J가 반복 167회 때의 50%",
+                   "J가 첫 반복의 1.5%"]  # fmt: skip
 
 
 def test_the_saved_picture_carries_every_badge():

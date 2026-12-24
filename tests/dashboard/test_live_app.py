@@ -40,6 +40,7 @@ def test_app_serves_live_list_frame_and_density(tree, lives):
     st = c.get(frame["steps_url"])
     assert st.status_code == 200 and st.headers["cache-control"] == "no-store"
     assert st.json()["steps"] == [[0, 2.0], [1, 1.0]] and st.json()["j0"] == 2.0
+    assert st.json()["j_first"] == 2.0
 
 
 @pytest.mark.parametrize(

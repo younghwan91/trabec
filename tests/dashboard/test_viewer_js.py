@@ -171,6 +171,33 @@ def test_legend_matches_the_videos(make, tmp_path):
     assert [r["text"].split()[0] for r in js["noLoads"]["rows"] if r["kind"] == "band"] == bands
 
 
+def test_a_case_shows_the_spread_of_the_load_that_carries_it(tmp_path):
+    """R7-18: a crash is one large force and the small reactions to it, in any order. A reaction
+    turns by far more than was assumed; the legend gives the spread of the largest
+    force, so mirrored cases read alike."""
+
+    def group(case, force, deg):
+        d = np.array(force) / np.linalg.norm(force)
+        edge = tuple(float(x) for x in d * np.linalg.norm(force))
+        return LoadGroup(case, 0, (60.0, 10.0, 10.0), force, 9, band_deg=deg,
+                         sigma_deg=30.0, band_edges=(edge, edge), band_k=1.0,
+                         band_normal=(0.0, 0.0, 1.0))  # fmt: skip
+
+    hit, back = (300.0, 0.0, 0.0), (-18.9, 0.0, 0.0)
+    loads = (
+        group("crash_0", hit, 30.0), group("crash_0", back, 157.7),
+        group("crash_1", back, 157.7), group("crash_1", hit, 30.0),
+        LoadGroup("crash_2", 0, (60.0, 10.0, 10.0), back, 9), group("crash_2", hit, 30.0),
+    )  # fmt: skip
+    zeros = np.zeros((24, 8, 8), bool)
+    spec = SceneSpec(GridMeta((24, 8, 8), 2.5, (0.0, 0.0, 0.0)), loads, (), zeros, zeros, k=1.0)
+    js = run_js(view_doc(spec), tmp_path)
+    for rows in (js["legend"]["rows"], js["noLoads"]["rows"]):
+        said = [r["text"].split("  ", 1)[1] for r in rows if r["text"].startswith("crash")]
+        assert len(said) == 3 and len(set(said)) == 1, said
+        assert "±30° 부채꼴 (1σ, σ=30°)" in said[0]
+
+
 def test_bad_scene_is_rejected_by_the_viewer(tmp_path):
     doc = view_doc(mixed_scene())
     doc["loads"][0]["force"] = [0, 0]

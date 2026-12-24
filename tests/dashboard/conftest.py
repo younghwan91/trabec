@@ -99,7 +99,7 @@ def write_live(run_dir: Path, steps: int = 2, t: float = LIVE_NOW, scene: bool =
     if scene:
         w.scene(scene_doc())
     for i in range(steps):
-        row = {"iteration": i, "J": 2.0 - i, "f": 1.0, "beta": 1.0 + i, "change": 0.2,
+        row = {"iteration": i, "J": 2.0 - i, "f": 1.0 - i / 2, "beta": 1.0 + i, "change": 0.2,
                "volume": 0.3, "seconds_total": 0.1}  # fmt: skip
         w.step(row, lambda i=i: np.full(LIVE_GRID.shape, 0.25 * (i + 1)))
         clock[0] += 1.0

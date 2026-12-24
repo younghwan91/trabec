@@ -533,6 +533,7 @@ class _Provenance:
     claim: str | None  # a state the file itself gives that lowers the label (synthetic, ...)
     run_dir: str | None = None  # the linked run folder, relative to the root
     meta: dict | None = None  # the linked recording's metadata
+    gap: str | None = None  # why the run it names was not followed: "folder" | "recording"
 
 
 def _recording_verdict(meta: dict) -> str:
@@ -557,6 +558,8 @@ class _Folders:
         self._rec: dict[str, tuple] = {}
         self._npz: dict[str, dict] = {}
         self._prov: dict[str, _Provenance | None] = {}
+        self._bad: set[str] = set()  # folders and provenance files with a record not readable
+        self.refused_reference: set[str] = set()  # folders whose reference.json is a refusal
 
     def _own_dir(self, d: Path) -> Path | None:
         """Folder `d` resolved, when no link lies on its way inside the root (its real path is the
@@ -620,6 +623,10 @@ class _Folders:
                         example, source = ex, n
                         break
             docs[n] = doc
+        if any(isinstance(d, dict) and d.get(UNREADABLE) for d in docs.values()):
+            self._bad.add(rel_dir)
+        if _dict(docs.get("reference.json")).get("refused"):
+            self.refused_reference.add(rel_dir)
         verdict = run_label(docs, ages)
         designs: set[str] = set()  # the stem of the design the FEM record names explicitly
         # only the record whose own numbers are the FEM evidence can name the evaluated design
@@ -702,6 +709,7 @@ class _Folders:
             doc = self.guard.read_json(p, RECORD_MAX_BYTES) if p is not None else None
         except (OSError, ValueError, Refused):
             doc = None
+            self._bad.add(rel)
         if isinstance(doc, dict) and doc.get("schema") == RUN_VIDEO_SCHEMA:
             run, status = _dict(doc.get("run")), doc.get("status")
             status = status if isinstance(status, str) else ""
@@ -717,8 +725,20 @@ class _Folders:
             out = _Provenance(side.name, doc.get("problem"), claim)
             if self._video_matches(rel, _dict(doc.get("video")).get("sha256")):
                 out.run_dir, out.meta = self._linked(doc)
+            if out.run_dir is None and isinstance(doc.get("run_dir"), str) and doc["run_dir"]:
+                out.gap = "recording" if self._run_folder(doc["run_dir"]) else "folder"
         self._prov[rel] = out
         return out
+
+    def gap(self, rel: str) -> str | None:
+        """Why nothing confirms the file at `rel` although something was recorded: a record that
+        cannot be read ("unreadable"), or a provenance file whose run folder is not under this root
+        ("folder") or holds another recording ("recording"); None when there is no record."""
+        prov = self._prov.get(rel)
+        dirs = {_run_dir(rel), PurePosixPath(rel).parent.as_posix(), prov and prov.run_dir}
+        if rel in self._bad or dirs & self._bad:
+            return "unreadable"
+        return prov.gap if prov else None
 
     def _video_matches(self, rel: str, want) -> bool:
         if want is None:  # a provenance file older than the field
@@ -906,6 +926,18 @@ def _verify(f: _File, project: str, kind: str, folders: _Folders) -> tuple[str, 
     return "unknown", None
 
 
+def _is_given(f: _File, verification: str, folders: _Folders) -> bool:
+    """Whether a file shows the shape a run was given (`reference.*` beside its records), which no
+    state of the run's own design describes. What speaks of the reference itself stays: it was
+    refused, or the data is synthetic."""
+    if verification == "synthetic" or _run_dir(f.rel) in folders.refused_reference:
+        return False
+    if any(_version_key(c.rel)[1] != "image:reference" for c in (f, *f.copies)):
+        return False
+    folder = folders.root.path / _run_dir(f.rel)
+    return any((folder / n).is_file() for n in RECORDS)
+
+
 def _iso(t: float) -> str:
     return datetime.fromtimestamp(t, UTC).isoformat()
 
@@ -992,7 +1024,12 @@ def collect_media(
         project, pfrom = (EDITOR, "path") if is_editor_path(f.rel) else _attribute(f, fo, known)
         verification, vfrom = _verify(f, project, kind, fo)
         cards[(project, f.root.id, _run_dir(f.rel))].append(
-            _item(f, kind, pfrom, verification, vfrom) | {"_mtime": f.mtime}
+            _item(f, kind, pfrom, verification, vfrom)
+            | {
+                "given": _is_given(f, verification, fo),
+                "gap": fo.gap(f.rel) if verification == "unknown" else None,
+                "_mtime": f.mtime,
+            }
         )
     cache.end()  # after the provenance files' recordings are hashed too
 

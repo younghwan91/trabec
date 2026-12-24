@@ -368,16 +368,20 @@ export function legend(scene, layers, has = null) {
       const forces = (g.scenarios || []).length
         ? groups.flatMap(x => (x.scenarios || []).filter(s => norm(s) > 0))
         : groups.filter(x => x.moment == null).map(x => x.force);
+      // a case may have many loads that turn: the largest force is the one the spread was assumed for, the
+      // small reactions to it turn by more
+      const turning = groups.filter(x => x.moment == null && x.band_deg != null);
+      const b = turning.length ? turning.reduce((a, x) => norm(x.force) > norm(a.force) * (1 + 1e-9) ? x : a) : null;
       const enlarged = forces.map(f => isEnlarged(f, fmax));
-      const band = g.band_deg != null && layers.uncertainty
-        ? `  ±${g.band_deg.toFixed(0)}° ${g.band_planar !== false ? "부채꼴" : "원뿔"} (${gShort(g.band_k)}σ${g.sigma_deg != null ? `, σ=${g.sigma_deg.toFixed(0)}°` : ""})`
+      const band = b && layers.uncertainty
+        ? `  ±${b.band_deg.toFixed(0)}° ${b.band_planar !== false ? "부채꼴" : "원뿔"} (${gShort(b.band_k)}σ${b.sigma_deg != null ? `, σ=${b.sigma_deg.toFixed(0)}°` : ""})`
         : "";
       if (!layers.loads) {  // only the band is drawn
         if (band) rows.push({ kind: "band", text: `${name}${band}`, colour, case: name });
         continue;
       }
       let text = `${name}  ${amount(forces.map(norm), "N")}${band}`;
-      if (g.band_deg == null && (g.scenarios || []).length) text +=`  시나리오 ${(g.probs || []).filter(q => q > 0).length}개`;
+      if (!b && (g.scenarios || []).length) text +=`  시나리오 ${(g.probs || []).filter(q => q > 0).length}개`;
       if (enlarged.some(Boolean) && !enlarged.every(Boolean)) text += "  (일부 점선)";
       rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour, case: name });
     }

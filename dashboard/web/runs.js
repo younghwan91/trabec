@@ -72,6 +72,9 @@ function spark(curve, { result = true, of = "", f = null } = {}) {  // of: whose
 // what it is. The curve's points are steps, so its end is not the design's value.
 const runJ = r => isNum(r.j_ratio) ? r.j_ratio : null;
 const ofDesign = r => r.j_ratio_of === "design";
+// What the number is measured against (trabec/topopt/optimize.py, J0): neither the first design nor a reference.
+const J0_BLOCK = "허용 부피를 고르게 채운 블록의 J";
+const J0_TITLE = `J0는 ${J0_BLOCK}입니다.`;
 const STEP_TITLE = "0/1 설계의 값이 없어 마지막 반복의 값을 보여 줍니다. 설계의 값이 아닙니다.";
 const jWords = r => runJ(r) == null ? null : r.j_ratio.toFixed(3) + (ofDesign(r) ? "" : " (마지막 반복, 설계 값 아님)");
 // The curve with its points counted like the record's own number of iterations: the runner numbers its
@@ -222,7 +225,7 @@ function runRow(r) {
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${name} 비교에 담기`,
     checked: at >= 0, disabled: at < 0 && RUNS_UI.picked.length >= RUNS_PICK_MAX, onchange: choosing ? null : () => runsPick(r.id) });
   const figure = () => h("span", { class: "j" }, h("span", { class: "jn" }, "J/J0 "), ofDesign(r) ? h("span", { class: "sr" }, "0/1 설계 ") : null,
-    h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
+    h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : `0/1 설계의 FEM 값입니다. ${J0_TITLE}` + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
     ofDesign(r) ? null : h("span", { class: "step" }, "마지막 반복"));
   const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `${r.batch_cases}건 합계` : null, r.batch_usd_estimate ? null : "확정"].filter(Boolean).join(" · ")) : null;
   const by = key === "j" ? j == null ? null : figure() : key === "usd" ? isNum(r.batch_usd) ? [`${fmtMoney(r.batch_usd)} USD`, usd] : "비용 기록 없음"

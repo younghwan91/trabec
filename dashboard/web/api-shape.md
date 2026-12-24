@@ -217,6 +217,10 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
         "verification": "fem", "verification_from": "final.json | recording | provenance | path | … | null",
         "project_from": "record:runtime.json | provenance:<video>.provenance.json | scene:problem.yaml | name | path | none",  // path: editor
         "editor": false,             // a segment of its path starts `editor-`
+        "given": false,              // true: the shape the run was given (`reference.*` beside its records), shown as
+                                     // 참조 without the run's state; false when the reference was refused or is synthetic
+        "gap": null,                 // only with "unknown": null no record; "unreadable" a record could not be read;
+                                     // "folder" its provenance names a run folder not under this root; "recording" another recording
         "versions": 0,               // older versions of this file in the same folder
         "places": 1, "copies": [{"root": "…", "path": "…", "url": "…"}]   // same bytes elsewhere
       }],
@@ -379,10 +383,13 @@ is an ordinary GET, so the app stays a plain read-only Starlette app behind `tai
   The last 4 frames' densities are kept; an older one answers 404 and the page waits for the next
   frame (it shows a frame's step, J and β only together with its own density).
 - `GET /api/live/steps?run=<id>`: the run's convergence curve from `live/steps.jsonl`,
-  `{"generated_at", "id", "rows": 41, "steps": [[0, 0.0198], [1, 0.0187], …], "j0": 0.0198,
-  "last_step": 40}`: [step, J] of every row with an integer step and a finite J (others are
-  skipped), thinned evenly to at most 400 points (first and last kept); `j0` is the first finite
-  J, so the page draws J/J0. Every frame and list row carries its `steps_url`.
+  `{"generated_at", "id", "rows": 41, "steps": [[0, 0.0198], [1, 0.0187], …], "j_first": 0.0198,
+  "j0": 0.0198, "last_step": 40}`: [step, J] of every row with an integer step and a finite J (others are
+  skipped), thinned evenly to at most 400 points (first and last kept); `j_first` is the first finite
+  J. `j0` is J0, the J of the block evenly filled with the allowed volume, and null where the file
+  does not hold it: a row's `f` is J/J0 plus the weighted penalties, so J / f is J0 only while it is the
+  same in every row (at least two). The first J is no J0 for a run started from a reference or resumed.
+  The page gives J/J0 where `j0` is known, and always the share of the first step. Every frame and list row carries its `steps_url`.
 - Run ids resolve like `/files/` paths (inside the root after symlinks, never a secret, a folder
   named `live`); anything else is 404 `{"error": "..."}` in Korean. `is_result` is always false:
   the page labels a frame by its own flags, never as a result: "진행 중 — 결과 아님" while `live`,

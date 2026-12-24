@@ -104,11 +104,31 @@ def test_steps_skip_bad_rows_and_thin_a_long_run(roots, guard, lives):
     (live / "steps.jsonl").write_text(json.dumps({"step": 0, "J": None}) + "\n"
                                       + "\n".join(rows[1:]) + "\n")  # fmt: skip
     s = live_steps(roots, guard, "wt-a/build/local/live-run/live")
-    assert s["j0"] == 5.0  # the first finite J (step 1)
+    assert s["j_first"] == 5.0 and s["j0"] is None  # the first finite J (step 1) is not J0
     assert len(s["steps"]) <= MAX_CURVE_POINTS
     assert s["steps"][0] == [1, 5.0] and s["steps"][-1][0] == 5 * MAX_CURVE_POINTS - 1
     assert s["last_step"] == 5 * MAX_CURVE_POINTS - 1
     assert all(st not in (0, 3, 4) for st, _ in s["steps"])
+
+
+@pytest.mark.parametrize(
+    "rows, j0",
+    [
+        ([(3.0, 0.5), (1.5, 0.25)], 6.0),  # started from a reference: the first J is not J0
+        ([(3.0, 0.5), (1.5, 0.30)], None),  # f holds penalties too: J0 cannot be told
+        ([(3.0, 0.5)], None),  # one row does not show whether it does
+        ([(3.0, None), (1.5, None)], None),
+        ([(3.0, 0.5), (1.5, 0.0)], None),
+    ],
+)
+def test_j0_is_said_only_when_the_rows_hold_it(roots, guard, lives, rows, j0):
+    """R7-10: `f` is J/J0 plus the weighted penalties (topopt/optimize.py), so J / f is J0 where it
+    is the same in every row, and otherwise the live file does not say what J0 is."""
+    text = "".join(json.dumps({"step": i, "J": j, "f": f}) + "\n" for i, (j, f) in enumerate(rows))
+    (lives["fresh"] / "steps.jsonl").write_text(text)
+    s = live_steps(roots, guard, "wt-a/build/local/live-run/live")
+    assert s["j_first"] == 3.0
+    assert s["j0"] == (None if j0 is None else pytest.approx(j0))
 
 
 def test_steps_refuse_a_link_out_of_the_live_folder(roots, guard, lives, tree):

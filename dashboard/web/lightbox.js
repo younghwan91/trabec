@@ -109,7 +109,7 @@ function lbWho(e) {
   const w = galleryWhat(e);
   const dir = w.label.querySelector && w.label.querySelector(".dir");  // with the mark, so that a narrow head has two lines, not three
   if (dir) dir.title = dir.textContent;
-  return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chip(e.m.verification))];
+  return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chipFor(e.m))];
 }
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view pic full" });
@@ -294,11 +294,11 @@ function lbDetails(e) {
   return h("div", { class: "lb-one" },
     LB.on.length > 1 ? h("h3", null, lbTitle(e), " ", h("span", { class: "muted" }, galleryWhat(e).rest)) : null,
     // the scope of the label as text: a phone has no hover for the chip's tooltip
-    trabecVer.chip(m.verification), h("p", null, trabecVer.tip(m.verification)),
+    trabecVer.chipFor(m), h("p", null, trabecVer.tipFor(m)),
     h("dl", null,
       // the run's number, and whether it is a result: the picture alone does not say
       e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, jWords(e.run)), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
-      row("확인 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryWhat(e).kind),
+      m.given ? null : row("확인 근거", LB_FROM[m.verification_from] || m.verification_from), m.given ? null : row("종류", galleryWhat(e).kind),
       row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [fullTime(m.file_mtime), " · ", when(m.file_mtime)]),
       row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
       row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
@@ -327,9 +327,9 @@ function lbStrip() {
   if (LB.strip !== LB.list) {
     LB.strip = LB.list;
     fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th pic" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
-      title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(e.m.verification)}`,
+      title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(trabecVer.of(e.m))}`,
       "aria-label": galleryName(e), onclick: () => lbShow(e) },
-      galleryThumb(e.m), h("i", { class: "lb-dot " + e.m.verification }))));
+      galleryThumb(e.m), h("i", { class: "lb-dot " + trabecVer.of(e.m) }))));
   }
   const two = LB.on.length > 1;
   let active = null;
