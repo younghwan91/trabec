@@ -162,7 +162,7 @@ def test_every_view_says_what_a_ratio_measures():
     got = _js(WORDS, f"{json.dumps(runs)}.map(jWords)")
     assert got == ["0.041", "0.054 (마지막 반복, 설계 값 아님)", None]
     src = page_js()
-    for view in ("runRow", "openRun", "ovTile"):
+    for view in ("runRow", "openRun", "ovTileMade"):
         body = re.search(rf"^function {view}\(.*?^\}}", src, re.M | re.S).group(0)
         assert "ofDesign(" in body, view
     assert "runEnd" not in src  # the curve's end is no run's figure

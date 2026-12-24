@@ -62,3 +62,34 @@ def test_surface_cells_match_numpy(tmp_path, t):
         np.testing.assert_allclose(c, np.asarray(g.origin) + (np.array([i, j, kk]) + 0.5) * g.h)
     np.testing.assert_allclose(got["box"], g.extent)
     assert "격자" in got["bad"]
+
+
+PACE = """
+const { Pace, SLOW_MS, QUICK_MS } = await import(process.argv[1]);
+const turned = (p, ...ms) => ms.map(x => { p.turned(x); return p.level; });
+const rested = (p, ...ms) => ms.map(x => { p.rested(x); return p.level; });
+const out = {}, p = () => new Pace();
+out.quick = turned(p(), ...Array(200).fill(0).map((_, i) => i % 7 ? 16 : 300));  // hiccups only
+out.border = turned(p(), ...Array(50).fill(SLOW_MS));
+out.slow = turned(p(), 370, 370, 370);
+const a = p();
+turned(a, 370, 370, 370);
+out.enough = turned(a, ...Array(50).fill(75));  // a level that will do stays
+out.nearly = rested(a, 20, 20, QUICK_MS + 20, 20, 20);  // nor for a higher one by two good ones
+out.quickNow = rested(a, 20);
+const b = p();
+out.worst = turned(b, ...Array(20).fill(900));
+console.log(JSON.stringify(out));
+"""
+
+
+def test_only_a_slow_machine_gives_up_shadow_and_pixels():
+    """R9-14: what a frame takes decides, three in a row, and the way back needs clearly less."""
+    out = subprocess.run([NODE, "--input-type=module", "-e", PACE, GEOM.as_uri()],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout)
+    assert set(got["quick"]) == {0} and set(got["border"]) == {0}
+    assert got["slow"] == [0, 0, 1] and set(got["enough"]) == {1}
+    assert set(got["nearly"]) == {1} and got["quickNow"] == [0]
+    assert got["worst"][-1] == 2

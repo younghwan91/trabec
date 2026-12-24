@@ -38,13 +38,15 @@ from pathlib import PurePath
 
 from .config import DEFAULT_EXCLUDE_DIRS, DEFAULT_VERDICT_FILES
 from .ended import case_closed, silent
-from .files import Guard, Refused, Root, inside
+from .files import Guard, Refused, Root
+from .records import Lines, fit, not_numbers, number, reason_of
 from .state import mtime_iso
-from .walk import EDITOR_DIR, STAMP, build_files, is_editor_path
+from .walk import EDITOR_DIR, STAMP, find_files, is_editor_path
 
 QUESTIONS = ("Q1", "Q2", "Q3", "Q4")
 NAME = re.compile(r"^q([1-4])\.json$")
 SIGMA_KEYS = ("iou", "gain", "scatter", "pass", "invalid")
+SIGMA_NUMBERS = SIGMA_KEYS[:3]
 ANSWERS = ("pass", "fail")
 TIME_KEYS = ("finished_at", "written_at", "started_at")
 SUPPLEMENTARY = "보조 결과(연결 보정)"  # the badge text, as the CLI's status line says it
@@ -142,10 +144,10 @@ def verdict_from(doc: dict, q: str) -> dict:
         "label": label if supplementary and isinstance(label, str) else None,
         "complete": doc.get("complete"),
         "example": opts.get("name") if isinstance(opts.get("name"), str) else None,
-        "h_mm": opts.get("h_mm"),
+        "h_mm": number(opts.get("h_mm")),
         "rule": doc.get("rule"),
         "sigmas": {
-            s: {k: v[k] for k in SIGMA_KEYS if k in v}
+            s: {k: number(v[k]) if k in SIGMA_NUMBERS else v[k] for k in SIGMA_KEYS if k in v}
             for s, v in said.items()
             if isinstance(v, dict)
         },
@@ -188,35 +190,51 @@ def collect_verdicts(
 ) -> dict:
     names = set(files or DEFAULT_VERDICT_FILES)
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
+    with guard.kept.scan("verdicts"):
+        return _collect(roots, guard, names, exclude_dirs)
+
+
+def _collect(roots: list[Root], guard: Guard, names: set[str], exclude_dirs: list[str]) -> dict:
     found: dict[str, list[dict]] = {q: [] for q in QUESTIONS}
-    errors: list[str] = []
+    lines = Lines()
     unread = dict.fromkeys(QUESTIONS, 0)
     for root in roots:
-        for path in build_files(root.path, lambda n: n in names, exclude_dirs, (EDITOR_DIR,)):
-            m = NAME.match(path.name)
-            rel = str(path.relative_to(root.path))
+        for f in find_files(root, names.__contains__, exclude_dirs, lines, (EDITOR_DIR,)):
+            m, rel = NAME.match(f.path.name), f.rel
             if not m or is_editor_path(rel):  # editor runs are not research evidence
                 continue
-            q = f"Q{m.group(1)}"
-            try:  # a link out of the root is no record of this question
-                inside(path, root.path)
-            except Refused as err:
-                errors.append(f"{root.id}/{rel}: {err}")
-                continue
-            try:
-                doc = guard.read_json(path, within=root.path)
-                if not isinstance(doc, dict):
-                    raise ValueError("not an object")
-            except (OSError, ValueError, Refused) as err:
-                errors.append(f"{root.id}/{rel}: {err}")
+            q, where = f"Q{m.group(1)}", f"{root.id}/{rel}"
+            if lines.misnamed(where):
                 unread[q] += 1
                 continue
-            row = verdict_from(doc, q)
-            if row["status"] == "incomplete":
-                over = case_closed(path.parent, root, guard) or silent(path.parent)
-                row["status"] = "aborted" if over else "running"
-            written = mtime_iso(path)
-            at, at_from = record_time(doc, rel) or (written, "file")
+            try:  # a link out of the root is no record of this question
+                real = f.inside(root)
+            except Refused as err:
+                lines.add(where, str(err))
+                continue
+            try:
+                record = guard.record(real)
+                doc = record.doc
+                if not isinstance(doc, dict):
+                    raise ValueError("not an object")
+                row = verdict_from(doc, q)
+                if row["status"] == "incomplete":
+                    over = case_closed(f.path.parent, root, guard) or silent(f.path.parent)
+                    row["status"] = "aborted" if over else "running"
+                written = mtime_iso(real)
+                at, at_from = record_time(doc, rel) or (written, "file")
+            except FileNotFoundError:  # gone since the folder was read
+                continue
+            except (OSError, ValueError, Refused) as err:
+                lines.add(where, str(err))
+                unread[q] += 1
+                continue
+            except Exception as err:  # one bad record is one line
+                lines.add(where, reason_of(err))
+                unread[q] += 1
+                continue
+            if record.bad:
+                lines.add(where, not_numbers(record.bad))
             row.update(root=root.id, path=rel, at=at, at_from=at_from, file_mtime=written)
             found[q].append(row)
     out = []
@@ -236,4 +254,4 @@ def collect_verdicts(
                 "results": results,
             }
         )
-    return {"verdicts": out, "errors": errors}
+    return fit({"verdicts": out, "errors": lines.out}, {"verdicts": lambda v: v["question"]})

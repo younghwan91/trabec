@@ -37,6 +37,8 @@ function plateWords(why, film) {
   return { down: [it, "불러오지 못했습니다", "30초마다 다시 시도합니다."], gone: [file + "이", "지워졌습니다", ""],
     bad: [file + "을", "읽지 못했습니다", "깨졌거나 아직 다 쓰이지 않은 파일일 수 있습니다."] }[why];
 }
+// A file by its place, whatever is in it now. (`id` is made from its content: another one once it is written again.)
+const galleryKey = m => `${m.root}/${m.path}`;
 const galleryBase = p => String(p || "").split("/").pop();
 // The figure a file is a version of: media.py's _version_key (folder, picture or video, bare stem).
 function galleryFigure(path) {
@@ -204,7 +206,7 @@ function galleryPartner(list, i, older) {
   // ---- pictures ------------------------------------------------------------------------------------
   // How a picture looks in the dark (css/parts.css, by its data-look): "paper" is a line plot on white, which
   // is turned over; "own" keeps its colours. The look comes from the picture itself, read once and small, and
-  // is remembered by its address and time. A film and a picture of conditions have load colours: never read.
+  // is remembered by its address with the version, and its time. A film and a picture of conditions have load colours: never read.
   const LOOKS = new Map();
   function look(img, key) {
     if (!LOOKS.has(key)) {
@@ -291,7 +293,7 @@ function galleryPartner(list, i, older) {
     p.etag = null;
     p.tried = false;
     if (p.note) plateNote(p, null);
-    if (was) for (const q of platesLost()) if (q.url === p.url) plateAsk(q);  // the same picture elsewhere
+    if (was) for (const q of platesLost()) if (fileOf(q.url) === fileOf(p.url)) plateAsk(q);  // the same picture elsewhere
   }
   function plateLost(p, why = null) {
     p.timers.forEach(clearTimeout);
@@ -300,6 +302,41 @@ function galleryPartner(list, i, older) {
     plateNote(p, p.why);
     if (p.onlost) p.onlost(p.why);
     if (first && !why) plateAsk(p);  // the browser does not say why: the server does
+  }
+  // ---- a file that was written again ----
+  // `el` holds the new picture or film and what is said about it, `old` the same of the file before. They change
+  // places once the new one can be shown (or cannot, or takes long): never a blank, never an old picture under new words.
+  // An old one that shows nothing yet is not waited for, and the newest of several that come for it wins. `done`:
+  // after the change, also when `old` has gone meanwhile.
+  const swapping = new WeakMap();  // old -> what comes in its place
+  const plateShows = el => el.localName === "video" ? el.readyState > 0 : el.complete && !!el.naturalWidth;
+  window.gallerySwap = function gallerySwap(old, el, done = null) {
+    const all = box => box.matches("img, video") ? [box] : [...box.querySelectorAll("img, video")], here = all(old);
+    swapping.set(old, el);
+    const go = () => {
+      if (swapping.get(old) !== el) return;
+      swapping.delete(old);
+      if (old.isConnected && old !== el) keepFocus(old.parentElement, () => old.replaceWith(el));
+      if (done) done();
+    };
+    if (!old.isConnected || !here.length || !here.some(plateShows)) { go(); return; }
+    Promise.all(all(el).map(plateHere)).then(go);
+  };
+  function plateHere(el) {  // resolves when `el`, which is not on the page yet, can be shown or was given up
+    return new Promise(done => {
+      const film = el.localName === "video";
+      setTimeout(done, PLATE_SLOW);
+      el.addEventListener("error", done, { once: true });
+      if (film) {
+        if (posters) posters.unobserve(el);
+        el.addEventListener("loadeddata", done, { once: true });
+        el.preload = "metadata";
+        if (!el.getAttribute("src")) el.src = el.dataset.src;
+      } else {
+        el.loading = "eager";
+        el.decode().then(done, () => { if (el.complete) done(); });
+      }
+    });
   }
   const platesLost = () => [...document.querySelectorAll("[data-lost]")].map(el => PLATES.get(el)).filter(Boolean);
   // A few at a time. The first that gets no answer sends the others home: they come again with the next refresh.
@@ -344,7 +381,7 @@ function galleryPartner(list, i, older) {
   }
   // Every lost picture once more: with each refresh (several draws, one for each source), and at once when the
   // server is back (main.js).
-  let platesAt = 0;
+  let platesAt = 0, platesTimer = 0;
   window.galleryAgain = (now = false) => {
     if (!now && Date.now() - platesAt < REFRESH_MS / 2) return;
     platesAt = Date.now();
@@ -444,14 +481,17 @@ function galleryPartner(list, i, older) {
     want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
     while (box.children.length > want.length) box.lastElementChild.remove();
   }
-  // The tiles of `list` in `grid`; `had` (picture id -> {sig, el}) keeps the ones that did not change.
+  // The tiles of `list` in `grid`; `had` (a file's place -> {sig, el}) keeps the ones that did not change.
   function drawTiles(grid, had, list) {
     sync(grid, list.map(e => {
-      const sig = JSON.stringify([e.m, e.k, e.t]), old = had.get(e.m.id);
+      const sig = JSON.stringify([e.m, e.k, e.t]), key = galleryKey(e.m), old = had.get(key);
       if (old && old.sig === sig) return old.el;
-      const el = tile(e);
-      had.set(e.m.id, { sig, el });
-      return el;
+      const now = { sig, el: tile(e) };
+      had.set(key, now);
+      if (!old || !old.el.isConnected) return now.el;
+      const { el } = now, was = now.el = old.el;  // the old tile stands until the new picture is here
+      gallerySwap(was, el, () => { now.el = el; });
+      return now.el;
     }));
   }
   function groupHead(g, many) {
@@ -476,7 +516,7 @@ function galleryPartner(list, i, older) {
       had.el = h("section", { class: "g-run", "aria-label": run ? `${runTitle(run)} ${runName(run)}` : galleryRunName(r.folder).name }, had.head, had.grid);
       groups.set(key, had);
     }
-    const sig = JSON.stringify([r.time, many, !D.runs, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design, NOT_RESULT_FLAGS.map(f => run[f])]]);
+    const sig = JSON.stringify([r.time, many, !D.runs, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design && [fileOf(run.design.url), run.design.too_large], NOT_RESULT_FLAGS.map(f => run[f])]]);
     if (had.sig !== sig) { had.sig = sig; fill(had.head, groupHead(g, many)); }
     had.grid.hidden = !g.list.length;
     drawTiles(had.grid, had.tiles, g.list.slice(0, room));
@@ -560,15 +600,26 @@ function galleryPartner(list, i, older) {
     for (const r of p.runs) for (const e of entries(r)) if (e.m.media === "image" && (!best || score(e) > score(best))) best = e;
     return best && best.m;
   }
+  const COVERS = new Map();  // project -> {sig, el}: its cover stays while the file and its mark do
+  function coverOf(p, c) {
+    const sig = JSON.stringify(c && [c.url, verOf(c), c.gap]), old = COVERS.get(p.id);
+    if (old && old.sig === sig) return old.el;
+    const now = { sig, el: h("span", { class: "g-cover pic" }, c ? [thumb(c), verChipFor(c, true)] : glyph("play")) };
+    COVERS.set(p.id, now);
+    if (!old || !old.el.isConnected) return now.el;
+    const { el } = now, was = now.el = old.el;
+    gallerySwap(was, el, () => { now.el = el; });
+    return now.el;
+  }
   function drawTabs() {
     const ps = [...D.media.projects].sort((a, b) => !a.count - !b.count);  // empty projects last
     P.tabs.hidden = ps.length < 2;  // a choice of one is no choice
     const faces = ps.map(p => [p, cover(p)]);
-    redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.id, c && verOf(c), c && c.gap]), () => faces.map(([p, c]) =>
+    redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.url, c && verOf(c), c && c.gap]), () => faces.map(([p, c]) =>
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
         "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[verOf(c)]}` : null].filter(Boolean).join(", "),
         onclick: () => change({ project: p.id, place: "all" }) },
-        p.count ? h("span", { class: "g-cover pic" }, c ? [thumb(c), verChipFor(c, true)] : glyph("play")) : null,
+        p.count ? coverOf(p, c) : null,
         h("span", { class: "g-name" }, p.name), h("span", { class: "n num" }, String(p.count)))));
     for (const t of P.tabs.children) {
       const on = t.dataset.v === F.project;
@@ -644,6 +695,7 @@ function galleryPartner(list, i, older) {
   }
   function draw() {
     P.root.dataset.size = F.size;
+    if (pick) pick = galleryNow(pick);  // what waits to be compared, as it is now
     drawTabs();
     drawFilters();
     drawList();
@@ -652,6 +704,9 @@ function galleryPartner(list, i, older) {
   window.renderMedia = function renderMedia() {
     const M = D.media;
     galleryAgain();
+    // the words under a lost picture say every 30 s, also while the answers stay the same and nothing is drawn
+    platesTimer = platesTimer || setInterval(() => { if (!document.hidden) galleryAgain(); }, REFRESH_MS);
+    dispatchEvent(new Event("fileschanged"));  // what is open over the page (lightbox.js, view3d.js) follows its files
     if (!M || !Array.isArray(M.projects)) {
       P = null;
       if (FAILED.media) fill($("media"), quiet("media"));
@@ -677,6 +732,16 @@ function galleryPartner(list, i, older) {
       return { entry: e, list: entriesFor(e) };
     }
     return null;
+  };
+  // The same file as `e` in the newest answer, or `e` itself when the library does not hold it any more.
+  let places = new Map(), placesOf = null;
+  window.galleryNow = function galleryNow(e) {
+    if (placesOf !== D.media) {
+      placesOf = D.media;
+      places = new Map(((D.media && D.media.projects) || []).flatMap(p => p.runs).flatMap(r => [...(r.items || []), ...(r.older_items || [])].map(m => [galleryKey(m), [m, r]])));
+    }
+    const at = places.get(galleryKey(e.m));
+    return at ? entry(...at) : e;
   };
   // The full-size view closed at this picture: it is in the window and has the focus. One the filters hide,
   // or an older version still folded away, has no tile; then nothing moves.

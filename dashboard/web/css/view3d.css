@@ -126,7 +126,7 @@ dialog.v3d:focus { outline: none; }
 .v3d-cut input { flex: 1 1 auto; width: 240px; min-width: 0; }
 .v3d-cut output { min-width: 60px; text-align: right; }
 .v3d .v3d-credits { left: auto; right: var(--s-4); bottom: var(--s-4); max-width: 300px; text-align: right; }
-.v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: 72px; }
+.v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: calc(var(--v3d-foot, 56px) + 16px); }  /* over the section's slider, too */
 .v3d-hud { position: absolute; left: var(--s-4); bottom: var(--s-4); padding: var(--s-1) var(--s-2); display: flex; align-items: flex-end; gap: var(--s-3); color: var(--muted); font-size: var(--fs-1); pointer-events: none; }
 .v3d-axes { width: 56px; height: 56px; }
 .v3d-axes line { stroke: var(--line-strong); stroke-width: 1.5; }

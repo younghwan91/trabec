@@ -16,15 +16,14 @@ is true for a run the problem editor started (`walk.is_editor_path`). Standard l
 
 from __future__ import annotations
 
-import json
-import math
 import re
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from .config import DEFAULT_EXCLUDE_DIRS
-from .files import Guard, Refused, Root, inside
-from .walk import EDITOR_DIR, build_files, is_editor_path
+from .files import Guard, Refused, Root, file_url
+from .records import Lines, finite, load_json, reason_of
+from .walk import EDITOR_DIR, find_files, is_editor_path
 
 SCHEMA = "trabec.live/1"
 LIVE_DIR = "live"
@@ -40,10 +39,7 @@ MAX_CURVE_POINTS = 400  # points of the curve sent; a longer run is thinned even
 
 
 def _num(v) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, int | float):
-        return None
-    v = float(v)
-    return v if math.isfinite(v) else None
+    return finite(v)
 
 
 def _bad(why: str) -> Refused:
@@ -100,7 +96,7 @@ def _urls(root: Root, live_dir: Path, guard: Guard) -> dict:
         real = guard.check(live_dir / "scene.json", within=root.path)
         if real.is_file():
             srel = real.relative_to(root.path).as_posix()
-            scene = {"path": srel, "url": f"/files/{quote(root.id)}/{quote(srel)}"}
+            scene = {"path": srel, "url": file_url(root.id, srel, real.stat())}
     except (OSError, Refused):
         scene = None
     return {"id": rid, "root": root.id, "path": rel, "scene": scene,
@@ -113,7 +109,7 @@ def _read(root: Root, live_dir: Path, guard: Guard, now: float, max_age: float) 
     frame = live_dir / "frame.json"
     real = guard.check(frame, within=root.path)
     mtime = real.stat().st_mtime
-    doc = clean_frame(guard.read_json(real, MAX_FRAME_BYTES, within=root.path))
+    doc = clean_frame(guard.record(real, MAX_FRAME_BYTES).doc)
     age = max(0.0, now - mtime)
     return {**_urls(root, live_dir, guard), **doc, "age_seconds": age, "updated_at": mtime,
             "live": age <= max_age}  # fmt: skip
@@ -130,23 +126,25 @@ def collect_live(
     frame.json changed within `max_age` seconds of `now`."""
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
     out: list[dict] = []
-    errors: list[str] = []
-    for root in roots:
-        for path in build_files(
-            root.path, lambda n: n == "frame.json", exclude_dirs, (EDITOR_DIR,)
-        ):
-            if path.parent.name != LIVE_DIR:
-                continue
-            rel = path.relative_to(root.path).as_posix()
-            try:
-                inside(path, root.path)
-                if now - path.stat().st_mtime > max_age:
+    lines = Lines()
+    with guard.kept.scan("live"):
+        for root in roots:
+            for f in find_files(root, "frame.json".__eq__, exclude_dirs, lines, (EDITOR_DIR,)):
+                if f.path.parent.name != LIVE_DIR:
                     continue
-                out.append(_read(root, path.parent, guard, now, max_age))
-            except (OSError, ValueError, Refused) as err:
-                errors.append(f"{root.id}/{rel}: {err}")
+                where = f"{root.id}/{f.rel}"
+                try:
+                    if now - f.inside(root).stat().st_mtime > max_age or lines.misnamed(where):
+                        continue
+                    out.append(_read(root, f.path.parent, guard, now, max_age))
+                except FileNotFoundError:  # gone since the folder was read
+                    continue
+                except (OSError, ValueError, Refused) as err:
+                    lines.add(where, str(err))
+                except Exception as err:  # one bad frame is one line
+                    lines.add(where, reason_of(err))
     out.sort(key=lambda r: (-r["updated_at"], r["id"]))
-    return {"live": out, "errors": errors}
+    return {"live": out, "errors": lines.out}
 
 
 def resolve_live(roots: list[Root], run_id: str, guard: Guard) -> tuple[Root, Path]:
@@ -231,7 +229,7 @@ def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
         raise Refused(f"steps unreadable: {err}") from err
     for line in text.splitlines():
         try:
-            row = json.loads(line)
+            row = load_json(line)[0]
         except ValueError:
             continue
         if not isinstance(row, dict):

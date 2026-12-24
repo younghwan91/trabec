@@ -1,5 +1,6 @@
-// Pure helpers of the 실시간 view (no DOM, no three.js; tests/dashboard/test_live_js.py runs them
-// under node): which grid cells to draw from a live frame's density. The density is one uint8 per
+// Pure helpers of the 3D view (no DOM, no three.js; tests/dashboard/test_live_js.py runs them
+// under node): whether this machine turns a shape quickly enough (Pace, at the end), and for the
+// 실시간 view which grid cells to draw from a live frame's density. The density is one uint8 per
 // cell, round(255 rho), C order (x slowest), as trabec.viz.live writes it; cell (i, j, k) is
 // centred at origin + (i + 0.5, j + 0.5, k + 0.5) h.
 
@@ -47,4 +48,28 @@ export function cellCentre(idx, grid) {
 export function gridBox(grid) {
   const o = grid.origin_mm, h = grid.h_mm;
   return [o.slice(), o.map((v, a) => v + grid.shape[a] * h)];
+}
+
+// Whether the view is turned with everything on, or without shadow and smoothing and with fewer pixels until it
+// stands still. Judged by what the frames cost here, never by the name of the graphics: `level` 0 is everything, and
+// each further one halves the pixels a side once more. It takes three frames in a row over SLOW_MS to give something
+// up (over WORSE_MS to give up more: a coarse picture must be worth it), so that a hiccup on a quick machine changes
+// nothing, and three pictures at rest, drawn with everything, under QUICK_MS to have it back at the next turn:
+// between the two limits it stays as it is.
+export const SLOW_MS = 60, WORSE_MS = 100, QUICK_MS = 35, IN_A_ROW = 3;
+export class Pace {
+  constructor(levels = 2) { this.levels = levels; this.level = 0; this.over = 0; this.under = 0; }
+  turned(ms) {  // a frame while turning, drawn at this.level
+    this.over = ms > (this.level ? WORSE_MS : SLOW_MS) ? this.over + 1 : 0;
+    if (this.over < IN_A_ROW) return;
+    this.over = 0;
+    this.level = Math.min(this.levels, this.level + 1);
+  }
+  rested(ms) {  // the picture at rest after a turn that gave something up
+    this.over = 0;
+    this.under = ms < QUICK_MS ? this.under + 1 : 0;
+    if (this.under < IN_A_ROW) return;
+    this.under = 0;
+    this.level = 0;
+  }
 }

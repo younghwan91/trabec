@@ -231,6 +231,10 @@ function runLabel(r) {
   return h("span", { class: "run-id", title: `${runTitle(r)}\n${r.root}/${r.out_dir || ""}` },
     h("b", null, r.example || runTitle(r)), r.example ? runHeight(r) : null, dir ? h("span", { class: "dir" }, dir) : null);
 }
+// Which file an address of the server's (/files/<root>/<path>?v=<version>) names. The version changes when the file is
+// written again: it belongs to what is asked for and to what was seen in it. Whatever means the file itself (is it
+// the same place, the same tile, the picture that was lost) compares fileOf(url).
+const fileOf = url => String(url || "").split("?")[0];
 const dirOf = p => String(p || "").split("/").slice(0, -1).join("/");
 // The run a file or a folder belongs to, or null: of /api/runs (or `runs`). A Modal case owns all of its
 // folder, and its batch's folder when the batch has one case; a local run owns its folder and the files
