@@ -67,6 +67,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-sub { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s-3); min-width: 0; }
 .lb-sub .dir { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-1); text-overflow: ellipsis; white-space: nowrap; }
 .lb-fig { flex: none; }
+.lb-fit[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .lb .ver, .lb-cap .num { flex: none; }
 .lb-tools { display: flex; flex: none; }
 .lb-rest { display: contents; }
