@@ -443,7 +443,8 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
     dark = {**light, **rules[':root[data-theme="dark"]']}
     filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",
               ".ed-run", '.tabs button[aria-selected="true"]',
-              '.v3d-tools .tog[aria-pressed="true"]', ".ico.ok", ".ico.bad"]  # fmt: skip
+              '.v3d-tools .tog[aria-pressed="true"]', ".ico.ok", ".ico.bad",
+              ".ico.unk"]  # fmt: skip
     for theme_name, theme in (("light", light), ("dark", dark)):
         for sel in filled:
             r = rules[sel]

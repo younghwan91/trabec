@@ -72,7 +72,6 @@
 dialog.palette { width: min(640px, calc(100% - 24px)); margin-top: 12vh; border-color: var(--line-strong); overflow: hidden; }
 .pal-head { display: flex; align-items: center; gap: var(--s-3); height: 52px; padding: 0 var(--s-2) 0 20px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .pal-head input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font-size: var(--fs-4); }
-.pal-head input::placeholder { color: var(--muted); opacity: 1; }
 .pal-list { max-height: min(480px, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); }
 .pal-list:empty { display: none; }
 .pal-group { padding: var(--s-3) var(--s-3) var(--s-1); font-size: var(--fs-1); color: var(--muted); }
@@ -124,7 +123,8 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) var(--s-3) cal
   .main { padding: 0 var(--s-5) var(--s-7); }
   .rail { padding: 0 var(--s-2) var(--s-2); }
   .brand { justify-content: center; padding: 0; }
-  .brand h1, .rail-foot kbd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rail-foot kbd { display: none; }
+  .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
   .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: 550; line-height: 20px; pointer-events: none; opacity: 0; }
   .tabs button:hover .lab, .tabs button:focus-visible .lab, .rail-foot:hover .lab, .rail-foot:focus-visible .lab { opacity: 1; }

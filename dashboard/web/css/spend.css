@@ -1,5 +1,6 @@
 /* spend: loaded after app.css, whose tokens and parts it uses. */
 .spend-detail { display: grid; gap: var(--s-4); min-width: 0; }
+.spend-pick .seg button { min-width: var(--control); }
 .spend-pick { overflow-x: auto; padding: 2px; margin: -2px; }
 
 /* the money that is left, and the caps that need a look */
@@ -94,6 +95,7 @@
   .spend-table, .spend-table thead, .spend-table tbody { display: block; }
   .spend-table thead tr { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line-strong); }
   .spend-table th { border: 0; width: auto; }
+  .spend-table th button { min-width: var(--control); }
   .spend-table th.c-usd { width: auto; padding: 0; }
   .spend-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 0 var(--s-3); align-items: center; padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
   .spend-table td { height: auto; padding: 0; border: 0; }
