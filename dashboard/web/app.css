@@ -4,54 +4,80 @@
   font-family: "Pretendard Variable"; font-weight: 45 920; font-style: normal; font-display: swap;
   src: url("/vendor/pretendard/PretendardVariable.woff2") format("woff2-variations");
 }
+/* The colours a script reads by name (getComputedStyle: the 3D view, the saved picture) are registered: an
+   unregistered property gives back "light-dark(...)" as text (test_web.py holds the list). */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #eef1f3; }
+@property --card { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --fg { syntax: "<color>"; inherits: true; initial-value: #11181d; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #55636c; }
+@property --line-strong { syntax: "<color>"; inherits: true; initial-value: #a3b0b8; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #2b4acb; }
+@property --accent-fill { syntax: "<color>"; inherits: true; initial-value: #2b4acb; }
+@property --part { syntax: "<color>"; inherits: true; initial-value: #2b4acb; }
+/* Every colour stands here once, light-dark(light, dark). The theme follows the system unless the reader picked
+   one (html[data-theme], kept in localStorage): then color-scheme alone decides. */
 :root {
   --band: 0px;  /* the height of the band of a silent server, over whatever sticks to the top (ui.js) */
   --over-head: 0px; --over-foot: 0px;  /* the sticky bars at the top and the foot, measured (ui.js overEdges) */
   --views-foot: 0px;  /* how high the bar of views stands at the foot of the page, when it does (shell.css) */
+  --bar-w: 0px;  /* the width of the page's scroll bar, kept free while a layer is open (ui.js pageBar) */
   color-scheme: light dark;
-  /* surfaces: a cool instrument grey; panels are white, wells (.sunken) sit below the page */
-  --bg: #eef1f3; --card: #ffffff; --sunken: #e6eaed; --fg: #11181d; --muted: #55636c;
-  --line: #d5dce0; --line-strong: #a3b0b8; --line-control: #788790; --track: #dde3e7;
-  /* -strong: rules; -control: what marks a field, a select or a button, 3:1 on every ground (WCAG 1.4.11) */
-  /* one accent, the blue of the part in every render: actions, selection and the design's own data */
-  --accent: #2b4acb; --accent-fill: #2b4acb;
-  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--card));
-  /* states. -ink: text on a panel; -fill: under white text (WCAG AA, tests/dashboard/test_web.py);
-     the bare colour: dots, bars and borders only */
-  --good: #1f9d57; --warn: #f0a91b; --bad: #d63b3b;
-  --good-ink: #0f6b38; --warn-ink: #7d5200; --bad-ink: #ad2323;
-  --good-fill: #157a43; --bad-fill: #c22f2f; --done-fill: #5d6a72; --syn-fill: #6a4ce2;
-  --s-progress: #2f62e6; --s-review: #6a4ce2; --s-fixing: #e2662a; --s-merge: #0a9c7e; --s-done: #83909a; --s-queued: #a08f5f; --s-blocked: #d63b3b;
+  /* the ladder: a well < the page < a panel < a layer (whatever opens over the page). In the dark every step
+     is lighter than the one below; in the light a layer is a white panel over the scrim */
+  --sunken: light-dark(#e0e6ea, #080b0d); --bg: light-dark(#eef1f3, #11171a); --card: light-dark(#ffffff, #1b2429); --layer: light-dark(#ffffff, #273238);
+  --scrim: light-dark(rgb(8 12 14 / .6), rgb(0 0 0 / .72));
+  --shadow: 0 16px 40px light-dark(rgb(17 24 29 / .18), rgb(0 0 0 / .6));
+  --fg: light-dark(#11181d, #e9eef0); --muted: light-dark(#55636c, #a3b0b7);
+  /* -strong: rules; -control: what marks a field, a select or a button, 3:1 on every ground (WCAG 1.4.11);
+     -layer: the edge of a layer, which no shadow shows in the dark */
+  --line: light-dark(#d5dce0, #2f3b42); --line-strong: light-dark(#a3b0b8, #54666f); --line-control: light-dark(#74838c, #748792); --line-layer: light-dark(#d5dce0, #5d707a);
+  --track: light-dark(#dde3e7, #303c43);
+  /* one accent, the blue of the part in every render: actions, selection and the design's own data.
+     --part is the solid itself in the 3D view, never a control */
+  --accent: light-dark(#2b4acb, #93a8ff); --part: light-dark(#2b4acb, #3f5ce0);
+  /* under the pointer: --hover for a control, --hover-row for a row that opens something. Both are laid over
+     whatever ground is there. Chosen (--accent-soft) is stronger than either; --press answers a touch */
+  --hover: light-dark(rgb(17 24 29 / .07), rgb(200 222 235 / .09)); --press: light-dark(rgb(17 24 29 / .12), rgb(200 222 235 / .15));
+  --hover-row: light-dark(rgb(43 74 203 / .07), rgb(147 168 255 / .08));
+  /* states. The bare colour: bars, dots and borders. -ink: text on a ground. -fill with -on: a solid mark and
+     the ink on it, chosen per theme: in the dark light fills with a dark ink, all about 7 to 8:1 on the page */
+  --good: light-dark(#1f9d57, #3fbf7b); --warn: light-dark(#f0a91b, #d99b28); --bad: light-dark(#d63b3b, #ff7d72);
+  --good-ink: light-dark(#0f6b38, #58d08d); --warn-ink: light-dark(#7d5200, #f3b843); --bad-ink: light-dark(#ad2323, #ff9a91);
+  --accent-fill: light-dark(#2b4acb, #93a8ff); --accent-on: light-dark(#ffffff, #0e1530);
+  --bad-fill: light-dark(#c22f2f, #ff8b80); --bad-on: light-dark(#ffffff, #2b0906);
+  --warn-fill: light-dark(#f0a91b, #d99b28); --warn-on: light-dark(#2a1c00, #211500);
+  --good-fill: light-dark(#157a43, #3fbf7b); --good-on: light-dark(#ffffff, #04200f);
+  --syn-fill: light-dark(#6a4ce2, #b4a2ff); --syn-on: light-dark(#ffffff, #180d3d);
+  --done-fill: light-dark(#5d6a72, #98a6ae); --done-on: light-dark(#ffffff, #11171a);
+  --s-progress: light-dark(#2f62e6, #5f8bff); --s-review: light-dark(#6a4ce2, #a08df5); --s-fixing: light-dark(#e2662a, #ee7d45); --s-merge: light-dark(#0a9c7e, #22b795);
+  --s-done: light-dark(#83909a, #7c8a92); --s-queued: light-dark(#a08f5f, #ab9c72); --s-blocked: light-dark(#d63b3b, #ff7d72);
   /* type: 12 labels, 13 secondary, 14 body, 16 panel titles, 20 view titles, 28 and 40 figures */
   --fs-1: 12px; --fs-2: 13px; --fs-3: 14px; --fs-4: 16px; --fs-5: 20px; --fs-6: 28px; --fs-7: 40px;
   --fs-field: var(--fs-2);  /* fields that take text or a choice; on touch 16 px, or iOS zooms the page in and stays there */
+  /* three weights: text; names, controls, section titles and marks; view titles and headline figures */
+  --fw-text: 400; --fw-strong: 600; --fw-title: 700;
   /* spacing on a 4 px grid; corners stay tight, like the voxels */
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --sec: 32px;  /* between two sections of a view */
+  --pad: 24px;  /* from a panel's edge to its text; what a table's first cell adds counts */
   --r-1: 3px; --r-2: 5px; --r-3: 8px;
   --control: 32px;  /* height of buttons, inputs and selects; 44px on touch, below */
-  --shadow: 0 16px 40px rgba(17, 24, 29, .18);
   --fast: 120ms; --ease: cubic-bezier(.2, .7, .3, 1);
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "D2Coding", monospace;
 }
-/* Theme: follows the system unless the reader picked one (html[data-theme], kept in localStorage). */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #0e1316; --card: #161d21; --sunken: #0a0e10; --fg: #e9eef0; --muted: #9aa8af;
-  --line: #28333a; --line-strong: #4a5b65; --line-control: #637581; --track: #232d33;
-  --accent: #93a8ff; --accent-fill: #3f5ce0;
-  --good: #2fb56c; --warn: #f0a91b; --bad: #ef6a6a;
-  --good-ink: #58d08d; --warn-ink: #f3b843; --bad-ink: #ff8f8f;
-  --s-progress: #5f8bff; --s-review: #a08df5; --s-fixing: #ee7d45; --s-merge: #22b795; --s-done: #7c8a92; --s-queued: #ab9c72; --s-blocked: #ef6a6a;
-  --shadow: 0 16px 40px rgba(0, 0, 0, .55); }
-}
-:root[data-theme="dark"] { color-scheme: dark; --bg: #0e1316; --card: #161d21; --sunken: #0a0e10; --fg: #e9eef0; --muted: #9aa8af;
-  --line: #28333a; --line-strong: #4a5b65; --line-control: #637581; --track: #232d33;
-  --accent: #93a8ff; --accent-fill: #3f5ce0;
-  --good: #2fb56c; --warn: #f0a91b; --bad: #ef6a6a;
-  --good-ink: #58d08d; --warn-ink: #f3b843; --bad-ink: #ff8f8f;
-  --s-progress: #5f8bff; --s-review: #a08df5; --s-fixing: #ee7d45; --s-merge: #22b795; --s-done: #7c8a92; --s-queued: #ab9c72; --s-blocked: #ef6a6a;
-  --shadow: 0 16px 40px rgba(0, 0, 0, .55); }
 :root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* what is chosen, and the tint of a state: mixed with the ground they lie on */
+:root, dialog, .layer, [role="menu"], .runs-opts {
+  --accent-soft: light-dark(color-mix(in srgb, var(--accent) 13%, var(--card)), color-mix(in srgb, var(--accent) 13%, var(--card)));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--card)); --bad-soft: color-mix(in srgb, var(--bad) 12%, var(--card));
+}
+/* a layer is a ground of its own: what says "panel" in it is as light as the layer. A box that opens over the
+   page takes .layer; dialogs are layers by themselves (menus and .runs-opts until they take the class) */
+dialog, .layer, [role="menu"], .runs-opts { --card: var(--layer); --line: light-dark(#d5dce0, #3f4d55); --track: light-dark(#dde3e7, #3f4c54); }
+.layer { border: 1px solid var(--line-layer); border-radius: var(--r-3); background: var(--layer); box-shadow: var(--shadow); }
 @media (pointer: coarse) { :root { --control: 44px; --fs-field: 16px; } }
+@media (max-width: 560px) { :root { --sec: 24px; --pad: 16px; } }
 @media (max-width: 559px), (max-width: 900px) and (min-height: 481px) { :root { --views-foot: calc(57px + env(safe-area-inset-bottom)); } }  /* shell.css puts the bar there */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -64,11 +90,13 @@ html { scroll-padding: calc(var(--over-head) + var(--s-2)) 0 calc(max(var(--view
 :is(.compare-bar, .runs-table thead, .ed-runbar) :is(a, button, input) {
   scroll-margin: calc(-1 * (var(--over-head) + var(--s-2))) 0 calc(-1 * (max(var(--views-foot), var(--over-foot)) + var(--s-2))); }
 @media (max-width: 900px) and (min-height: 561px) { .ed-stage :is(a, button, input, canvas) { scroll-margin-top: calc(-1 * (var(--over-head) + var(--s-2))); } }  /* where it sticks (editor.css) */
-/* under an open layer the page stands still; the gutter keeps its width when the scrollbar goes */
-html:has(dialog[open]) { overflow: hidden; }
+/* under an open layer the page stands still at its width: the scroll bar's place turns into padding, so that
+   the scrim and what fills the window reach its edge */
+html { transition-property: none; }  /* else reduced motion (above: every change takes .01 ms) lets the page jump for one frame */
+html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: auto; padding-right: var(--bar-w); }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 400 var(--fs-3)/1.5 "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  font: var(--fw-text) var(--fs-3)/1.5 "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p { text-wrap: pretty; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -86,44 +114,60 @@ input, select, textarea { font-size: var(--fs-field); }
    form or stage, never another .card. A .toolbar stands right above the card it drives: search first,
    filters next, view options at the right end (.push). One of few = segmented(), one of many = select,
    several = a menu with ticks. The columns are minmax(0, 1fr): no name, however long, widens the page. */
-.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-4) var(--s-5) var(--s-5); min-width: 0; }
-.card h2 { font-size: var(--fs-4); font-weight: 650; margin: 0 0 var(--s-3); letter-spacing: -.01em; }
-.card h2 .muted { font-weight: 400; font-size: var(--fs-2); margin-left: 6px; letter-spacing: 0; }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sec); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-4) var(--pad) var(--s-5); min-width: 0; }
 .sunken { background: var(--sunken); border-radius: var(--r-2); padding: var(--s-3); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
 .toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
 .toolbar .search { flex: 0 1 300px; }
-.toolbar select { min-height: var(--control); max-width: min(100%, 260px); padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); text-overflow: ellipsis; }
-.view > .toolbar { margin-bottom: calc(-1 * var(--s-1)); }  /* nearer to its card than two cards are */
+.toolbar select { max-width: min(100%, 260px); }  /* its look: css/parts.css */
+.view > .toolbar { margin-bottom: calc(var(--s-3) - var(--sec)); }  /* nearer to its card than two cards are */
 @media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; } }
 .foot { font-size: var(--fs-1); color: var(--muted); margin-top: var(--s-3); }
+
+/* ---- the ranks of text ----
+   The view's title (shell.css) is 20 px; a section's title is .sec-title, 16 px, with its count in .muted behind
+   it (ui.js secTitle); a table's heads and the labels of facts are 12 px, quiet; the one figure or sentence a
+   view is about is .headline, 28 px, or 40 px with .big, its unit in <small>. */
+.sec-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); margin: 0 0 var(--s-3); font-size: var(--fs-4); font-weight: var(--fw-strong); line-height: 1.5; letter-spacing: -.01em; }
+.sec-title .muted { font-size: var(--fs-2); font-weight: var(--fw-text); letter-spacing: 0; }
+:where(thead) th, :where(dt), .label { font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
+.headline { font-size: var(--fs-6); font-weight: var(--fw-title); line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.headline.big { font-size: var(--fs-7); }
+.headline small { font-size: var(--fs-3); font-weight: var(--fw-text); letter-spacing: 0; color: var(--muted); }
+
+/* ---- rows that open something: add .opens ---- */
+.opens { cursor: pointer; }
+@media (hover: hover) { .opens:hover { background-color: var(--hover-row); } }
+@media (hover: none) { .opens:active { background-color: var(--press); } }
+.opens:is([aria-current="true"], [aria-selected="true"], .on) { background-color: var(--accent-soft); }
 
 /* ---- controls (ui.js) ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-3);
   border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); color: var(--fg);
-  font-size: var(--fs-2); font-weight: 550; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background var(--fast), border-color var(--fast); }
-@media (hover: hover) { .btn:hover { background: var(--sunken); } }
-.btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
-@media (hover: hover) { .btn.primary:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); } }
+  font-size: var(--fs-2); font-weight: var(--fw-strong); text-decoration: none; white-space: nowrap; cursor: pointer; transition: background var(--fast), border-color var(--fast), color var(--fast); }
+/* the pointer lays a veil over the control's own ground, whatever that is (a flat image, no gradient) */
+@media (hover: hover) { :is(.btn, .seg button):hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); } }
+.btn.primary { background-color: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }
+/* the act that spends money */
+.btn.large { min-height: max(40px, var(--control)); padding: 0 var(--s-5); font-size: var(--fs-3); }
 .btn.quiet-btn { border-color: transparent; background: transparent; }
-@media (hover: hover) { .btn.quiet-btn:hover { background: var(--sunken); } }
 .btn.icon { flex: none; width: var(--control); padding: 0; }  /* never squeezed by what stands beside it */
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.glyph { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
-.seg { display: inline-flex; border: 1px solid var(--line-control); border-radius: var(--r-2); overflow: hidden; background: var(--card); }
+/* one look for what cannot be pressed now: its words stay readable, its ground and colour go */
+:is(.btn, .seg button, .search input):disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); cursor: not-allowed; }
+.btn.quiet-btn:disabled { border-color: transparent; color: var(--line-control); }
+/* its edge is an outline, drawn over the choices: they fill the height, and it is as high as a button */
+.seg { display: inline-flex; outline: 1px solid var(--line-control); outline-offset: -1px; border-radius: var(--r-2); overflow: hidden; background: var(--card); }
 .seg button { min-width: var(--control); min-height: var(--control); padding: 0 var(--s-3); border: 0; border-left: 1px solid var(--line); background: transparent;
   font-size: var(--fs-2); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .seg button:first-child { border-left: 0; }
-@media (hover: hover) { .seg button:hover { background: var(--sunken); } }
-.seg button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.seg button:focus-visible { outline-offset: -2px; }
+.seg button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-strong); }
+.seg button:focus-visible { outline-offset: -3px; }
 /* hover styles stand in (hover: hover) only: on touch they stay on the last thing touched, as if it were on */
 @media (hover: none) {
-  .btn:active, .seg button:active { background: var(--track); }
-  .btn.primary:active { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
+  :is(.btn, .seg button):active:not(:disabled) { background-image: linear-gradient(var(--press) 0 0); }
 }
 .search { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-2); border: 1px solid var(--line-control);
   border-radius: var(--r-2); background: var(--card); color: var(--muted); }
@@ -131,7 +175,7 @@ input, select, textarea { font-size: var(--fs-field); }
 ::placeholder { color: var(--muted); opacity: 1; }
 .search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font-size: var(--fs-field); }
 kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r-1);
-  font: 500 var(--fs-1)/18px var(--mono); color: var(--muted); text-align: center; background: var(--card); }
+  font: var(--fw-text) var(--fs-1)/18px var(--mono); color: var(--muted); text-align: center; background: var(--card); }
 
 /* ---- the voxel meter: a value drawn as filled cells ---- */
 .bar { --cell: 8px; height: 10px; background: var(--track); overflow: hidden;
@@ -143,10 +187,13 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .bar.thin { --cell: 6px; height: 6px; }
 
 /* ---- empty, loading, message ---- */
-.empty { display: grid; justify-items: start; gap: var(--s-2); padding: var(--s-5) 0; max-width: 56ch; }
-.empty b { font-size: var(--fs-4); font-weight: 650; }
+/* stands where the first row would be: in a panel on the panel's own edge. Two sizes: the list a view is
+   about, and .small for a part of a view (ui.js emptyState, emptySmall) */
+.empty { display: grid; justify-items: start; gap: var(--s-1); padding: var(--s-2) 0; max-width: 56ch; }
+.empty b { font-size: var(--fs-4); font-weight: var(--fw-strong); }
+.empty > .btn { margin-top: var(--s-2); }
+.empty.small { margin: 0; padding: var(--s-1) 0; color: var(--muted); }
 .empty p { margin: 0; color: var(--muted); }
-.card > .empty:first-child { padding-top: var(--s-2); }
 .empty.lost b { color: var(--bad-ink); }
 .empty.lost .why { font-size: var(--fs-1); overflow-wrap: anywhere; }
 .skel { display: block; height: 14px; border-radius: var(--r-1); background: var(--track); animation: skel 1.4s ease-in-out infinite; }
@@ -154,49 +201,61 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 /* a popover (ui.js), so over every dialog; the browser's own box around one is undone */
 .toasts { position: fixed; inset: auto auto calc(var(--s-4) + max(var(--views-foot), env(safe-area-inset-bottom))) 50%; transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; z-index: 60;
   width: max-content; max-width: calc(100vw - 2 * var(--s-4) - env(safe-area-inset-left) - env(safe-area-inset-right)); margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none; }
-.toast { background: var(--fg); color: var(--bg); padding: var(--s-2) var(--s-4); border-radius: var(--r-2); font-size: var(--fs-2); box-shadow: var(--shadow); }
+.toast { padding: var(--s-2) var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--layer); color: var(--fg); font-size: var(--fs-2); font-weight: var(--fw-strong); box-shadow: var(--shadow); }
 
 /* ---- dialogs and the side drawer ---- */
-dialog { border: 1px solid var(--line); border-radius: var(--r-3); padding: 0; background: var(--card); color: var(--fg);
+dialog { border: 1px solid var(--line-layer); border-radius: var(--r-3); padding: 0; background: var(--card); color: var(--fg);
   width: min(1100px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); max-width: none; box-shadow: var(--shadow); }
 /* the page is drawn under a phone's notch and home bar (viewport-fit=cover): a window that reaches the
    edges keeps what it holds clear of them */
 :is(#drawer, #lb, #v3d) { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #v3d { background: var(--bg); }  /* the stage's ground, out to the edges */
-dialog::backdrop { background: rgba(8, 12, 14, .6); }
+dialog::backdrop { background: var(--scrim); }
 dialog.drawer { width: min(560px, 100%); height: 100dvh; max-height: none; margin: 0 0 0 auto; border-width: 0 0 0 1px; border-radius: 0; }
 dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); animation: drawer var(--fast) var(--ease); }
 @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
 .drawer-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
-.drawer-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; flex: 1; min-width: 0; }
+.drawer-head h2 { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-strong); letter-spacing: -.01em; flex: 1; min-width: 0; }
 .drawer-body { overflow: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-5) var(--s-6); }
 
 /* what the reader collects to compare: one bar, at the foot of the list it was collected from. The
    items first, then .hint, then the quiet way out and the primary action at the right end. */
 .compare-bar { position: sticky; bottom: calc(var(--s-2) + max(var(--views-foot), env(safe-area-inset-bottom))); z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3);
-  padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--card); box-shadow: var(--shadow); font-size: var(--fs-2); }
+  padding: var(--s-2) var(--s-3); border: 1px solid var(--line-layer); border-radius: var(--r-3); background: var(--layer); box-shadow: var(--shadow); font-size: var(--fs-2); }
 .compare-bar .hint { margin-left: auto; color: var(--muted); font-size: var(--fs-1); }
 
 /* ---- words and marks shared by the views ---- */
-/* a state mark: one box in two sizes (12 px text at least), square, no icon and no dot. The colour sits
-   in the tone or the state; whatever says "결과 아님" is bold on a tint, never a faint outline. */
+/* A state mark: one box in two sizes (12 px text at least), square, no icon and no dot. One state has one form
+   in every view (rules.md 32):
+     solid        고장, 주의, FEM 확인, 확인 필요, 진행 중 — 결과 아님, 보조 결과(연결 보정), UNVERIFIED, SYNTHETIC, 편집기
+     tint         미수렴, 실패, 0/1 거부 and the other "— 결과 아님"
+     border only  미상, 실행 끝, 기록만
+   mark() in ui.js draws the first two by tone, with { solid: true } for the first. */
 .st-mark, .ver, .vbadge, .vchip, .chip, .est { display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--line-strong);
-  border-radius: var(--r-1); font-size: var(--fs-2); font-weight: 650; line-height: 1.3; color: var(--muted); white-space: nowrap; vertical-align: middle; }
+  border-radius: var(--r-1); font-size: var(--fs-2); font-weight: var(--fw-strong); line-height: 1.3; color: var(--muted); white-space: nowrap; vertical-align: middle; }
 .st-mark.sm, .ver.sm, .vbadge, .est { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
-.est { border-color: var(--line); font-weight: 500; }
-.st-mark.good { background: var(--good-fill); border-color: var(--good-fill); color: #fff; }
-.st-mark.warn { background: color-mix(in srgb, var(--warn) 14%, var(--card)); border-color: var(--warn); color: var(--warn-ink); }
-.st-mark.bad { background: color-mix(in srgb, var(--bad) 10%, var(--card)); border-color: var(--bad); color: var(--bad-ink); }
-.err { color: var(--bad-ink); font-size: 13px; }
-/* a section whose endpoint failed: quiet, inside that section only */
-.quiet { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
+.est { border-color: var(--line); font-weight: var(--fw-text); }
+.st-mark.warn, .vchip:is(.incomplete, .unknown), .vbadge.ended, .ver.unconverged { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-ink); }
+.st-mark.bad, .ver:is(.aborted, .refused, .check_failed, .reference_refused, .mass_refused, .not_a_result) { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-ink); }
+.st-mark.good, .ver.fem, .vchip.pass { background: var(--good-fill); border-color: var(--good-fill); color: var(--good-on); }
+.st-mark.solid.bad, .ver.unverified, .vchip.fail, .vbadge.unv { background: var(--bad-fill); border-color: var(--bad-fill); color: var(--bad-on); }
+.st-mark.solid.warn, .ver:is(.supplementary, .running), .vbadge:is(.sup, .live) { background: var(--warn-fill); border-color: var(--warn-fill); color: var(--warn-on); }
+.st-mark.solid.ask, .vbadge.need { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-on); }  /* it waits for the reader */
+.ver.synthetic, .vbadge.syn { background: var(--syn-fill); border-color: var(--syn-fill); color: var(--syn-on); }
+.vbadge.ed { background: var(--done-fill); border-color: var(--done-fill); color: var(--done-on); }
+.ver.fem_final { border-color: var(--good); color: var(--good-ink); }
+.err { color: var(--bad-ink); font-size: var(--fs-2); }
+/* a note inside one section: amber, or red (.lost) when something could not be loaded or read (app.js quietNote) */
+.quiet { display: flex; gap: 6px; align-items: baseline; font-size: var(--fs-1); color: var(--muted); margin: 0 0 var(--s-2); overflow-wrap: anywhere; }
 .quiet::before { content: "!"; content: "!" / ""; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-1);
-  border: 1px solid var(--warn); color: var(--warn-ink); font-size: var(--fs-1); line-height: 1; font-weight: 700; }
+  border: 1px solid var(--warn); color: var(--warn-ink); font-size: var(--fs-1); line-height: 1; font-weight: var(--fw-title); }
+.quiet.lost { color: var(--bad-ink); }
+.quiet.lost::before { border-color: var(--bad-fill); background: var(--bad-fill); color: var(--bad-on); }
 /* a run's name (ui.js runLabel): the problem gives way first, h and the folder stay */
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
-.run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-strong); }
 .run-id b.h { flex: none; min-width: 0; white-space: pre; }
-.run-id .dir { flex: 0 1 auto; min-width: 0; margin-left: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.run-id .dir { flex: 0 1 auto; min-width: 0; margin-left: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 /* on a phone the name may take a second line, which starts at the edge of the first; the folder takes a
    line of its own before the name is cut */
 @media (max-width: 760px) {
@@ -205,52 +264,19 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id b:has(+ .dir) { margin-right: var(--s-2); }
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id .dir { display: inline-block; max-width: 100%; margin-left: 0; vertical-align: bottom; }
 }
-/* the end of a row that opens something */
-.chev { display: inline-grid; flex: none; place-items: center; color: var(--muted); }
-.chev .glyph { width: 16px; height: 16px; }
-/* collapse */
-details.more { margin-top: 8px; }
-details.more > summary { display: flex; align-items: center; min-height: var(--control); cursor: pointer; color: var(--muted); font-size: var(--fs-2); list-style: none; }
-details.more > summary::before { content: "▸"; content: "▸" / ""; margin-right: 6px; }  /* / "": an ornament, not read */
-details.more[open] > summary::before { content: "▾"; content: "▾" / ""; }
-details.more > summary::-webkit-details-marker { display: none; }
-.chip { border-color: transparent; background: color-mix(in srgb, var(--c, #888) 16%, transparent); color: var(--fg); }
+.chip { border-color: transparent; background: color-mix(in srgb, var(--c, var(--muted)) 16%, transparent); color: var(--fg); }
 .spark { display: flex; align-items: center; gap: 8px; }
 .spark svg { display: block; overflow: visible; }
-.spark .v { font-size: 12px; font-weight: 700; }
-.tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; padding: 3px 7px; border-radius: 5px;
+.spark .v { font-size: var(--fs-1); font-weight: var(--fw-strong); }
+.tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: var(--fs-1); padding: 3px 7px; border-radius: var(--r-2);
   transform: translate(-50%, -130%); white-space: nowrap; display: none; z-index: 20; }
-.vchip.pass { background: var(--good-fill); border-color: var(--good-fill); color: #fff; }
-.vchip.fail { background: var(--bad-fill); border-color: var(--bad-fill); color: #fff; }
-.vchip.incomplete, .vchip.unknown { border-color: var(--warn); color: var(--warn-ink); }
-.ver.fem { background: var(--good-fill); border-color: var(--good-fill); color: #fff; }
-.ver.fem_final { border-color: var(--good); color: var(--good-ink); }
-.ver.synthetic { background: var(--syn-fill); border-color: var(--syn-fill); color: #fff; }
-.ver.unverified { border-color: var(--warn); color: var(--warn-ink); }
-.ver.aborted, .ver.refused, .ver.check_failed, .ver.reference_refused,
-.ver.mass_refused, .ver.not_a_result { border-color: var(--bad); color: var(--bad-ink); background: color-mix(in srgb, var(--bad) 10%, var(--card)); }
-/* unconverged: amber like the run list's 미수렴 (stopped on a limit, not broken) */
-.ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }
-.ver.supplementary { border-color: var(--warn); color: var(--warn-ink); border-style: dashed; }
-.ver:is(.unconverged, .supplementary, .unverified) { background: color-mix(in srgb, var(--warn) 14%, var(--card)); }
-.ver.running { border-style: dashed; }
-.v3d-btn { margin-left: 6px; font-size: var(--fs-1); font-weight: 600; padding: 1px 7px; border-radius: var(--r-1); vertical-align: 1px;
+.v3d-btn { margin-left: 6px; font-size: var(--fs-1); font-weight: var(--fw-strong); padding: 1px 7px; border-radius: var(--r-1); vertical-align: 1px;
   border: 1px solid var(--accent); color: var(--accent); background: transparent; cursor: pointer; }
 @media (hover: hover) { .v3d-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
 .v3d-btn.off { border-color: var(--line); color: var(--muted); cursor: default; }
-.vbadge { border-color: transparent; color: #fff; }
-.vbadge.unv { background: var(--bad-fill); }
-.vbadge.syn { background: var(--syn-fill); }
-.vbadge.sup { background: var(--warn); color: #3a2600; }
-.vbadge.ed { background: var(--done-fill); }
-.vbadge.need { background: var(--warn); color: #191919; }
-/* 실시간: running optimisations; every live frame says it is not a result */
-.vbadge.live { background: var(--warn); color: #191919; }
-.vbadge.ended { background: transparent; color: var(--warn-ink); border: 1px solid var(--warn); }
-.vbadge.wait { background: transparent; color: var(--muted); border: 1px solid var(--line); }
 @media (max-width: 560px) {
   .wrap { padding: 10px 10px calc(30px + env(safe-area-inset-bottom)); }
-  .card { padding: var(--s-4); }
+  .card { padding: var(--s-4) var(--pad); }
 }
 
 /* ---- Windows contrast themes: the system's colours take every background away ----

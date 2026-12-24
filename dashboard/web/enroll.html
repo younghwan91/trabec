@@ -4,13 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<!-- the browser's own bar has the page's ground (--bg, app.css; a test compares them) -->
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)" data-t="light">
+<meta name="theme-color" content="#11171a" media="(prefers-color-scheme: dark)" data-t="dark">
 <title>trabec 패스키 등록</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script>
   // Apply the saved theme before the first paint (no flash), as index.html does.
-  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  function headTheme(t) {  // t: "light", "dark" or "auto"
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.media = t === "auto" ? `(prefers-color-scheme: ${m.dataset.t})` : m.dataset.t === t ? "all" : "not all";
+    document.querySelector('meta[name="color-scheme"]').content = t === "auto" ? "light dark" : t;
+  }
+  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; headTheme(t); } } catch (e) {}
 </script>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/css/parts.css">
 <link rel="stylesheet" href="/css/editor.css">
 <link rel="stylesheet" href="/css/confirm.css">
 <!-- /editor/enroll (dashboard/app.py). Every value reaches the page as text (enroll.js). -->

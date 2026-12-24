@@ -1,39 +1,32 @@
 /* overview: loaded after app.css, whose tokens and parts it uses.
    One composed page on the page's own grey: hairlines and space divide it, only pictures have a plate. */
-#view-overview { gap: var(--s-5); }
 :where(#view-overview) ul { list-style: none; margin: 0; padding: 0; }
 #view-overview .glyph { color: var(--muted); }
 #view-overview .btn .glyph { color: inherit; }
-@media (pointer: coarse) { #view-overview .more > summary { min-height: var(--control); display: flex; align-items: center; } }
-
-/* a white render does not glare on the dark page */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ov-pic { filter: brightness(.86); } }
-:root[data-theme="dark"] .ov-pic { filter: brightness(.86); }
 
 /* a part's title, the way to its view */
-.ov-h { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; }
-.ov-h button { display: inline-flex; align-items: center; gap: 2px; min-height: var(--control); padding: 0; border: 0; background: transparent; font-weight: inherit; letter-spacing: inherit; cursor: pointer; }
+/* its button is as high as a control; the words stand as far from what is around them as every section title */
+.ov-h { margin: calc((24px - var(--control)) / 2) 0 calc(var(--s-3) + (24px - var(--control)) / 2); }
+.ov-h button { display: inline-flex; align-items: center; gap: 2px; min-height: var(--control); padding: 0; border: 0; background: transparent; letter-spacing: inherit; cursor: pointer; }
 @media (hover: hover) { .ov-h button:hover, .ov-h button:hover .glyph { color: var(--accent); } }
 
 /* 지금: the sentence, then two lists side by side */
-.ov-head { margin: 0; font-size: var(--fs-7); font-weight: 750; line-height: 1.2; letter-spacing: -.03em; }
+.ov-head { margin: 0; }
 .ov-head .bad { color: var(--bad-ink); }
-.ov-head .soft { color: var(--muted); font-weight: 500; }
+.ov-head .soft { color: var(--muted); font-weight: var(--fw-text); }
 .ov-head .skel { width: 9em; height: 1.2em; }
 .ov-lead { margin: var(--s-2) 0 0; color: var(--muted); }
 #health > .btn { margin-top: var(--s-3); }
 .ov-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--s-4) var(--s-6); margin-top: var(--s-4); align-items: start; }
 .ov-lists li { border-top: 1px solid var(--line); }
-.ov-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 18px; gap: var(--s-3); align-items: center; width: 100%; min-height: 52px; padding: 6px 0;
+.ov-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 16px; gap: var(--s-3); align-items: center; width: 100%; min-height: 52px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
 .ov-row > .chev { grid-column: 4; }
-@media (hover: hover) { .ov-row:hover { background: var(--sunken); } }
-.ov-tag { font-size: var(--fs-1); font-weight: 700; line-height: 22px; text-align: center; border-radius: var(--r-1); }
-.ov-tag.wait { background: var(--accent-fill); color: #fff; }
-.ov-tag.bad { background: var(--bad-fill); color: #fff; }
-.ov-tag.warn { background: var(--warn); color: #191919; }
+.ov-row > .st-mark { justify-content: center; }
+/* the rows stand on the page's own edge: the pointer's veil reaches a little beyond their words */
+@media (hover: hover) { :is(.ov-row, .ov-runrow):hover { box-shadow: calc(-1 * var(--s-2)) 0 var(--hover-row), var(--s-2) 0 var(--hover-row); } .ov-tile:hover { box-shadow: 0 0 0 var(--s-2) var(--hover-row); } }
 .ov-what { min-width: 0; }
-.ov-what b { display: block; font-weight: 600; }
+.ov-what b { display: block; font-weight: var(--fw-strong); }
 .ov-what .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-1); color: var(--muted); overflow: hidden; }
 .ov-at { font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
 .ov-lists .more { margin: 0; border-top: 1px solid var(--line); }
@@ -42,39 +35,35 @@
 
 /* 실시간 (live.js draws it), only while something runs */
 #live { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 0 var(--s-3); align-items: center; border-block: 1px solid var(--line); padding: var(--s-2) 0; }
-#live h2 { align-self: start; margin: var(--s-3) 0 0; font-size: var(--fs-4); font-weight: 650; }
-#live h2 .muted { display: block; font-size: var(--fs-1); font-weight: 400; }
+#live h2 { align-self: start; margin: var(--s-3) 0 0; font-size: var(--fs-4); font-weight: var(--fw-strong); letter-spacing: -.01em; }
+#live h2 .muted { display: block; font-size: var(--fs-1); font-weight: var(--fw-text); letter-spacing: 0; }
 .liverun { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; min-height: 52px; }
 .liverun + .liverun { border-top: 1px solid var(--line); }
-.liverun b { margin-right: var(--s-1); font-weight: 600; }
+.liverun b { margin-right: var(--s-1); font-weight: var(--fw-strong); }
 .liverun .what > .muted { font-size: var(--fs-1); }
 .liverun .meta { font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
 
 /* 새 설계: the pictures, beside the other runs */
 #home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
-.ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin-top: var(--s-1); }
+.ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); margin-bottom: 6px; }
-@media (hover: hover) { .ov-tile:hover .ov-pic { border-color: var(--accent); } }
-/* the whole picture, until overview.js has found the part in it: then the part fills the plate, which is
-   as white as the render's own ground */
+.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); margin-bottom: 6px; }
+/* the whole picture, until overview.js has found the part in it: then the part fills the plate, whose
+   ground is the render's own (.pic, parts.css) */
 .ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
 .ov-pic img.in { opacity: 1; }
-.ov-pic.cut { background: #fff; }
 .ov-pic.cut img { inset: auto; height: auto; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-1); color: var(--muted); }
-@media (hover: hover) { .ov-tile:hover .ov-open, #view-overview .ov-tile:hover .glyph { color: var(--accent); } }
+.ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
+@media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }
 .ov-meta { font-size: var(--fs-1); color: var(--muted); }
 /* a run's name on two lines: the problem gives way, h and the folder are always whole */
 #view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
 #view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
-.ov-runs ul { margin-top: var(--s-1); }
 .ov-runs li { border-top: 1px solid var(--line); }
-.ov-runrow { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto 18px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+.ov-runrow { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
-@media (hover: hover) { .ov-runrow:hover { background: var(--sunken); } }
 .ov-runrow > .st-mark { justify-self: start; }
 .ov-runrow > .ver { justify-self: start; padding-block: 1px; white-space: normal; }  /* 미수렴 — / 결과 아님, whole in the marks' column */
 .ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
@@ -84,9 +73,9 @@
 .ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
 .ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
 .ov-figures > section:empty { border: 0; }
-.ov-figures p { margin: var(--s-2) 0 0; }
-.ov-fig { color: var(--muted); margin-bottom: var(--s-2); }
-.ov-fig b { font-size: var(--fs-6); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--fg); }
+.ov-figures p { margin: 0; }
+.ov-fig { margin-bottom: var(--s-2); }
+.ov-phases b, .ov-caps b, .ov-qs b { font-weight: var(--fw-strong); }
 .ov-phases li { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
 .ov-phases .num { min-width: 34px; text-align: right; }
 .ov-figures .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -99,8 +88,6 @@
 .ov-qs li + li { margin-top: 2px; }
 
 @media (hover: none) {
-  .ov-row:active, .ov-runrow:active { background: var(--sunken); }
-  .ov-tile:active .ov-pic { border-color: var(--accent); }
   /* no tooltip holds the rest of a cut text here */
   .ov-what .sub { display: block; }
   .ov-figures .name { white-space: normal; line-height: 18px; }

@@ -10,7 +10,7 @@ function svg(tag, attrs) {
   return el;
 }
 // One 24 px line-icon set (square caps, like the cells). glyph("close") is decorative: the control
-// around it carries the words.
+// around it carries the words. glyph("reset", true) is the small one, beside 12 px words.
 const GLYPHS = {
   overview: "M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z", inbox: "M4 5h16v14H4zM4 13h5l1.5 3h3L15 13h5",
   runs: "M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11", gallery: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
@@ -26,8 +26,8 @@ const GLYPHS = {
   moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z", auto: "M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16",
   keyboard: "M3 7h18v10H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8", link: "M10 14l4-4M8 11l-3 3a3.5 3.5 0 0 0 5 5l3-3M16 13l3-3a3.5 3.5 0 0 0-5-5l-3 3",
 };
-function glyph(name) {
-  const s = svg("svg", { class: "glyph", viewBox: "0 0 24 24", "aria-hidden": "true" });
+function glyph(name, small = false) {
+  const s = svg("svg", { class: "glyph" + (small ? " small" : ""), viewBox: "0 0 24 24", "aria-hidden": "true" });
   s.append(svg("path", { d: GLYPHS[name] || GLYPHS.more }));
   return s;
 }
@@ -73,6 +73,15 @@ function segmented(label, options, value, onchange) {
   pick(value);
   return box;
 }
+// How far a slider stands, for the track's colour (--at, parts.css). The reader's own move needs nothing; whoever
+// sets the value, min or max from a script calls slideTo(input, value).
+function slideTo(input, value = input.value) {
+  if (String(value) !== input.value) input.value = value;
+  const min = Number(input.min || 0), max = Number(input.max || 100);
+  input.style.setProperty("--at", (max > min ? (Number(input.value) - min) / (max - min) * 100 : 0) + "%");
+}
+document.addEventListener("input", e => { if (e.target.type === "range") slideTo(e.target); }, true);
+for (const el of document.querySelectorAll('input[type="range"]')) slideTo(el);
 // A search box; oninput(text) runs 120 ms after the last key. Build it once and redraw only the
 // list under it: a box rebuilt by the 30 s refresh loses the reader's focus.
 // `hits()` names the list it rules: the controls that open its rows, first to last. Down goes to the first,
@@ -175,17 +184,37 @@ new ResizeObserver(overBand).observe(document.querySelector('.main > [role="stat
 addEventListener("resize", overBand);
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);
-// An empty list says why it is empty and what fills it.
+// The title of a section of a view: its words, then how many, quiet, always at the same distance (.sec-title).
+// `count` is text or a node, or null.
+function secTitle(words, count = null, attrs = {}) {
+  return h("h2", { ...attrs, class: ["sec-title", attrs.class].filter(Boolean).join(" ") }, words, count ? " " : null, count ? h("span", { class: "muted num" }, count) : null);
+}
+// An empty list says why it is empty and what fills it. It stands where the first row would be.
 function emptyState(title, body, ...actions) {
   return h("div", { class: "empty" }, h("b", null, title), body ? h("p", null, body) : null, actions);
 }
+// The same for a small part of a view: one quiet sentence.
+const emptySmall = text => h("p", { class: "empty small" }, text);
 // A state in a word, everywhere the same box: tone "good" (verified by FEM only), "warn", "bad" or "" for
-// a neutral one. The words of a run's states live in runs.js (runState), of a file's in media.js (VER).
-function mark(word, tone = "", { small = false, ...attrs } = {}) {
-  return h("span", { ...attrs, class: ["st-mark", tone, small && "sm", attrs.class].filter(Boolean).join(" ") }, word);
+// a neutral one. A tone is a tint; { solid: true } is the full mark of the states app.css lists. The words of a run's states live in runs.js (runState), of a file's in media.js (VER).
+function mark(word, tone = "", { small = false, solid = false, ...attrs } = {}) {
+  return h("span", { ...attrs, class: ["st-mark", tone, solid && "solid", small && "sm", attrs.class].filter(Boolean).join(" ") }, word);
 }
-// The end of a row that opens something.
-const chevron = () => h("span", { class: "chev" }, glyph("right"));
+// The sign of what a press does. chevron(): goes to a view or a thing, at the end of a row or a title.
+// chevron("down"): unfolds or drops; it turns by itself while the <details> or the [aria-expanded] control
+// around it is open. A <summary> without an icon has one from parts.css.
+const chevron = (way = "right") => h("span", { class: "chev" + (way === "down" ? " down" : "") }, glyph(way));
+// The way into 3D: the cube and "3D". sign3d() where the whole row or tile is pressed; way3d(r) is the button
+// that opens a run's shape: quiet, or solid ({ main: true }) where it is the main act of its place. null for a run
+// without a shape; a file too large for the page says so. `attrs`: data-f, title, aria-label or onclick of the place.
+const sign3d = () => h("span", { class: "way3d" }, glyph("cube"), "3D");
+function way3d(r, { main = false, onclick = () => open3d(r), ...attrs } = {}) {
+  if (!r.design || !mediaUrl(r.design.url)) return null;
+  if (r.design.too_large) return main ? btn("3D 보기 (50 MB 초과)", null, { icon: "cube", primary: true, disabled: true })
+    : h("span", { class: "way3d", title: "STL 파일이 상한 50 MB를 넘습니다." }, "3D · 50 MB 초과");
+  const named = { "aria-label": main ? "3D 보기" : `${runHeard(r)}, 3D 보기`, ...attrs };
+  return main ? btn("3D", onclick, { icon: "cube", primary: true, ...named }) : h("button", { type: "button", class: "way3d", onclick, ...named }, glyph("cube"), "3D");
+}
 
 // ---- a run's name and the run of a file --------------------------------------------------------------
 // The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
@@ -333,6 +362,7 @@ function layer({ dialog, address = null, again = null, over = false, onclose = n
     l.close = () => layerClose(l);
     l.address = hash => { l.hash = hash; histSync(); };
     HIST.open.push(l);
+    pageBar();
     if (!dialog.open) dialog.showModal();
     layerWire(dialog);
     toastsUp();
@@ -402,6 +432,16 @@ function layersDown(n) {  // closes on the screen all but the lowest n; the entr
   }
   if (gone.length) layerRefocus(gone.at(-1));  // the lowest one's: where the reader was before all of them
 }
+
+// How wide the page's scroll bar is, for app.css: while a layer is open the bar is gone and its place is kept as
+// padding, so the page behind does not jump and the scrim reaches the window's edge. With a layer open there is
+// nothing to measure; the last width holds. The box of <html> is measured: clientWidth leaves out a gutter that shows no bar.
+function pageBar() {
+  const root = document.documentElement;
+  if (!document.querySelector("dialog[open]")) root.style.setProperty("--bar-w", Math.max(0, innerWidth - root.getBoundingClientRect().width) + "px");
+}
+addEventListener("resize", pageBar);
+pageBar();
 
 // How an address opens its layer: open(hash) calls layer() before it returns. null: the data is not here
 // yet, asked again after every load (layerFollow). false: it cannot be followed; open() has said so, and

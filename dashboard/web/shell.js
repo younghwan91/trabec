@@ -237,7 +237,7 @@ function renderTitle(s) {
 // The phone's sheet: the views its bar has no place for, the theme, and the record's age.
 function openMore() {
   const d = $("more"), at = D.state && D.state.data ? D.state.data.updated_at : null;
-  fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", null, "더보기"), closeButton(() => layerShut(d))),
+  fill($("more-body"), h("div", { class: "sheet-head" }, h("h2", { class: "sec-title" }, "더보기"), closeButton(() => layerShut(d))),
     h("div", { class: "sheet-views" }, SHELL_REST.filter(v => !$("tab-" + v).hidden).map(v =>
       h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { layerShut(d); goTo(v); $("view-title").focus({ preventScroll: true }); } }, glyph(v), VIEWS[v]))),
     h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),
@@ -253,6 +253,7 @@ const themeNow = () => document.documentElement.dataset.theme || "auto";
 function setTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   try { t === "auto" ? localStorage.removeItem("trabec-theme") : localStorage.setItem("trabec-theme", t); } catch (e) { /* private mode */ }
+  headTheme(t);  // the browser's own bar (index.html)
   showTheme();
   $("theme").dispatchEvent(new Event("click"));  // the 3D views read the new colours (view3d.js, editor.js)
 }
