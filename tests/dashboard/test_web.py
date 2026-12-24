@@ -459,3 +459,10 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
         for sel in (".dlist .go", ".v3d-btn"):
             fg = _resolve(rules[sel]["color"], theme)
             assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
+
+
+def test_every_page_names_its_icon():
+    """Without one the browser asks for /favicon.ico and logs a 404 on every page."""
+    assert (WEB / "icon.svg").read_text().startswith("<svg ")
+    for page in ("index.html", "enroll.html"):
+        assert re.search(r'<link rel="icon" href="/?icon\.svg"', (WEB / page).read_text()), page

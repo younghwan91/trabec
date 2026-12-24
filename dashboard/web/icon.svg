@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <!-- the rail's mark (index.html .brand), with the accent of app.css for a light and a dark browser -->
+  <style>path { fill: #2b4acb } .void { fill: #a3b0b8 } @media (prefers-color-scheme: dark) { path { fill: #93a8ff } .void { fill: #4a5b65 } }</style>
+  <path d="M2 2h7v7H2zM10.5 2h7v7h-7zM19 2h7v7h-7zM10.5 10.5h7v7h-7zM10.5 19h7v7h-7z"/>
+  <path class="void" d="M2 10.5h7v7H2zM19 10.5h7v7h-7zM2 19h7v7H2zM19 19h7v7h-7z"/>
+</svg>

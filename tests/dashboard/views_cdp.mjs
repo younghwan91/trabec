@@ -17,7 +17,8 @@ const plan = JSON.parse(readFileSync(planPath, "utf8"));
 const profile = process.env.CDP_PROFILE;
 const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
-const SETTLE_MS = 15000;    // a page still loading after this long is reported, not waited for
+// a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
+const SETTLE_MS = process.env.CI ? 40000 : 15000;
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -385,6 +386,7 @@ async function visit(browser, job) {
     if (same) same.count++; else page.findings.push({ check, element, text, detail, value: 0, count: 1 });
   };
   const rules = plan.scenarios[job.scenario], flying = new Set(), urls = new Map(), planned = new Set();
+  const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
   const path = u => { const x = new URL(u); return x.pathname + x.search; };
   browser.listeners.set(sessionId, (method, p) => {
@@ -398,13 +400,14 @@ async function visit(browser, job) {
         responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {});
     } else if (method === "Network.requestWillBeSent") {
       urls.set(p.requestId, p.request.url);
-      if (p.type !== "Media" && /^https?:/.test(p.request.url)) { flying.add(p.requestId); busy = Date.now(); }
+      if (p.type !== "Media" && /^https?:/.test(p.request.url) && !answered.has(path(p.request.url))) { flying.add(p.requestId); busy = Date.now(); }
       if (/^https?:/.test(p.request.url) && !p.request.url.startsWith(plan.base + "/")) found("request", p.request.url, "a request to another host");
     } else if (method === "Network.responseReceived") {
       const at = path(p.response.url);
       if (p.response.status >= 400 && !planned.has(at)) found("request", at, `HTTP ${p.response.status}`);
     } else if (method === "Network.loadingFinished" || method === "Network.loadingFailed") {
       if (flying.delete(p.requestId)) busy = Date.now();
+      if (method === "Network.loadingFinished" && urls.has(p.requestId) && /^https?:/.test(urls.get(p.requestId))) answered.add(path(urls.get(p.requestId)));
       if (method === "Network.loadingFailed" && !p.canceled && p.errorText !== "net::ERR_ABORTED") found("request", path(urls.get(p.requestId) || plan.base), p.errorText);
     } else if (method === "Runtime.exceptionThrown") {
       const d = p.exceptionDetails, where = `${(d.url || "").replace(plan.base, "")}:${d.lineNumber + 1}`;

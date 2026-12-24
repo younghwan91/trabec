@@ -657,8 +657,9 @@ try {
     out.steps.canvas = await canvasInfo();
     for (const key of ["ArrowLeft", "ArrowLeft", "ArrowUp"])
       await send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowUp: 38 }[key] });
-    await sleep(200);
-    out.steps.turned = await canvasInfo();
+    // the view draws only when it changed, late on a slow runner: wait for the labels to move
+    const before = JSON.stringify(out.steps.canvas.labels);
+    out.steps.turned = await poll(canvasInfo, v => JSON.stringify(v.labels) !== before, 10000);
     // UX-14: a start with many arrows (drone_frame) shows no two force labels on top of each
     // other, and on a phone the legend folds into its button
     await type("f-template", "drone_frame", "change");
