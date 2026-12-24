@@ -331,7 +331,8 @@ function install() {
       if (el.tabIndex < 0 || off(el) || !seen(el) || kinds.has(name(el).replace(/#\S+$/, "") + own(el))) continue;
       kinds.add(name(el).replace(/#\S+$/, "") + own(el));
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-      await frame();
+      // two frames: with reduced motion every change is a 0.01 ms transition, and the first still shows the old look
+      await frame(); await frame();
       const before = look(el);
       el.focus();
       if (document.activeElement !== el) continue;

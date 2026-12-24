@@ -97,6 +97,7 @@ const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${runTitle(e.ru
 function lbWho(e) {
   const w = galleryWhat(e);
   const dir = w.label.querySelector && w.label.querySelector(".dir");  // with the mark, so that a narrow head has two lines, not three
+  if (dir) dir.title = dir.textContent;
   return [w.label, h("span", { class: "lb-sub" }, dir, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification))];
 }
 function lbPane(e, i, two, play) {

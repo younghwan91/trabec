@@ -131,8 +131,8 @@ function palDraw(keep) {
 }
 function palRow(e, i) {
   return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: ev => { if (ev.pointerType === "mouse" && palAt !== i) palMove(i); } },
-    glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
-      e.detail ? h("span", { class: "pal-detail" }, e.detail) : null),
+    glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label", title: e.face ? null : e.label }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
+      e.detail ? h("span", { class: "pal-detail", title: e.detail }, e.detail) : null),
     e.key ? palKbd(e.key) : e.kind ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, e.kind) : null);
 }
 const palKbd = key => h("span", { class: "pal-kbd" }, key.split(" ").map(k => h("kbd", null, k)));
