@@ -58,16 +58,15 @@ EVERY_RUN = """(() => {
 
 
 # ---- layers and the browser's Back ---------------------------------------------------------------
-# What opens over a view: {name: (its file, its view, js that opens it, the dialog)}. A layer whose
-# file does not open it through ui.js's layer() yet is skipped, by name.
+# What opens over a view: {name: (its view, js that opens it, the dialog)}.
 LAYERS = {
-    "run": ("ui.js", "runs", "document.querySelector('.runs-row .ttl').click()", "drawer"),
-    "comparison": ("ui.js", "runs", "openCompare()", "drawer"),
-    "3d": ("view3d.js", "runs", "document.querySelector('.runs-row .v3d-btn').click()", "v3d"),
-    "picture": ("lightbox.js", "gallery", "GALLERY_OPEN", "lb"),
-    "palette": ("palette.js", "runs", "$('palette-open').click()", "palette"),
-    "shortcuts": ("palette.js", "runs", "$('keys-open').click()", "keys"),
-    "more": ("shell.js", "runs", "openMore()", "more"),
+    "run": ("runs", "document.querySelector('.runs-row .ttl').click()", "drawer"),
+    "comparison": ("runs", "openCompare()", "drawer"),
+    "3d": ("runs", "document.querySelector('.runs-row .v3d-btn').click()", "v3d"),
+    "picture": ("gallery", "GALLERY_OPEN", "lb"),
+    "palette": ("runs", "$('palette-open').click()", "palette"),
+    "shortcuts": ("runs", "$('keys-open').click()", "keys"),
+    "more": ("runs", "openMore()", "more"),
 }  # fmt: skip
 # Forward, and the browser has landed: what follows may be true before it moves at all.
 FORWARD = (
@@ -89,17 +88,10 @@ layerAddress(/^#t=gone$/, x => false);
 """  # noqa: E501
 
 
-def _due(name: str) -> bool:
-    file = LAYERS[name][0]
-    return "layer({" in (ROOT / "dashboard" / "web" / file).read_text()
-
-
 def flows() -> dict[str, list[list[str]]]:
     """{name: [[what, js to do, js that must come true], ...]}, each on a page of its own."""
     out = {}
-    for name, (_, view, act, dialog) in LAYERS.items():
-        if not _due(name):
-            continue
+    for name, (view, act, dialog) in LAYERS.items():
         at = f"location.hash === '#/{view}' && VIEW === '{view}'"
         still = f"{at} && {SHUT} && Math.abs(scrollY - window.y) < 2"
         shown = f"$('{dialog}').open"
@@ -271,8 +263,6 @@ OTHERS = (
 
 @pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
 def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
-    if name in LAYERS and not _due(name):
-        pytest.skip(f"{LAYERS[name][0]} does not open it through layer() yet")
     page = report["flows"][name]
     wrong = [f"{f['element']}: {f['detail']} ({f['text']})" for f in page["findings"]]
     assert page["steps"] and not wrong, "\n".join(wrong)

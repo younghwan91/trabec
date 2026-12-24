@@ -133,3 +133,26 @@ def test_a_run_in_the_palette_carries_its_status_words():
     entries = _decl(page_js(), "palEntries")
     assert "notResult(r)" in entries and "verChip(nr" in entries and "flagBadges(r)" in entries
     assert scripts().index("palette.js") == scripts().index("shell.js") + 1
+
+
+def test_every_run_is_found_and_opens_as_a_run():
+    """No run of the list is left out, with a shape or without; Enter opens its numbers."""
+    entries = _decl(page_js(), "palEntries")
+    runs = entries[entries.index("D.runs.runs") : entries.index("COMMANDS")]
+    assert "continue" not in runs and "openRun(r)" in runs and "open3d" not in runs
+    assert "r.out_dir" in runs and "r.case" in runs and "PAL_MAX" not in page_js()
+
+
+def test_nothing_is_called_missing_before_the_data_is_here():
+    src = _js(
+        ("REFRESH_MS", "RETRY_KO", "palMiss"),
+        '[palMiss("e1", [], false), palMiss("e1", ["runs"], false), palMiss("e1", ["runs"], true)]',
+    )
+    assert ["맞는 것이 없습니다" in t for t in src] == [True, False, False]
+    assert "불러오는 중" in src[1] and "30초마다" in src[2]
+
+
+def test_the_scenes_that_wait_are_counted_at_every_width():
+    css = (WEB / "css" / "shell.css").read_text()
+    hidden = [r for r in re.findall(r"([^{}]*)\{[^{}]*display: none", css) if ".q" in r]
+    assert all("[data-go]" in r for r in hidden), hidden  # only while "g" shows the letters
