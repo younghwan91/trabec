@@ -178,7 +178,7 @@ def test_a_verified_run_is_the_only_green_mark():
     assert got == [
         ["st-mark good sm", "FEM 확인"],
         ["st-mark sm", "실행 끝"],
-        ["st-mark warn sm", "미수렴"],
+        ["st-mark warn sm", "미수렴 — 결과 아님"],
         ["st-mark bad sm", "실패"],
         ["st-mark sm", "기록만"],
         ["st-mark sm", "실행 끝"],

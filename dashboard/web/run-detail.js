@@ -43,6 +43,13 @@ function runFlags(args) {
   }
   return out;
 }
+// What an agent needs to look into a run that is no result: where its record lies, its state, the reason.
+const runRecord = r => { const p = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : r.history; return p ? `${r.root}/${p}` : null; };
+function runBrief(r) {
+  const v = runVerdict(r), code = v === "failed" ? (r.returncode == null ? ", 종료 코드 없음" : `, 종료 코드 ${r.returncode}`) : "";
+  return [`실행: ${runTitle(r)} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${RUN_ST[v][3]}${code}, 결과 아님`,
+    runWhy(r) ? `이유: ${runWhy(r)}` : null, r.refused ? `거부 원문: ${r.refused}` : null, r.error_tail ? `마지막 출력:\n${r.error_tail.trim()}` : null].filter(Boolean).join("\n");
+}
 const shellWord = a => /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replaceAll("'", "'\\''") + "'";
 const runStop = r => { const by = r.converged_by || r.stopped_by; return by ? STOP[by] || by : null; };
 const runCost = r => isNum(r.batch_usd) ? `${fmtMoney(r.batch_usd)} USD${r.batch_usd_estimate ? " (추정)" : ""}${r.batch_cases > 1 ? `, 묶음 ${r.batch_cases}건 전체` : ""}` : null;
@@ -158,12 +165,34 @@ function runDrawer(title, body, back) {
     if (el) el.focus({ preventScroll: true });
   });
 }
-// The clipboard needs https or localhost; elsewhere the text is selected for Ctrl+C.
+// The clipboard needs https or localhost; an http page copies the old way, from a field in the drawer so
+// that it can take the focus. -> whether the text was copied
+async function runCopy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* below */ }
+  const t = h("textarea", { readonly: true, class: "sr", tabindex: "-1", "aria-hidden": "true" }), had = document.activeElement;
+  t.value = text;
+  $("drawer-body").append(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  t.remove();
+  if (had) had.focus({ preventScroll: true });
+  return ok;
+}
 async function copyRunText(text, el) {
-  try { await navigator.clipboard.writeText(text); toast("복사했습니다"); } catch (e) {
-    getSelection().selectAllChildren(el);
-    toast("선택했습니다. Ctrl+C로 복사하세요.");
-  }
+  if (await runCopy(text)) { toast("복사했습니다"); return; }
+  getSelection().selectAllChildren(el);
+  toast("선택했습니다. Ctrl+C로 복사하세요.");
+}
+// The button beside the reason of a run that is no result, and what to do with what it copied.
+function runBriefCopy(r) {
+  const said = h("span", { class: "muted", role: "status" }), text = runBrief(r);
+  return h("div", { class: "brief" }, btn("기록 복사", async () => {
+    if (await runCopy(text)) { fill(said, "복사했습니다. 에이전트에게 붙여 넣으세요."); return; }
+    const pre = h("pre", { class: "sunken mono" }, text);
+    fill(said, "아래 글을 Ctrl+C로 복사하세요.", pre);
+    getSelection().selectAllChildren(pre);
+  }, { icon: "copy", title: "경로, 상태, 이유를 한 번에 복사합니다" }), said);
 }
 function runFacts(rows) {
   return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))));
@@ -178,7 +207,7 @@ function openRun(r) {
     fill(where, p ? `J/J0, 곡선의 ${p.iteration}회` : ofDesign(r) ? "J/J0, 0/1 설계의 FEM 값" : "J/J0, 마지막 반복의 값이며 설계의 값이 아님");
   };
   const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
-  const record = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : null;
+  const record = r.source === "modal" ? runRecord(r) : null;
   const path = (k, v) => { if (!v) return null; const el = h("code", { class: "mono" }, v); return h("div", null, h("dt", null, k), h("dd", null, el, btn(`${k} 경로 복사`, () => copyRunText(v, el), { icon: "copy", iconOnly: true, quiet: true }))); };
   const d3 = r.design && mediaUrl(r.design.url);
   // the sentence above already says a time limit, and the refusal is the reason when there is one
@@ -189,6 +218,7 @@ function openRun(r) {
   runDrawer(runLabel(r), h("div", { class: "runs-detail" },
     h("div", { class: "say" }, h("div", { class: "marks" }, runState(r), r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip) : null),
       h("p", null, runSay(r)),
+      ["failed", "refused", "unconverged"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
       r.refused ? h("pre", { class: "mono" }, r.refused) : null,
       output ? [h("h3", null, "마지막 출력"), h("pre", { class: "sunken mono out" }, output)] : null,
       h("div", { class: "acts" }, d3 ? btn(r.design.too_large ? "3D 보기 (50 MB 초과)" : "3D 보기", () => open3d(r), { icon: "cube", primary: true, disabled: r.design.too_large }) : null, curve.length > 1 ? picker : null)),
@@ -225,6 +255,8 @@ function compareCaveat(rs) {
   if (j0.length < rs.length || Math.max(...j0) / Math.min(...j0) > 1.01) return "J0가 다르거나 기록되지 않아 J/J0로 우열을 가릴 수 없습니다. 곡선의 모양만 견주세요.";
   return own.some(ofDesign) && !own.every(ofDesign) ? "0/1 설계의 값과 마지막 반복의 값이 섞여 있어 그대로 우열을 가릴 수 없습니다. 곡선끼리 견주세요." : null;
 }
+// A compared run's state, and 결과 아님 beside every state that does not say so itself.
+const runMarks = (r, small = false) => [runState(r, small), small ? null : flagBadges(r), ["result", "unconverged"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
 function openCompare() {
   const lines = RUNS_UI.picked.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
   const drawn = lines.filter(l => (l.r.curve || []).length > 1), host = h("div"), at = h("span", { class: "muted num" });
@@ -243,13 +275,13 @@ function openCompare() {
     h("table", { class: "runs-legend" }, h("thead", null, h("tr", null, h("th", { colspan: 3 }, h("span", { class: "sr" }, "실행")), h("th", { class: "val" }, at))),
       h("tbody", null, lines.map((l, i) => { const no = runVerdict(l.r) !== "result"; return h("tr", null, h("td", null, runKey(l.slot)),
         h("td", { class: "stroke" }, (l.r.curve || []).length > 1 ? h("i", { class: `runs-k${l.slot}${no ? " no" : ""}` }) : null),
-        h("td", null, h("b", null, runTitle(l.r)), " ", h("span", { class: "muted" }, runName(l.r)), h("div", { class: "marks" }, runState(l.r), flagBadges(l.r), no ? mark("결과 아님", "warn") : null)), vals[i]); }))),
+        h("td", null, h("b", null, runTitle(l.r)), " ", h("span", { class: "muted" }, runName(l.r)), h("div", { class: "marks" }, runMarks(l.r))), vals[i]); }))),
     drawn.length ? host : h("p", { class: "muted" }, "고른 실행에는 수렴 곡선이 없습니다."),
     drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
     drawn.some(l => ofDesign(l.r)) ? h("p", { class: "foot" }, "곡선은 0/1로 자르기 전 중간 밀도의 값이라 끝이 0/1 설계의 값과 다릅니다.") : null,
     h("div", { class: "runs-sub" }, h("h3", null, "다른 점")),
     h("div", { class: "scroll", tabindex: 0, role: "group", "aria-label": "다른 점 표" }, h("table", { class: "runs-diff", style: `--n:${lines.length}` }, h("thead", null, h("tr", null, h("td"), lines.map(l => h("th", { scope: "col" }, runKey(l.slot))))),
-      h("tbody", null, h("tr", null, h("th", { scope: "row" }, "상태"), rs.map(r => h("td", null, runState(r), runVerdict(r) === "result" ? null : h("div", null, mark("결과 아님", "warn", { small: true }))))),
+      h("tbody", null, h("tr", null, h("th", { scope: "row" }, "상태"), rs.map(r => h("td", null, h("div", { class: "marks" }, runMarks(r, true))))),
         differs.map(([k, v]) => h("tr", null, h("th", { scope: "row", class: k.startsWith("--") ? "mono" : null }, k), v.map(x => h("td", { class: "num" }, x))))))),
     same.length ? h("p", { class: "foot" }, "같은 점: ", same.map(([k, v]) => `${k} ${v[0]}`).join(", ")) : null), "bar|go");
   read(null);

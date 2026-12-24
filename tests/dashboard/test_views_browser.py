@@ -31,6 +31,31 @@ pytestmark = [
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
 
 
+# Opens every run's drawer in turn: what lies outside the window, and a J/J0 on two lines.
+EVERY_RUN = """(() => {
+  const found = [], drawer = document.getElementById("drawer");
+  const boxes = [drawer, document.getElementById("drawer-body")];
+  const say = (check, r, el, detail) => found.push({ check, element: el.localName, text: r.id,
+    detail: `${el.className} ${detail}`, value: 0, count: 1 });
+  for (const r of D.runs.runs) {
+    openRun(r);
+    document.getAnimations().forEach(a => a.finish());  // the drawer slides in
+    const wide = boxes.find(e => e.scrollWidth > e.clientWidth);
+    if (wide) say("sideways", r, wide, `is ${wide.scrollWidth - wide.clientWidth} px too wide`);
+    const out = [...drawer.querySelectorAll("*")].find(e => {
+      const b = e.getBoundingClientRect();
+      return b.width > 1 && (b.left < -1 || b.right > innerWidth + 1);
+    });
+    if (out) say("outside", r, out, "outside the window");
+    const range = document.createRange(), fig = drawer.querySelector(".fig b");
+    if (fig) range.selectNodeContents(fig);
+    if (fig && range.getClientRects().length !== 1) say("broken-figure", r, fig, fig.textContent);
+  }
+  closeDrawer();
+  return [...found, { check: "opened", element: "", value: D.runs.runs.length, count: 1 }];
+})()"""
+
+
 @pytest.fixture(scope="module")
 def report(tmp_path_factory):
     roots, state = shots.made_up_site(tmp_path_factory.mktemp("views"))
@@ -39,7 +64,12 @@ def report(tmp_path_factory):
         feeds = ("normal", "empty", "failing")
         pc = shots.run(base, None, names=feeds, sizes=(1440,), themes=("light",))
         phone = shots.run(base, None, names=("normal", "failing"), sizes=(390,), themes=("dark",))
-    return {"pages": pc["pages"] + phone["pages"], "findings": pc["findings"] + phone["findings"]}
+        feeds = shots.scenarios(shots.record(base), ("normal", "long"), state.parent)
+        jobs = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
+        jobs = [{**j, "probe": EVERY_RUN} for j in jobs]
+        opened = shots.visit(base, jobs, feeds, None, browsers=1)
+    return {"pages": pc["pages"] + phone["pages"], "findings": pc["findings"] + phone["findings"],
+            "opened": opened}  # fmt: skip
 
 
 @pytest.mark.parametrize("view", shots.VIEWS)
@@ -49,6 +79,15 @@ def test_view_is_sound(report, view):
     assert all(p["timers"] for p in pages), "the page's refresh was not found, so not checked"
     hard = [f for f in report["findings"] if f["view"] == view and f["check"] in HARD]
     assert not hard, "\n".join(shots.lines(hard))
+
+
+def test_every_run_reads_whole_on_a_phone(report):
+    """A long folder name or path once pushed the name, the verdict and the first digits of the J/J0
+    out of the window, and broke other figures in two: `0.05` / `4`."""
+    for page in report["opened"]:
+        *bad, opened = page["findings"]
+        assert opened["check"] == "opened" and opened["value"] > 3, page["key"]
+        assert not bad, "\n".join(f"{f['text']}: {f['check']} {f['detail']}" for f in bad)
 
 
 # ---- the checks themselves -----------------------------------------------------------------------

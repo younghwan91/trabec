@@ -4,7 +4,8 @@
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
 //     {status, body}}, fail: ["part of a path answered 500"]}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
-//     wait (a dialog id whose data-state must settle) }] }
+//     wait (a dialog id whose data-state must settle),
+//     probe (an expression answered with findings of its own, in place of the checks) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
@@ -419,6 +420,12 @@ async function visit(browser, job) {
       found("console", (p.entry.url || "console").replace(plan.base, ""), p.entry.text);
     }
   });
+  const done = async () => {
+    page.ms = Date.now() - t0;
+    browser.listeners.delete(sessionId);
+    await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+    return page;
+  };
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
   const settle = async what => {
     const until = Date.now() + SETTLE_MS;
@@ -446,6 +453,10 @@ async function visit(browser, job) {
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
+    if (job.probe) {
+      page.findings.push(...await evaluate(job.probe));
+      return await done();
+    }
     if (plan.out) await shoot("", {});
     if (!job.wait) {  // a dialog fills the screen: it has no longer page
       await evaluate("__t.eager()");  // answers once they are decoded
@@ -485,10 +496,7 @@ async function visit(browser, job) {
   } catch (e) {
     if (!ended) page.broken = String((e && e.stack) || e);
   }
-  page.ms = Date.now() - t0;
-  browser.listeners.delete(sessionId);
-  await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
-  return page;
+  return done();
 }
 
 try {

@@ -87,14 +87,10 @@ const RUN_ST = {  // [ink, icon class, icon, word]
 };
 // The folder's own label as a chip state when it says more than 미상 and is no "fem".
 const ownLabel = r => typeof r.verification === "string" && r.verification !== "fem" ? r.verification : "unknown";
-// The gallery's chip beside a row's title, or null: 미수렴, or the folder's own label (미상
-// without one) for a design without FEM evidence (a flagged run carries its own badge; failed and
-// refused rows say so already).
-function runChip(r) {
-  const v = runVerdict(r);
-  if (v === "unconverged") return "unconverged";
-  return v === "ended" && r.design && !flagged(r) ? ownLabel(r) : null;
-}
+// The gallery's chip beside a row's title, or null: the folder's own label (미상 without one) for a
+// design without FEM evidence (a flagged run carries its own badge; the state mark of a failed, refused
+// or unconverged run says so already).
+const runChip = r => runVerdict(r) === "ended" && r.design && !flagged(r) ? ownLabel(r) : null;
 // The gallery's chip in the 3D view (which always shows a design), or null for a result or a
 // flagged run (its badge says it).
 function notResult(r) {
@@ -157,11 +153,12 @@ function fmtSecs(s) {
   const t = Math.round(s), m = Math.floor(t / 60);
   return t < 60 ? `${t}초` : t < 3600 ? `${m}분${t % 60 ? ` ${t % 60}초` : ""}` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
 }
-// The state's mark, with the longer words as its tooltip.
+// The state's mark, with the longer words as its tooltip. An unconverged run's is the full one, the only
+// mark its row needs; the short word is for the filters and the counts.
 const RUN_TONE = { ok: "good", warn: "warn", bad: "bad", unk: "" };
 function runState(r, small = false) {
   const v = runVerdict(r), [, ico, , word] = RUN_ST[v];
-  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
+  return mark(v === "unconverged" ? word + " — 결과 아님" : word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
       : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null });
 }
 function run3dButton(r) {
@@ -176,7 +173,7 @@ function runRow(r) {
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${title} ${runName(r)} 비교에 담기`,
     checked: at >= 0, disabled: at < 0 && RUNS_UI.picked.length >= RUNS_PICK_MAX, onchange: () => runsPick(r.id) });
-  return h("tr", { class: "runs-row" + (at >= 0 ? " picked" : "") + (chip === "unconverged" ? " unc" : ""), role: "row", "data-id": r.id,
+  return h("tr", { class: "runs-row" + (at >= 0 ? " picked" : ""), role: "row", "data-id": r.id,
     onclick: e => { if (!e.target.closest("button, input, label, svg.runs-curve")) openRun(r); } },
     cell("pick", h("label", null, box)),
     cell("state", runState(r, true)),
@@ -206,6 +203,16 @@ function runsFold(rs) {
   }
   return out;
 }
+// Why the runs of a fold ended, the most frequent reason first, or null when none says: "시간 초과 130초 3회
+// 외 1가지"; one reason they all share stands alone. Test runs share theirs whatever the number that failed.
+function runsWhy(rs) {
+  const n = new Map(), fails = rs.map(r => /\b(\d+) failed\b/.exec(runWhy(r) || "")).filter(Boolean).map(m => Number(m[1]));
+  const lo = Math.min(...fails), hi = Math.max(...fails), tests = `테스트 ${lo === hi ? lo : `${lo}~${hi}`}개 실패`;
+  for (const w of rs.map(runWhy)) if (w) { const k = /\b\d+ failed\b/.test(w) ? tests : w; n.set(k, (n.get(k) || 0) + 1); }
+  const all = [...n].sort((a, b) => b[1] - a[1]);
+  if (!all.length) return null;
+  return all[0][1] === rs.length ? all[0][0] : `${all[0][0]} ${all[0][1]}회` + (all.length > 1 ? ` 외 ${all.length - 1}가지` : "");
+}
 // What several runs cost together: a batch is billed once, however many of its cases are among them.
 function runsCost(rs) {
   const by = new Map(rs.filter(r => isNum(r.batch_usd)).map(r => [r.out_dir, r.batch_usd]));
@@ -213,13 +220,13 @@ function runsCost(rs) {
 }
 function runsGroup({ runs }) {
   if (runs.length === 1) return runRow(runs[0]);
-  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))];
+  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs);
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return [h("tr", { class: "runs-row fold", role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", h("span", { class: "chev" }, glyph(open ? "down" : "right"))), cell("state", runState(r, true)),
     cell("what", h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": id, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))), flagBadges(r)),
-      h("div", { class: "l2", title: names.join("\n") }, h("span", null, names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
+      h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", when(r.started_at)), cell("r num secs"),
     cell("r num cost", fmtMoney(runsCost(runs)), h("span", { class: "sub" }, "합계")), cell("d3"), cell("go", h("span", { class: "chev" }, glyph(open ? "down" : "right")))),
     open ? runs.map(x => { const row = runRow(x); row.classList.add("in"); return row; }) : null];
@@ -283,7 +290,7 @@ function savedChoice() {  // what the browser remembers, checked: storage may ho
   return { q: "", state: list(f.state, v => Object.hasOwn(RUN_ST, v)), problem: list(f.problem), place: list(f.place, v => Object.hasOwn(RUN_PLACES, v)),
     sort: Object.hasOwn(RUN_KEYS, s.key) && (s.dir === 1 || s.dir === -1) ? { key: s.key, dir: s.dir } : { key: "at", dir: -1 } };
 }
-const RUNS_UI = { ...savedChoice(), picked: [], open: new Set(), best: new Set(), all: false, parts: null, drawn: null };
+const RUNS_UI = { ...savedChoice(), picked: [], choosing: false, open: new Set(), best: new Set(), all: false, parts: null, drawn: null };
 function runsChoose(change) {
   Object.assign(RUNS_UI, change, { all: false });
   setPref("runs.filter", { state: RUNS_UI.state, problem: RUNS_UI.problem, place: RUNS_UI.place });
@@ -317,6 +324,11 @@ function runsPick(id) {
   if (!on && p.length >= RUNS_PICK_MAX) return;
   const slot = [0, 1, 2, 3].find(k => !p.some(x => x.slot === k));
   RUNS_UI.picked = on ? p.filter(x => x.id !== id) : [...p, { id, slot }];
+  renderRuns();
+}
+// A phone's list has no ticks: this turns its rows into choices, and back. The picks stay.
+function runsChoosing(on) {
+  RUNS_UI.choosing = on;
   renderRuns();
 }
 
@@ -361,9 +373,10 @@ function buildRuns() {
   p.select = h("select", { "aria-label": "정렬", onchange: e => runsChoose({ sort: { key: e.target.value, dir: RUN_KEYS[e.target.value][1] } }) },
     order.map(([v, t]) => h("option", { value: v }, t)));
   p.order = h("span", { class: "runs-order" }, p.select, glyph("down"));
+  p.choose = btn("비교", () => runsChoosing(!RUNS_UI.choosing), { icon: "compare", class: "runs-choose", "aria-pressed": "false" });
   p.table = h("table", { class: "runs-table", role: "table", "aria-label": "실행 목록" }, p.head, p.rows, p.editor);
   p.root = [p.quiet,
-    h("div", { class: "toolbar runs-tools" }, searchBox("이름, 인자, 멈춘 이유로 찾기", RUNS_UI.q, q => runsChoose({ q })), Object.values(p.menus).map(m => m.box), p.order),
+    h("div", { class: "toolbar runs-tools" }, searchBox("이름, 인자, 멈춘 이유로 찾기", RUNS_UI.q, q => runsChoose({ q })), p.choose, Object.values(p.menus).map(m => m.box), p.order),
     p.tokens, h("div", { class: "card runs-list" }, p.table), p.bar];
   return p;
 }
@@ -382,12 +395,14 @@ function drawRunsTools(p, rs, shown) {
     h("span", { class: "num muted", role: "status" }, `${rs.length}건 중 ${shown}건`)] : null));
 }
 function drawRunsBar(p) {
-  const all = D.runs.runs, picked = RUNS_UI.picked;
-  p.bar.hidden = !picked.length;
+  const all = D.runs.runs, picked = RUNS_UI.picked, choosing = RUNS_UI.choosing, need = 2 - picked.length;
+  p.bar.hidden = !picked.length && !choosing;
+  p.table.classList.toggle("choosing", choosing);
+  p.choose.setAttribute("aria-pressed", String(choosing));
   keepFocus(p.bar, () => fill(p.bar,
     h("div", { class: "who" }, picked.map(({ id, slot }) => { const r = all.find(x => x.id === id); return h("button", { type: "button", class: "runs-token runs-k" + slot, "aria-label": `${runTitle(r)} ${runName(r)} 비교에서 빼기`, title: runTitle(r), onclick: () => runsPick(id) }, runKey(slot), h("span", null, runName(r)), glyph("close")); })),
-    h("span", { class: "hint muted" }, picked.length < 2 ? "한 건 더 고르면 비교할 수 있습니다." : picked.length === RUNS_PICK_MAX ? "네 건까지 비교합니다." : null),
-    btn("비우기", () => { RUNS_UI.picked = []; renderRuns(); }, { quiet: true, "data-f": "bar|clear" }),
+    h("span", { class: "hint muted" }, need === 2 ? "비교할 실행을 두 건 고르세요." : need === 1 ? "한 건 더 고르면 비교할 수 있습니다." : picked.length === RUNS_PICK_MAX ? "네 건까지 비교합니다." : null),
+    btn(picked.length ? "비우기" : "그만두기", () => { RUNS_UI.picked = []; runsChoosing(false); }, { quiet: true, "data-f": "bar|clear" }),
     btn("비교", openCompare, { primary: true, disabled: picked.length < 2, "data-f": "bar|go" })));
 }
 const runKey = slot => h("i", { class: "runs-key runs-k" + slot, "aria-hidden": "true" }, "ABCD"[slot]);
@@ -408,7 +423,7 @@ function renderRuns() {
   } else fill(p.title, "최근 실행", h("span", { class: "muted num" }, dayCounts(rs)));
   fill(p.quiet, quiet("runs"));
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
-  const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.all, [...RUNS_UI.open]]);
+  const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
   if (now === RUNS_UI.drawn) return;
   RUNS_UI.drawn = now;
   renderRunsBest(rs);

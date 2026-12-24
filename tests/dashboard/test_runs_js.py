@@ -273,6 +273,40 @@ def test_neighbours_with_nothing_to_compare_take_one_row():
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
 
 
+def test_a_fold_says_why_its_runs_ended():
+    """The reason they share, else the most frequent one and how many more there are; test runs
+    share theirs whatever the number of failures; without a reason the row lists its folders."""
+
+    def why(*tails):
+        rs = [_run("f", status="failed", returncode=1, error_tail=t) for t in tails]
+        return _js((*WORDS, "runsWhy"), f"runsWhy({json.dumps(rs)})")
+
+    slow, other = "timed out after 130.0 s", "ValueError: x"
+    assert why(slow, slow) == "시간 초과 130초"
+    assert why(slow, other, slow) == "시간 초과 130초 2회 외 1가지"
+    assert why("19 failed, 5 passed in 5.0s", "9 failed, 7 passed in 5.0s") == "테스트 9~19개 실패"
+    ok = _run("ok", converged_by=None)
+    assert _js((*WORDS, "runsWhy"), f"runsWhy([{json.dumps(ok)}])") is None
+
+
+def test_what_an_agent_needs_is_copied_in_one_go():
+    """Path, state, reason and the raw output; it never reads as a result."""
+    failed = _run("lab/x/case-00", root="lab", out_dir="x", case="case-00", status="failed",
+                  returncode=None, error_tail="timed out after 220.0 s\n")  # fmt: skip
+    local = _run("l", source="local", root="lab", history="build/a/history.json", converged=False,
+                 stopped_by="max_iter")  # fmt: skip
+    a, b = _js((*WORDS, "runRecord", "runBrief"), f"{json.dumps([failed, local])}.map(runBrief)")
+    assert a.split("\n") == [
+        "실행: drone_frame · h 3 mm (lab/x/case-00)",
+        "기록: lab/build/modal/x/case-00.json",
+        "상태: 실패, 종료 코드 없음, 결과 아님",
+        "이유: 시간 초과 220초",
+        "마지막 출력:",
+        "timed out after 220.0 s",
+    ]
+    assert "기록: lab/build/a/history.json" in b and "상태: 미수렴, 결과 아님" in b
+
+
 def test_a_curve_counts_iterations_as_the_record_does():
     """534 iterations are steps 0 to 533: the page says 534 in both places, and leaves alone a
     curve that already counts from 1 or whose record says nothing."""

@@ -81,10 +81,11 @@ def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
     assert got[0][1] == ["good-ink", "ok", "✓", "FEM 확인"]
     assert got[1][1] == [None, "unk", "–", "실행 끝"]
     assert got[8][1] == ["warn-ink", "warn", "!", "미수렴"]
-    # the chips: the gallery's words; a flagged run carries its own badge instead
+    # the chips: the gallery's words; a flagged run carries its own badge instead, and the
+    # state mark of an unconverged one says 결과 아님 itself (runState), so its row has one mark
     u = "unconverged"
     assert [g[2] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, u, u, u, None, None, None, None]  # fmt: skip
+                                   None, None, None, None, None, None, None, None]  # fmt: skip
     assert [g[3] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
                                    None, u, u, u, "not_a_result", "not_a_result", "unknown",
                                    "unknown"]  # fmt: skip
