@@ -50,7 +50,11 @@
 
 /* 새 설계: the pictures, beside the other runs */
 #home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
-#home:empty { min-height: 100vh; }  /* not drawn yet: what stands under it stays out of sight, so it cannot jump */
+#home:empty + .ov-figures { display: none; }  /* they come with it, in their place */
+/* on their way: the plates of the designs (their height follows from the width), and the room of the runs' rows */
+.ov-coming + .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
+.ov-coming .ov-pic { height: auto; }
+.ov-runs:has([data-wait]) { min-height: 260px; }
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
@@ -81,6 +85,7 @@
 .ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
 .ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
 .ov-figures > section:empty { border: 0; }
+.ov-figures:not(:has(> section:not(:empty))) { display: none; }  /* nothing in it yet: no box that could jump into sight */
 .ov-figures p { margin: 0; }
 .ov-fig { margin-bottom: var(--s-2); }
 .ov-phases b, .ov-caps b, .ov-qs b { font-weight: var(--fw-strong); }

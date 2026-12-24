@@ -81,7 +81,7 @@ def test_every_polled_endpoint_is_ok(client):
         r = client.get(f"/api/{name}")
         assert r.status_code == 200, name
         body = r.json()
-        assert "generated_at" in body, name
+        assert "generated_at" not in body and r.headers["x-trabec-at"], name
         # the fixture's spend_b.jsonl has bad lines on purpose; the page lists them as 고장
         assert isinstance(body.get("errors", []), list), name
     state = client.get("/api/state").json()
@@ -109,6 +109,23 @@ def test_scripts_never_parse_values_as_html():
             r"\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write", path.read_text()
         )
         assert hits == [], (path.name, hits)
+
+
+def test_no_name_is_declared_twice_in_the_page():
+    """The scripts share one scope: a second `const` of a name stops its whole script, and a second
+    `function` silently takes the place of the first. Two branches can each add one without a
+    conflict in the merge (2026-12-25: OV_TILES, and the page stayed empty)."""
+    first: dict[str, str] = {}
+    top = re.compile(r"^(?:(?:async )?function\*? *|(?:const|let|var|class) +)([\w$]+)", re.M)
+    for name in scripts():
+        for word in top.findall((WEB / name).read_text()):
+            assert word not in first, (word, first[word], name)
+            first[word] = name
+    assert len(first) > 500
+    if node := shutil.which("node"):  # and `B` of `const A = 1, B = 2`
+        page = "\n".join((WEB / n).read_text() for n in scripts())
+        out = subprocess.run([node, "--check", "-"], input=page, capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr[:600]
 
 
 def test_three_is_vendored_and_pinned(client):
@@ -361,22 +378,112 @@ def test_no_script_writes_null_on_the_page():
             assert ": null" not in top and "&&" not in top, (name, m.group(0)[:120])
 
 
+def _font_parts(css: str) -> dict[str, list[tuple[int, int]]]:
+    """The file of each @font-face of a maker's stylesheet -> the characters it is asked for."""
+    out = {}
+    for url, ranges in re.findall(r"url\(\./([^)]+)\).*?unicode-range: ([^;]+);", css, re.S):
+        ends = [r.strip()[2:].split("-") for r in ranges.split(",")]
+        out[url] = [(int(e[0], 16), int(e[-1], 16)) for e in ends]
+    return out
+
+
 def test_the_font_is_vendored_with_its_licence(client):
-    """Pretendard (OFL 1.1) comes from dashboard/web/vendor with the checksums it was copied with;
-    the page asks no other host for a font or a stylesheet."""
+    """Pretendard (OFL 1.1) comes from dashboard/web/vendor in the maker's own parts, each file with
+    the checksum it was copied with; the page asks no other host for a font or a stylesheet."""
     import hashlib
 
-    vendor = WEB / "vendor" / "pretendard"
-    assert "SIL Open Font License, Version 1.1" in (vendor / "LICENSE").read_text()
+    vendor, base = WEB / "vendor" / "pretendard", "/vendor/pretendard/v1.3.9/"
+    for name in ("LICENSE", "LICENSE-std"):
+        assert "SIL Open Font License, Version 1.1" in (vendor / name).read_text()
     sums = re.findall(r"^([0-9a-f]{64})  (\S+)$", (vendor / "SOURCE.txt").read_text(), re.M)
-    assert {n for _, n in sums} == {"LICENSE", "PretendardVariable.woff2"}
+    held = {p.relative_to(vendor).as_posix() for p in vendor.rglob("*") if p.is_file()}
+    assert {n for _, n in sums} == held - {"SOURCE.txt"}
     for digest, name in sums:
         assert hashlib.sha256((vendor / name).read_bytes()).hexdigest() == digest, name
-    urls = re.findall(r"""url\(["']?([^"')]+)""", page_css())
-    assert "/vendor/pretendard/PretendardVariable.woff2" in urls
-    for url in urls:
-        assert url.startswith("/vendor/") and client.get(url).status_code == 200, url
-    assert "@import" not in page_css()
+    parts = {}
+    for name in ("pretendardvariable", "pretendardvariable-std"):
+        sheet = f"{name}-dynamic-subset.css"
+        for page in ("index.html", "enroll.html"):
+            link = f'<link rel="stylesheet" href="{base}{sheet}">'
+            assert link in (WEB / page).read_text(), page
+        r = client.get(base + sheet)
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+        parts[name] = _font_parts(r.text)
+        assert all((vendor / "v1.3.9" / f).is_file() for f in parts[name])
+    assert "url(" not in page_css() and "@import" not in page_css()
+
+    def has(name, ch):
+        return any(a <= ord(ch) <= b for r in parts[name].values() for a, b in r)
+
+    assert has("pretendardvariable", "가") and has("pretendardvariable", "7")
+    assert not has("pretendardvariable", "\u2212") and has("pretendardvariable-std", "\u2212")
+
+
+def test_a_late_font_part_moves_nothing():
+    """The parts the frame needs are asked for in advance, and until a part is here the computer's
+    own typeface stands in at Pretendard's widths and height (index.html measures it)."""
+    page, app = (WEB / "index.html").read_text(), (WEB / "app.css").read_text()
+    early = re.findall(
+        r'<link rel="preload" href="(/[^"]+)" as="font" type="font/woff2" crosso', page
+    )
+    assert early and all((WEB / u[1:]).is_file() for u in early)
+    css = WEB / "vendor/pretendard/v1.3.9/pretendardvariable-dynamic-subset.css"
+    parts = _font_parts(css.read_text())
+    ranges = [r for u in early for r in parts[u.split("v1.3.9/")[1]]]
+    for ch in "0123456789trabec개요정할것실행그림영상지출연구":
+        assert any(a <= ord(ch) <= b for a, b in ranges), ch
+    stack = re.search(r'font: var\(--fw-text\)[^;]*"Pretendard Variable"[^;]*;', app).group(0)
+    fitted = re.findall(r'\["(Fitted \w+)", "', page)
+    assert fitted and all(f'"{n}"' in stack for n in fitted)
+    # Std behind the stand-ins: else every letter would fetch it while its own part is on the way
+    assert stack.index(f'"{fitted[-1]}"') < stack.index('"Pretendard Std Variable"')
+    if shutil.which("node") is None:
+        return
+    fn = re.search(r"  function fitFace\(.*?\n  }\n", page, re.S).group(0)
+    code = fn + 'console.log(fitFace("F", "Malgun Gothic", 400, "U+30-39", .6, .5))'
+    rule = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30).stdout
+    # a letter a fifth too narrow is drawn a fifth larger; the line keeps Pretendard's height
+    assert "size-adjust:120.00%" in rule and 'src:local("Malgun Gothic")' in rule
+    up, down = (
+        float(re.search(rf"{k}-override:([\d.]+)%", rule)[1]) for k in ("ascent", "descent")
+    )
+    assert abs(up * 1.2 - 95.21) < 0.02 and abs(down * 1.2 - 24.12) < 0.02
+
+
+def test_the_sources_are_asked_for_by_the_first_script():
+    """ask.js runs before the page's other scripts are here and asks for every source; load() takes
+    these answers over, so a visit asks once for each."""
+    page = (WEB / "index.html").read_text()
+    tag = re.search(r'<script src="ask.js" data-early="([^"]*)"></script>', page)
+    assert sorted(tag[1].split()) == sorted(POLLED) and tag.start() < page.index("</head>")
+    assert scripts()[0] == "ask.js"
+    assert "await askEarly(" in (WEB / "app.js").read_text()
+    if shutil.which("node") is None:
+        return
+    src = json.dumps((WEB / "ask.js").read_text())
+    code = f"""
+      const asked = []; let now = 1000; Date.now = () => now;
+      globalThis.fetch = async url => {{
+        const n = asked.push(url), headers = {{ "x-trabec-page": "p" + n, etag: "t" }};
+        return new Response('{{"n": ' + n + '}}', {{ headers }});
+      }};
+      globalThis.document = {{ currentScript: {{ dataset: {{ early: "state runs" }} }} }};
+      const page = new Function({src} + "; return {{ askEarly, PAGE_ID }};")();
+      const {{ askEarly, PAGE_ID }} = page;
+      (async () => {{
+        const first = await askEarly("/api/state"), again = await askEarly("/api/state");
+        now += 60000;
+        const late = await askEarly("/api/runs");
+        const got = [first.body.n, first.tag, again.body.n, late.body.n, asked, PAGE_ID];
+        console.log(JSON.stringify(got));
+      }})();"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    # taken over once; asked anew after that, and when the early answer is an old one by now
+    assert json.loads(out.stdout) == [
+        1, "t", 3, 4, ["/api/state", "/api/runs", "/api/state", "/api/runs"],
+        {"first": "p1", "now": "p4"},
+    ]  # fmt: skip
 
 
 def test_editor_scripts_are_served(client):

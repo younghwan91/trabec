@@ -243,7 +243,7 @@ def test_the_mark_of_a_failed_or_refused_run_gives_its_own_reason():
 def test_the_3d_view_states_a_good_shape_too():
     """A verified design carries its mark as a failed one does: silence never means 'unknown'."""
     src = page_js()
-    body = _decl(src, "open3d")
+    body = _decl(src, "v3dMarks")
     assert 'flags.length ? null : verChip("fem")' in body and "nr ? verChipOf(r, nr)" in body
     assert "openRun(V3D_RUN)" in _decl(src, "setup3d")
     assert "open3d(LB.on[LB.at].run)" in src and "openRun(LB.on[LB.at].run)" in src

@@ -2,10 +2,13 @@
 
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
 from dashboard.runs import collect_runs, curve, error_text, local_status, stamp_iso
+
+from .lab_files import opened
 
 
 @pytest.fixture
@@ -124,12 +127,10 @@ def test_case_outputs_outside_the_root_are_never_read(tree, roots, guard, key):
     case = json.loads(case_path.read_text())
     case["outputs"] = {key: 10}
     case_path.write_text(json.dumps(case))
-    read = []
-    real = guard.read_json
-    guard.read_json = lambda p, *a, **k: read.append(p) or real(p, *a, **k)
-    out = collect_runs(roots, guard)
+    with opened(tree) as read:
+        out = collect_runs(roots, guard)
     assert out["errors"] == []
-    assert read and all(any(p.resolve().is_relative_to(r.path) for r in roots) for p in read)
+    assert read and all(any(Path(p).resolve().is_relative_to(r.path) for r in roots) for p in read)
     row = {r["id"]: r for r in out["runs"]}["wt-a/t8r5-drone-h6-gpu-20261220T150126Z/case-00"]
     assert row["history"] is None and row["curve"] == []
     assert any("outside the root" in w for w in out["warnings"])

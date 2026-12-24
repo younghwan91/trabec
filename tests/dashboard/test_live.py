@@ -13,6 +13,7 @@ from dashboard.live import MAX_CURVE_POINTS, collect_live, live_frame, live_rho,
 from tests.dashboard.conftest import LIVE_NOW as NOW
 from tests.dashboard.conftest import write_live
 from tests.dashboard.fake_modal import write_live as fake_live
+from tests.dashboard.lab_files import address
 
 
 def test_discovery_lists_fresh_runs_only_newest_first(roots, guard, lives):
@@ -24,7 +25,7 @@ def test_discovery_lists_fresh_runs_only_newest_first(roots, guard, lives):
     assert first["run"] == "cantilever h 2.5 mm" and first["step"] == 1 and first["final"] is True
     assert first["age_seconds"] == pytest.approx(5.0)
     assert first["frame_url"] == "/api/live/frame?run=wt-a%2Fbuild%2Flocal%2Flive-run%2Flive"
-    assert first["scene"]["url"] == "/files/wt-a/build/local/live-run/live/scene.json"
+    assert first["scene"]["url"] == address(roots[0], "build/local/live-run/live/scene.json")
     assert out["live"][1]["scene"] is None
     assert out["errors"] == []
 
@@ -162,5 +163,5 @@ def test_steps_over_the_size_cap_are_refused(roots, guard, lives, monkeypatch):
     monkeypatch.setattr(lv, "MAX_STEPS_BYTES", size)
     assert live_steps(roots, guard, rid)["rows"] == 2  # at the cap: read
     monkeypatch.setattr(lv, "MAX_STEPS_BYTES", size - 1)
-    with pytest.raises(Refused, match="read cap"):
+    with pytest.raises(Refused, match="파일이 너무 큽니다"):
         live_steps(roots, guard, rid)

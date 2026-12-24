@@ -184,7 +184,7 @@ def test_page_wiring():
     row = _decl(src, "runRow")
     assert "runVerdict(r)" in row and "FEM 확인" not in row
     assert "runMarkPair(r, true)" in row and "runChip(r)" in _decl(src, "runMarkPair")
-    assert "notResult(r)" in _decl(src, "open3d")
+    assert "notResult(r)" in _decl(src, "v3dMarks") and "v3dMarks(r)" in _decl(src, "open3d")
     tick = _decl(src, "liveTick")
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)
@@ -192,7 +192,7 @@ def test_page_wiring():
     assert "liveMark(f)" in tick and "liveBadgeEl(f" in _decl(src, "liveMark")
     assert "liveDelay(f)" in tick and "liveRetry(" in tick
     assert "liveEvery(" in tick and "liveEvery(" in _decl(src, "openLive")
-    assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "open3d")
+    assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "v3dMarks")
     assert "화면을 30초마다 자동" in _decl(src, "renderFresh")
     assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f, " in _decl(
         src, "liveBadgeEl"
@@ -419,7 +419,7 @@ def test_the_newest_designs_are_the_runs_own_pictures():
         ["build/y/design.png", "ry", ["ry"]],
         ["build/x/design.png", "rx", ["rx"]],
     ]
-    tile = _decl(page_js(), "ovTile")
+    tile = _decl(page_js(), "ovTileMade")
     assert "trabecVer.chipFor(m" in tile and "flagBadges(run)" in tile
     assert _js(names, "ovDesigns(undefined, null)") == []
 

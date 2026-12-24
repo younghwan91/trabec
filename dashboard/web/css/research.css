@@ -7,6 +7,12 @@
 .rs-body p.quiet { margin: 0 0 var(--s-3); }
 .rs-lab { margin-right: var(--s-1); font-size: var(--fs-1); color: var(--muted); }
 
+/* The questions fill the window until they are here, so that what stands under them starts out of sight and
+   never moves away from under the reader. After WAIT_LONG_MS (app.js) the lanes come up: what is here is not
+   kept from sight for what may never come. Once the height is known, main.js keeps that instead. */
+#verdicts:not([style*="min-height"]):has(> [data-wait], .rs-body > [data-wait]) { min-height: 100vh; animation: rs-place 1ms 4s forwards; }
+@keyframes rs-place { to { min-height: 0; } }
+
 /* ---- the questions: verdict, question and criterion, evidence ---- */
 .rs-q { display: grid; grid-template-columns: 112px minmax(0, 6fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .rs-q:last-child { padding-bottom: 0; }

@@ -26,7 +26,7 @@ class El extends Node {
   get text() { return this.kids.map(k => k instanceof El ? k.text : k).join(""); }
 }
 const document = { createElement: t => new El(t), createElementNS: (_, t) => new El(t) };
-const D = {}, FAILED = {}, FAILED_AT = {}, GOT_AT = {};
+const D = {}, FAILED = {}, FAILED_AT = {}, GOT_AT = {}, HELD = {};
 """
 BASE = ("h", "add", "isNum", "REFRESH_MS", "KST")
 
@@ -192,18 +192,75 @@ def test_each_source_is_drawn_when_it_answers_and_an_older_answer_never_wins():
                    ["back"], None, None]  # fmt: skip
 
 
+def test_the_same_answer_counts_as_answered_and_draws_nothing():
+    """R9-06: GOT_AT and `연결됨` move on, nothing is read or drawn; a loss that ends with the same
+    answer leaves no trace; "the same" as something another round has replaced changes nothing."""
+    got = _js(
+        ("ENDPOINTS", "NO_ANSWER", "SHAPE", "waiting", "loadTake"),
+        """const ASKED_AT = {}, LOADED = {}, drawn = [], drawSoon = k => drawn.push(k); let lastOk = null;
+        const out = [], see = r => out.push([r, D.runs.runs, HELD.runs, drawn.length, !!FAILED.runs, !!FAILED_AT.runs, GOT_AT.runs > 5, lastOk > 5, waiting("runs")]);
+        const full = (x, tag) => ({ ok: true, body: { runs: [x] }, tag, same: false }), same = tag => ({ ok: true, body: null, tag, same: true });
+        see(loadTake("runs", 1, full("a", "A")));
+        GOT_AT.runs = lastOk = 1; ASKED_AT.runs = 1;
+        see(loadTake("runs", 2, same("A")));
+        loadTake("runs", 3, { ok: false, offline: true, why: "silent" });
+        see(loadTake("runs", 4, same("A")));
+        FAILED_AT.runs = 1;  // load() took the word away already, when the server came back
+        see(loadTake("runs", 5, same("A")));
+        loadTake("runs", 6, full("b", "B")); GOT_AT.runs = lastOk = 1;
+        see(loadTake("runs", 7, same("A")));
+        console.log(JSON.stringify(out))""",  # noqa: E501
+    )
+    assert got == [
+        [True, ["a"], "A", 1, False, False, True, True, None],
+        [True, ["a"], "A", 1, False, False, True, True, None],
+        [True, ["a"], "A", 3, False, False, True, True, None],
+        [True, ["a"], "A", 4, False, False, True, True, None],
+        [False, ["b"], "B", 5, False, False, False, False, None],
+    ]
+
+
+def test_an_answer_that_is_held_already_is_not_parsed():
+    """askServer: the tag tells the same answer from a new one; the page's id is read in any case,
+    and an answer cut off on its way is none, whatever its tag says."""
+    src = """
+    const reply = (text, tag, id) => ({ status: 200, ok: true, text, headers: new Map([["etag", tag], ["x-trabec-page", id]]) });
+    (async () => {
+      const out = [], run = async (r, have) => { globalThis.fetch = async () => r; const g = await askServer("/api/x", { have }); out.push([g.ok, g.why, g.same, g.tag, g.body, PAGE_ID.now]); };
+      await run(reply(async () => '{"a": 1}', '"A"', "p1"), undefined);
+      await run(reply(async () => "not parsed", '"A"', "p2"), '"A"');
+      await run(reply(async () => '{"a": 2}', '"B"', "p2"), '"A"');
+      await run(reply(async () => { throw new TypeError("network"); }, '"B"', "p2"), '"B"');
+      console.log(JSON.stringify(out));
+    })();
+    """  # noqa: E501
+    code = (WEB / "ask.js").read_text() + src
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [
+        [True, None, False, '"A"', {"a": 1}, "p1"],
+        [True, None, True, '"A"', None, "p2"],
+        [True, None, False, '"B"', {"a": 2}, "p2"],
+        [False, "silent", False, None, None, "p2"],
+    ]
+
+
 def test_a_list_says_what_it_left_out():
     """How many, which file and why in the reader's words; the parser's own text is the tooltip."""
-    names = ("LEFT", "LEFT_WHY", "leftWhy", "leftOut")
+    names = ("LEFT", "LEFT_EMPTIED", "LEFT_WHY", "leftWhy", "leftOut")
     got = _js(
         names,
         """const OPEN = new Set();
         D.scenes = { errors: [], warnings: ["lab/build/shelf.yaml: YAML을 읽지 못했습니다 (ScannerError)"] };
         D.runs = { errors: ["lab/a/history.json: Expecting value: line 1 column 1 (char 0)", "lab/b/case.json: not an object"], warnings: [] };
         D.media = { errors: [] };
+        const nan = "s.jsonl line 4: cases 값이 유한한 숫자가 아니어서 비워 두었습니다";
+        D.spend = { errors: ["s.jsonl line 3: bad usd nan", nan] };
+        D.state = { warnings: [nan] };
         const see = (...a) => { const d = leftOut(...a); return d && [d.kids[0].text, d.kids[1].kids.map(l => [l.text, l.attrs.title])]; };
         console.log(JSON.stringify([see("scenes"), see("runs"), see("media"), see("verdicts"),
-          see("runs", { only: l => /b\\/case/.test(l), says: "해 뺐습니다." })]))""",  # noqa: E501
+          see("runs", { only: l => /b\\/case/.test(l), says: "해 뺐습니다." }),
+          see("spend", { says: "해 합계와 목록에서 뺐습니다." }), see("state")]))""",  # noqa: E501
     )
     assert got[0] == ["장면 파일 1건을 읽지 못해 이 목록에서 뺐습니다.",
                       [["lab/build/shelf.yaml YAML 형식이 맞지 않습니다",
@@ -214,6 +271,11 @@ def test_a_list_says_what_it_left_out():
         "lab/b/case.json 내용의 형식이 맞지 않습니다",
     ]
     assert got[2:4] == [None, None] and got[4][0] == "실행 기록 파일 1건을 읽지 못해 뺐습니다."
+    # a record that only lost a value is in the list, so it is not called left out
+    assert got[5][0] == ("지출 기록 1건을 읽지 못해 합계와 목록에서 뺐습니다. "
+                         "다른 1건은 숫자가 아닌 값을 비워 두었습니다.")  # fmt: skip
+    assert got[5][1][0][0] == "s.jsonl line 3 금액이 0 이상의 숫자가 아닙니다"
+    assert got[6][0] == "진행 기록의 항목 1건은 숫자가 아닌 값을 비워 두었습니다."
 
 
 def test_every_request_ends_and_says_how():
@@ -256,7 +318,7 @@ def test_every_request_ends_and_says_how():
         ["stopped", 0, False, False, ""],
         [None, 200, True, False, ""],
     ]
-    assert sent == {"cache": "no-store", "method": "POST", "body": "b", "keepalive": True}
+    assert sent == {"cache": "no-cache", "method": "POST", "body": "b", "keepalive": True}
     assert size == 3 and page == {"first": "p1", "now": "p2"}  # the server has another page now
 
 

@@ -15,6 +15,7 @@ const D = {};        // last good body per endpoint (kept when a later request f
 const FAILED = {};   // endpoint -> what its latest request ended with: "HTTP 500", NO_ANSWER or NOT_READ
 const FAILED_AT = {};  // endpoint -> when the failure that still lasts began (ms)
 const GOT_AT = {};     // endpoint -> when its last good body came (ms)
+const HELD = {};       // endpoint -> the tag (ETag) of the answer D holds
 const ASKED_AT = {};   // endpoint -> since when an answer is awaited (ms); none while nothing is under way
 let lastOk = null;
 const OPEN = new Set();  // keys of <details> the reader opened, kept across re-renders
@@ -126,16 +127,23 @@ const SHAPE = {
   state: b => typeof b.ok === "boolean", runs: b => Array.isArray(b.runs), spend: b => !!b.total && Array.isArray(b.entries), verdicts: b => Array.isArray(b.verdicts),
   media: b => b.shape === 2 && Array.isArray(b.projects), prs: b => Array.isArray(b.prs), scenes: b => Array.isArray(b.scenes),
 };
+const CLOCK_MS = 5 * 60e3;  // what only the time changes (a record that stands still, the last day) is looked at this often
 const LOADED = {};  // endpoint -> the number of the newest round it has answered
-let loadRound = 0;
+let loadRound = 0, drawnAll = Date.now();
 // Since when `k` is awaited (ms), or null: nothing is under way.
 const waiting = k => ASKED_AT[k] || null;
 function loadTake(k, n, res) {  // -> whether it was a good answer
   if (n < (LOADED[k] || 0)) return false;  // an older answer never replaces a newer one
+  if (res.same && res.tag !== HELD[k]) return false;  // the same as what another round has replaced meanwhile
   LOADED[k] = n;
   delete ASKED_AT[k];
+  if (res.same) {  // an answer like any other, but nothing to read or to draw, except a loss that is over
+    GOT_AT[k] = lastOk = Date.now();
+    if (FAILED[k] || FAILED_AT[k]) { delete FAILED[k]; delete FAILED_AT[k]; drawSoon(k); }
+    return true;
+  }
   const good = res.ok && !!res.body && typeof res.body === "object" && SHAPE[k](res.body);
-  if (good) { D[k] = res.body; GOT_AT[k] = lastOk = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; }
+  if (good) { D[k] = res.body; HELD[k] = res.tag; GOT_AT[k] = lastOk = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; }
   else {
     FAILED_AT[k] = FAILED_AT[k] || Date.now();
     FAILED[k] = res.offline ? NO_ANSWER : res.why === "http" ? "HTTP " + res.status : NOT_READ;
@@ -145,19 +153,22 @@ function loadTake(k, n, res) {  // -> whether it was a good answer
 }
 // One round: every source asked at once. Resolves when all have answered or failed and the page shows it.
 // `renew`: the reader's own refresh, or the first look after waking: the first answer tells serverBack.
-async function load({ renew = false } = {}) {
+// `only`: the sources to ask, when not all (a hidden page, shell.js); such a round wakes nothing else.
+async function load({ renew = false, only = null } = {}) {
   const n = ++loadRound, had = new Set(Object.keys(FAILED));
   let told = false;
-  await Promise.all(ENDPOINTS.map(async k => {
+  await Promise.all((only || ENDPOINTS).map(async k => {
     ASKED_AT[k] = ASKED_AT[k] || Date.now();
-    const res = await askServer("/api/" + k), lost = serverLost();
+    const res = await askEarly("/api/" + k, { have: HELD[k] }), lost = serverLost();
     if (!loadTake(k, n, res) || told || !(lost || renew)) return;
     told = true;
+    if (only) return;  // back after a loss, and nobody looks: the rest is asked for once more, below
     // the server is there again: what the others failed with was its loss, and they are being asked
     if (lost) for (const x of ENDPOINTS) if (waiting(x)) delete FAILED[x];
     serverBack(lost ? "back" : "renew");
   }));
-  drawNow();
+  drawNow(Date.now() - drawnAll > CLOCK_MS);
+  if (only && told) return load();
   const gone = Object.keys(FAILED).filter(k => !had.has(k));
   if (gone.length && gone.length < ENDPOINTS.length) said(`${gone.map((k, i) => i < gone.length - 1 ? SOURCE_KO[k].slice(0, -1) : SOURCE_KO[k]).join(", ")} 불러오지 못했습니다.`);  // all of them: the band says it
 }
@@ -173,6 +184,7 @@ function drawNow(all = false) {
   clearTimeout(drawTimer);
   drawTimer = 0;
   if (!CHANGED.size && !all) return;
+  if (all) drawnAll = Date.now();
   const changed = all ? null : new Set(CHANGED);
   CHANGED.clear();
   SAID.mute = true;  // the refresh is nobody's act (ui.js)
@@ -254,22 +266,27 @@ const LEFT = {  // source -> [what it could not read, where the lines are, wheth
   media: ["그림 파일", b => b.errors || [], true], verdicts: ["판정 기록", b => b.errors || [], true],
   spend: ["지출 기록", b => [...(b.errors || []), ...(b.unlisted_errors || [])], true], state: ["진행 기록의 항목", b => b.warnings || [], true],
 };
+const LEFT_EMPTIED = /비워 두었습니다$/;  // the record is in the list, only a value of it is not (records.not_numbers)
 const LEFT_WHY = [  // the reader's words for the parser's; its own stand in the tooltip
   [/YAML/, "YAML 형식이 맞지 않습니다"], [/JSON|Expecting|line \d+ column|Extra data|Unterminated|Invalid control/, "JSON 형식이 맞지 않습니다"], [/read cap|too large/i, "파일이 너무 큽니다"],
-  [/outside/, "읽을 수 있는 폴더 밖에 있습니다"], [/secret/, "비밀 파일이라 읽지 않습니다"], [/Permission/i, "읽을 권한이 없습니다"], [/No such file|not found/i, "파일이 없습니다"],
+  [/^(bad|negative) usd/, "금액이 0 이상의 숫자가 아닙니다"], [/outside/, "읽을 수 있는 폴더 밖에 있습니다"], [/secret/, "비밀 파일이라 읽지 않습니다"], [/Permission/i, "읽을 권한이 없습니다"], [/No such file|not found/i, "파일이 없습니다"],
 ];
 function leftWhy(line) {
   const at = line.indexOf(": "), file = at > 0 ? line.slice(0, at) : line, raw = at > 0 ? line.slice(at + 2) : line, hit = LEFT_WHY.find(([re]) => re.test(raw));
   return { file, why: hit ? hit[1] : /[가-힣]/.test(raw) ? raw : "내용의 형식이 맞지 않습니다", raw: line };
 }
 // The line of a list that left something out: how many, and behind it which file and why; null when it holds all.
+// A record that only lost a value is counted apart: it is in the list, and in the sums as far as it has numbers.
 //   only  line => boolean: the lines this list is about (as the server wrote them); default all
 //   says  the sentence after "<what> N건을 읽지 못": default "해 이 목록에서 뺐습니다."
 function leftOut(k, { only = null, says = null } = {}) {
   const [what, from, missing] = LEFT[k], rows = D[k] ? from(D[k]).filter(only || (() => true)).map(leftWhy) : [], key = "left:" + k;
   if (!rows.length) return null;
+  const emptied = rows.filter(r => LEFT_EMPTIED.test(r.raw)).length, lost = rows.length - emptied;
+  const told = [lost ? `${what} ${lost}건을 읽지 못${says || (missing ? "해 이 목록에서 뺐습니다." : "했습니다. 이 목록에서 빠졌거나 일부가 비어 있을 수 있습니다.")}` : null,
+    emptied ? `${lost ? "다른" : what} ${emptied}건은 숫자가 아닌 값을 비워 두었습니다.` : null].filter(Boolean).join(" ");
   const d = h("details", { class: "left-out", "data-k": key },
-    h("summary", { class: "quiet lost", "data-f": key }, h("span", null, `${what} ${rows.length}건을 읽지 못${says || (missing ? "해 이 목록에서 뺐습니다." : "했습니다. 이 목록에서 빠졌거나 일부가 비어 있을 수 있습니다.")}`)),
+    h("summary", { class: "quiet lost", "data-f": key }, h("span", null, told)),
     h("ul", null, rows.map(r => h("li", { title: r.raw }, h("span", { class: "mono" }, r.file), " ", r.why))));
   d.open = OPEN.has(key);
   return d;

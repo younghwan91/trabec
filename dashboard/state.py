@@ -45,6 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .files import Guard, Refused
+from .records import MAX_DEPTH, Unreadable, fit, too_deep
 
 SCHEMA = "trabec-dashboard-state/1"
 # 진행 / 검토 / 수정 / 머지 대기 / 대기 / 완료 / 막힘
@@ -73,7 +74,7 @@ def _percent(obj: dict, where: str, errors: list[str]) -> dict:
         errors.append(f"{where}.estimate must be true or false")
     out = {"percent": p, "estimate": est if p is not None else False}
     if "note" in obj:
-        out["note"] = obj["note"]
+        out["note"] = obj["note"] if isinstance(obj["note"], str) else None
     return out
 
 
@@ -242,21 +243,32 @@ def collect_state(path: Path, guard: Guard) -> dict:
     name items that were dropped or kept in part."""
     out = {"ok": False, "missing": False, "source": str(path), "file_mtime": None}
     out.update(errors=[], warnings=[], data=None)
+
+    def read(text: str) -> tuple:
+        # with its NaN: `validate` says of each value what is wrong with it
+        try:
+            doc = json.loads(text)
+        except (ValueError, RecursionError) as err:
+            raise Unreadable(str(err)) from None
+        if too_deep(doc):
+            raise Unreadable(f"nested deeper than {MAX_DEPTH} levels")
+        return validate(doc)
+
     try:
-        out["file_mtime"] = mtime_iso(path)
-        _SEEN.add(path)
-        doc = guard.read_json(path)
+        with guard.kept.scan("state"):
+            out["file_mtime"] = mtime_iso(path)
+            _SEEN.add(path)
+            data, errors, warnings = guard.made(guard.check(path), "state", read)
     except FileNotFoundError:
         out["missing"] = path not in _SEEN
         gone = "" if out["missing"] else " any more"
         out["errors"] = [f"state file not found{gone}: {path}"]
         return out
-    except (OSError, ValueError, Refused) as err:  # JSONDecodeError is a ValueError
+    except (OSError, ValueError, Refused) as err:
         out["errors"] = [f"state file unreadable: {err}"]
         return out
-    data, errors, warnings = validate(doc)
     out.update(ok=data is not None, errors=errors, warnings=warnings, data=data)
-    return out
+    return fit(out, {}, "warnings")
 
 
 def load_example() -> dict:

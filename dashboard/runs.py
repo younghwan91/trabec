@@ -70,26 +70,38 @@ takes `example` from the scene the job froze (`build/editor/jobs/<job>/scene.yam
 
 from __future__ import annotations
 
-import math
+import hashlib
+import json
 import os
 import re
+import stat
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote
-
-import yaml
 
 from . import media
 from .config import DEFAULT_EXCLUDE_DIRS
-from .files import MAX_STL_BYTES, Guard, Refused, Root, inside
+from .files import MAX_STL_BYTES, MAX_YAML_BYTES, Guard, Refused, Root, file_url
 from .media import FolderRecords
+from .records import (
+    Lines,
+    Rows,
+    finite,
+    fit,
+    history_rows,
+    load_json,
+    not_numbers,
+    points,
+    read_yaml,
+    reason_of,
+    shown,
+)  # noqa: E501
 from .spend import batch_cost
 from .verdicts import is_supplementary
-from .walk import EDITOR_DIR, STAMP, build_files, is_editor_path
+from .walk import EDITOR_DIR, STAMP, find_files, is_editor_path, list_folder
 
 MODAL_CASE = re.compile(r"(?:^|/)build/modal/([^/]+)/(case-\d+)/")
 EDITOR_BATCH = re.compile(r"^editor-(\d+)" + STAMP.pattern)
-MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 PROBLEM_ARG = re.compile(r"(?:^|/)problems/([\w.-]+)\.ya?ml$")
 
 
@@ -98,7 +110,10 @@ def stamp_iso(out_dir: str) -> str | None:
     m = STAMP.search(out_dir)
     if not m:
         return None
-    return datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
+    try:
+        return datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
+    except ValueError:  # digits that are no time
+        return None
 
 
 def folder_stamp(rel: str) -> str | None:
@@ -113,39 +128,18 @@ def _arg(args: list[str], flag: str) -> str | None:
     return None
 
 
-def _float(v) -> float | None:
-    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
-
-
-def history_rows(doc) -> list[dict]:
-    """Rows of a history.json: either a list of rows or {"rows": [...]} (the CLI's form)."""
-    rows = doc.get("rows") if isinstance(doc, dict) else doc
-    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-
-
 def curve(rows: list[dict], max_points: int) -> list[dict]:
     """[{iteration, j_ratio}] where J and J0 are finite numbers and J0 > 0."""
-    pts = []
-    for k, r in enumerate(rows):
-        j, j0 = _float(r.get("J")), _float(r.get("J0"))
-        if j is None or j0 is None or j0 <= 0:
-            continue
-        it = r.get("iteration", k)
-        pts.append({"iteration": it, "j_ratio": j / j0})
-    if len(pts) > max_points >= 2:
-        step = (len(pts) - 1) / (max_points - 1)
-        pts = [pts[round(i * step)] for i in range(max_points)]
-    return pts
+    return thin(points(rows), max_points)
 
 
-def _finite(v) -> float | None:
-    v = _float(v)
-    return v if v is not None and math.isfinite(v) else None
-
-
-def _last_step(rows: list[dict]) -> float | None:
-    """J of the last history row that has one."""
-    return next((j for r in reversed(rows) if (j := _finite(r.get("J"))) is not None), None)
+def thin(pts: tuple[list, list], max_points: int) -> list[dict]:
+    its, ratios = pts
+    at = range(len(its))
+    if len(its) > max_points >= 2:
+        step = (len(its) - 1) / (max_points - 1)
+        at = [round(i * step) for i in range(max_points)]
+    return [{"iteration": its[k], "j_ratio": ratios[k]} for k in at]
 
 
 def _design_j(rec: FolderRecords) -> float | None:
@@ -156,14 +150,14 @@ def _design_j(rec: FolderRecords) -> float | None:
         return None
     if doc.get("evaluator") not in (None, "fem") or not media._fem_numbers(doc):
         return None
-    return _finite(doc["overall"].get("J"))
+    return finite(doc["overall"].get("J"))
 
 
 def _ratio(design: float | None, step: float | None, j0: float | None) -> dict:
     """J0, J_final, j_ratio and what they measure: the 0/1 design's value when there is one, else
     the last step's (module docstring)."""
     j = design if design is not None else step
-    ratio = j / j0 if j0 and j is not None else None
+    ratio = finite(j / j0) if j0 and j is not None else None
     of = None if ratio is None else "design" if design is not None else "step"
     return {"J0": j0, "J_final": j, "j_ratio": ratio, "j_ratio_of": of}
 
@@ -255,22 +249,26 @@ def _frozen_name(job: str, args: list[str], root: Path, guard: Guard) -> str | N
     rel = f"build/{EDITOR_DIR}/jobs/{job}/scene.yaml"
     if rel not in args:
         return None
+
+    def name_in(text: str) -> str | None:
+        raw = read_yaml(text)
+        name = raw.get("name") if isinstance(raw, dict) else None
+        return shown(name) if isinstance(name, str) and name else None
+
     try:
-        raw = yaml.safe_load(guard.read_text(root / rel, MAX_SCENE_BYTES, within=root))
-    except (OSError, ValueError, Refused, yaml.YAMLError, RecursionError):
+        return guard.made(root / rel, "scene name", name_in, MAX_YAML_BYTES, within=root)
+    except (OSError, ValueError, Refused):
         return None
-    name = raw.get("name") if isinstance(raw, dict) else None
-    return name if isinstance(name, str) and name else None
 
 
 def _h_mm(args: list[str], j: dict) -> float | None:
     opts = j.get("options") if isinstance(j.get("options"), dict) else {}
     for v in (j.get("h_mm"), opts.get("h_mm")):
-        if _float(v) is not None:
+        if finite(v) is not None:
             return float(v)
     h = _arg(args, "--h")
     try:
-        return float(h) if h is not None else None
+        return finite(float(h)) if h is not None else None
     except ValueError:
         return None
 
@@ -279,7 +277,7 @@ def _run_seconds(j: dict) -> float | None:
     """`run_seconds` (opt_run) or `seconds.total` (CLI) of the run's own JSON line."""
     secs = j.get("seconds") if isinstance(j.get("seconds"), dict) else {}
     for v in (j.get("run_seconds"), secs.get("total")):
-        if _float(v) is not None:
+        if finite(v) is not None:
             return float(v)
     return None
 
@@ -320,7 +318,7 @@ def _volume(rec: FolderRecords, hist: dict, *options) -> float | None:
     """The volume fraction a run was allowed: its options', else the problem's own settings."""
     places = [hist.get("options"), rec.get("runtime.json").get("options"), *options,
               hist.get("settings")]  # fmt: skip
-    found = (_finite(d.get("volume_fraction")) for d in _dicts(*places))
+    found = (finite(d.get("volume_fraction")) for d in _dicts(*places))
     return next((v for v in found if v is not None), None)
 
 
@@ -335,7 +333,7 @@ def _gain(rec: FolderRecords, row: dict) -> float | None:
     ):
         return None
     overall = doc.get("overall")
-    return _finite(overall.get("gain")) if isinstance(overall, dict) else None
+    return finite(overall.get("gain")) if isinstance(overall, dict) else None
 
 
 def _records_say(rec: FolderRecords, folder: bool) -> dict:
@@ -361,8 +359,8 @@ def _text(v) -> str | None:
 
 def _lexical(path: Path, root: Path) -> Path | None:
     """`path` with ".." folded but no symlink followed, when it stays under `root` so; else None."""
-    lex = Path(os.path.normpath(path))
-    return lex if lex.is_relative_to(Path(os.path.normpath(root))) else None
+    lex, base = os.path.normpath(path), os.path.normpath(root)
+    return Path(lex) if lex == base or lex.startswith(base.rstrip("/") + "/") else None
 
 
 def _unlinked(path: Path, root: Path) -> bool:
@@ -391,13 +389,16 @@ def _find_output(
     warnings: list[str],
     name: str = "history.json",
     lexical: bool = False,
+    closed: dict[str, str] | None = None,
+    resolved: Callable[[str], str] = os.path.realpath,
 ) -> Path | None:
     """The first output ending in `name` that is a file inside `root`. The case record names its
     outputs, so an absolute or `../` key is never followed out of its case folder (another batch's
     outputs are not this case's) nor out of the root; it is skipped and named in `warnings`.
     `lexical`: the path as the case names it (symlinks not followed, so a linked design.stl stays
-    in its own run folder) when that stays under `root`."""
-    base, root = root, root.resolve()
+    in its own run folder) when that stays under `root`. `closed` gets {output: why} of one in a
+    folder that cannot be looked into; `resolved` follows links (`Kept.real`)."""
+    base, root = root, Path(resolved(str(root)))
     for rel in sorted(k for k in outputs if isinstance(k, str)):
         if not rel.endswith(name):
             continue
@@ -406,14 +407,18 @@ def _find_output(
             warnings.append(f"{case_dir.name}: output {rel!r} is outside {where}; skipped")
             continue
         try:
-            cand = (case_dir / rel).resolve()
+            cand = Path(resolved(str(case_dir / rel)))
         except (OSError, RuntimeError, ValueError):
             cand = None
         if cand is None or not cand.is_relative_to(root):
             warnings.append(f"{case_dir.name}: output {rel!r} is outside the root; skipped")
             continue
-        if cand.is_file():
-            return (_lexical(case_dir / rel, base) or cand) if lexical else cand
+        try:
+            if cand.is_file():
+                return (_lexical(case_dir / rel, base) or cand) if lexical else cand
+        except OSError as err:
+            if closed is not None:
+                closed[rel] = f"파일을 열지 못했습니다({err.strerror or type(err).__name__})"
     return None
 
 
@@ -449,19 +454,19 @@ def viewer_files(run_dir: Path | None, root: Root, guard: Guard, rec: FolderReco
     out["verification"], out["verification_from"] = rec.label
     for key, name in (("design", "design.stl"), ("scene", "scene.json")):
         try:
-            real = guard.check(run_dir / name, within=root.path)
+            real = rec.own(name) or guard.check(run_dir / name, within=root.path)
+            st = os.stat(real)
         except (OSError, Refused):
             continue
-        if not real.is_file():
+        if not stat.S_ISREG(st.st_mode):
             continue
         lex = _lexical(run_dir / name, root.path)
         rel = (lex.relative_to(os.path.normpath(root.path)) if lex is not None
                else real.relative_to(root.path.resolve())).as_posix()  # fmt: skip
-        size = real.stat().st_size
-        entry = {"path": rel, "url": f"/files/{quote(root.id)}/{quote(rel)}", "bytes": size}
+        entry = {"path": rel, "url": file_url(root.id, rel, st), "bytes": st.st_size}
         if key == "design":
-            entry["too_large"] = size > MAX_STL_BYTES
-            if not _unlinked(run_dir / name, root.path):
+            entry["too_large"] = st.st_size > MAX_STL_BYTES
+            if rec.own(name) is None and not _unlinked(run_dir / name, root.path):
                 out.update(verification="unknown", verification_from=None, linked=True)
         out[key] = entry
     return out
@@ -506,18 +511,37 @@ def provenance(docs: list, where: str = "", rows: list | None = None) -> dict:
 
 
 def _history(path: Path | None, run_dir: Path | None, rec: FolderRecords, root: Path,
-             guard: Guard) -> object:  # fmt: skip
-    """The parsed history at `path`, from the folder's records when they hold it; {} when it is
+             guard: Guard) -> tuple[object, Rows]:  # fmt: skip
+    """The history at `path` without its rows, and what they say; ({}, no rows) when it is
     unreadable, or reached through a link: that is another run's, so neither its curve nor its
     flags count (as its folder's label does not count it either)."""
-    if path is None or not _unlinked(path, root):
-        return {}
-    if path.parent == run_dir and path.name in rec.docs and path.name not in rec.errors:
-        return rec.docs[path.name]
+    here = path is not None and path.parent == run_dir
+    if path is None or not (here and rec.own(path.name)) and not _unlinked(path, root):
+        return {}, Rows()
+    if here and path.name in rec.docs and path.name not in rec.errors:
+        return rec.docs[path.name], rec.rows.get(path.name, Rows())
     try:
-        return guard.read_json(path, within=root)
+        got = guard.record(path, within=root)
     except (OSError, ValueError, Refused):
-        return {}
+        return {}, Rows()
+    return got.doc, got.rows
+
+
+def _printed(case: dict, case_path: Path, root: Path, guard: Guard) -> str | None:
+    """`error_text` of what a failed case printed: its standard error, else its output. The case's
+    record is kept without them, so its file is read for them once more."""
+
+    def last_lines(text: str) -> str | None:
+        doc = load_json(text)[0]
+        doc = doc if isinstance(doc, dict) else {}
+        return error_text(doc.get("stderr_tail")) or error_text(doc.get("stdout"))
+
+    if "stdout" in case or "stderr_tail" in case:  # not from a case file (`batch_case`)
+        return error_text(case.get("stderr_tail")) or error_text(case.get("stdout"))
+    try:
+        return guard.made(case_path, "printed", last_lines, within=root)
+    except (OSError, ValueError, Refused):
+        return None
 
 
 def run_from_case(
@@ -535,30 +559,31 @@ def run_from_case(
     runtime = case.get("runtime") if isinstance(case.get("runtime"), dict) else {}
     outputs = case.get("outputs") if isinstance(case.get("outputs"), dict) else {}
     case_dir = case_path.with_suffix("")  # case-00.json -> case-00/
-    warnings = warnings if warnings is not None else []
-    hist_path = _find_output(case_dir, outputs, root.path, warnings, lexical=True)
-    design_path = _find_output(case_dir, outputs, root.path, [], "design.stl", lexical=True)
+    warnings, closed = warnings if warnings is not None else [], {}
+    how = {"lexical": True, "closed": closed, "resolved": guard.kept.real}
+    hist_path = _find_output(case_dir, outputs, root.path, warnings, **how)
+    design_path = _find_output(case_dir, outputs, root.path, [], "design.stl", **how)
     run_dir = (design_path or hist_path).parent if (design_path or hist_path) else None
     code = case.get("returncode")
     rec = run_records(run_dir, root, guard, media.ended_by(code))
-    doc = _history(hist_path, run_dir, rec, root.path, guard)
-    rows, hist = history_rows(doc), doc if isinstance(doc, dict) else {}
+    doc, rows = _history(hist_path, run_dir, rec, root.path, guard)
+    hist = doc if isinstance(doc, dict) else {}
     iterations = _int(j.get("steps", j.get("iterations")))
-    if iterations is None and rows:
-        iterations = len(rows)
-    j0 = _finite(j.get("J0"))
-    if j0 is None and rows:
-        j0 = _finite(rows[-1].get("J0"))
+    if iterations is None and rows.n:
+        iterations = rows.n
+    j0 = finite(j.get("J0"))
+    if j0 is None and rows.last:
+        j0 = finite(rows.last.get("J0"))
     task, sigmas = _task(args), _sigmas(j)
     every = bool(sigmas["refused_sigmas"]) and sigmas["refused_sigmas"] == sigmas["sigmas"]
     why = sigmas.pop("why", None)
     refused = _text(j.get("refused")) or _refusal(rec) or ((why or "refused") if every else None)
     # a refused cut is no design: its run has the last step's value only
-    design = None if refused else _finite(j.get("J_final"))
+    design = None if refused else finite(j.get("J_final"))
     if design is None and not refused:
         design = _design_j(rec)
-    step = next((v for k in ("J_run_last", "J_opt_last") if (v := _finite(j.get(k))) is not None),
-                _last_step(rows))  # fmt: skip
+    step = next((v for k in ("J_run_last", "J_opt_last") if (v := finite(j.get(k))) is not None),
+                rows.step)  # fmt: skip
     # exit code 3 is the CLI's word for "refused", when a refusal is on record; else a failure (a
     # Modal case with no exit code was killed: the page says "종료 코드 없음")
     on_record = refused or sigmas["refused_sigmas"] or _text(j.get("comparison_refused")) or (
@@ -584,22 +609,22 @@ def run_from_case(
         "components": _int(rec.get("check.json").get("components")),
         "returncode": _int(code),
         "status": "ok" if ok else "failed",
-        "error_tail": None
-        if ok
-        else error_text(case.get("stderr_tail")) or error_text(case.get("stdout")),
-        **_seconds(_run_seconds(j), _float(case.get("wall_seconds"))),
+        "error_tail": None if ok else _printed(case, case_path, root.path, guard),
+        **_seconds(_run_seconds(j), finite(case.get("wall_seconds"))),
         **_ratio(design, step, j0),
         "volume_fraction": _volume(rec, hist, *options),
         "history": _rel(hist_path, root.path) if hist_path else None,
         **viewer_files(run_dir, root, guard, rec),
         **_records_say(rec, run_dir is not None),
-        **provenance([case, j, hist], f"{case_path.parent.name}/{case_path.name}", rows),
-        "curve": curve(rows, max_points),
+        **provenance([case, j, hist], f"{case_path.parent.name}/{case_path.name}",
+                     [rows.last] if rows.last else None),
+        "curve": thin(rows.points, max_points),
         "args": args,
         "resumed_from": _arg(args, "--resume") or next(
             (v for d in options if (v := _text(d.get("resumed_from")))), None),
         "_rows": rows,
-        "_errors": rec.errors,
+        "_history": hist_path,
+        "_errors": {**closed, **rec.errors, **{n: not_numbers(b) for n, b in rec.bad.items()}},
     }  # fmt: skip
     return {**row, "gain": _gain(rec, row)}
 
@@ -647,97 +672,29 @@ def collect_runs(
     read or processed becomes an error line; it never fails the whole collection. `left_out`
     ({file, why}) are the records whose runs are not in `runs` for that reason, in no other copy
     either: the list says how many it lacks."""
+    exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
+    with guard.kept.scan("runs"):
+        return _collect(roots, guard, max_points, exclude_dirs)
+
+
+def _collect(roots: list[Root], guard: Guard, max_points: int, exclude_dirs: list[str]) -> dict:
     runs: list[dict] = []
     lost: list[dict] = []  # {file, why, batch, case (None: the whole batch)}
-    errors: list[str] = []
+    lines = Lines(end="/")
     warnings: list[str] = []
-    exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
     for root in roots:
-        modal = root.path / "build" / "modal"
-        for summary_path in sorted(modal.glob("*/summary.json")):
-            batch = summary_path.parent
-            try:  # check first to warn and skip; read_json(within=) re-checks (a race)
-                inside(summary_path, root.path)
-            except Refused as err:
-                warnings.append(f"{root.id}/{batch.name}: {err}; skipped")
-                continue
-            try:
-                summary = guard.read_json(summary_path, within=root.path)
-            except (OSError, ValueError, Refused) as err:
-                file = f"{root.id}/{batch.name}/summary.json"
-                errors.append(f"{file}: {err}")
-                lost.append({"file": file, "why": str(err), "batch": batch.name, "case": None})
-                continue
-            if not isinstance(summary, dict):
-                file, why = f"{root.id}/{batch.name}/summary.json", "not an object"
-                errors.append(f"{file}: {why}")
-                lost.append({"file": file, "why": why, "batch": batch.name, "case": None})
-                continue
-            cost = batch_cost(summary)
-            if cost["error"]:
-                errors.append(f"{root.id}/{batch.name}/summary.json: {cost['error']}")
-            case_paths = sorted(batch.glob("case-*.json"))
-            for case_path in case_paths or [summary_path]:
-                try:  # as above: warn and skip; read_json(within=) re-checks
-                    inside(case_path, root.path)
-                except Refused as err:
-                    warnings.append(f"{root.id}/{batch.name}/{case_path.name}: {err}; skipped")
-                    continue
-                where = f"{root.id}/{batch.name}/{case_path.name}"
-                gone = {"file": where, "batch": batch.name}
-                gone["case"] = case_path.stem if case_paths else None
-                try:
-                    case = guard.read_json(case_path, within=root.path)
-                    if not isinstance(case, dict):
-                        raise ValueError("not an object")
-                except (OSError, ValueError, Refused) as err:
-                    errors.append(f"{where}: {err}")
-                    lost.append({**gone, "why": str(err)})
-                    continue
-                if not case_paths:
-                    case = batch_case(case)
-                try:
-                    found: list[str] = []
-                    row = run_from_case(case, case_path, guard, max_points, root, found)
-                    warnings += [f"{root.id}/{batch.name}/{w}" for w in found]
-                    errors += [f"{where}, {n}: {why}" for n, why in row.pop("_errors").items()]
-                except Exception as err:  # one bad record must not take down /api/runs
-                    why = f"{type(err).__name__}: {err}"
-                    errors.append(f"{where}: {why}")
-                    lost.append({**gone, "why": why})
-                    continue
-                made = EDITOR_BATCH.match(batch.name)
-                if made and row["example"] is None:
-                    row["example"] = _frozen_name(made[1], row["args"], root.path, guard)
-                row.update(
-                    id=f"{root.id}/{batch.name}/{case_path.stem}",
-                    job=int(made[1]) if made else None,
-                    source="modal",
-                    root=root.id,
-                    out_dir=batch.name,
-                    case=case_path.stem if case_paths else None,
-                    editor=is_editor_path(batch.relative_to(root.path)),
-                    started_at=stamp_iso(batch.name),
-                    ended_at=None,  # its files were written by the download
-                    written_at=None,
-                    batch_cases=summary.get("cases"),
-                    batch_usd=cost["usd"],
-                    batch_usd_estimate=cost["estimate"],
-                    batch_worst_case_usd=_float(summary.get("worst_case_usd")),
-                )
-                if case.get("ended") is False:  # no record says how the batch ended
-                    row["status"] = "unknown"
-                runs.append(row)
-        runs += _local_runs(root, guard, max_points, exclude_dirs, errors, warnings, lost)
+        runs += _modal_runs(root, guard, max_points, lines, warnings, lost)
+        runs += _local_runs(root, guard, max_points, exclude_dirs, lines, warnings, lost)
+    lost += [{**e, "batch": None, "case": None} for e in lines.left]
     have = {b for r in runs for b in (r.get("out_dir"), (r.get("out_dir"), r.get("case")))}
     runs, dropped = _merge_copies(runs, {r.id for r in roots if _is_main_checkout(r.path)})
     runs, bare = _one_row_per_batch(runs)
     dropped += bare
-    runs, local = _merge_local(runs)
+    runs, local = _merge_local(runs, {r.id: r for r in roots}, guard)
     dropped += local
     _link_parts(runs)
     for r in runs:
-        del r["_rows"]
+        del r["_rows"], r["_history"]
     at = lambda r: r["started_at"] or r["ended_at"] or r["written_at"] or ""  # noqa: E731
     runs.sort(key=lambda r: (at(r), r["id"]), reverse=True)
     left_out: dict = {}  # copies of one record are one run: the first root's is named
@@ -745,8 +702,105 @@ def collect_runs(
         key = (e["batch"], e["case"]) if e["case"] else e["batch"] or e["file"]
         if key not in have:
             left_out.setdefault(key, {"file": e["file"], "why": e["why"]})
-    return {"runs": runs, "duplicates_dropped": dropped, "errors": errors, "warnings": warnings,
+    body = {"runs": runs, "duplicates_dropped": dropped, "errors": lines.out,
+            "warnings": [shown(w) for w in warnings],
             "left_out": list(left_out.values())}  # fmt: skip
+    return fit(body, {"runs": lambda r: str(r.get("id"))})
+
+
+def _modal_runs(root: Root, guard: Guard, max_points: int, lines: Lines, warnings: list[str],
+                lost: list[dict]) -> list[dict]:  # fmt: skip
+    """Rows of the batches under `build/modal`, one per case. One bad record is one line."""
+    out = []
+    modal = root.path / "build" / "modal"
+    batches = list_folder(modal, lambda err: lines.closed(f"{root.id}/build/modal", err))
+    for entry in sorted(batches, key=lambda e: e.name):
+        batch, at = modal / entry.name, f"{root.id}/{entry.name}"
+        names = {e.name for e in list_folder(batch, lambda err, at=at: lines.closed(at, err))}
+        if "summary.json" not in names or lines.misnamed(at, folder=True):
+            continue
+
+        def gone(file: str, why: str, case: str | None = None, batch: Path = batch) -> None:
+            lines.add(file, why)
+            lost.append({"file": shown(file), "why": shown(why), "batch": batch.name, "case": case})
+
+        summary_path = batch / "summary.json"
+        try:
+            real = guard.inside(summary_path, root.path)
+        except Refused as err:
+            warnings.append(f"{at}: {err}; skipped")
+            continue
+        try:
+            record = guard.record(real)
+        except FileNotFoundError:
+            continue  # gone since the folder was read
+        except (OSError, ValueError, Refused) as err:
+            gone(f"{at}/summary.json", str(err))
+            continue
+        if not isinstance(record.doc, dict):
+            gone(f"{at}/summary.json", "not an object")
+            continue
+        summary = record.doc
+        cost = batch_cost(summary, record.bad)
+        if record.bad or cost["error"]:
+            lines.add(
+                f"{at}/summary.json", not_numbers(record.bad) if record.bad else cost["error"]
+            )
+        cases = sorted(n for n in names if n.startswith("case-") and n.endswith(".json"))
+        for name in cases or ["summary.json"]:
+            case_path, where = batch / name, f"{at}/{name}"
+            stem = case_path.stem if cases else None
+            if lines.misnamed(where):
+                continue
+            try:
+                real = guard.inside(case_path, root.path)
+            except Refused as err:
+                warnings.append(f"{where}: {err}; skipped")
+                continue
+            try:
+                record = guard.record(real)
+                if not isinstance(record.doc, dict):
+                    raise ValueError("not an object")
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, Refused) as err:
+                gone(where, str(err), stem)
+                continue
+            if cases and record.bad:
+                lines.add(where, not_numbers(record.bad))
+            case = record.doc if cases else batch_case(record.doc)
+            try:
+                found: list[str] = []
+                row = run_from_case(case, case_path, guard, max_points, root, found)
+                made = EDITOR_BATCH.match(batch.name)
+                if made and row["example"] is None:
+                    row["example"] = _frozen_name(made[1], row["args"], root.path, guard)
+            except Exception as err:  # one bad record must not take down /api/runs
+                gone(where, reason_of(err), stem)
+                continue
+            warnings += [f"{at}/{w}" for w in found]
+            for n, reason in row.pop("_errors").items():
+                lines.add(f"{where}, {n}", reason)
+            row.update(
+                id=f"{at}/{case_path.stem}",
+                job=int(made[1]) if made else None,
+                source="modal",
+                root=root.id,
+                out_dir=batch.name,
+                case=stem,
+                editor=is_editor_path(batch.name),
+                started_at=stamp_iso(batch.name),
+                ended_at=None,  # its files were written by the download
+                written_at=None,
+                batch_cases=_int(summary.get("cases")),
+                batch_usd=cost["usd"],
+                batch_usd_estimate=cost["estimate"],
+                batch_worst_case_usd=finite(summary.get("worst_case_usd")),
+            )
+            if case.get("ended") is False:  # no record says how the batch ended
+                row["status"] = "unknown"
+            out.append(row)
+    return out
 
 
 def _is_main_checkout(path: Path) -> bool:
@@ -773,24 +827,35 @@ def _merge_copies(runs: list[dict], main: set[str]) -> tuple[list[dict], int]:
     return [r for r in runs if id(r) not in drop], len(drop)
 
 
-def _timed(rows: list[dict]) -> bool:
-    """Whether every row says how long its step took: equal values may be a repeat, equal times
-    are not."""
-    return bool(rows) and all(_finite(r.get("seconds_total")) is not None for r in rows)
-
-
-def _merge_local(runs: list[dict]) -> tuple[list[dict], int]:
+def _merge_local(runs: list[dict], roots: dict[str, Root], guard: Guard) -> tuple[list[dict], int]:
     """A local folder whose history has the very same rows as a Modal run's is a copy of it: its id
-    goes to that run's `copies` (module docstring)."""
+    goes to that run's `copies` (module docstring). Rows count only when each says how long its step
+    took: equal values may be a repeat, equal times are not."""
 
-    def key(rows):
-        return len(rows), rows[-1].get("J"), rows[-1]["seconds_total"]
+    def key(rows: Rows):
+        return rows.n, rows.last.get("J"), rows.last["seconds_total"]
 
-    modal = {key(r["_rows"]): r for r in runs if r["source"] == "modal" and _timed(r["_rows"])}
+    def every_row(r: dict) -> str | None:
+        """A digest of the run's rows; its history is read for it once more, and only when it looks
+        like another's."""
+
+        def digest(text: str) -> str:
+            rows = json.dumps(history_rows(load_json(text)[0]), sort_keys=True)
+            return hashlib.blake2b(rows.encode("utf-8", "replace")).hexdigest()
+
+        root = roots[r["root"]]
+        try:
+            return guard.made(r["_history"], "rows", digest, within=root.path)
+        except (OSError, ValueError, Refused):
+            return None
+
+    timed = [r for r in runs if r["_rows"].timed]
+    modal = {key(r["_rows"]): r for r in timed if r["source"] == "modal"}
     out = []
     for r in runs:
-        same = modal.get(key(r["_rows"])) if r["source"] == "local" and _timed(r["_rows"]) else None
-        if same is not None and same["_rows"] == r["_rows"]:
+        local = r["source"] == "local" and r["_rows"].timed
+        same = modal.get(key(r["_rows"])) if local else None
+        if same is not None and (rows := every_row(same)) and rows == every_row(r):
             same["copies"].append(r["id"])
         else:
             out.append(r)
@@ -856,7 +921,7 @@ def _local_runs(
     guard: Guard,
     max_points: int,
     exclude_dirs: list[str],
-    errors: list[str],
+    lines: Lines,
     warnings: list[str],
     lost: list[dict],
 ) -> list[dict]:
@@ -868,34 +933,35 @@ def _local_runs(
     A history that cannot be read keeps its row, which says so.
     """
     out = []
-    for path in build_files(
-        root.path, lambda n: n == "history.json", exclude_dirs, ("modal", EDITOR_DIR)
-    ):
-        rel = path.relative_to(root.path).as_posix()
-        try:
-            inside(path, root.path)  # build_files never enters a symlinked dir; a file may be one
-        except Refused as err:
-            warnings.append(f"{root.id}/{rel}: {err}; skipped")
+    keep, skip = "history.json".__eq__, ("modal", EDITOR_DIR)
+    for f in find_files(root, keep, exclude_dirs, lines, skip):
+        where = f"{root.id}/{f.rel}"
+        if lines.misnamed(where):
             continue
         try:
-            out.append(_local_row(path, rel, root, guard, max_points, errors))
+            f.inside(root)  # a linked folder is never entered; the file itself may be a link
+        except Refused as err:
+            warnings.append(f"{where}: {err}; skipped")
+            continue
+        try:
+            out.append(_local_row(f.path, f.rel, root, guard, max_points, lines))
         except Exception as err:  # as for a Modal case: one bad record, one error line
-            why = f"{type(err).__name__}: {err}"
-            errors.append(f"{root.id}/{rel}: {why}")
-            lost.append({"file": f"{root.id}/{rel}", "why": why, "batch": None, "case": None})
+            lines.add(where, reason_of(err))
+            lost.append({"file": where, "why": shown(reason_of(err)), "batch": None, "case": None})
     return out
 
 
 def _local_row(
-    path: Path, rel: str, root: Root, guard: Guard, max_points: int, errors: list[str]
+    path: Path, rel: str, root: Root, guard: Guard, max_points: int, lines: Lines
 ) -> dict:
     folder = path.parent.relative_to(root.path).as_posix()
     rec = run_records(path.parent, root, guard)
-    errors += [f"{root.id}/{folder}/{n}: {why}" for n, why in rec.errors.items()]
+    for n, reason in {**rec.errors, **{n: not_numbers(b) for n, b in rec.bad.items()}}.items():
+        lines.add(f"{root.id}/{folder}/{n}", reason)
     # a history reached through a link is another run's: nothing is read from it (no curve,
     # flags, convergence or steps), as on the Modal path
-    doc = _history(path, path.parent, rec, root.path, guard)
-    rows, meta = history_rows(doc), doc if isinstance(doc, dict) else {}
+    doc, rows = _history(path, path.parent, rec, root.path, guard)
+    meta = doc if isinstance(doc, dict) else {}
     res = meta.get("result") if isinstance(meta.get("result"), dict) else {}
     writing = res.get("stopped_by") == "running"  # the optimiser has not stopped
     going = rec.label[0] in ("running", "aborted")  # nor, perhaps, has the run: no final.json yet
@@ -923,13 +989,13 @@ def _local_row(
         "case": None,
         "editor": is_editor_path(rel),
         "kind": "cli" if meta.get("command") else "unknown",
-        "task": "optimisation" if meta.get("command") == "run" or _last_step(rows) else None,
+        "task": "optimisation" if meta.get("command") == "run" or rows.step else None,
         "example": first(options, "name", _text),
-        "h_mm": first(options, "h_mm", _float),
+        "h_mm": first(options, "h_mm", finite),
         "device": first(machine, "device", _text) or first(options, "device", _text),
         "gpu": None,
         "threads": first(machine, "threads", _int) or first(options, "threads", _int),
-        "iterations": _int(res.get("iterations", len(rows) if rows else None)),
+        "iterations": _int(res.get("iterations", rows.n or None)),
         "stopped_by": None if writing else _text(res.get("stopped_by")),
         "converged": None if writing else converged,
         "converged_by": None if writing else _text(res.get("converged_by")),
@@ -942,13 +1008,13 @@ def _local_row(
         "status": local_status(meta),
         **_seconds(_run_seconds(runtime), None),
         "error_tail": None,
-        **_ratio(design, _last_step(rows), _finite(rows[-1].get("J0")) if rows else None),
+        **_ratio(design, rows.step, finite(rows.last.get("J0")) if rows.last else None),
         "volume_fraction": _volume(own, meta),
         "history": rel,
         **viewer_files(path.parent, root, guard, rec),
         **_records_say(rec, not going),
-        **provenance([meta], rel, rows),
-        "curve": curve(rows, max_points),
+        **provenance([meta], rel, [rows.last] if rows.last else None),
+        "curve": thin(rows.points, max_points),
         "args": [],
         "resumed_from": first(options, "resumed_from", _text),
         "started_at": folder_stamp(folder),
@@ -959,5 +1025,6 @@ def _local_row(
         "batch_usd_estimate": False,
         "batch_worst_case_usd": None,
         "_rows": rows,
+        "_history": path,
     }
     return {**row, "gain": _gain(own, row)}

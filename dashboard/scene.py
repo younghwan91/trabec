@@ -11,7 +11,9 @@ instead of drawing.
 
 from __future__ import annotations
 
-import math
+import json
+
+from .records import finite
 
 SCHEMA = "trabec-scene-view/1"
 UNITS = {"length": "mm", "force": "N"}
@@ -23,9 +25,10 @@ class SceneError(ValueError):
 
 
 def _num(v, where: str) -> float:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+    number = finite(v)
+    if number is None:
         raise SceneError(f"{where}: 유한한 숫자여야 합니다")
-    return float(v)
+    return number
 
 
 def _vec(v, where: str) -> None:
@@ -149,4 +152,8 @@ def validate_scene(doc) -> dict:
     _num(doc.get("k", 0.0), "k")
     _strings(doc.get("cases", []), "cases")
     _strings(doc.get("credits", []), "credits")
+    try:  # the document goes out as it is, with whatever else it holds
+        json.dumps(doc, ensure_ascii=False, allow_nan=False).encode()
+    except (ValueError, RecursionError) as err:  # NaN, half a character, lists in lists
+        raise SceneError("답에 적을 수 없는 값이 있습니다") from err
     return doc

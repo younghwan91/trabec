@@ -236,6 +236,10 @@ function renderHealth() {
 
 // ---- 새 설계: the newest runs' own pictures, and the other runs ----------------------------------------
 const OV_DESIGNS = 3, OV_RUNS = 5;
+const OV_TILELIST = h("ul"), OV_RUNROWS = h("ul");  // they stay, and in them every tile (ovTile) and every row (keptRows, runs.js) whose run is the same
+// The new designs until their list is here: as many plates, and the line that waits where their words will stand,
+// so that what lies under them has its place.
+const ovPlates = () => [h("ul", { class: "ov-coming", "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "ov-pic skel" })))), waitLine("media")];
 const ovDir = p => String(p || "").replace(/[^/]*$/, "");
 // A run writes its shape as design.png; its folder's comparison.png and reference.png show others,
 // and a picture elsewhere may show only conditions. One per picture, newest first, each with the
@@ -345,9 +349,28 @@ function ovShow(m, run, d3) {
   goTo("gallery");
   if (found) openLb(found.entry, found.list);
 }
-function ovTile({ m, run }) {
+// A tile stays as it is while its picture and its run do; a picture written again comes with its new words (media.js).
+const OV_TILES = new Map();
+function ovTile(d) {
+  const key = galleryKey(d.m), sig = JSON.stringify([d.m, d.run, !!D.runs]), old = OV_TILES.get(key);
+  if (old && old.sig === sig) return old.el;
+  const now = { sig, el: ovTileMade(d) };
+  OV_TILES.set(key, now);
+  if (!old || !old.el.isConnected) return now.el;
+  const { el } = now, was = now.el = old.el;
+  gallerySwap(was, el, () => { now.el = el; });
+  return now.el;
+}
+// ovTile keeps the nodes, and a new picture takes its place there by itself: the list only sets them in order.
+function ovTiles(designs) {
+  const nodes = designs.map(ovTile);
+  for (const n of [...OV_TILELIST.children]) if (!nodes.includes(n)) n.remove();
+  nodes.forEach((n, i) => { if (OV_TILELIST.children[i] !== n) OV_TILELIST.insertBefore(n, OV_TILELIST.children[i] || null); });
+  return OV_TILELIST;
+}
+function ovTileMade({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
-  return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
+  return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + galleryKey(m), title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
     h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
@@ -363,16 +386,21 @@ function ovRunRow({ r, n, dirs }) {
 }
 // Several runs under one name: a folder is named only when it is that of all.
 const ovRunsLabel = (r, dirs) => h("span", { class: "run-id", title: [runTitle(r), ...dirs].join("\n") }, h("b", null, runTitle(r)), dirs.length === 1 ? h("span", { class: "dir" }, dirs[0]) : null);
+function ovKept(el, all, key, build, ...more) {
+  keptRows(el, all.map(x => ({ key: key(x), sig: JSON.stringify([x, x.run && runVolumeTold(x.run), x.r && runVolumeTold(x.r), more]), build: () => build(x) })));
+  return el;
+}
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
   const shown = new Set(designs.flatMap(d => d.ids)), rs = all ? runGroups(all).research : null;
-  const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))) : [];
+  const wait = ovMissing("media") === "wait";
+  const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))).slice(0, wait ? OV_DESIGNS : OV_RUNS) : [];  // beside the plates, no more than they leave room for
   ovDraw("home", { designs, others, media: D.media ? "" : ovMissing("media"), runs: rs ? "" : ovMissing("runs") }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
-      m.designs.length ? [h("ul", null, m.designs.map(ovTile)), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
-        : m.media ? ovNone(m.media, "media") : emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")),
+      m.designs.length ? [ovTiles(m.designs), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
+        : m.media ? m.media === "wait" ? ovPlates() : ovNone(m.media, "media") : emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),
-      m.others.length ? h("ul", null, m.others.map(ovRunRow))
+      m.others.length ? ovKept(OV_RUNROWS, m.others, o => o.r.id, ovRunRow)
         : m.runs ? ovNone(m.runs, "runs") : emptySmall(m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다."))]);
   renderFigures();
 }

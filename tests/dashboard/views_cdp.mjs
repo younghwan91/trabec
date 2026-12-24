@@ -7,9 +7,10 @@
 //     wait (a dialog id whose data-state must settle),
 //     open (js that opens a layer over the view before the checks),
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
-//     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
+//     steps (instead of the checks: [[what, js to do, js that must come true (STEP_MS)], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back),
+//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back, "again" writes
+//     its files again: `then` {bodies, files: {path on disk: path of the new content}}),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
 //     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -17,7 +18,7 @@
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 const [chrome, planPath] = process.argv.slice(2);
@@ -25,11 +26,12 @@ const plan = JSON.parse(readFileSync(planPath, "utf8"));
 const profile = process.env.CDP_PROFILE;
 const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
-// a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
-const SETTLE_MS = process.env.CI ? 40000 : 15000;
+// These limits only end what has failed; none says how quick a page must be (a busy machine is no fault).
+// A page still loading after this long is reported, not waited for.
+const SETTLE_MS = 40000;
 // A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
 // tests: one frame took 20 s there, and the page answers nothing meanwhile.
-const STEP_MS = process.env.CI ? 90000 : 3000;
+const STEP_MS = process.env.CI ? 90000 : 20000;
 const SLOWER = Number(process.env.CDP_SLOWER) || 1;  // the page's CPU this many times slower, to look for races
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
@@ -62,10 +64,25 @@ proc.once("exit", code => end(4, `Chromium exited (code ${code})`));
 // Installed before the page's scripts: the page's slow timers are kept, so a check can run its
 // 30 s refresh at once, whatever the function behind it is called.
 function hookTimers() {
-  const real = window.setInterval;
+  const real = window.setInterval, clear = window.clearInterval, held = new Map();  // id -> [its list, its call]
   window.__slow = [];
   window.__ticks = [];
-  window.setInterval = (f, ms, ...a) => { if (typeof f === "function") (ms >= 3000 ? window.__slow : window.__ticks).push(() => f(...a)); return real(f, ms, ...a); };
+  window.setInterval = (f, ms, ...a) => {
+    const id = real(f, ms, ...a);
+    if (typeof f === "function") {
+      const list = ms >= 3000 ? window.__slow : window.__ticks, call = () => f(...a);
+      list.push(call);
+      held.set(id, [list, call]);
+    }
+    return id;
+  };
+  // a timer the page has stopped is not started by a check: it would say again what is over
+  window.clearInterval = id => {
+    const [list, call] = held.get(id) || [];
+    if (list) list.splice(list.indexOf(call), 1);
+    held.delete(id);
+    clear(id);
+  };
 }
 // Everything a check needs, as window.__t. A check that cannot be sure says nothing.
 function install() {
@@ -353,18 +370,31 @@ function install() {
       }
       return v.join("\n");
     };
-    const kinds = new Set(), had = document.activeElement;
+    // The look once it stands still. Two frames: with reduced motion every change is a 0.01 ms transition, and the
+    // first still shows the old look.
+    const steady = async el => {
+      let was = null, now = look(el);
+      for (let i = 0; i < 30 && now !== was; i++) { was = now; await frame(); await frame(); now = look(el); }
+      return now;
+    };
+    const FOCUS_MS = 1000, kinds = new Set(), had = document.activeElement;
     for (const el of root().querySelectorAll(CONTROL + ',[tabindex="0"]')) {
       if (el.tabIndex < 0 || off(el) || !seen(el) || kinds.has(name(el).replace(/#\S+$/, "") + own(el))) continue;
       kinds.add(name(el).replace(/#\S+$/, "") + own(el));
-      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-      // two frames: with reduced motion every change is a 0.01 ms transition, and the first still shows the old look
-      await frame(); await frame();
-      const before = look(el);
-      el.focus();
-      if (document.activeElement !== el) continue;
-      await frame(); await frame();
-      if (el.matches(":focus-visible") && look(el) === before) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
+      // Asked twice before it counts: on a busy machine the look after blur() may still be the focused one, and
+      // then focus() changes nothing.
+      for (let left = 2, wait = 0; left > 0; left--, wait = 300) {
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        if (wait) await new Promise(r => setTimeout(r, wait));
+        const before = await steady(el);
+        el.focus();
+        if (document.activeElement !== el) break;
+        // a busy page may show the ring some frames late; one that is not there after FOCUS_MS never comes
+        const t0 = performance.now();
+        do { await frame(); await frame(); } while (look(el) === before && performance.now() - t0 < FOCUS_MS);
+        if (!el.isConnected || !el.matches(":focus-visible") || look(el) !== before) break;
+        if (left === 1) g.add("focus", el, "nothing changes when the keyboard reaches it", 0);
+      }
     }
     if (document.activeElement) document.activeElement.blur();
     if (had && had !== document.body) had.focus({ preventScroll: true });
@@ -432,7 +462,7 @@ function install() {
   window.__t = {
     listen, stop,
     spoken: () => { const g = group(); spoken(g); return g.all(); },
-    tick: () => { for (const f of window.__ticks) f(); },
+    tick: () => { for (const f of [...window.__ticks]) f(); },
     describe: el => ({ element: name(el), text: words(el) }),
     fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); titles(g); if (phone) { targets(g); fields(g); } return g.all(); },
     marks,
@@ -440,12 +470,24 @@ function install() {
     insets: box => { const g = group(); insets(g, box); return g.all(); },
     focus: async () => { const g = group(); await focus(g); return g.all(); },
     mark: () => { window.__places = places(); },
-    refresh: () => { for (const f of window.__slow) f(); return window.__slow.length; },
+    refresh: () => { const all = [...window.__slow]; for (const f of all) f(); return all.length; },
     shift: () => { const g = group(); moved(g, window.__places, places()); return g.all(); },
     // pictures below the fold load only when they are near it: load them for the full page
     eager: () => Promise.all([...document.querySelectorAll('img[loading="lazy"]')].filter(i => i.checkVisibility())
       .map(i => { i.loading = "eager"; return i.decode().catch(() => null); })),
     where: () => `${location.hash || "no hash"}, view ${document.body.dataset.tab}, open: ${[...document.querySelectorAll("dialog[open]")].map(d => d.id).join(" ") || "nothing"}, y ${Math.round(scrollY)}, focus ${name(document.activeElement)}`,
+    // What the page itself still waits for, in words, or "": a source that has not answered its newest round (the
+    // first load, or the refresh a check started), an answer not drawn yet, a part that says it is loading.
+    // `late`: the sources a scenario holds back. A page of the tests' own has no sources.
+    waits: late => {
+      if (typeof ENDPOINTS === "undefined") return "";
+      const asked = ENDPOINTS.filter(k => !late.includes(k) && (!loadRound || LOADED[k] !== loadRound));
+      if (asked.length) return "answers of " + asked.join(", ");
+      if (drawTimer) return "a drawing";
+      if (typeof V3D_READING !== "undefined" && V3D_READING) return "the 3D view's files";  // or its new try of them
+      const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
+      return part && !late.length ? "the part " + name(part) : "";
+    },
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -493,6 +535,15 @@ async function visit(browser, job) {
     if (same) same.count++; else page.findings.push({ check, element, text, detail, value: 0, count: 1 });
   };
   const rules = { ...plan.scenarios[job.scenario] }, flying = new Set(), urls = new Map(), planned = new Set();
+  const again = () => {  // the same names, sizes and seconds
+    rules.bodies = rules.then.bodies;
+    for (const [to, from] of Object.entries(rules.then.files)) {
+      const s = Math.floor(statSync(to).mtimeMs / 1000);
+      copyFileSync(from, to + ".part");
+      utimesSync(to + ".part", s, s);
+      renameSync(to + ".part", to);
+    }
+  };
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
   const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
@@ -539,14 +590,17 @@ async function visit(browser, job) {
   };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async what => {
-    const until = Date.now() + SETTLE_MS;
+    const until = Date.now() + SETTLE_MS, held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
+    let waits = "";
+    const still = async () => !flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
+      && !(waits = await evaluate(`__t.waits(${held})`))
+      && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`));
     for (;;) {
-      if (!flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
-        && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`))) break;
-      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || "the view"}`); break; }
+      // looked at again two frames later: what has just been drawn may ask for a typeface or a picture
+      if (await still()) { await frames(); if (await still()) break; }
+      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
       await sleep(40);
     }
-    await frames();
   };
   const shoot = async (kind, params) => {
     const name = `${job.key}${kind}.png`;
@@ -592,7 +646,7 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else await evaluate(`(() => { ${act} })()`);
+        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass

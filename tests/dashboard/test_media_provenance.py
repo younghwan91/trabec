@@ -15,6 +15,7 @@ from dashboard import media
 from dashboard.files import Guard, Root
 from dashboard.media import HashCache, collect_media
 
+from .lab_files import settle
 from .test_media_run_state import FEM_EVIDENCE, done, history
 
 RUN = "build/modal/batch-1/case-00/run"
@@ -204,6 +205,7 @@ def test_a_provenance_that_says_synthetic_or_not_a_result_is_believed(lib):
 def test_the_recording_is_hashed_once_per_change(lib):
     a, roots, guard = lib
     lay_out(a, done())
+    settle()
     cache = HashCache()
     assert label(roots, guard, cache=cache)[1] == "fem_final"
     misses = cache.misses

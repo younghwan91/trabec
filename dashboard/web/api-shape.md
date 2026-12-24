@@ -1,8 +1,47 @@
 # Dashboard API shape
 
-One section per `GET /api/<key>` endpoint; each body is its collector's return value (`dashboard/`)
-plus `generated_at`. Every `/api` answer carries `x-trabec-page`, the id of the server's page (a hash
-of `web/` at its start): when it changes, the open page is an old one and says so.
+One section per `GET /api/<key>` endpoint; each body is its collector's return value (`dashboard/`).
+Every `/api` answer carries `x-trabec-page`, the id of the server's page (a hash of `web/` at its
+start): when it changes, the open page is an old one and says so.
+
+## What is sent again, and what is kept
+
+- **The seven sources and `/api/live`** carry an `ETag` of their content and `private, no-cache`: the
+  browser asks each time whether it is still the same, and an unchanged source is a 304 without a
+  body. `x-trabec-at` says when the server made the answer; it is no part of the content, and no
+  body says when it was made (one time in it would make every answer a new one). `askServer(url,
+  {have: tag})` says `same: true` for an answer the page holds already: it counts as answered now,
+  nothing is parsed or drawn. What only time changes (진행 기록 that stands still) is looked at
+  every 5 minutes (`CLOCK_MS` in `app.js`).
+- **`/files/…?v=<version>`**: the version (`files.version`) is made of mtime and ctime in ns, size
+  and inode. With the version the file has now it may be kept for good (`immutable`); without one,
+  or with another, the answer is the file as it is now, with `no-cache`. `v` is only compared, never
+  used to find a file. A refusal is `no-store`.
+- **The page's own files** are asked for again at each load, except for a vendored release in a
+  folder named after it (`/vendor/<name>/v<numbers>/`), which is kept for good.
+- **Everything else** under `/api` (the editor, a live run's frame, density and curve) is `no-store`.
+- **gzip** for JSON, the page's text files, `.stl` and `scene.json` from 1 kB on, each form with its own
+  `ETag`; never for pictures, films or an answer to a `Range`. `Content-Length` is then the
+  compressed size, not the file's.
+
+One scan of a source serves all who ask while it runs, and no source waits for another's scan.
+
+## What a source could not read
+
+- An answer is strict JSON in UTF-8, whatever a record holds. A number that is none (`NaN`,
+  `Infinity`, more digits than a float holds) is null; the rest of its record is there.
+- Every loss is one line, `<root>/<path>: <why>`, in `errors` (`warnings` for state and scenes,
+  `unlisted_errors` for a batch without a spend line). `path` is short for runs and batches:
+  `<batch>/case-00.json, final.json`. The page words the reasons (`leftWhy` in `app.js`); one in
+  Korean is shown as it is.
+- A line stands for: a file that cannot be read, or is too large (32 MB for a record, 1 MB for a
+  YAML file, whoever reads it), or nested deeper than 100 levels; the fields of a record that were
+  made null; a folder that cannot be entered, once in each list that lacks its content; a name
+  that is not UTF-8, once for the folder or file, whose content is left out. A file that is gone
+  between two looks is no fault.
+- `url` of a file (runs, media, scenes of live runs) ends in `?v=<version>`, see above.
+- What was read from a file is kept by its version and read again only when that differs
+  (`dashboard/records.py`); state, age and "still running" are worked out at each scan.
 
 ## Which part of the page waits for which source
 
@@ -28,7 +67,6 @@ failed source.
 
 ```jsonc
 {
-  "generated_at": "2026-12-20T15:40:00Z",
   "ok": true,                       // false: data is null, and errors explain why
   "missing": false,                 // true: no file has been there yet ("아직 없습니다", no fault)
   "source": "/…/state.json",
@@ -65,7 +103,6 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
 
 ```jsonc
 {
-  "generated_at": "…",
   "runs": [{
     "id": "p0-opt/t8r5-drone-h6-gpu-20261220T150126Z/case-00",
     "source": "modal | local", "root": "p0-opt", "out_dir": "t8r5-drone-h6-gpu-20261220T150126Z", "case": "case-00",
@@ -99,9 +136,9 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "J0": 5.4567, "J_final": 2.3135, "j_ratio": 0.424,
     "j_ratio_of": "design | step | null", // what J_final and j_ratio measure, see below
     "history": "build/…/history.json | null",
-    "design": {"path": "build/…/design.stl", "url": "/files/<root>/build/…/design.stl",
+    "design": {"path": "build/…/design.stl", "url": "/files/<root>/build/…/design.stl?v=…",
                "bytes": 336084, "too_large": false} ,                    // null: no design.stl in the root
-    "scene": {"path": "build/…/scene.json", "url": "/files/<root>/build/…/scene.json",
+    "scene": {"path": "build/…/scene.json", "url": "/files/<root>/build/…/scene.json?v=…",
               "bytes": 5120},                                            // null: an old run, no scene.json
     "synthetic": null,               // true | null: a record says synthetic (null = no record says so)
     "unverified": null,              // true | null: a record says surrogate-only (never "verified")
@@ -116,7 +153,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
                                      // while it is unfinished)
     "batch_cases": 1, "batch_usd": 0.0504, "batch_usd_estimate": true, "batch_worst_case_usd": 0.1954
   }],
-  "errors": [],                      // a case that could not be read or processed
+  "errors": [],                      // a case that could not be read, or a value of it
   "left_out": [{"file": "wt/t8r5/case-00.json", "why": "Expecting value: …"}],  // the records whose runs are not in `runs`, in no other copy either
   "warnings": []                     // e.g. an output path outside the root, skipped unread
 }
@@ -195,7 +232,6 @@ when neither says how it ended.
 
 ```jsonc
 {
-  "generated_at": "…",
   "total": {"spent_usd": 0.5665, "cap_usd": 10.0, "remaining_usd": 9.4335, "estimate": true, "runs": 13, "duplicates_dropped": 2},
   // ledger_usd, ledger_cap_usd: the ledger header's own figures for the phase (null: not there)
   "phases": [{"phase": "P0 | P1 | P2 | reserve | editor", "spent_usd": 0.5665, "cap_usd": 1.25, "remaining_usd": 0.6835, "estimate": true, "runs": 13,
@@ -216,7 +252,7 @@ when neither says how it ended.
   // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
   // `entries`, `phase` the batch's own when it names one. In no total, phase or `floor` above.
   "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
-  "unlisted_errors": [],             // a summary.json that could not be read
+  "unlisted_errors": [],             // a summary.json that could not be read, or a value of it
   "unpriced": [],                    // out_dirs of batches that ran and whose files hold no cost
   "errors": []
 }
@@ -236,7 +272,6 @@ of them only), says how many come from `unlisted`, and adds them to the headline
 
 ```jsonc
 {
-  "generated_at": "…",
   "verdicts": [{
     "question": "Q1", "status": "none | pass | fail | refused | running | aborted | unknown | mixed",
     "examples": [{                   // one answer per example, by name; [] without a file that counts
@@ -284,7 +319,6 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
 
 ```jsonc
 {
-  "generated_at": "…",
   "shape": 2,
   "projects": [{                     // the problems/*.yaml names under the roots, plus "other"
     "id": "drone_frame", "name": "drone_frame",   // "other" → name "기타" (only when non-empty)
@@ -301,7 +335,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
       "kinds": ["design", "graph", "still", "video"],
       "items": [{
         "id": "<blake2b-128 of the bytes>", "root": "p0-cli", "path": "build/…/design.png",
-        "url": "/files/p0-cli/build/…/design.png",
+        "url": "/files/p0-cli/build/…/design.png?v=…",
         "media": "image | video", "kind": "design | video | still | graph",
         "media_type": "image/png", "bytes": 451635, "file_mtime": "…",
         "verification": "fem", "verification_from": "final.json | recording | provenance | path | … | null",
@@ -322,7 +356,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
              // (a dir link inside the root, not followed), secret, unreadable, truncated
              "excluded_dirs": 9, "excluded_names": {"__pycache__": 6, "scratch": 1}},  // not entered
   "total_found": 42, "unique": 42,
-  "errors": []                       // a file that could not be hashed
+  "errors": []                       // see "What a source could not read"
 }
 ```
 
@@ -392,7 +426,7 @@ pytest temp dirs (pytest's `<name>current`) are not counted.
 ## `GET /api/prs`
 
 ```jsonc
-{"generated_at": "…", "prs": [{"number": 19, "title": "…", "state": "open | draft | merged | closed",
+{"prs": [{"number": 19, "title": "…", "state": "open | draft | merged | closed",
   "head": "p0/task-spec-c", "base": "main", "url": "…", "updated_at": "…", "merged_at": null, "author": "…"}],
  "error": null}
 ```
@@ -421,7 +455,6 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
 
 ```jsonc
 {
-  "generated_at": "2026-12-21T15:00:00Z",
   "scenes": [
     {"name": "shelf_bracket", "root": "p0-baseline", "path": "problems/scenes/shelf_bracket.yaml",
      "also_in": [{"root": "p-confirm", "path": "problems/scenes/shelf_bracket.yaml"}],
@@ -454,7 +487,7 @@ A short poll, not a stream: the page asks `/api/live` every 5 s and, while a liv
 `/api/live/frame` every 0.5 s; it fetches the density only when the step changed. Every request
 is an ordinary GET, so the app stays a plain read-only Starlette app behind `tailscale serve`.
 
-- `GET /api/live`: `{"generated_at", "live": [...], "errors": [...]}`, every
+- `GET /api/live`: `{"live": [...], "errors": [...]}`, every
   `<root>/build/**/live/frame.json` changed in the last `live.max_age_seconds` (60), newest
   first, rescanned at most every 2 s. A row is the frame below without `rho_url`. Only `build/`
   is searched, and folders matching `exclude_dirs` (`test_*`, `pt`, `scratch`, ...) are skipped,
@@ -469,7 +502,7 @@ is an ordinary GET, so the app stays a plain read-only Starlette app behind `tai
  "change": 0.031, "volume": 0.3, "seconds": 0.21, "t_wall": 1766300000.1, "final": false,
  "is_result": false, "grid": {"shape": [24, 8, 8], "h_mm": 2.5, "origin_mm": [0, 0, 0]},
  "rho_file": "rho-000041.u8.gz", "age_seconds": 0.4, "updated_at": 1766300000.1, "live": true,
- "scene": {"path": "build/run/live/scene.json", "url": "/files/p-live/build/run/live/scene.json"},
+ "scene": {"path": "build/run/live/scene.json", "url": "/files/p-live/build/run/live/scene.json?v=…"},
  "frame_url": "/api/live/frame?run=...", "steps_url": "/api/live/steps?run=...",
  "rho_url": "/api/live/rho?run=...&file=rho-000041.u8.gz"}
 ```
@@ -644,4 +677,3 @@ The page computes this itself, so the API has no health endpoint.
    the case wall time otherwise. For the drone h6 T4 run, that is 227 s, not 235 s.
 3. Media: add `scratch` to the default `exclude_dirs`. Without it, `p2-scene/build/scratch/q*`
    puts three copies of every still and video ahead of the real ones.
-4. Every body: add `generated_at`.

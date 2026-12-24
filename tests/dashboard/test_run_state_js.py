@@ -210,7 +210,7 @@ def test_the_overview_warns_of_the_refusal_first_and_of_a_run_that_stopped():
 
 
 def test_the_3d_view_says_every_problem_too():
-    assert "runOthers(r)" in _decl(page_js(), "open3d")
+    assert "runOthers(r)" in _decl(page_js(), "v3dMarks")
     stub = "globalThis.runState = (r, s, v) => 'state ' + v;"
     runs = json.dumps([LIMIT, _run("ok", 0.05)])
     expr = f"(() => {{ {stub} return {runs}.map(r => runOthers(r)); }})()"

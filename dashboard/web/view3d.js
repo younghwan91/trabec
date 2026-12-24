@@ -73,7 +73,7 @@ function v3dShow(address, again) {
 function v3dClosed() {
   v3dFine();
   stopLive();
-  V3D_RUN = null;
+  V3D_RUN = V3D_INFO = V3D_MISSED = null;
   if (document.fullscreenElement) document.exitFullscreen();
   if (VIEWER) VIEWER.release();
 }
@@ -111,9 +111,11 @@ function v3dFailed(e, again, { shape = true, lead = "" } = {}) {
 const v3dHasPicture = () => !!(V3D_RUN && !LIVE_RUN && galleryOfRun(V3D_RUN));
 // The run's own picture on the stage, with its own mark, in the room the panels leave.
 function v3dInstead() {
-  if (!V3D_FAIL || !V3D_FAIL.shape || $("v3d-instead") || !v3dHasPicture()) return;
-  const e = galleryOfRun(V3D_RUN);
-  $("v3d-stage").prepend(h("div", { id: "v3d-instead", class: "v3d-instead" },
+  if (!V3D_FAIL || !V3D_FAIL.shape || !v3dHasPicture()) return;
+  const e = galleryOfRun(V3D_RUN), old = $("v3d-instead");
+  if (old && old.dataset.id === e.m.url) return;
+  if (old) old.remove();  // the picture was written again
+  $("v3d-stage").prepend(h("div", { id: "v3d-instead", class: "v3d-instead", "data-id": e.m.url },
     h("div", { class: "pic full" }, galleryPlate(e.m, { eager: true, attrs: { alt: galleryName(e) } })),
     h("p", null, "3D 대신 보여 주는 이 실행의 그림입니다. ", trabecVer.chipFor(e.m))));
   v3dInsteadFit();
@@ -125,8 +127,18 @@ function v3dInsteadFit() {
   Object.assign(pic.style, { top: top + "px", left: left + "px", right: Math.max(12, right) + "px", bottom: Math.max(bottom, m && m.height ? f.bottom - m.top + 12 : 0) + "px" });
 }
 addEventListener("medialist", v3dInstead);  // a link may open the shape before the library is here
+// The run's files changed on the disk, or its record: what is open follows (media.js tells it with each answer).
+addEventListener("fileschanged", () => { v3dFollow(); });
+// The library in one go: the browser would find each file only in the one before it. Nothing of it is asked for
+// before a press asks for 3D.
+const V3D_PARTS = ["viewer3d.js", "scene-geom.js", "live-geom.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/addons/STLLoader.js", "vendor/three/addons/OrbitControls.js"];
+function v3dLibrary() {
+  if (VIEWER || document.querySelector("link[data-v3d]")) return;
+  document.head.append(...V3D_PARTS.map(href => h("link", { rel: "modulepreload", href, "data-v3d": "" })));
+}
 async function ensureViewer() {
   if (VIEWER) return VIEWER;
+  v3dLibrary();
   let mod;
   try { mod = await import("./viewer3d.js"); }
   catch (e) {  // the browser does not say why: the server does
@@ -273,51 +285,81 @@ function verChipOf(r, key, small) {
   if (["failed", "refused"].includes(runVerdict(r))) chip.title = runSay(r);
   return chip;
 }
-async function open3d(r, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
-  const dlg = $("v3d");
-  stopLive();
-  V3D_RUN = r;
-  const nr = notResult(r);
-  // what the run's records say about the shape, good or bad (notResult: null for a result or a flagged run)
-  const flags = flagBadges(r);
-  v3dBlank(runTitle(r), runName(r), [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...runOthers(r), ...flags].filter(Boolean));
-  $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
-  const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
-  v3dFacts([["형상", file], ["크기", mb]]);
-  v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
-  await v3dRead(r, layers, at, file, mb);
+// The run as the newest answer has it: a button may have been drawn from an older one.
+const v3dNow = r => (D.runs && D.runs.runs || []).find(x => runIds(x).includes(r.id)) || r;
+// What the run's records say about the shape, good or bad (notResult: null for a result or a flagged run).
+function v3dMarks(r) {
+  const nr = notResult(r), flags = flagBadges(r);
+  return [nr ? verChipOf(r, nr) : flags.length ? null : verChip("fem"), ...runOthers(r), ...flags].filter(Boolean);
 }
-async function v3dRead(r, layers, at, file, mb) {
+const v3dFile = r => [["형상", h("span", { class: "mono" }, `${r.root}/${r.design.path}`)], ["크기", isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—"]];
+async function open3d(run, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
+  stopLive();
+  const r = V3D_RUN = { ...v3dNow(run) };  // its own copy: v3dFollow brings it up to date, and only this opening has it
+  v3dBlank(runTitle(r), runName(r), v3dMarks(r));
+  $("v3d-run").hidden = $("v3d-go").hidden = false;  // the run's numbers, over the view
+  v3dFacts(v3dFile(r));
+  v3dShow("#3d=" + encodeURIComponent(r.id) + (layers ? "&layers=" + layers.join(",") : ""), () => open3d(r));
+  await v3dRead(r, layers, at);
+}
+// The first opening: the library, the shape and the conditions are asked for at once, so the request is made here,
+// not in the library (viewer3d.js ask).
+function v3dAsk(url) {
+  const stop = new AbortController(), answer = fetch(url, { signal: stop.signal });
+  answer.catch(() => { /* whoever reads it hears of it */ });
+  return { answer, stop };
+}
+function v3dWaits(words) {  // before there is a viewer to say it
+  $("v3d-stage").querySelectorAll(".v3d-msg").forEach(m => m.remove());
+  $("v3d-stage").append(h("div", { class: "v3d-msg" }, words));
+}
+let V3D_READING = null;  // the run whose files are being read
+async function v3dRead(r, layers, at) {
   const mine = () => V3D_RUN === r && !LIVE_RUN, failing = !!V3D_FAIL;
-  const facts = info => v3dFacts([["형상", file], ["크기", mb], info.stl ? ["삼각형", h("span", { class: "num" }, `${info.stl.triangles.toLocaleString("ko-KR")}개`)] : null,
-    ["조건", info.scene ? "scene.json" : info.sceneError ? "읽지 못함" : "기록 없음"],
-    info.scene && (info.scene.credits || []).length ? ["출처", info.scene.credits.join(" · ")] : null]);  // a phone has no room for it on the stage
-  const scened = info => {  // the conditions came or did not: with a shape that is drawn either way
-    setLayerButtons(info);
-    facts(info);
-    $("v3d").dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
-    v3dFine();
-    if (!info.sceneError) return;
-    v3dFailed({ message: info.sceneError, why: info.sceneWhy, raw: info.sceneRaw }, async () => {
-      const again = await VIEWER.addScene(r);
-      if (mine() && again) scened({ ...info, ...again });
-    }, { shape: false, lead: "조건을 그리지 못했습니다: " });
-  };
-  let info;
+  V3D_READING = r;
+  try { await v3dReads(r, layers, at, mine, failing); } finally { if (V3D_READING === r) V3D_READING = null; }
+  if (mine()) v3dFollow();  // written again while it was read
+}
+// What is known of the files on the stage: the last info of the viewer (viewer3d.js load, addScene, follow).
+let V3D_INFO = null;
+const v3dCounted = info => [info.stl ? ["삼각형", h("span", { class: "num" }, `${info.stl.triangles.toLocaleString("ko-KR")}개`)] : null,
+  ["조건", info.scene ? "scene.json" : info.sceneError ? "읽지 못함" : "기록 없음"],
+  info.scene && (info.scene.credits || []).length ? ["출처", info.scene.credits.join(" · ")] : null];  // a phone has no room for it on the stage
+function v3dScened(r, info) {  // the conditions came or did not: with a shape that is drawn either way
+  V3D_INFO = info;
+  setLayerButtons(info);
+  v3dFacts([...v3dFile(r), ...v3dCounted(info)]);
+  $("v3d").dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
+  v3dFine();
+  if (!info.sceneError) return;
+  v3dFailed({ message: info.sceneError, why: info.sceneWhy, raw: info.sceneRaw }, async () => {
+    const again = await VIEWER.addScene(r);
+    if (V3D_RUN === r && !LIVE_RUN && again) v3dScened(r, { ...V3D_INFO, ...again });
+  }, { shape: false, lead: "조건을 그리지 못했습니다: " });
+}
+async function v3dReads(r, layers, at, mine, failing) {
+  let info, asked = {}, slow = 0;
   if (failing) v3dSays("설계 형상을 다시 불러오는 중입니다.", []);
   try {
-    await ensureViewer();
-    if (!mine()) return;  // closed, or another run opened, while the viewer loaded
+    if (!VIEWER) {
+      if (!r.design.too_large) asked = { design: v3dAsk(r.design.url), scene: r.scene ? v3dAsk(r.scene.url) : null };
+      if (!failing) {
+        v3dWaits("설계 형상을 불러오는 중입니다…");
+        slow = setTimeout(() => { if (mine() && !VIEWER) v3dWaits("3D 화면과 설계 형상을 불러오는 중입니다. 평소보다 오래 걸립니다."); }, WAIT_LONG_MS);
+      }
+    }
+    try { await ensureViewer(); if (!mine()) throw null; }  // null: closed, or another run opened, while the viewer loaded
+    catch (e) { for (const a of Object.values(asked)) if (a) a.stop.abort(); if (!e) return; throw e; } finally { clearTimeout(slow); }
     if (layers) VIEWER.setLayers(layers);
     // the address names the layers the viewer now shows (an earlier run's choice, or the link's)
     V3D_LAYER.address(viewHash(r));
-    info = await VIEWER.load(r);
+    info = await VIEWER.load(r, asked);
   } catch (e) {
-    if (mine()) v3dFailed(e, () => v3dRead(r, layers, at, file, mb));
+    if (mine()) v3dFailed(e, () => v3dRead(r, layers, at));
     return;
   }
   if (!mine() || !info) return;  // another run was opened meanwhile
-  scened(info);
+  v3dScened(r, info);
   if (info.stl) {
     v3dSized(v3dSize(info.stl.size));
     v3dTools(true);
@@ -331,6 +373,52 @@ async function v3dRead(r, layers, at, file, mb) {
     v3dInstead();
   }
   v3dState(info.stl ? "ready" : "refused");
+}
+// The open view after an answer of the server: the shape, the conditions and the words are those of the run as it is
+// recorded now. A file written again takes the place of the old one when it is here, together with its words; until
+// then both are the old ones. The camera, the section, the layers and the focus stay. `again`: a new try of what failed.
+const v3dUrls = r => [r.design.url, r.scene ? r.scene.url : null].join(" ");
+let V3D_MISSED = null;  // the files (v3dUrls) that did not come in the place of the old ones
+async function v3dFollow(again = false) {
+  const r = V3D_RUN;
+  if (!r || LIVE_RUN || !D.runs || V3D_READING) return;
+  const now = v3dNow(r), mine = () => V3D_RUN === r && !LIVE_RUN;
+  if (now === r || !now.design || JSON.stringify(now) === JSON.stringify(r)) return;
+  const words = () => {
+    for (const k of Object.keys(r)) delete r[k];
+    Object.assign(r, now);
+    const name = [runTitle(r), runName(r)], marks = v3dMarks(r), had = V3D_WHO;
+    if (name.join() !== [had.title, had.dir].join() || marks.length !== had.marks.length || marks.some((m, i) => !m.isEqualNode(had.marks[i]))) v3dWho(...name, marks); else v3dLine();
+  };
+  if (v3dUrls(now) === v3dUrls(r)) { words(); return; }
+  if (VIEWER && VIEWER.lost) return;  // nothing stands there now: with the next answer
+  if (!VIEWER || !VIEWER.groups.shape || now.design.too_large) {  // no old shape to keep: read as at the first opening
+    words();
+    v3dState("loading");
+    await v3dRead(r, null, null);
+    return;
+  }
+  if (!again && V3D_MISSED === v3dUrls(now)) return;  // its own timer asks for it
+  V3D_READING = r;
+  let info;
+  try { info = await VIEWER.follow(now); }
+  catch (e) {
+    if (!mine()) return;
+    V3D_MISSED = v3dUrls(now);
+    v3dFailed(e, () => v3dFollow(true), { shape: false, lead: "설계 파일이 새로 쓰였습니다. 지금 보이는 것은 그 전의 형상입니다. " });
+    return;
+  } finally { if (V3D_READING === r) V3D_READING = null; }
+  if (!mine() || !info) return;
+  V3D_MISSED = null;
+  words();
+  if (info.shape) v3dSized(v3dSize(info.stl.size));
+  if (VIEWER.cut) v3dCutShow(VIEWER.cut);
+  const { stl, shape, conditions, ...scene } = info, what = shape ? "설계 파일이 새로 쓰여 형상을 바꿔 그렸습니다." : "조건 기록이 새로 쓰여 다시 그렸습니다.";
+  v3dScened(r, { ...V3D_INFO, ...(shape ? { stl } : null), ...(conditions ? scene : null) });
+  if (!V3D_FAIL) VIEWER.message(what, "note");
+  if (document.activeElement === document.body) $("v3d").focus({ preventScroll: true });  // a row of the old legend, or [다시 시도]
+  said(what);
+  v3dFollow();  // and once more meanwhile
 }
 
 // ---- the section: one axis, a slider in mm ----------------------------------------------------------

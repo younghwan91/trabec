@@ -366,7 +366,8 @@ def test_a_folder_reads_the_same_in_gallery_run_list_and_viewer(lib, records, su
     assert row["supplementary"] is (True if sup else None)  # the run list's badge
     assert row["design"]["path"] == "build/runs/cantilever_run/design.stl"  # the viewer opens it
     open3d = page_js().split("async function open3d", 1)[1].split("\n}\n", 1)[0]
-    assert "flagBadges(r)" in open3d  # ... and badges from the same row field
+    marks = page_js().split("function v3dMarks", 1)[1].split("\n}\n", 1)[0]
+    assert "v3dMarks(r)" in open3d and "flagBadges(r)" in marks  # ... and the same badges
     flag = page_js().split("function flagBadges", 1)[1].split("\n}\n", 1)[0]
     assert "r.supplementary ?" in flag
 

@@ -15,6 +15,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -30,6 +31,7 @@ _spec.loader.exec_module(shots)
 pytestmark = [
     pytest.mark.skipif(shots.find_chrome() is None, reason="needs Chromium (TRABEC_CHROMIUM)"),
     pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium)"),
+    pytest.mark.xdist_group("views"),  # its fixture visits every page: once, not once per worker
 ]
 # What fails here; the tool's other checks are for the design review.
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
@@ -467,7 +469,10 @@ def key_flows() -> dict[str, list[list[str]]]:
             "renderRuns(); ")  # fmt: skip
     row = "document.activeElement.closest('.runs-row')"
     out["the focus after a press in 실행"] = [
-        ["a long list", f"goTo('runs'); {many} window.n = "
+        ["a long list, whole up to its button", f"goTo('runs'); {many}",
+         "document.querySelector('#runs [data-f=rest]') "
+         "&& document.querySelectorAll('.runs-row').length >= RUNS_PAGE"],
+        ["", "window.n = "
          "document.querySelectorAll('.runs-row').length; "
          + button.format("#runs", "나머지") + ".focus()", "n > 5"],
         ["more rows: the first new one", "key:Enter",
@@ -489,6 +494,68 @@ def key_flows() -> dict[str, list[list[str]]]:
          + button.format("#runs", "찾는 말") + ".focus()",
          "document.activeElement.textContent === '찾는 말 지우기'"],
         ["the search cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
+    ]  # fmt: skip
+    # `kept(sel)`: how many of the elements that stood there before are gone; `one(k, f)`: the next
+    # answer of source k, in which f changed one record
+    spy = ("window.kept = sel => { const now = new Set(document.querySelectorAll(sel)); "
+           "return was[sel].filter(x => !now.has(x)).length; }; window.was = {}; "
+           "window.stand = sel => { was[sel] = [...document.querySelectorAll(sel)]; }; "
+           "window.one = (k, f) => { const c = structuredClone(D[k]); f(c); D[k] = c; "
+           "render(new Set([k])); }; ")  # fmt: skip
+    rows, lis = "#runs tr[data-id]", "#decide .inbox-list > li"
+    j = "one('runs', c => { c.runs.find(r => r.id === 'x7').j_ratio = 0.123; })"
+    out["one record of many changed"] = [
+        ["a long list", f"{spy} goTo('runs'); {many}",
+         "document.querySelector('#runs [data-f=rest]') "
+         "&& document.querySelectorAll('.runs-row').length >= RUNS_PAGE"],
+        ["all of it, in slices", ""
+         + button.format("#runs", "나머지") + ".click(); window.first = "
+         "document.querySelectorAll('.runs-row').length",
+         "first < D.runs.runs.length && "
+         f"document.querySelectorAll('{rows}').length >= 61"],
+        ["one row is drawn again, the focus stays", f"stand('{rows}'); window.at = "
+         "document.querySelector('[data-f=\"x40|open\"]'); at.focus({ preventScroll: true }); "
+         + j, f"kept('{rows}') === 1 && document.activeElement === at"],
+        ["the same answer again draws none", f"stand('{rows}'); one('runs', () => {{}})",
+         f"kept('{rows}') === 0 && document.activeElement === at"],
+        ["a tick draws none", "runsPick('x3')", f"kept('{rows}') === 0 && "
+         "document.querySelector('tr[data-id=x3]').matches('.on:has(input:checked)')"],
+        ["the open run stays", "openRun(D.runs.runs.find(r => r.id === 'x9')); window.body0 = "
+         "$('drawer-body').firstChild; " + j.replace("0.123", "0.456"),
+         f"$('drawer').open && $('drawer-body').firstChild === body0 && kept('{rows}') === 1"],
+        ["지출: the batch of the run", "history.back(); goTo('spend'); "
+         "stand('.spend-table tbody tr'); one('runs', c => { "
+         "c.runs.find(r => SPEND.rows.some(e => e.out_dir === r.out_dir)).status = 'failed'; })",
+         "was['.spend-table tbody tr'].length > 1 && kept('.spend-table tbody tr') === 1"],
+        ["정할 것: the scene", "goTo('inbox'); one('scenes', c => { c.scenes = [1, 2, 3].map(n => "
+         "({ name: 's' + n, root: 'r', path: `p/s${n}.yaml`, state: 'unconfirmed', said: 'x', "
+         "needs_confirmation: true, assumed: n, modified_at: '2026-12-20T10:00:00Z' })); }); "
+         f"stand('{lis}'); one('scenes', c => {{ c.scenes[1].assumed = 77; }})",
+         f"was['{lis}'].length === 3 && kept('{lis}') === 1"],
+        ["연구: the lane", "goTo('research'); stand('#lanes .rs-lane'); one('state', c => { "
+         "c.data.lanes[0].summary = 'other'; })",
+         "was['#lanes .rs-lane'].length > 1 && kept('#lanes .rs-lane') === 1"],
+    ]  # fmt: skip
+    out["what is still to come has its place"] = [
+        ["실행 waits in one line", "goTo('runs'); window.runs0 = D.runs; delete D.runs; "
+         "renderRuns()", "$('runs').hidden && $('runs-best').hidden && !$('runs-wait').hidden"],
+        ["a loss is told", "FAILED.runs = 'HTTP 500'; renderRuns()",
+         "!$('runs').hidden && $('runs-wait').hidden && $('runs').textContent.includes('못했')"],
+        ["the list is back", "delete FAILED.runs; D.runs = runs0; renderRuns()",
+         "!$('runs').hidden && $('runs-wait').hidden && document.querySelector('.runs-row') "
+         "&& !document.querySelector('#view-runs [data-wait]')"],
+        ["연구: the lanes start under the window", "goTo('research'); "
+         "$('verdicts').style.minHeight = ''; window.v0 = D.verdicts; "
+         "delete D.verdicts; renderVerdicts(); window.low = $('lanes').getBoundingClientRect().top",
+         "low >= innerHeight"],
+        ["and come up when it takes long", "$('verdicts').getAnimations()[0].finish()",
+         "$('lanes').getBoundingClientRect().top < innerHeight"],
+        ["개요: plates stand for the designs", "D.verdicts = v0; render(); goTo('overview'); "
+         "window.top1 = document.querySelector('.ov-figures').getBoundingClientRect().top; "
+         "window.m0 = D.media; delete D.media; renderHome()",
+         "document.querySelectorAll('.ov-coming li').length === 3 && Math.abs(top1 - "
+         "document.querySelector('.ov-figures').getBoundingClientRect().top) < 60"],
+        ["", "D.media = m0; render()", "!document.querySelector('.ov-coming')"],
     ]  # fmt: skip
     note, band = "$('lanes').querySelector('.quiet')", "$('offline')"
     out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too
@@ -594,6 +661,167 @@ CONTEXT = [
      "!document.querySelector('#v3d .v3d-msg').textContent && "
      "!document.querySelector('#v3d [data-lost]') && JSON.stringify(VIEWER.pose()) === pose"],
 ]  # fmt: skip
+# A slow machine: shadow, smoothing and half the pixels go while the view turns, and all is back at
+# rest: the same picture, in the one graphics context there is (R9-14).
+DRESS = "[VIEWER.sun.castShadow, VIEWER.renderer.getPixelRatio() / VIEWER.ratio, !!VIEWER.plain]"
+TURNED = [
+    [*CONTEXT[0]],
+    ["a picture of it", "VIEWER.stands(); window.ctxs = 0; "
+     "const get = HTMLCanvasElement.prototype.getContext; "
+     "HTMLCanvasElement.prototype.getContext = function (k, ...a) "
+     "{ if (/webgl/.test(k)) ctxs++; return get.call(this, k, ...a); }; "
+     "VIEWER.renderNow(); window.rest = VIEWER.renderer.domElement.toDataURL()",
+     f"rest.length > 1e4 && JSON.stringify({DRESS}) === '[true,1,false]'"],
+    ["turned on a quick machine", "VIEWER.pace.level = 0; VIEWER.turns(); VIEWER.renderNow(); "
+     f"window.quick = JSON.stringify({DRESS})", "quick === '[true,1,false]'"],
+    ["turned on a slow one", "VIEWER.pace.rested = () => {}; VIEWER.pace.level = 1; "
+     f"VIEWER.turns(); VIEWER.renderNow(); window.slow = JSON.stringify({DRESS})",
+     "slow === '[false,0.5,true]'"],
+    ["at rest again", "", f"JSON.stringify({DRESS}.slice(0, 2)) === '[true,1]'"],
+    ["the same picture", "VIEWER.renderNow(); "
+     "window.after = VIEWER.renderer.domElement.toDataURL()", "after === rest && ctxs === 0"],
+    ["closed, all is freed", "history.back()",
+     "!VIEWER.plain && VIEWER.renderer.info.memory.geometries === 0"],
+]  # fmt: skip
+# Nothing of the 3D library before a press (a hand over a button is none), then all at once (R9-09).
+ASKED = (
+    "performance.getEntriesByType('resource').filter(e => "
+    "/three|viewer3d|-geom|\\.stl|scene\\.json/.test(e.name))"
+)
+LIBRARY = [
+    ["the list, a hand over its 3D buttons", "goTo('runs'); "
+     "for (const b of document.querySelectorAll('button')) for (const t of "
+     "['pointerover', 'pointerenter', 'mouseover', 'focus']) b.dispatchEvent(new Event(t))",
+     f"VIEW === 'runs' && {ASKED}.length === 0"],
+    ["a press", "const real = window.fetch; window.sent = []; "
+     "window.fetch = (u, ...a) => { sent.push([String(u), !!VIEWER]); return real(u, ...a); }; "
+     f"{CONTEXT[0][1]}; window.ahead = "
+     "document.querySelectorAll('link[rel=modulepreload][data-v3d]').length", CONTEXT[0][2]],
+    # nothing waited for another: all on their way before the first of the library was there
+    ["all were asked for side by side", "",
+     "ahead === V3D_PARTS.length && /design\\.stl/.test(sent) && /scene\\.json/.test(sent) "
+     "&& sent.every(([u, late]) => !u.includes('/files/') || !late) "
+     f"&& {ASKED}.filter(e => /\\.js$/.test(e.name)).length === ahead"],
+]  # fmt: skip
+# A picture and a shape written again under the same name, with the same size, in the same second
+# (R9-01). `D` is asked for as the page's own refresh does it.
+ONE = "D.runs.runs.find(r => r.design && r.id.includes('beam-a'))"
+PIC = 'img[src*="beam-a/design.png"]'
+KEPT = (
+    "JSON.stringify([VIEWER.pose().map(x => x.toFixed(6)), VIEWER.cut, VIEWER.layers.loads, "
+    "document.querySelector('#v3d-cut').getAttribute('aria-pressed')])"
+)
+SHAPE = "String(VIEWER.groups.shape.children[0].geometry.getAttribute('position').array)"
+LOADS = "performance.getEntriesByType('resource').filter(e => e.name.includes('/files/')).length"
+AGAIN_TILE = [
+    ["the tile", "goTo('gallery'); "
+     f"window.tile = () => document.querySelector('#media .g-pic {PIC}')",
+     "tile() && tile().complete && tile().naturalWidth"],
+    ["an answer without a change", f"window.old = tile(); window.src = old.src; "
+     f"window.n = {LOADS}; tile().closest('button').focus(); load()",
+     f"tile() === old && {LOADS} === n"],
+    ["watched", "window.blank = 0; (function f() { const t = tile(); "
+     "if (!t || !t.complete || !t.naturalWidth) blank++; requestAnimationFrame(f); })()", "true"],
+    ["written again", "again", "true"],
+    ["the new one", "load()",
+     "tile() && tile().src !== src && tile().src.split('?')[0] === src.split('?')[0] "
+     "&& tile().naturalWidth && blank === 0 "
+     "&& document.activeElement === tile().closest('button')"],
+]  # fmt: skip
+AGAIN_LARGE = [
+    ["the tile", *AGAIN_TILE[0][1:]],
+    ["at full size, near", "tile().closest('button').click(); "
+     "setTimeout(() => { lbZoomBy(3, 40, 20); window.big = () => "
+     "document.querySelector('#lb-media img'); window.src = big().src; "
+     "window.view = JSON.stringify(LB.view); window.count = LB.count.textContent }, 200)",
+     "window.view && LB.view.s === 3 && big().naturalWidth"],
+    ["written again", "again", "true"],
+    ["the new one, as near", "load()",
+     "big().src !== src && big().naturalWidth && JSON.stringify(LB.view) === view "
+     "&& big().style.transform.includes('scale(3)') && LB.count.textContent === count "
+     "&& document.querySelector('#lb-strip [aria-current] img, #lb-strip .on img, "
+     f"#lb-strip {PIC}').src === big().src"],
+]  # fmt: skip
+AGAIN_SHAPE = [
+    ["a shape", f"open3d({ONE})", CONTEXT[0][2]],
+    ["turned and cut", "VIEWER.press('ArrowLeft'); VIEWER.press('+'); v3dCutOn(0); "
+     f"VIEWER.setLayer('loads', false); window.kept = {KEPT}; window.was = {SHAPE}",
+     f"{KEPT} === kept && VIEWER.cut"],
+    ["written again", "again", "true"],
+    ["the new one, seen as before", "load()", f"{SHAPE} !== was && {KEPT} === kept"],
+    ["said in a sentence", "",
+     "document.querySelector('#v3d .v3d-msg').textContent.includes('새로 쓰여') "
+     "&& $('v3d').dataset.state === 'ready'"],
+    ["and no more after that", f"window.n = {LOADS}; load()", f"{LOADS} === n"],
+]  # fmt: skip
+AGAIN = {
+    "a tile written again": AGAIN_TILE,
+    "a picture written again at full size": AGAIN_LARGE,
+    "a shape written again": AGAIN_SHAPE,
+}
+
+
+def versioned(answers: dict, root: Path) -> dict:
+    """`answers` with the version of every served file in its address."""
+    from dashboard.files import version
+
+    def walk_(x, key=None):
+        if isinstance(x, dict):
+            return {k: walk_(v, k) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk_(v) for v in x]
+        if key != "url" or not isinstance(x, str) or not x.startswith("/files/"):
+            return x
+        path = x.split("?")[0]
+        return f"{path}?v={version((root / unquote(path).split('/', 3)[3]).stat())}"
+
+    return walk_(answers)
+
+
+def rewritten(tmp: Path, name: str, steps: list) -> dict:
+    """The page of one flow over a site of its own, one picture and one shape of which are written
+    again on the way: turned by half a turn or mirrored, so of the same size to the byte."""
+    from PIL import Image
+
+    roots, state = shots.made_up_site(tmp / "a")
+    root, run = Path(roots[0]), "build/local/beam-a/"
+    new = tmp / "new"
+    new.mkdir()
+    cells = [(x, y, z) for x in range(24) for y in range(8) for z in range(8)]
+    size = (root / run / "design.stl").stat().st_size
+    count = (size - 84) // (50 * 12)
+    (new / "design.stl").write_bytes(shots._voxel_stl([cells[0], *cells[1 - count :]], 2.5))
+    pic = root / run / "design.png"
+    with Image.open(pic) as im:
+        im.convert("RGB").save(pic, compress_level=0)
+        im.convert("RGB").rotate(180).save(new / "design.png", compress_level=0)
+    files = {str(root / run / f): str(new / f) for f in ("design.stl", "design.png")}
+    assert all(Path(a).stat().st_size == Path(b).stat().st_size for a, b in files.items())
+    with shots.serve(roots, state) as base:
+        first = versioned(shots.record(base), root)
+        then = json.loads(json.dumps(first))
+        for part in (then["/api/runs"], then["/api/media"]):
+            renew(part)
+        feed = {"bodies": shots.with_status(first), "fail": [],
+                "then": {"bodies": shots.with_status(then), "files": files}}  # fmt: skip
+        page = {"key": name, "steps": steps, "scenario": "again", "width": 1200, "height": 720}
+        page |= {"scale": 1, "phone": False, "dark": False, "focus": False, "wait": None}
+        (got,) = shots.visit(base, [{**page, "hash": ""}], {"again": feed}, None, browsers=1)
+    return got
+
+
+def renew(x) -> None:
+    """The answer after the files of beam-a were written again: other versions, another digest."""
+    if isinstance(x, dict):
+        url = x.get("url")
+        if isinstance(url, str) and "beam-a/design." in url:
+            x["url"] = url[:-4] + "0000"
+            if "id" in x:
+                x["id"] = "0" * len(x["id"])
+    for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else ():
+        renew(v)
+
+
 SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
 
 
@@ -620,6 +848,8 @@ def walk(base: str) -> dict[str, dict]:
     feeds["no files"] = {**feeds["normal"], "fail": ["/files/"]}
     jobs.append({**page, "key": "pictures come back", "scenario": "no files", "steps": PLATES})
     jobs.append({**page, "key": "graphics come back", "steps": CONTEXT})
+    jobs.append({**page, "key": "turned on a slow machine", "steps": TURNED})
+    jobs.append({**page, "key": "the 3D library", "steps": LIBRARY})
     jobs.append({**page, "key": TINY, "steps": tiny_flow(), "width": 360, "height": 250})
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
@@ -670,6 +900,26 @@ def test_an_open_layer_reaches_the_edge_and_the_page_stays(report):
 @pytest.mark.parametrize("name", ["pictures come back", "graphics come back"])
 def test_a_loss_ends_without_a_reload(report, name):
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+@pytest.mark.parametrize("name", ["turned on a slow machine", "the 3D library"])
+def test_what_the_3d_view_costs(report, name):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+@pytest.fixture(scope="module")
+def again(tmp_path_factory):
+    with ThreadPoolExecutor(1 if os.environ.get("CI") else 3) as pool:
+        made = {n: pool.submit(rewritten, tmp_path_factory.mktemp("again"), n, s)
+                for n, s in AGAIN.items()}  # fmt: skip
+        return {n: f.result() for n, f in made.items()}
+
+
+@pytest.mark.parametrize("name", AGAIN)
+def test_a_file_written_again_takes_the_place_of_the_old_one(again, name):
+    """A new picture under an old name, size and second once stayed the old one until a reload, and
+    an open shape for good (R9-01)."""
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it({"flows": again}, name)
 
 
 def test_a_picture_at_400_percent_zoom_has_the_room(report):
@@ -799,6 +1049,8 @@ GOOD = (
 <label style="display:inline-block;min-width:44px;min-height:44px"><input type="checkbox">t</label>
 <button class="none" onfocus="this.style.background='#cde'"
   onblur="this.style.background=''">fill</button>
+<button class="none" id="slow" onfocus="setTimeout(() => this.style.background='#cde', 250)"
+  onblur="this.style.background=''">a busy page shows it late</button>
 <p>a sentence with <a href="#x">a link</a> in it</p>
 <button class="grown">+</button>
 <style>.grown { position: relative; min-width: 0; min-height: 0; width: 20px; height: 20px;
@@ -826,6 +1078,23 @@ const draw = () => {
 draw(); setInterval(draw, 30000); console.warn("only a warning");
 </script>"""
 )
+# The dashboard's own way to load, on a page whose answers are slow: its refresh moves the page and
+# speaks 700 ms after it began. Whoever looks before that finds nothing.
+SLOW = (
+    STYLE
+    + """<body>
+<p id="tells" role="status">all well</p><div id="grows">list</div><p>after the list</p>
+<script>
+const ENDPOINTS = ["runs"], LOADED = {};
+let loadRound = 0, drawTimer = 0;
+const load = () => { const n = ++loadRound; setTimeout(() => {
+  LOADED.runs = n;
+  document.getElementById("grows").style.height = 50 * n + "px";
+  if (n > 1) document.getElementById("tells").textContent = "all well";
+}, 700); };
+load(); setInterval(load, 30000);
+</script>"""
+)
 
 
 @contextlib.contextmanager
@@ -849,9 +1118,10 @@ def planted(tmp_path_factory):
     folder = tmp_path_factory.mktemp("planted")
     (folder / "bad.html").write_text(BAD)
     (folder / "good.html").write_text(GOOD)
+    (folder / "slow.html").write_text(SLOW)
     phone = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
     phone |= {"dark": False, "focus": True, "wait": None}
-    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in ("bad", "good")]
+    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in ("bad", "good", "slow")]
     with static(folder) as base:
         pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1)
     return {p["key"]: p["findings"] for p in pages}
@@ -876,6 +1146,11 @@ def test_planted_defects_are_found(planted):
 
 def test_near_misses_are_not_reported(planted):
     assert planted["good"] == []
+
+
+def test_what_a_slow_refresh_does_is_seen(planted):
+    found = {(f["check"], f["element"]) for f in planted["slow"]}
+    assert found == {("shift", "div#grows"), ("spoken", "p#tells")}
 
 
 def test_one_state_in_two_forms_is_found():

@@ -5,7 +5,8 @@
 // so the page needs no network beyond the dashboard itself. Every text reaches the page as
 // textContent; nothing is parsed as HTML. Renders on demand (orbit, zoom, resize), one frame per
 // screen refresh at most; only the turntable (spin) runs a loop. The shadow map is drawn again only
-// when the shape or the section changes. Colours come from the page's tokens (theme()).
+// when the shape or the section changes. Where frames take too long (live-geom.js Pace), shadow, smoothing
+// and pixels go while the view is turned and are back when it stands still (dress). Colours come from the page's tokens (theme()).
 // Layers: loads, supports, uncertainty (as in the videos) and the viewer's own heat (heat input
 // boxes, cooled pads), solid (keep-in cells) and void (keep-out cells); the masks are drawn as one
 // InstancedMesh each, and a mask over MAX_MASK_CELLS cells is not drawn at all (its layer stays
@@ -30,6 +31,7 @@ const MAX_EDGE_TRIANGLES = 200000;  // over this the edge lines cost seconds and
 const NARROW = 560;  // px: css/view3d.css folds the legend at the same width
 const LABEL_ROOM = 30;  // px beside the outermost arrow for its number
 const LEGEND_GAP = 16;  // px between the legend and the part
+const REST_MS = 250;  // not moved for this long, the view stands still
 const LOST_MS = 3000;  // a lost graphics context is waited for this long
 const UP = new THREE.Vector3(0, 1, 0);
 export const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];
@@ -72,9 +74,14 @@ export function troubleOf(what, file, status, said = "") {
   return new Trouble(`${what} 불러오지 못했습니다. ${!status || status === 502 || status === 504 ? "서버가 응답하지 않습니다." : `서버가 오류로 답했습니다(HTTP ${status}).`}`, "down", status ? `HTTP ${status}` : said);
 }
 // The bytes of `url`, or a Trouble. A slow file may take its time, a silent server SILENT_MS; `onwait(words)`
-// from SLOW_MS on, each second.
-async function bytesOf(url, what, file, { size = 0, onwait = null } = {}) {
-  const stop = new AbortController(), t0 = performance.now();
+// from SLOW_MS on, each second. `asked`: the request, when it is under way already (ask).
+export function ask(url) {
+  const stop = new AbortController(), answer = fetch(url, { signal: stop.signal });
+  answer.catch(() => { /* whoever reads it hears of it */ });
+  return { answer, stop };
+}
+async function bytesOf(url, what, file, { size = 0, onwait = null, asked = null } = {}) {
+  const { answer, stop } = asked || ask(url), t0 = performance.now();
   let heard = t0, got = 0;
   const timer = setInterval(() => {
     const now = performance.now();
@@ -82,9 +89,10 @@ async function bytesOf(url, what, file, { size = 0, onwait = null } = {}) {
     else if (onwait && now - t0 > SLOW_MS) onwait(waitWords(what, got, size));
   }, 1000);
   try {
-    const r = await fetch(url, { signal: stop.signal });
+    const r = await answer;
     if (!r.ok) throw troubleOf(what, file, r.status, await r.text().then(t => { try { return JSON.parse(t).error || ""; } catch (e) { return r.status === 413 ? t : ""; } }));
-    size = size || Number(r.headers.get("content-length")) || 0;
+    // the length of a compressed answer is not the file's
+    size = size || (!r.headers.get("content-encoding") && Number(r.headers.get("content-length"))) || 0;
     const reader = r.body.getReader(), parts = [];
     for (;;) {
       const { done, value } = await reader.read();
@@ -324,10 +332,14 @@ export class Viewer {
     this.edgeMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.5 });
     this.liveMat = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0, map: cellFace() });
     this.keep = new Set([this.shapeMat, this.edgeMat, this.liveMat]);  // shared: drop() leaves them
+    this.pace = new L.Pace();
+    this.dressed = 0;  // the level of this.pace that the renderer is set to
+    this.held = this.turning = false;  // the reader has hold of the view; it moved within REST_MS
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.autoRotateSpeed = 2;  // 30 s a turn
-    this.controls.addEventListener("change", () => this.render());
-    this.controls.addEventListener("start", () => { this.spin(false); this.turned(); });
+    this.controls.addEventListener("change", () => { if (this.held || this.spinning) this.turns(); this.render(); });
+    this.controls.addEventListener("start", () => { this.held = true; this.spin(false); this.turned(); });
+    this.controls.addEventListener("end", () => { this.held = false; });
     this.layers = { loads: true, supports: true, uncertainty: true, solid: false, void: false, heat: true };
     this.has = NONE();
     this.refused = {};  // layer -> its mask's cell count, for a mask over MAX_MASK_CELLS
@@ -336,6 +348,7 @@ export class Viewer {
     this.sceneDoc = null;
     this.view = "iso";
     this.cut = null;  // {axis, at (mm), keep: +1 | -1}
+    this.from = { design: null, scene: null };  // the addresses of what is drawn, with their versions
     this.sel = null;  // the legend entry lit up: {case} or {layer}
     new ResizeObserver(() => this.resize()).observe(stage);
     this.theme();
@@ -364,6 +377,9 @@ export class Viewer {
     canvas.addEventListener("webglcontextlost", () => { if (canvas === this.renderer.domElement) this.contextLost(); });
     canvas.addEventListener("webglcontextrestored", () => { if (canvas === this.renderer.domElement) this.contextBack(); });
     this.renderer = r;
+    this.ratio = r.getPixelRatio();
+    this.frames = [];  // drawn and not yet known to be done: {sync, t0, what}
+    this.doneAt = 0;
   }
   contextLost() {
     if (this.lost) return;
@@ -391,6 +407,10 @@ export class Viewer {
     this.lost = null;
     delete this.stage.dataset.lost;
     delete this.legendEl.dataset.lost;
+    this.frames = [];
+    this.turning = false;
+    this.dress(0);
+    this.dropPlain();
     this.sun.shadow.dispose();
     this.sun.shadow.map = null;
     this.renderer.shadowMap.needsUpdate = true;
@@ -446,6 +466,10 @@ export class Viewer {
   }
   press(k) {  // whether the key is one of the view's
     const c = this.controls;
+    this.held = true;  // for as long as this press: "change" comes at once
+    try { return this.pressed(k, c); } finally { this.held = false; }
+  }
+  pressed(k, c) {
     if (k === "ArrowLeft") c.rotateLeft(KEY_STEP);
     else if (k === "ArrowRight") c.rotateLeft(-KEY_STEP);
     else if (k === "ArrowUp") c.rotateUp(KEY_STEP);
@@ -515,6 +539,7 @@ export class Viewer {
     this.live = null;
     this.items = null;
     this.sceneDoc = null;
+    this.from = { design: null, scene: null };
     this.labels.replaceChildren();
     this.labelPts = [];
     this.legendEl.replaceChildren();
@@ -537,13 +562,15 @@ export class Viewer {
     this.message("");
     this.sun.shadow.dispose();
     this.sun.shadow.map = null;  // drawn anew at the next frame
+    this.dropPlain();
     this.renderer.renderLists.dispose();
     this.renderer.setSize(1, 1, false);
   }
 
   // Returns {stl: {bytes, triangles, seconds}, scene: doc | null, sceneError: text | null, has},
-  // or null when another load started meanwhile (that one owns the view).
-  async load(run) {
+  // or null when another load started meanwhile (that one owns the view). The shape and the conditions are asked
+  // for side by side; `asked` {design, scene}: their requests (ask), when the caller has sent them already.
+  async load(run, asked = {}) {
     const token = this.token = (this.token || 0) + 1;
     const stale = () => token !== this.token;
     if (this.lost) this.renew();
@@ -551,12 +578,81 @@ export class Viewer {
     const info = { stl: null, scene: null, sceneError: null, has: NONE(), refused: {} };
     const design = run.design;
     if (design.too_large || design.bytes > MAX_STL_BYTES) {
+      for (const a of Object.values(asked)) if (a) a.stop.abort();
       this.message(`STL 파일이 ${(design.bytes / 1e6).toFixed(1)} MB로 상한 50 MB를 넘어 그리지 않습니다.`, "err");
       return info;
     }
     this.message("설계 형상을 불러오는 중입니다…");
+    const scene = asked.scene || (run.scene ? ask(run.scene.url) : null);
+    let got;
+    try { got = await this.readShape(design, asked.design, stale); }
+    catch (e) { if (scene) scene.stop.abort(); throw e; }
+    if (!got) { if (scene) scene.stop.abort(); return null; }
+    this.putShape(got);
+    info.stl = got.stl;
+    if (run.scene) this.message("조건 기록을 불러오는 중입니다…");
+    if (!await this.loadScene(run, info, stale, scene)) return null;
+    this.from = { design: design.url, scene: run.scene ? run.scene.url : null };
+    this.fit();
+    this.sceneMessage(run, info);
+    this.render();
+    return info;
+  }
+  // The files of `run` that were written again since they were drawn, in the place of the old ones and all at once:
+  // the camera, the section and the layers stay as the reader has them. What did not change is not asked for.
+  // Returns load()'s info with `shape` and `conditions`: which of the two is new; null when another load has started.
+  // Throws as load() does; then what was drawn before still stands.
+  async follow(run) {
+    const token = this.token, stale = () => token !== this.token || !!this.lost;
+    const info = { stl: null, scene: null, sceneError: null, has: this.has, refused: this.refused };
+    info.shape = run.design.url !== this.from.design;
+    info.conditions = (run.scene ? run.scene.url : null) !== this.from.scene;
+    const scene = info.conditions && run.scene ? ask(run.scene.url) : null;
+    let got = null, cond = null;
+    try {
+      if (info.shape && !(got = await this.readShape(run.design, null, stale, () => {}))) return null;
+      if (scene) cond = await this.readScene(run, scene).catch(e => e);
+    } catch (e) { if (scene) scene.stop.abort(); throw e; }
+    if (stale()) return null;
+    if (got) { this.drop("shape"); this.drop("cap"); this.putShape(got); info.stl = got.stl; }
+    if (info.conditions) {
+      this.clearScene();
+      if (cond) this.takeScene(cond, info);
+      if (!this.sceneDoc) { this.credits.replaceChildren(); this.applyLayers(); }
+      info.has = this.has;
+      info.refused = this.refused;
+    }
+    this.from = { design: run.design.url, scene: run.scene ? run.scene.url : null };
+    this.refit();
+    this.describe();
+    this.render();
+    return info;
+  }
+  // The camera's home for what is drawn now; the view itself moves only when the reader has not turned it.
+  refit() {
+    if (!this.moved) this.fit(this.view || "iso");
+    else {
+      const { onview, slide } = this, at = this.camera.position.clone(), to = this.controls.target.clone();
+      this.onview = null;
+      this.fit();
+      this.onview = onview;
+      this.slide = slide;
+      const { w, h, dx, dy } = this.room();
+      this.place(w, h, dx, dy);
+      this.controls.target.copy(to);
+      this.camera.position.copy(at);
+      this.controls.update();
+      this.moved = true;
+      this.view = null;
+    }
+    if (!this.cut) return;
+    const box = this.partBox(), a = this.cut.axis;
+    this.setCut({ ...this.cut, at: Math.min(box.max.getComponent(a), Math.max(box.min.getComponent(a), this.cut.at)) });
+  }
+  // The design's file as {group, stl}, or null when it is not wanted any more.
+  async readShape(design, asked, stale, onwait = words => this.message(words)) {
     const t0 = performance.now();
-    const buf = await bytesOf(design.url, "설계 형상을", "설계 형상 파일이", { size: design.bytes, onwait: words => { if (!stale()) this.message(words); } });
+    const buf = await bytesOf(design.url, "설계 형상을", "설계 형상 파일이", { size: design.bytes, asked, onwait: words => { if (!stale()) onwait(words); } });
     if (stale()) return null;
     let geo;
     try {
@@ -571,15 +667,12 @@ export class Viewer {
     body.castShadow = body.receiveShadow = true;
     shape.add(body);
     if (triangles <= MAX_EDGE_TRIANGLES) shape.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), this.edgeMat));
-    this.groups.shape = shape;
-    this.scene.add(shape);
-    info.stl = { bytes: buf.byteLength, triangles, seconds: (performance.now() - t0) / 1000, size: geo.boundingBox.getSize(new THREE.Vector3()).toArray() };
-
-    if (!await this.loadScene(run, info, stale)) return null;
-    this.fit();
-    this.sceneMessage(run, info);
-    this.render();
-    return info;
+    return { group: shape, stl: { bytes: buf.byteLength, triangles, seconds: (performance.now() - t0) / 1000, size: geo.boundingBox.getSize(new THREE.Vector3()).toArray() } };
+  }
+  putShape({ group }) {
+    this.groups.shape = group;
+    this.scene.add(group);
+    this.renderer.shadowMap.needsUpdate = true;
   }
   sceneMessage(run, info) {
     this.message(info.sceneError ? "조건을 그리지 못했습니다: " + info.sceneError : run.scene ? "" : "조건 기록 없음",
@@ -596,25 +689,31 @@ export class Viewer {
   }
 
   // The run's scene.json into `info` ({scene, sceneError, has}); false when a newer load started.
-  async loadScene(run, info, stale) {
+  async loadScene(run, info, stale, asked = null) {
     if (!run.scene) return true;
+    const got = await this.readScene(run, asked).catch(e => e);
+    if (stale()) return false;  // a newer load owns the view: leave its overlays alone
+    this.takeScene(got, info);
+    return true;
+  }
+  async readScene(run, asked = null) {
+    const buf = await bytesOf(run.scene.url, "조건 기록을", "조건 기록(scene.json)이", { asked });
+    try { return JSON.parse(new TextDecoder().decode(buf)); } catch (e) { throw new Trouble("조건 기록(scene.json)이 올바른 JSON이 아닙니다.", "bad", e.message); }
+  }
+  // Draws what readScene gave, a document or the error it failed with, and says in `info` which.
+  takeScene(body, info) {
     try {
-      const buf = await bytesOf(run.scene.url, "조건 기록을", "조건 기록(scene.json)이");
-      if (stale()) return false;
-      let body = null;
-      try { body = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { throw new Trouble("조건 기록(scene.json)이 올바른 JSON이 아닙니다.", "bad", e.message); }
+      if (body instanceof Error) throw body;
       this.drawScene(G.validateScene(body));
       info.scene = body;
       info.has = this.has;
       info.refused = this.refused;
     } catch (e) {
-      if (stale()) return false;  // a newer load owns the view: leave its overlays alone
       this.clearScene();
       info.sceneError = (e && e.message) || String(e);
       info.sceneWhy = (e && e.why) || "bad";
       info.sceneRaw = (e && e.raw) || "";
     }
-    return true;
   }
 
   // ---- live mode -------------------------------------------------------------------------------
@@ -1169,6 +1268,8 @@ export class Viewer {
   // What the stage shows as a canvas, `ratio` px per CSS px: the 3D view with its force labels, scale
   // mark and credits. The caller writes the title and the badges on it.
   picture(ratio = 2) {
+    this.stands();  // saved as it looks at rest
+    this.dress(0);
     const w = this.stage.clientWidth, h = this.stage.clientHeight, was = this.renderer.getPixelRatio();
     const c = document.createElement("canvas"), x = c.getContext("2d"), cs = getComputedStyle(this.stage), at = this.stage.getBoundingClientRect();
     c.width = w * ratio; c.height = h * ratio;
@@ -1214,6 +1315,77 @@ export class Viewer {
     this.scaleText.textContent = `${mm} mm`;
   }
 
+  // ---- what a frame costs, and what goes while the view is turned ----
+  // The view moved in the reader's hand or on the turntable.
+  turns() {
+    this.turning = true;
+    clearTimeout(this.restTimer);
+    this.restTimer = setTimeout(() => { this.stands(); if (this.dressed) this.render(); }, REST_MS);
+  }
+  stands() { clearTimeout(this.restTimer); this.turning = false; }
+  // Sets the renderer to a level of this.pace. 0: as the view is at rest. Above: no shadow, half the pixels a side
+  // (at 2 a quarter), and no smoothing, which a WebGL context has for good: the frame is drawn into a plain target of
+  // the same context and laid over the canvas (drawPlain).
+  dress(level) {
+    if (level === this.dressed) return;
+    this.dressed = level;
+    this.sun.castShadow = !level;
+    if (this.groups.ground) this.groups.ground.children[1].visible = !level;  // it shows the shadow only
+    this.renderer.setPixelRatio(level ? Math.max(this.ratio / 2 ** level, Math.min(this.ratio, 1) / 4) : this.ratio);
+    this.stage.dataset.level = String(level);
+  }
+  dropPlain() {
+    if (!this.plain) return;
+    const { target, quad } = this.plain;
+    for (const x of [target, quad.geometry, quad.material]) x.dispose();
+    this.plain = null;
+  }
+  drawPlain() {
+    const r = this.renderer, size = r.getDrawingBufferSize(new THREE.Vector2());
+    if (!this.plain) {
+      const target = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 0, stencilBuffer: true, generateMipmaps: false });
+      target.texture.colorSpace = THREE.SRGBColorSpace;
+      target.isXRRenderTarget = true;  // three.js: the colours and the blending of the canvas, so nothing changes its tone
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { t: { value: target.texture } }, depthTest: false, depthWrite: false,
+        vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: "uniform sampler2D t; varying vec2 at; void main() { gl_FragColor = vec4(texture2D(t, at).rgb, 1.0); }" }));
+      quad.frustumCulled = false;
+      this.plain = { target, quad, scene: new THREE.Scene().add(quad), camera: new THREE.Camera() };
+    }
+    const { target, scene, camera } = this.plain;
+    if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
+    r.setRenderTarget(target);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(null);
+    r.render(scene, camera);
+  }
+  // What the frame just drawn costs is known once the graphics have finished it. A frame waits for the one before,
+  // so its own time begins where that one ended.
+  timed(t0, what) {
+    const gl = this.renderer.getContext(), sync = gl.fenceSync && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    this.frames.push({ sync, t0, what, level: this.dressed });
+    if (this.frames.length === 1) setTimeout(() => this.finished(gl), 4);
+  }
+  finished(gl) {
+    if (gl !== this.renderer.getContext()) return;  // of a context that was given up
+    while (this.frames.length) {
+      const f = this.frames[0], now = performance.now();
+      if (gl.getSyncParameter(f.sync, gl.SYNC_STATUS) !== gl.SIGNALED) {
+        if (this.lost || now - f.t0 > LOST_MS) { this.frames = []; return; }
+        break;
+      }
+      gl.deleteSync(f.sync);
+      this.frames.shift();
+      const ms = now - Math.max(f.t0, this.doneAt);
+      this.doneAt = now;
+      if (f.what === "turn" && f.level === this.pace.level) this.pace.turned(ms);
+      else if (f.what === "rest") this.pace.rested(ms);
+    }
+    if (this.frames.length) setTimeout(() => this.finished(gl), 4);
+  }
+
   render() {  // many changes in one turn draw one frame
     if (this.frameId) return;
     this.frameId = requestAnimationFrame(() => { this.frameId = 0; this.renderNow(); });
@@ -1232,7 +1404,10 @@ export class Viewer {
     this.head.target.position.copy(this.controls.target);
     // level with the ground its lines pile up into a bar, and from below they cross the part
     if (this.groups.ground) this.groups.ground.visible = this.camera.position.z - this.controls.target.z > 0.04 * this.camera.position.distanceTo(this.controls.target);
-    this.renderer.render(this.scene, this.camera);
+    const t0 = performance.now(), gave = this.dressed;
+    this.dress(this.turning ? this.pace.level : 0);
+    if (this.dressed) this.drawPlain(); else this.renderer.render(this.scene, this.camera);
+    if (this.turning || gave) this.timed(t0, this.turning ? "turn" : "rest");
     if (this.hud) { this.hud.hidden = !(this.groups.shape || this.groups.live || this.sceneDoc); this.drawHud(); }
     const w = this.stage.clientWidth, h = this.stage.clientHeight, pts = this.labelPts || [];
     let boxes = pts.map(l => {
