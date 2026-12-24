@@ -62,7 +62,7 @@ files = ["q1.json", "q2.json", "q3.json", "q4.json"]
 [media]
 # Files shown per project (newest runs first). Directories matching exclude_dirs are not entered
 # (counted as excluded_dirs); pytest temp dirs are entered only to count their files as hidden.
-max_items = 60
+max_items = 500
 exclude_dirs = [".git", ".venv", "venv*", "site-packages", "node_modules", "__pycache__", "pt",
                 "pytest*", "test_*", "uv_cache", "scratch"]
 

@@ -28,6 +28,7 @@ const FOV = 28, MARGIN = 1.06;  // render.Camera defaults (z up); G.PRESETS.iso 
 const MAX_EDGE_TRIANGLES = 200000;  // over this the edge lines cost seconds and read as noise
 const NARROW = 560;  // px: css/view3d.css folds the legend at the same width
 const LABEL_ROOM = 30;  // px beside the outermost arrow for its number
+const LEGEND_GAP = 16;  // px between the legend and the part
 const UP = new THREE.Vector3(0, 1, 0);
 export const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];
 export const MAX_MASK_CELLS = 50000;
@@ -227,11 +228,12 @@ const corners = b => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? b.max.x : b.min.
 // ---- the viewer -------------------------------------------------------------------------------
 export class Viewer {
   // hud: the scale mark and the axes (the full-window view); insets(): the px that panels cover on
-  // each side, so the part is fitted into what is left; onview(name | null): the preset shown, null
+  // each side, so the part is fitted into what is left; covers(): the elements over the stage besides
+  // its own legend, which no force label may lie under; onview(name | null): the preset shown, null
   // once the reader turned the view; onspin(on): the turntable started or stopped.
-  constructor(stage, { hud = false, insets = null, onview = null, onspin = null } = {}) {
+  constructor(stage, { hud = false, insets = null, covers = null, onview = null, onspin = null } = {}) {
     this.stage = stage;
-    this.insets = insets; this.onview = onview; this.onspin = onspin;
+    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.localClippingEnabled = true;
@@ -250,6 +252,8 @@ export class Viewer {
     this.credits = el("div", "v3d-credits");
     this.msg = el("div", "v3d-msg");
     stage.append(this.renderer.domElement, this.labels, this.legendEl, this.credits, this.msg);
+    this.legendEl.classList.add("hidden");  // nothing drawn yet: no empty boxes on the stage
+    this.message("");
     if (hud) this.makeHud();
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1e6);
@@ -627,6 +631,7 @@ export class Viewer {
       this.legendEl.classList.toggle("shut", !open);
       this.legendState();
       if (!this.moved) this.resize();  // the part takes the room the list gave back
+      else this.render();  // the force labels keep clear of the list
     });
     const body = el("div", "v3d-legend-body");
     this.labelNote = el("div", "note v3d-label-note");  // force labels left out (render fills it)
@@ -713,11 +718,16 @@ export class Viewer {
     return pts;
   }
 
-  // The window that no panel covers: its size, and where its centre lies from the window's.
-  room() {
+  // The window that no panel covers: its size, and where its centre lies from the window's. The
+  // legend's button takes a strip off the `side` it costs least on (fit tries both).
+  room(side = this.strip || "right") {
     const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
     const i = { top: 0, right: 0, bottom: 0, left: 0, ...(this.insets ? this.insets() : null) };
-    if (!this.insets && w > NARROW && this.legendOpen()) i.right = this.legendEl.offsetWidth;  // 0 while hidden
+    const key = this.legendEl.offsetWidth ? this.legendEl : null;  // 0 while hidden
+    if (!this.insets && key) {
+      if (this.legendOpen() && w > NARROW) i.right = key.offsetWidth + LEGEND_GAP;
+      else if (!this.legendOpen()) i[side] = (side === "top" ? key.offsetHeight : key.offsetWidth) + LEGEND_GAP;  // its button
+    }
     const pad = (this.labelPts || []).length ? 2 * LABEL_ROOM : 0;
     return { w, h, rw: Math.max(w - i.left - i.right - pad, w / 3), rh: Math.max(h - i.top - i.bottom, h / 3),
       dx: (i.left - i.right) / 2, dy: (i.top - i.bottom) / 2 };
@@ -727,9 +737,15 @@ export class Viewer {
   fit(name = "iso") {
     const box = this.partBox();
     if (box.isEmpty()) return;
-    const { w, h, rw, rh, dx, dy } = this.room(), pts = this.fitPoints(box), target = box.getCenter(new THREE.Vector3()).toArray();
+    const pts = this.fitPoints(box), target = box.getCenter(new THREE.Vector3()).toArray();
     const [az, elev] = G.PRESETS[name], dir = G.direction(az, elev), t = Math.tan(FOV * Math.PI / 360) / MARGIN;
-    const { dist, x, y } = G.fitFrame(pts, target, dir, t * rw / h, t * rh / h), px = h / (2 * Math.tan(FOV * Math.PI / 360));
+    let best = null;
+    for (const side of this.insets ? ["right"] : ["right", "top"]) {
+      const room = this.room(side), frame = G.fitFrame(pts, target, dir, t * room.rw / room.h, t * room.rh / room.h);
+      if (!best || frame.dist < best.frame.dist) best = { side, room, frame };
+    }
+    this.strip = best.side;
+    const { w, h, dx, dy } = best.room, { dist, x, y } = best.frame, px = h / (2 * Math.tan(FOV * Math.PI / 360));
     this.slide = [-x * px, y * px];
     this.place(w, h, dx, dy);
     this.home = { target: V(target), position: V(target).addScaledVector(V(dir), dist) };
@@ -1001,6 +1017,13 @@ export class Viewer {
     this.frameId = requestAnimationFrame(() => { this.frameId = 0; this.renderNow(); });
   }
 
+  // Where the legend, the scale mark and the caller's tools lie, in the stage's px.
+  coverRects() {
+    const at = this.stage.getBoundingClientRect(), own = [this.legendEl, this.credits, this.msg, ...(this.hud ? [this.axes, this.scaleEl] : [])];
+    return [...own, ...(this.covers ? this.covers() : [])].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+      .map(r => ({ left: r.left - at.left, top: r.top - at.top, right: r.right - at.left, bottom: r.bottom - at.top }));
+  }
+
   renderNow() {
     if (!this.stage.clientWidth) return;
     this.head.position.copy(this.camera.position);
@@ -1010,18 +1033,20 @@ export class Viewer {
     this.renderer.render(this.scene, this.camera);
     if (this.hud) this.drawHud();
     const w = this.stage.clientWidth, h = this.stage.clientHeight, pts = this.labelPts || [];
-    const boxes = pts.map(l => {
+    let boxes = pts.map(l => {
       const v = l.p.clone().project(this.camera);
       if (!(this.layers[l.layer] && this.lit(l) && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05)) return null;
       if (!l.w) { l.el.style.display = ""; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }  // measured once
       return { x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h + (l.dy || 0), w: l.w || 40, h: l.h || 16 };
     });
+    const wanted = boxes.filter(Boolean).length;
+    if (wanted) boxes = G.clearLabels(boxes, this.coverRects(), w, h);
     const keep = G.declutter(boxes, pts.length > 16 && !this.sel ? 14 : 4);
     pts.forEach((l, i) => {
       l.el.style.display = keep[i] ? "" : "none";
       if (keep[i]) l.el.style.transform = `translate(${boxes[i].x.toFixed(1)}px, ${boxes[i].y.toFixed(1)}px) translate(-50%, -50%)`;
     });
-    const shown = keep.filter(Boolean).length, hidden = boxes.filter(Boolean).length - shown;
+    const shown = keep.filter(Boolean).length, hidden = wanted - shown;
     this.stage.dataset.labels = pts.length ? `${shown}/${pts.length}` : "";
     if (this.labelNote) {  // said on screen, not only in the data attribute
       this.labelNote.hidden = !hidden;

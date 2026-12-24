@@ -99,7 +99,7 @@ whole. The list shortens it to a reason ("시간 초과 520초", "19 failed, 105
 
 `verification` is `media.folder_label` of the run's own folder: its records alone, never those
 of a byte-identical copy elsewhere (the gallery labels a deduplicated file from its oldest copy's
-folder). The page's green "완료" needs `verification: "fem"` and no flag below; every other
+folder). The page's green "FEM 확인" needs `verification: "fem"` and no flag below; every other
 exit-0 run reads "실행 끝". A design reached through a link (the file or a folder on its way) is not
 the shape the folder's records checked: `linked: true`, `verification: "unknown"`. A history
 reached through a link is not read (no curve, flags, convergence or steps).
@@ -193,7 +193,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
     "id": "drone_frame", "name": "drone_frame",   // "other" → name "기타" (only when non-empty)
                                      // "editor" → name "편집기": the problem editor's runs (only when non-empty)
     "count": 7,                      // files shown (newest version of each, deduplicated)
-    "older": 0, "shown": 7, "capped": false,      // [media] max_items caps the files per project
+    "older": 0, "shown": 7, "capped": false,      // [media] max_items (500) caps the files per project
     "newest": "…",                   // null for an example with no media yet
     // projects also include names a run folder's own problem yaml declares (`problem: scan_part`)
     "runs": [{                       // one run folder in one worktree, newest first
