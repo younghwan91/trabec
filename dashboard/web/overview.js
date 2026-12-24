@@ -33,7 +33,7 @@ const ovMissing = k => !D[k] && !FAILED[k] ? "wait" : !D[k] && serverLost() ? "a
 const ovNone = (m, k) => m === "wait" ? waitLine(k) : m === "away" ? quiet(k) : quietNote(m, { lost: true });
 // What the page cannot say while the source has given nothing at all.
 const OV_LACK = {
-  state: "기다리는 질문과 진행률을 알 수 없습니다.", runs: "실행 목록이 비어 있습니다.", spend: "얼마를 썼는지 알 수 없습니다.", verdicts: "연구 질문의 판정을 알 수 없습니다.",
+  state: "기다리는 질문, 진행률, 막힌 갈래를 알 수 없습니다.", runs: "실행 목록이 비어 있습니다.", spend: "얼마를 썼는지 알 수 없습니다.", verdicts: "연구 질문의 판정을 알 수 없습니다.",
   media: "그림과 영상이 나오지 않습니다.", prs: "작업 갈래에 PR 상태가 나오지 않습니다.", scenes: "확인할 장면이 몇 건인지 알 수 없습니다.",
 };
 // Lines "<path>: <why>" (`where, field: why` for a part of a file) -> how many files they name, and the names of
@@ -63,7 +63,7 @@ function ovUnread() {
 const OV_STATE_PARTS = [
   [/^decisions_pending\[\d+\] dropped/, n => `질문 ${n}건을 읽지 못했습니다`, "정할 것이 더 있을 수 있습니다. 에이전트에게 확인하세요.", { view: "inbox" }],
   [/^decisions_pending\[/, n => `질문 ${n}건에 빠진 내용이 있습니다`, "읽을 수 있는 내용만 보여 줍니다.", { view: "inbox" }],
-  [/^lanes\[/, n => `작업 갈래 ${n}건을 뺐습니다`, "형식이 맞지 않아 연구 화면에 나오지 않습니다.", { view: "research", line: "first" }],
+  [/^lanes\[/, n => `작업 갈래 ${n}건을 뺐습니다`, "형식이 맞지 않아 연구 화면에 나오지 않습니다. 막힌 갈래일 수 있습니다.", { view: "research", line: "first" }],
   [/^phases\[/, n => `연구 단계 ${n}건을 뺐습니다`, "형식이 맞지 않아 진행에 나오지 않습니다.", { view: "research" }],
   [/^/, () => "진행률이나 기록 시각을 읽지 못했습니다", "잘못 적힌 값은 비워 두었습니다.", { view: "research" }],
 ];
@@ -78,7 +78,7 @@ const stateMissing = () => !!(D.state && D.state.missing && !D.state.data);
 // Every fault and caution, 고장 first; in each the ones that cost the reader most: `cost` 0 money over a cap,
 // 1 money unknown, 2 a result, 3 a record.
 function problems() {
-  const out = [], lost = serverLost();  // {level, cost, title, sub, at, view, raw, line, scenes}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
+  const out = [], lost = serverLost();  // {level, cost, title, sub, at, view, raw, line, scenes, run, lane, find}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
   // no endpoint gives data: one lost server, one fault, since the last answer (the rail counts these)
   if (lost) out.push({ level: "bad", cost: 0, title: lostText(lost).replace(/\.$/, ""), sub: `${serverAdvice(lost)} ${RETRY_KO}`,
     at: lastOk ? new Date(lastOk).toISOString() : null, view: "overview", server: true });
@@ -93,6 +93,7 @@ function problems() {
     const sd = D.state.data, ahead = [sd.updated_at, ...(sd.lanes || []).map(l => l.updated_at)].filter(t => t && isFuture(t));
     if (ahead.length) out.push({ level: "warn", cost: 3, title: "진행 기록의 시각이 미래입니다", view: "research", sub: `시각 ${ahead.length}개의 시간대를 확인하세요. KST를 UTC로 적었을 수 있습니다.` });
     if (isStale(sd.updated_at)) out.push({ level: "warn", cost: 3, title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
+    out.push(...laneProblems(sd.lanes || []));
   }
   if (D.spend && D.spend.ledger && D.spend.ledger.error && !D.spend.ledger.missing) out.push({ level: "warn", cost: 1, title: /^ledger gone/.test(D.spend.ledger.error) ? "지출 원장 파일이 없어졌습니다" : "지출 원장의 머리말을 읽지 못했습니다", sub: "원장에 적힌 합계와 견줄 수 없습니다.", raw: D.spend.ledger.error, view: "spend" });
   if (D.prs && D.prs.error) out.push({ level: "warn", cost: 3, title: "PR 목록을 불러오지 못했습니다", sub: OV_LACK.prs, raw: D.prs.error, view: "research", line: "last" });
@@ -114,19 +115,30 @@ function ovCapWords(p) {
   const other = isNum(p.ledgerCap) && Math.abs(p.ledgerCap - p.cap) >= 0.005;
   return `${fmtUsd(p.used)} / ${fmtUsd(p.cap)} USD${p.estimate ? " (추정)" : ""}${other ? ` · 원장에는 상한이 ${fmtUsd(p.ledgerCap)} USD로 적혀 있습니다` : ""}`;
 }
-// The 주의 lines of the last 24 hours' research runs: a refused, failed or aborted run. Editor runs are
-// the owner's own experiments, never research health (they show in their own group instead).
+// The lanes that are blocked, one 주의 row: a single one with what comes next, several with their names.
+function laneProblems(lanes) {
+  const stuck = lanes.filter(l => l.status === "blocked").sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)), [l] = stuck, n = stuck.length;
+  if (!n) return [];
+  return [{ level: "warn", cost: 2, title: n > 1 ? `작업 갈래 ${n}개가 막혔습니다` : "작업 갈래가 막혔습니다",
+    sub: n > 1 ? stuck.map(x => `${x.id} ${x.name}`).join(", ") : [`${l.id} ${l.name}`, l.next && `다음: ${l.next}`].filter(Boolean).join(" · "), at: l.updated_at, view: "research", lane: l.id }];
+}
+// The 주의 lines of the last 24 hours' research runs: a refused, failed or aborted run. Failed tests are no news of a
+// design: all of them are one row after the others. Editor runs are the owner's own experiments, never research health
+// (they show in their own group instead).
 // When a run was: its start by the folder's stamp, else, for a local run, when its last record was written.
 const ovRunAt = r => r.started_at || r.ended_at || r.written_at || null;
 function runProblems(rs, now) {
-  const out = [];
+  const out = [], tests = [];
   for (const r of runGroups(rs).research) {
     const at = ovRunAt(r), title = { refused: "FEM 확인에서 0/1 설계가 거부되었습니다", failed: "실행이 실패했습니다", aborted: "실행이 중단되었습니다" }[runVerdict(r)];
     if (!title || !at || now - Date.parse(at) > DAY) continue;
-    out.push({ level: "warn", cost: 2, title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+    (r.kind === "tests" ? tests : out).push({ level: "warn", cost: 2, title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
       raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
   }
-  return out;
+  if (tests.length < 2) return [...out, ...tests];
+  const newest = tests.reduce((a, t) => Date.parse(t.at) > Date.parse(a.at) ? t : a), ids = new Set(tests.map(t => t.run));
+  return [...out, { level: "warn", cost: 2, title: `테스트 실행이 ${tests.length}회 실패했습니다`, sub: ["지난 24시간", runsWhy(rs.filter(r => ids.has(r.id)))].filter(Boolean).join(" · "),
+    at: newest.at, view: "runs", find: "테스트 실패" }];
 }
 // The headline: red with any 고장, amber while 주의 lines are listed, green only with neither.
 function healthHead(bad, warn) {
@@ -184,15 +196,23 @@ function ovLine(which) {
   el.scrollIntoView({ block: "center" });
   el.focus({ preventScroll: true });
 }
+// A lane's own row in 작업 갈래 (research.js), which is drawn whether or not its view is shown.
+function ovLane(id) {
+  const el = $("lane-" + id) || $("lanes");
+  if (el.tabIndex < 0) el.tabIndex = -1;
+  el.scrollIntoView({ block: "center" });
+  el.focus({ preventScroll: true });
+}
 // A row leads to the thing it names: its run, its question, the scenes, else the view that shows it.
 function ovOpen(r) {
   const run = r.run && ((D.runs && D.runs.runs) || []).find(x => x.id === r.run);
   if (run) { openRun(run); return; }
+  if (r.find) { runsFind(r.find); return; }
   goTo(r.view || "inbox");
-  if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
+  if (r.lane) ovLane(r.lane); else if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
 function ovRow(r, kind) {
-  return h("li", null, h("button", { type: "button", class: "ov-row opens", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? r.run ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
+  return h("li", null, h("button", { type: "button", class: "ov-row opens", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? r.run ?? r.lane ?? r.find ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
     mark(r.tag || (r.level === "bad" ? "고장" : "주의"), r.level || "ask", { solid: true, "aria-hidden": r.scenes ? "true" : null }),
     h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.raw ? null : r.sub }, unparted(r.sub)) : null),
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
@@ -207,7 +227,7 @@ function ovFold(key, rows, kind) {
 function ovLegend() {
   const d = h("details", { class: "more ov-legend", "data-k": "ov-legend" }, h("summary", { "data-f": "ov-legend" }, "고장과 주의의 기준"),
     h("p", null, h("b", null, "고장"), " 서버 응답 없음, 불러오거나 읽지 못한 기록, 총예산이나 단계 상한 초과"),
-    h("p", null, h("b", null, "주의"), ` 24시간 안에 실패했거나 FEM 확인에서 거부된 실행, 상한의 80% 이상을 쓴 단계, 일부 항목을 건너뛴 기록, ${STALE_H}시간 넘게 멈춘 진행 기록`));
+    h("p", null, h("b", null, "주의"), ` 24시간 안에 실패했거나 FEM 확인에서 거부된 실행(실패한 테스트는 모아서 1건), 막힌 작업 갈래, 상한의 80% 이상을 쓴 단계, 일부 항목을 건너뛴 기록, ${STALE_H}시간 넘게 멈춘 진행 기록`));
   d.open = OPEN.has("ov-legend");
   return d;
 }

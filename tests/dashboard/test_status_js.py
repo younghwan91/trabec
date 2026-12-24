@@ -243,7 +243,7 @@ def test_the_editor_row_and_the_chip_colours():
 PROBLEMS = (
     *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "NO_ANSWER", "serverLost", "lostText", "serverAdvice"),
     *("OV_SOURCE", "OV_LACK", "ovFiles", "ovFileName", "ovUnread", "OV_STATE_PARTS"),
-    *("ovStateParts", "stateMissing", "problems", "ovRunAt", "runProblems"),
+    *("ovStateParts", "stateMissing", "problems", "laneProblems", "ovRunAt", "runProblems"),
 )
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
@@ -489,6 +489,50 @@ def test_a_local_refused_run_is_a_warning_and_the_refusal_comes_first():
         ("a", "FEM 확인에서 0/1 설계가 거부되었습니다"),
         ("b", "실행이 실패했습니다"),
     ]
+
+
+def test_failed_tests_are_one_row_after_the_design_runs():
+    """A day of testing hides no failed design: the tests of the period are one row with their count
+    and the newest time. A single one keeps its own row and leads to its run."""
+    stubs = """const DAY = 864e5, runGroups = rs => ({ research: rs }), runTitle = r => r.id,
+      runWhy = () => null, runsWhy = rs => rs.length + " reasons";"""
+    now = "Date.parse('2026-12-25T00:00:00Z')"
+    test = {"kind": "tests", "status": "failed"}
+    runs = [
+        {**test, "id": "t1", "started_at": "2026-12-24T20:00:00Z"},
+        {**test, "id": "t2", "started_at": "2026-12-24T23:00:00Z"},
+        {"id": "design", "status": "failed", "started_at": "2026-12-24T12:00:00Z"},
+        {**test, "id": "old", "started_at": "2026-12-21T12:00:00Z"},
+    ]
+    src = page_js()
+    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunAt", "runProblems"))])
+    code += f"\nconst rs = {json.dumps(runs)};"
+    code += f"\nconsole.log(JSON.stringify([rs, rs.slice(1)].map(x => runProblems(x, {now}))))"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    (design, tests), alone = json.loads(out.stdout)
+    assert design["run"] == "design" and "run" not in tests
+    assert (tests["title"], tests["at"]) == ("테스트 실행이 2회 실패했습니다", "2026-12-24T23:00:00Z")
+    assert tests["sub"] == "지난 24시간 · 2 reasons" and tests["find"] == "테스트 실패"
+    assert [p["run"] for p in alone] == ["design", "t2"]
+
+
+def test_a_blocked_lane_is_one_caution_and_an_unread_record_never_none():
+    """개요 names what is stuck in 연구 and leads to its row; several are one row with their names. A
+    record that cannot be read says that blocked lanes are unknown, too (rule 49)."""
+    lane = "({ id, name: 'n' + id, status, next: 'x', updated_at: `2026-12-24T0${id}:00:00Z` })"
+    say = f"""const isStale = () => false, isFuture = () => false, L = (id, status) => {lane};
+    D.state = {{ ok: true, data: {{ lanes: [%s] }}, warnings: [] }};"""
+    [one] = _problems(say % "L(1, 'blocked'), L(2, 'review'), L(3, 'done')")
+    assert (one["level"], one["title"], one["lane"]) == ("warn", "작업 갈래가 막혔습니다", 1)
+    assert one["sub"] == "1 n1 · 다음: x"
+    [two] = _problems(say % "L(1, 'blocked'), L(4, 'blocked')")
+    assert (two["title"], two["sub"]) == ("작업 갈래 2개가 막혔습니다", "4 n4, 1 n1")
+    assert two["lane"] == 4  # the first of them in 연구
+    assert _problems(say % "L(2, 'review')") == []
+    [lost] = _problems("FAILED.state = 'HTTP 500';")
+    assert lost["level"] == "bad" and "막힌 갈래" in lost["sub"]
+    assert "막힌 작업 갈래" in _decl(page_js(), "ovLegend")
 
 
 def test_a_running_run_and_a_dead_one_are_two_rows():
