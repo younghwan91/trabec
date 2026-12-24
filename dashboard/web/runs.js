@@ -425,15 +425,15 @@ const runTraitWord = (dim, v) => dim === "state" ? RUN_ST[v][3] : dim === "place
 // What the search looks through, made once for each record.
 const RUN_TEXTS = new WeakMap();
 function runText(r) {
-  if (!RUN_TEXTS.has(r)) RUN_TEXTS.set(r, [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), r.error_tail, ...runStates(r).map(v => RUN_ST[v][3]), ...(r.args || [])].join(" ").toLowerCase());
+  if (!RUN_TEXTS.has(r)) RUN_TEXTS.set(r, [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), r.error_tail, runStateWords(r), ...(r.args || [])].join(" ").toLowerCase());
   return RUN_TEXTS.get(r);
 }
+// Whether a run holds every word of `q`: the one test of the search here and of the palette (palette.js).
+const runSays = (r, q) => { const text = runText(r); return q.toLowerCase().split(/\s+/).every(w => text.includes(w)); };
 // Whether the run passes the search and every filter; `skip` leaves one filter out (its own counts).
 function runMatches(r, f, skip = null) {
   for (const dim of Object.keys(RUN_DIMS)) if (dim !== skip && f[dim].length && !runTraits(r, dim).some(v => f[dim].includes(v))) return false;
-  if (!f.q) return true;
-  const text = runText(r);
-  return f.q.toLowerCase().split(/\s+/).every(w => text.includes(w));
+  return !f.q || runSays(r, f.q);
 }
 // [[value, count]] of one filter under the others, most first; a chosen value stays listed at 0.
 function runCounts(rs, f, dim) {

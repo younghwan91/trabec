@@ -64,8 +64,9 @@ LAYERS = {
 }
 SCENARIOS = ("normal", "empty", "failing", "long")
 MORE_SCENARIOS = ("partial",)  # asked for by name: its pages stand until the late source answers
-SIZES = {1440: (1440, 900), 1024: (1024, 768), 390: (390, 844)}
+SIZES = {1920: (1920, 1080), 1440: (1440, 900), 1024: (1024, 768), 390: (390, 844)}
 PHONE = 390
+ONE_THEME = {1920: "light"}  # what a wide window changes is the layout, not the colours
 THEMES = ("light", "dark")
 API = ("state", "runs", "spend", "verdicts", "media", "prs", "scenes", "live")
 # The page asks this once to learn whether the editor is on; off, the answer is 404 by design.
@@ -277,6 +278,8 @@ def make_jobs(views, names, sizes, themes, design: str | None) -> list[dict]:
                 continue  # no run, no 3D view
             for size in sizes:
                 for theme in themes:
+                    if size in ONE_THEME and theme != ONE_THEME[size] and len(themes) > 1:
+                        continue
                     width, height = SIZES[size]
                     three = view == "3d"
                     hash_ = f"#3d={quote(design, safe='')}" if three else f"#/{view}"
@@ -391,7 +394,7 @@ def lines(findings: list[dict]) -> list[str]:
 
 
 # ---- contact sheets ------------------------------------------------------------------------------
-CELL = {1440: 560, 1024: 400, 390: 210}  # picture widths on the sheet
+CELL = {1920: 640, 1440: 560, 1024: 400, 390: 210}  # picture widths on the sheet
 FULL_CROP = 3.0  # a full page is shown down to this many times its width
 
 

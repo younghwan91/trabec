@@ -47,15 +47,18 @@ function palScore(word, text) {
   }
   return 0;
 }
-// Every word of the query must fit the entry's label, its other names or its detail.
+// Every word of the query must fit the entry's label, its other names or its detail; or the entry itself says that the
+// whole query is in what it stands for (`says`: a run's record).
+const PAL_OWN = 15;  // a word that stands only in the record: after every name that fits
 function palRank(query, entries, recent = []) {
   const words = query.trim().split(/\s+/).filter(Boolean);
   const scored = entries.map((e, i) => {
+    const own = e.says && words.length > 0 && e.says(words.join(" "));
     let sum = 0;
     for (const w of words) {
       const s = Math.max(palScore(w, e.label), ...(e.names || []).map(x => palScore(w, x) * 0.8), palScore(w, e.detail || "") * 0.3);
-      if (!s) return null;
-      sum += s;
+      if (!s && !own) return null;
+      sum += s || PAL_OWN;
     }
     const r = recent.indexOf(e.id);
     return { e, i, s: sum / words.length + (e.weight || 0) + (r < 0 ? 0 : 12 - r) };
@@ -64,10 +67,10 @@ function palRank(query, entries, recent = []) {
 }
 
 // ---- what can be found -----------------------------------------------------------------------------
-const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["질문", "결정", "확인", "inbox"], runs: ["실험", "runs"],
+const PAL_NAMES = { overview: ["홈", "고장", "주의", "overview", "home"], inbox: ["질문", "결정", "확인", "inbox"], runs: ["실험", "runs"],
   gallery: ["이미지", "사진", "gallery", "media"], spend: ["비용", "돈", "spend", "cost"], research: ["판정", "작업 갈래", "research"], editor: ["editor"] };
 const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
-const PAL_RECENT = 5;
+const PAL_RECENT = 5, PAL_RUNS = 5;  // runs drawn before the row that opens them all in 실행
 const PAL_TOUCH = matchMedia("(pointer: coarse)");  // most likely no keys: neither their marks (shell.css) nor their list
 // {id, group, label, face: () => the label as drawn, names, detail, glyph, shape: a run with a shape to turn, marks: () => chips, key, weight, run}
 function palEntries() {
@@ -82,7 +85,7 @@ function palEntries() {
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
     const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
     out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: runAt(r) ? ago(runAt(r).at) + (r.started_at ? "" : " " + runAt(r).word) : "—",
-      names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: "runs", shape: !!shape, weight: 3,
+      names: [runName(r), r.out_dir, r.case, shape ? "3d" : null, ...runStates(r).map(v => RUN_ST[v][3])].filter(Boolean), says: q => runSays(r, q), glyph: "runs", shape: !!shape, weight: 3,
       marks: () => [nr ? verChipOf(r, nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
   for (const c of COMMANDS) if (c.run && !c.layer && !(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
@@ -115,12 +118,22 @@ function palMiss(q, missing, lost) {
 
 // ---- the palette ---------------------------------------------------------------------------------
 const PAL_MAX = 30;  // hits drawn: more than the window shows; the last line says how many there are beside them
+// The hits as they are drawn. A word that many runs carry ("실패") would bury the actions under them: of more than
+// PAL_RUNS that the search of 실행 finds too, the first few stand here, then the row that opens 실행 with this search,
+// where every one of them is.
+function palFold(hits, q) {
+  const found = new Set(hits.filter(e => e.says && e.says(q))), all = palAll.filter(e => e.says && e.says(q)).length;
+  if (found.size <= PAL_RUNS) return hits;
+  let n = 0;
+  return hits.flatMap(e => !found.has(e) || ++n < PAL_RUNS ? [e] : n > PAL_RUNS ? [] : [e, { id: "find:runs", group: "명령", label: `실행에서 “${q}” 찾기`, detail: `${all}건`, glyph: "search", once: true,
+    run: () => { runsFind(q); runsHome().focus(); } }]);
+}
 let palAll = [], palShown = [], palAt = 0;
 function palDraw(keep) {
   const q = $("pal-q").value, recent = pref("shell.recent", []);
   let groups, rest = 0;
   if (q.trim()) {
-    const hits = palRank(q, palAll, recent);
+    const hits = palFold(palRank(q, palAll, recent), q.trim().split(/\s+/).join(" "));
     groups = [[null, hits.slice(0, PAL_MAX)]];
     rest = hits.length - groups[0][1].length;
   }
@@ -138,7 +151,8 @@ function palDraw(keep) {
     name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))),
     rest ? h("p", { class: "pal-more", "aria-hidden": "true" }, palRest(rest)) : null);
   shellText($("pal-none"), palShown.length ? "" : palMiss(q.trim(), PAL_DATA.filter(k => !D[k]), PAL_DATA.some(k => !D[k] && FAILED[k])));
-  if (q.trim()) said(palShown.length ? `${palShown.length + rest}건을 찾았습니다${rest ? `. 앞의 ${PAL_MAX}건만 보여 줍니다. 더 입력하면 좁혀집니다` : ""}` : $("pal-none").textContent);
+  const more = palShown.find(e => e.once);
+  if (q.trim()) said(palShown.length ? `${palShown.length + rest - (more ? 1 : 0)}건을 찾았습니다${more ? `. 실행은 앞의 ${PAL_RUNS}건만 보여 줍니다. ${more.label}, ${more.detail}` : ""}${rest ? `. 앞의 ${PAL_MAX}건만 보여 줍니다. 더 입력하면 좁혀집니다` : ""}` : $("pal-none").textContent);
   palMove(Math.max(0, at), true);
 }
 const palRest = n => `${n}건이 더 있습니다. 더 입력하면 좁혀집니다.`;
@@ -166,7 +180,7 @@ function palMove(i, scroll) {
 function palGo(i) {
   const e = palShown[i];
   if (!e) return;
-  setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
+  if (!e.once) setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
   const stay = e.group === "테마";
   layerShut($("palette"));
   if (!stay) for (const id of ["drawer", "lb", "v3d"]) layerShut($(id));  // what opens next takes their place in the history, too
@@ -231,6 +245,16 @@ function palCommand(key, view, list, layer = null) {
   const of = list.filter(c => c.run && [].concat(c.key).includes(key)), any = of.find(c => !c.view && !c.layer) || null;
   return layer ? of.find(c => c.layer === layer) || (key === "?" ? any : null) : of.find(c => c.view === view) || any;
 }
+// ↓ from a view's title enters its list at the row that is chosen, else at the first. A view without one, or whose
+// list is empty, scrolls as ever.
+const PAL_LISTS = { runs: () => runsShown($("runs").querySelector(".runs-table tbody .ttl")), spend: () => runsShown($("view-spend").querySelector(".spend-table tbody .c-run button")),
+  inbox: () => INBOX.el && inboxRows().find(r => r.tabIndex === 0 && runsShown(r)) };
+function palEnter(e) {
+  const row = e.shiftKey || e.target !== $("view-title") || !PAL_LISTS[VIEW] ? null : PAL_LISTS[VIEW]();
+  if (!row) return false;
+  row.focus();
+  return true;
+}
 // A control that reads the arrows itself keeps them.
 const palOwnKeys = el => !!el && !!el.closest && !!el.closest('input[type="range"], input[type="radio"], video, audio, [role="radiogroup"], [role="slider"]');
 function palWaitG(on) {
@@ -251,6 +275,7 @@ document.addEventListener("keydown", e => {
     return;
   }
   if (key === "g" && !on) { palWaitG(true); return; }
+  if (key === "ArrowDown" && !on && palEnter(e)) { e.preventDefault(); return; }
   const c = palCommand(key, VIEW, COMMANDS, on && on.id);
   if (c) { e.preventDefault(); c.run(key); }
 });
@@ -265,7 +290,7 @@ function openKeys() {
   const views = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden);
   fill($("keys-body"), h("div", { class: "keys-cols" }, here && list(KEY_LAYERS[here], of(here)), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
     list("화면 이동", views.map(v => ["g " + VIEW_KEYS[v], VIEWS[v]])),
-    [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))),
+    [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], PAL_LISTS[v] ? [...of(v), ["ArrowDown", "제목에서 목록으로"]] : of(v))),
     layers.filter(l => l !== here).map(l => list(KEY_LAYERS[l], of(l)))));
   layer({ dialog: d, again: openKeys });
   d.focus();
