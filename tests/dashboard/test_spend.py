@@ -6,7 +6,7 @@ import pytest
 
 from dashboard.config import PhaseRule
 from dashboard.files import Root
-from dashboard.spend import collect_spend, ledger_header, unlisted_batches
+from dashboard.spend import batch_cost, collect_spend, ledger_header, unlisted_batches
 
 CAPS = {"P0": 1.25, "P1": 5.0, "P2": 3.0, "reserve": 0.75}
 
@@ -226,3 +226,101 @@ def test_a_batch_without_a_spend_line_is_named_once_and_in_no_total(tmp_path, gu
     assert all(r["estimate"] is True and r["date"] for r in got["unlisted"])
     (error,) = got["unlisted_errors"]
     assert "odd-" in error and "-1" in error
+
+
+def _batch(root, name, doc, **cases):
+    path = root / "build/modal" / name / "summary.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(doc))
+    for case, body in cases.items():
+        (path.parent / f"{case.replace('_', '-')}.json").write_text(json.dumps(body))
+
+
+@pytest.mark.parametrize(
+    "doc, usd, estimate, phase, bad",
+    [
+        ({"usd_estimate": 0.25}, 0.25, True, None, False),
+        ({"usd": 0.05, "estimate": True, "phase": "P1"}, 0.05, True, "P1", False),
+        ({"usd": 0.05, "estimate": False}, 0.05, False, None, False),
+        ({"usd": 0.05}, 0.05, True, None, False),  # not said to be billed: an estimate
+        ({"usd_estimate": 0.25, "usd": 0.2, "estimate": False}, 0.25, True, None, False),
+        ({"cases": 1, "phase": 3}, None, False, None, False),
+        ({"usd": -1}, None, False, None, True),
+        ({"usd_estimate": "x"}, None, False, None, True),
+        ({"usd_estimate": True}, None, False, None, True),
+    ],
+)
+def test_a_batch_names_its_cost_in_either_form(doc, usd, estimate, phase, bad):
+    got = batch_cost(doc)
+    assert (got["usd"], got["estimate"], got["phase"]) == (usd, estimate, phase)
+    assert (got["error"] is not None) is bad
+
+
+def test_batches_of_both_forms_are_listed_and_the_rest_is_counted(tmp_path, guard):
+    """R7-05: a summary that says `usd` with its own phase is listed as well; a batch whose files
+    name no cost is counted, never dropped in silence."""
+    mine = {"usd": 0.05, "estimate": True, "phase": "P1", "cpu": 8.0, "gpu": "none", "cases": 1}
+    _batch(tmp_path, "pytest-20261221T165424Z", mine)
+    _batch(tmp_path, "paid-20261221T100000Z", {"usd": 0.2, "estimate": False})
+    _batch(tmp_path, "free-20261222T110000Z", {"gpu": "none"})
+    lost = tmp_path / "build/modal/lost-20261222T120000Z"
+    lost.mkdir()
+    (lost / "case-00.json").write_text("{}")
+    (tmp_path / "build/modal/empty-20261222T130000Z").mkdir()  # nothing ran: nothing to say
+    got = unlisted_batches([Root("wt", tmp_path)], guard, [PhaseRule("*", "P0")], set())
+    a, b = got["unlisted"]
+    assert (a["usd"], a["phase"], a["phase_from"], a["phase_assumed"]) == (
+        0.05, "P1", "batch", False)  # fmt: skip
+    assert a["cpu"] == 8.0 and a["estimate"] is True
+    assert (b["phase"], b["phase_assumed"], b["estimate"]) == ("P0", True, False)
+    assert got["unpriced"] == ["free-20261222T110000Z", "lost-20261222T120000Z"]
+    assert got["unlisted_errors"] == []
+
+
+def test_a_batch_copied_without_its_cost_is_not_counted_as_unpriced(tmp_path, guard):
+    _batch(tmp_path / "a", "x-20261221T100000Z", {"cases": 1})
+    _batch(tmp_path / "b", "x-20261221T100000Z", {"usd": 0.1})
+    roots = [Root("a", tmp_path / "a"), Root("b", tmp_path / "b")]
+    got = unlisted_batches(roots, guard, [], set())
+    assert len(got["unlisted"]) == 1 and got["unpriced"] == []
+
+
+@pytest.mark.parametrize(
+    "match, assumed",
+    [("*", True), ("*/*", True), ("**/*", True), ("wt/*", False), ("*/p1-*", False)],
+)
+def test_a_phase_from_a_catch_all_is_assumed(tmp_path, guard, match, assumed):
+    """R7-12: a rule that fits everything says nothing about the run; the totals stay."""
+    (tmp_path / "build/modal").mkdir(parents=True)
+    line = {"out_dir": "p1-x-20261221T100000Z", "usd": 0.4}
+    own = {"out_dir": "y-20261221T110000Z", "usd": 0.1, "phase": "P1"}
+    (tmp_path / "build/modal/spend.jsonl").write_text(json.dumps(line) + "\n" + json.dumps(own))
+    out = collect_spend([Root("wt", tmp_path)], guard, 10.0, CAPS, [PhaseRule(match, "P0")], [])
+    by = {e["out_dir"][:2]: e for e in out["entries"]}
+    assert by["p1"]["phase"] == "P0" and by["p1"]["phase_assumed"] is assumed
+    assert by["y-"]["phase_assumed"] is False
+    assert next(p for p in out["phases"] if p["phase"] == "P0")["spent_usd"] == 0.4
+
+
+@pytest.mark.parametrize(
+    "tail, as_of, estimate",
+    [
+        (", as of 2026-12-23 ~03:02 KST; more; source: runner estimates — of every lane",
+         "2026-12-23T03:02:00+09:00", True),
+        (", as of 2026-12-23 03:02 UTC; source: billing report", "2026-12-23T03:02:00+00:00", None),
+        (", as of 2026-12-23", "2026-12-23", None),
+        (", as of 2026-13-41 ~03:02 KST", None, None),
+        (", as of today", None, None),
+        (". Later the text says so.\n\n- as of 2026-12-01 ~01:00 KST, source: runner estimates",
+         None, None),
+    ],
+)  # fmt: skip
+def test_the_header_says_as_of_when_and_what_it_is_made_of(tmp_path, guard, tail, as_of, estimate):
+    """R7-07: null when the header does not say; another paragraph's words are not the header's."""
+    p = tmp_path / "ledger.md"
+    p.write_text(
+        "# Ledger\nas of 2020-01-01\nModal spend\nso far: 4.40 USD of 10.00 (P0: 3.2 of 3.3)"
+        f"{tail}\n"
+    )
+    got = ledger_header([p], guard)
+    assert (got["as_of"], got["estimate"]) == (as_of, estimate)

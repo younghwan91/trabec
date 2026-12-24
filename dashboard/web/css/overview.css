@@ -79,6 +79,9 @@
 .ov-phases li { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
 .ov-phases .num { min-width: 34px; text-align: right; }
 .ov-figures .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-asof { font-size: var(--fs-1); color: var(--muted); }
+.ov-fig:has(+ .ov-asof) { margin-bottom: 0; }
+.ov-asof + .bar { margin-top: var(--s-2); }
 .ov-fig .over { color: var(--bad-ink); }
 .ov-caps { margin-top: var(--s-2); }
 .ov-caps li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }

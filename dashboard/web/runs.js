@@ -203,7 +203,7 @@ function fmtSecs(s) {
 const RUN_TONE = { ok: "good", warn: "warn", bad: "bad", unk: "" };
 function runState(r, small = false) {
   const v = runVerdict(r), [, ico, , word] = RUN_ST[v];
-  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
+  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
       : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null });
 }
 // The marks of a run in this view, [state, chip beside the name or null]: the chip of an unconverged or refused
@@ -224,7 +224,7 @@ function runRow(r) {
   const figure = () => h("span", { class: "j" }, h("span", { class: "jn" }, "J/J0 "), ofDesign(r) ? h("span", { class: "sr" }, "0/1 설계 ") : null,
     h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
     ofDesign(r) ? null : h("span", { class: "step" }, "마지막 반복"));
-  const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `${r.batch_cases}건 합계` : null, r.batch_usd_estimate ? null : "확정"].filter(Boolean).join(" · ")) : null;
+  const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `${r.batch_cases}건 합계` : null, r.batch_usd_estimate ? null : "청구"].filter(Boolean).join(" · ")) : null;
   const by = key === "j" ? j == null ? null : figure() : key === "usd" ? isNum(r.batch_usd) ? [`${fmtMoney(r.batch_usd)} USD`, usd] : "비용 기록 없음"
     : key === "secs" ? isNum(r.seconds) ? fmtSecs(r.seconds) : "시간 기록 없음" : when(r.started_at);
   return h("tr", { class: "opens runs-row" + (at >= 0 ? " on" : ""), role: "row", "data-id": r.id,
@@ -274,18 +274,27 @@ function runsCost(rs) {
   const by = new Map(rs.filter(r => isNum(r.batch_usd)).map(r => [r.out_dir, r.batch_usd]));
   return by.size ? [...by.values()].reduce((a, v) => a + v, 0) : null;
 }
+// For how many runs that sum stands: "합계" when it is exactly these, "3건 합계" when a batch's price covers others
+// too or a run has no cost on record; null without a cost.
+function runsCostOf(rs) {
+  const by = new Map();
+  for (const r of rs) if (isNum(r.batch_usd)) { const b = by.get(r.out_dir) || { mine: 0, of: r.batch_cases || 0 }; b.mine++; by.set(r.out_dir, b); }
+  if (!by.size) return null;
+  const all = [...by.values()], exact = rs.every(r => isNum(r.batch_usd)) && all.every(b => b.of <= b.mine);
+  return exact ? "합계" : `${all.reduce((a, b) => a + Math.max(b.of, b.mine), 0)}건 합계`;
+}
 function runsGroup({ runs }) {
   if (runs.length === 1) return runRow(runs[0]);
-  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
+  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), usd = runsCost(runs), covers = usd == null ? null : h("span", { class: "sub" }, runsCostOf(runs)), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return [h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", chevron("down")), cell("state", runMarkPair(r, true)[0]),
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
-      { at: () => when(r.started_at), usd: () => [`${fmtMoney(runsCost(runs))} USD`, h("span", { class: "sub" }, "합계")] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
+      { at: () => when(r.started_at), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", when(r.started_at)), cell("r num secs"),
-    cell("r num cost", fmtMoney(runsCost(runs)), h("span", { class: "sub" }, "합계")), cell("d3"), cell("go", chevron("down"))),
+    cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down"))),
     open ? runs.map(x => { const row = runRow(x); row.classList.add("in"); return row; }) : null];
 }
 // Problem-editor runs (`editor: true`: a path segment starts `editor-`) are kept apart from the

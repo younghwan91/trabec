@@ -124,7 +124,14 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`. A folded row
+says "합계" only when its sum covers exactly its rows, else for how many runs it stands.
+
+`batch_usd` is `usd_estimate` of the batch's summary.json, else its `usd` (`batch_usd_estimate` false
+only when the summary says `estimate: false`): `spend.batch_cost`, which `/api/spend` uses too. A batch
+with a summary and no case files is one row, its id `<root>/<out_dir>/summary` and its `case` null:
+`final` (or `returncodes`) gives the exit code and `pytest_summary` the reason. `status` is "unknown"
+when neither says how it ended.
 
 ## `GET /api/spend`
 
@@ -139,22 +146,31 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
   // runs it does not list yet) and the run records
   "floor": {"usd": 0.78, "from": "ledger | records | null", "ledger_usd": 0.78, "unrecorded": [{"out_dir": "…", "usd": 0.0044}], "error": null},
   "unassigned": {"spent_usd": 0.0, "estimate": false, "runs": 0},
-  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "source": "…/ledger.md", "error": null},
+  // as_of: the header's "as of <date> ~<time> KST" (ISO, or a bare day), estimate: true when its
+  // "source: …" names estimates; each null when the header does not say
+  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "as_of": "2026-12-23T03:02:00+09:00",
+             "estimate": true, "source": "…/ledger.md", "file_mtime": "…", "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
-               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "rule *"}],
+               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "line | batch | rule *",
+               "phase_assumed": true}],  // true: from a rule that fits everything; the page shows 미지정
   // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
-  // `entries`, always an estimate. In no total, phase or `floor` above.
+  // `entries`, `phase` the batch's own when it names one. In no total, phase or `floor` above.
   "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
   "unlisted_errors": [],             // a summary.json that could not be read
+  "unpriced": [],                    // out_dirs of batches that ran and whose files hold no cost
   "errors": []
 }
 ```
 
 The headline is the larger of `ledger.usd` and `total.spent_usd`, which is the same rule the
 runner's budget guard uses. The page names which one it used. For P0 it takes the larger of
-`ledger.p0_usd` and the P0 row. The difference between the ledger and the records is shown as
-"원장에만 있는 N USD". The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
-of them only), says how many come from `unlisted`, and never adds them to the headline.
+`ledger.p0_usd` and the P0 row. The headline says as of when the ledger holds (`as_of`, else its file
+time, called "원장 파일 시각") and 추정 when it is made of estimates. The line over time draws dated runs
+only, from 0; what the ledger holds beyond the listed runs stands beside it as an amount. When the
+ledger cannot be read, the headline and the phases are the sum of everything listed (`entries`,
+`unlisted` and the editor's logged runs, once each) and the money left is an upper limit ("많아야"); the
+editor's budget is not concerned, it refuses to run without the ledger. The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
+of them only), says how many come from `unlisted`, and adds them to the headline only in that case.
 
 ## `GET /api/verdicts`
 
