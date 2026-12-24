@@ -1,26 +1,100 @@
 /* research: loaded after app.css, whose tokens and parts it uses. */
-/* lanes */
-.lanes { display: grid; gap: 0; }
-.lane { display: grid; grid-template-columns: 92px minmax(0, 1.3fr) minmax(0, 1fr) 72px; gap: 12px; align-items: center;
-  padding: 9px 0; border-top: 1px solid var(--line); }
-.lane:first-child { border-top: 0; }
-.lane .nm { font-weight: 700; }
-.lane .nm .tag { font-weight: 500; font-size: 11px; color: var(--muted); margin-left: 4px; }
-.lane .sm { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lane .next { font-size: 13px; }
-.lane .next::before { content: "다음 · "; color: var(--muted); font-size: 12px; }
-.lane .when { text-align: right; font-size: 12px; color: var(--muted); }
-/* verdicts */
-.qgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.q { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.q .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.q .id { font-weight: 800; font-size: 15px; }
-.q .crit { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.q .ev { font-size: 12px; margin-top: 4px; }
-@media (max-width: 900px) {
-  .lane { grid-template-columns: 84px minmax(0, 1fr) auto; }
-  .lane .next { grid-column: 2 / -1; grid-row: 2; }
+.rs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--control); margin-bottom: var(--s-2); }
+.card .rs-head h2 { margin: 0; }
+.rs-body p { margin: 0; }
+.rs-body p.quiet { margin: 0 0 var(--s-3); }
+.rs-lab { margin-right: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
+
+/* ---- the questions: verdict, question and criterion, evidence ---- */
+.rs-q { display: grid; grid-template-columns: 76px minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.rs-q:last-child { padding-bottom: 0; }
+.rs-verdict { display: grid; gap: var(--s-1); justify-items: start; align-content: start; }
+.rs-id { font-size: var(--fs-4); font-weight: 700; line-height: 1.75; }
+.rs-verdict .vchip { font-size: var(--fs-2); }
+.rs-ask h3 { margin: 0 0 var(--s-1); font-size: var(--fs-5); font-weight: 650; line-height: 1.4; letter-spacing: -.02em; }
+.rs-ask p, .rs-proof p { font-size: var(--fs-2); }
+.rs-proof { display: grid; gap: var(--s-3); align-content: start; min-width: 0; padding-top: var(--s-1); }
+.rs-proof .rs-src { font-size: var(--fs-3); }
+.rs-src b { font-weight: 650; margin-right: var(--s-1); }
+.rs-ev { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.rs-ev th { font-weight: 400; text-align: left; color: var(--muted); }
+.rs-ev thead th { padding-bottom: var(--s-2); font-size: var(--fs-1); vertical-align: bottom; }
+.rs-ev tbody th { width: 44px; color: var(--fg); font-weight: 600; }
+.rs-ev tbody :is(th, td) { height: 32px; padding: 0 var(--s-4) 0 0; border-top: 1px solid var(--line); }
+.rs-ev thead th { padding-right: var(--s-4); }
+.rs-ev :is(th, td).r { text-align: right; white-space: nowrap; }
+.rs-ev :is(th, td):last-child { padding-right: 0; }
+.rs-ev small { font-size: var(--fs-1); color: var(--muted); }
+/* the limit's mark, in the heading beside its words and on every meter */
+.rs-key { margin-left: var(--s-2); white-space: nowrap; }
+.rs-key::before { content: ""; display: inline-block; width: 2px; height: 12px; margin-right: 5px; background: var(--fg); vertical-align: -2px; }
+.rs-val { display: grid; grid-template-columns: minmax(48px, 1fr) 52px; align-items: center; gap: var(--s-2); }
+.rs-val > span { text-align: right; white-space: nowrap; }
+.rs-meter { position: relative; }
+.rs-limit { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg); }
+.rs-proof .rs-reason { font-size: var(--fs-1); color: var(--muted); }
+.rs-body details.rs-old { grid-column: 2 / -1; margin: 0; padding-top: var(--s-2); border-top: 1px solid var(--line); }
+.rs-body .rs-note { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-2); color: var(--muted); }
+.rs-past tbody th { width: auto; font-weight: 400; }
+
+/* ---- which phase the work is in ---- */
+.rs-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s-3) var(--s-5); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--sunken); border-radius: var(--r-2); }
+.rs-phase { display: flex; gap: var(--s-2); font-size: var(--fs-2); white-space: nowrap; }
+.rs-phase span { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-top: var(--s-2); font-size: var(--fs-1); }
+.rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-1); background: var(--card); cursor: pointer; }
+.rs-cells button::before { content: ""; width: 8px; height: 8px; background: var(--c); }
+.rs-cells button:hover { border-color: var(--accent); }
+
+/* ---- the lanes ---- */
+.rs-group { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0 var(--s-4); border-top: 1px solid var(--line); }
+.rs-group > h3 { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; gap: 2px var(--s-2); margin: 0; padding: var(--s-3) 0; font-size: var(--fs-2); font-weight: 400; }
+.rs-group > h3 > b { flex-basis: 100%; }
+.rs-group > div > p { padding: var(--s-3) 0; }
+.rs-group details.more { margin: 0; padding: var(--s-2) 0; }
+.rs-lanes { margin: 0; padding: 0; list-style: none; }
+.rs-lane { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) 96px; gap: var(--s-1) var(--s-5); padding: var(--s-3) 0; }
+.rs-lane + .rs-lane { border-top: 1px solid var(--line); }
+.rs-lane:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rs-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-2); }
+.rs-name b { font-weight: 650; }
+.rs-lid { font-size: var(--fs-2); color: var(--muted); }
+.rs-what p { font-size: var(--fs-2); color: var(--muted); }
+.rs-meta { display: grid; justify-items: end; align-content: start; font-size: var(--fs-1); color: var(--muted); text-align: right; }
+.rs-meta a { color: var(--accent); }
+
+@media (pointer: coarse) {
+  .rs-cells button { min-height: 44px; min-width: 44px; }
+  .rs-body summary { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  .rs-meta a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; }
 }
-@media (max-width: 560px) {
-  .qgrid { grid-template-columns: 1fr; }
+@media (max-width: 1100px) {
+  .rs-q { grid-template-columns: 76px minmax(0, 1fr); }
+  .rs-proof { grid-column: 2; }
+}
+@media (max-width: 700px) {
+  .rs-q { grid-template-columns: minmax(0, 1fr); }
+  .rs-proof { grid-column: 1; }
+  .rs-verdict { display: flex; align-items: center; gap: var(--s-3); }
+  .rs-ev :is(thead th, tbody th, tbody td) { padding-right: var(--s-3); }
+  .rs-ev tbody :is(th, td) { height: 48px; }
+  .rs-key { display: block; margin: 0; }
+  .rs-val { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rs-val > .rs-meter { order: 1; }
+  .rs-val > span { text-align: left; }
+  /* a record becomes two lines: the problem and its result, then the numbers under their sigma */
+  .rs-body details.rs-old { grid-column: 1; }
+  .rs-past, .rs-past tbody { display: block; }
+  .rs-past thead { display: none; }
+  .rs-past tr { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) minmax(0, 4fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+  .rs-ev.rs-past tbody :is(th, td) { height: auto; padding: 0; border: 0; text-align: left; }
+  .rs-past [data-s]::before { content: attr(data-s); display: block; font-size: var(--fs-1); color: var(--muted); }
+  .rs-past td:last-child { order: -1; }
+  .rs-past :is(th, td:nth-child(2)) { order: -2; }
+  .rs-map { grid-template-columns: minmax(0, 1fr); }
+  .rs-group { grid-template-columns: minmax(0, 1fr); }
+  .rs-group > h3 { padding-bottom: 0; }
+  .rs-group > h3 > b { flex-basis: auto; }
+  .rs-lane { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+  .rs-meta { display: flex; align-items: center; gap: var(--s-3); }
 }

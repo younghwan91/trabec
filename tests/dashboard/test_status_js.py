@@ -199,7 +199,11 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
                    "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip
     for line in got:
         assert "통과" not in line and "실패" not in line
-    assert "supLine(x)" in _decl(page_js(), "renderVerdicts")
+    src = page_js()
+    card = _decl(src, "researchQuestion")
+    assert "supLine(x)" in card and "researchEvidence(main[0])" in card
+    assert "main = rs.filter(x => !x.supplementary)" in card  # the evidence is never one
+    assert "vs.map(researchQuestion)" in _decl(src, "renderVerdicts")
 
 
 def test_the_editor_row_and_the_chip_colours():
