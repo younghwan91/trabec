@@ -443,3 +443,15 @@ def test_the_arrows_go_from_row_to_row_and_up_to_the_search():
     })()"""  # noqa: E501
     got = _js(("runsShown", "RUNS_STOPS", "runsArrows"), code)
     assert got == {"seen": ["c", "a", "search", "tc"], "took": [True] * 6 + [False] * 2}
+
+
+def test_only_a_confirmed_design_is_set_beside_its_reference():
+    """R7-10: `gain` is the reference's mean compliance over the design's, minus 1, so a gain
+    of 4.88 is a reference of 5.9 times the compliance, not 4.9."""
+    rows = [_run("a", 0.01, gain=4.8827), _run("b", 0.05), _run("c", 0.05, gain=-0.1),
+            _run("d", 0.01, gain=4.88, converged=False, verification="unconverged"),
+            _run("e", 0.01, gain=4.88, refused="cut"),
+            _run("f", 0.01, gain=4.88, synthetic=True)]  # fmt: skip
+    got = _js((*LIST, "runGain"), f"{json.dumps(rows)}.map(runGain)")
+    line = "같은 질량의 참조 설계는 평균 컴플라이언스가 이 설계의 {}배입니다."
+    assert got == [line.format("5.9"), None, line.format("0.9"), None, None, None]
