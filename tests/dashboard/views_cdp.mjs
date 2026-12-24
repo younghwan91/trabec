@@ -8,7 +8,10 @@
 //     open (js that opens a layer over the view before the checks),
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
-//     the first that does not is a finding "step", and the rest are not tried),
+//     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
+//     or "key:Tab*3" presses real keys),
+//     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
+//     or that is out of the window is a finding "covered"),
 //     probe (instead of the checks: js answered with findings of its own) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
@@ -61,7 +64,8 @@ proc.once("exit", code => end(4, `Chromium exited (code ${code})`));
 function hookTimers() {
   const real = window.setInterval;
   window.__slow = [];
-  window.setInterval = (f, ms, ...a) => { if (typeof f === "function" && ms >= 3000) window.__slow.push(() => f(...a)); return real(f, ms, ...a); };
+  window.__ticks = [];
+  window.setInterval = (f, ms, ...a) => { if (typeof f === "function") (ms >= 3000 ? window.__slow : window.__ticks).push(() => f(...a)); return real(f, ms, ...a); };
 }
 // Everything a check needs, as window.__t. A check that cannot be sure says nothing.
 function install() {
@@ -370,7 +374,42 @@ function install() {
     if (worst) g.add("shift", worst.now[2], `top ${worst.top} -> ${worst.now[0]} px, height ${worst.height} -> ${worst.now[1]} px after a refresh with the same data; ${n} elements moved`, -worst.by);
   }
 
+  // Live regions the refresh writes to, though nothing happened: a screen reader speaks every one of them.
+  const LIVE = '[aria-live]:not([aria-live="off"]),[role="status"],[role="alert"],[role="log"]';
+  function listen() {
+    window.__spoken = [];
+    const say = el => { if (el && seen(el) && el.textContent.trim()) window.__spoken.push(el); };
+    window.__ears = new MutationObserver(list => { for (const m of list) {
+      const at = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      say(at && at.closest(LIVE));
+      for (const n of m.addedNodes) if (n.nodeType === 1) { say(n.matches(LIVE) ? n : null); n.querySelectorAll(LIVE).forEach(say); }
+    } });
+    window.__ears.observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
+  function spoken(g) {
+    window.__ears.disconnect();
+    for (const el of new Set(window.__spoken)) if (el.isConnected) g.add("spoken", el, "a live region is written again by a refresh with the same data", 0);
+  }
+  // Where the keyboard is, and whether something that stands still over the page hides it.
+  function stop() {
+    const el = document.activeElement, g = group();
+    if (!el || el === document.body) return { end: true, findings: [] };
+    const r = el.getBoundingClientRect(), x = Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2));
+    if (r.width < 2 || r.height > innerHeight / 2) return { findings: [] };
+    for (const y of [r.y + r.height / 2, r.y + 3, r.bottom - 3]) {
+      if (y < 0 || y > innerHeight) { g.add("covered", el, `${Math.round(r.y)} to ${Math.round(r.bottom)} px, outside the window of ${innerHeight} px`, 0); break; }
+      let over = document.elementFromPoint(x, y);
+      if (!over || el.contains(over)) continue;
+      while (over && !/fixed|sticky/.test(getComputedStyle(over).position)) over = over.parentElement;
+      if (over && !over.contains(el)) { g.add("covered", el, `under ${name(over)}, at ${Math.round(r.y)} px`, 0); break; }
+    }
+    return { findings: g.all() };
+  }
+
   window.__t = {
+    listen, stop,
+    spoken: () => { const g = group(); spoken(g); return g.all(); },
+    tick: () => { for (const f of window.__ticks) f(); },
     describe: el => ({ element: name(el), text: words(el) }),
     fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); if (phone) { targets(g); fields(g); } return g.all(); },
     touch: () => { const g = group(); targets(g); fields(g); return g.all(); },
@@ -464,6 +503,15 @@ async function visit(browser, job) {
     }
   });
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
+  const VK = { Tab: 9, Enter: 13, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, "/": 191, "?": 191 };
+  const press = async (key, n = 1) => {  // as a keyboard sends it: the browser's own answer (scroll, click, focus) included
+    const one = key.length === 1, text = one ? key : key === "Enter" ? "\r" : undefined, vk = VK[key] || key.toUpperCase().charCodeAt(0);
+    const code = /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : { " ": "Space", "/": "Slash", "?": "Slash" }[key] || key;
+    for (let i = 0; i < n; i++) {
+      await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, text, unmodifiedText: text, windowsVirtualKeyCode: vk });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
+    }
+  };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async what => {
     const until = Date.now() + SETTLE_MS;
@@ -504,9 +552,20 @@ async function visit(browser, job) {
       page.findings.push(...await evaluate(job.probe));
       return page;
     }
+    if (job.stops) {
+      await evaluate("document.getElementById('view-title').focus()");
+      for (page.stops = 0; page.stops < job.stops; page.stops++) {
+        await press("Tab");
+        const at = await evaluate("__t.stop()");
+        if (at.end) break;
+        for (const f of at.findings) if (!page.findings.some(g => g.element === f.element && g.check === f.check)) page.findings.push(f);
+      }
+      return page;
+    }
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
-        await evaluate(`(() => { ${act} })()`);
+        const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
+        if (key) await press(key[1], Number(key[2] || 1)); else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
@@ -543,10 +602,14 @@ async function visit(browser, job) {
       const r = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: "function () { return this.isConnected && !(this.getRootNode() instanceof ShadowRoot) ? __t.describe(this) : null; }", returnByValue: true });
       if (r.result.value) found("nameless", r.result.value.element, `role ${n.role.value}, no accessible name`);
     }
-    await evaluate("__t.mark()");
+    // what the first load has to say comes after a pause: it is not the refresh's
+    for (let i = 0; i < 40 && await evaluate("typeof SAID !== 'undefined' && !!SAID.timer"); i++) await sleep(50);
+    await evaluate("__t.mark(); __t.listen()");
     page.timers = await evaluate("__t.refresh()");
     busy = Date.now();
     await settle("refresh");
+    await evaluate("__t.tick()");  // and what is written every second
+    page.findings.push(...await evaluate("__t.spoken()"));
     page.findings.push(...await evaluate("__t.shift()"));
     if (job.focus) {
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });

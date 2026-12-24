@@ -19,7 +19,7 @@
 /* ---- controls ---- */
 .g-controls { margin-bottom: var(--s-5); }
 .g-controls .search { width: 220px; }
-.g-select { min-height: var(--control); width: 100%; max-width: 200px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
+.g-select { min-height: var(--control); width: 100%; max-width: 200px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
 .g-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
 /* ---- runs and their pictures ---- */

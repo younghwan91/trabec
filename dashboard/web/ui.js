@@ -37,9 +37,15 @@ function glyph(name) {
 // words become its accessible name and tooltip.
 function btn(label, onclick, { icon = null, iconOnly = false, primary = false, quiet: soft = false, ...attrs } = {}) {
   const cls = ["btn", primary && "primary", soft && "quiet-btn", iconOnly && "icon", attrs.class].filter(Boolean).join(" ");
-  return h("button", { type: "button", ...attrs, class: cls, onclick, "aria-label": iconOnly ? label : attrs["aria-label"], title: attrs.title || (iconOnly ? label : null) },
+  const name = iconOnly ? label : attrs["aria-label"], title = attrs.title || (iconOnly ? label : null);
+  return h("button", { type: "button", ...attrs, class: cls, onclick, "aria-label": name, title, ...onceSaid(name, title) },
     icon ? glyph(icon) : null, iconOnly ? null : label);
 }
+// A tooltip that only repeats the name ("닫기 (Esc)") is for the eye: an empty description keeps a screen
+// reader from saying the words twice.
+const onceSaid = (name, title) => name && title && title.startsWith(name) ? { "aria-description": "" } : {};
+for (const el of document.querySelectorAll("[aria-label][title]"))
+  for (const [k, v] of Object.entries(onceSaid(el.getAttribute("aria-label"), el.title))) el.setAttribute(k, v);
 // The one way to close a dialog, a drawer or a sheet: an X, last in its head, so at the top right.
 function closeButton(onclose, attrs = {}) {
   return btn("닫기", onclose, { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)", ...attrs });
@@ -110,9 +116,58 @@ function keepFocus(root, draw, next = near => near) {
   if (document.activeElement === el && !focusGone(el)) return;
   const same = !focusGone(el) ? el : f ? root.querySelector(`[data-f="${CSS.escape(f)}"]`) : id ? $(id) : null;
   if (same && !focusGone(same)) { same.focus({ preventScroll: true }); return; }
-  const left = stopsIn(root), to = next(left[Math.min(Math.max(0, at), left.length - 1)] || null);
+  const to = next(nearStop(root, at));
   if (to) to.focus({ preventScroll: !seen });  // a refresh never moves a page whose focus was out of sight
 }
+function nearStop(root, at) { const left = stopsIn(root); return left[Math.min(Math.max(0, at), left.length - 1)] || null; }
+// The net under every view: a control pressed by key that is gone afterwards, with the focus on nothing, hands it
+// to what stands in its place, in the smallest box around it that is still there; after a change of view to
+// the view's title. A view that knows a better place says so with keepFocus().
+document.addEventListener("click", e => {
+  const el = document.activeElement;
+  if (e.detail || !el || el === document.body || !el.contains(e.target)) return;
+  const view = VIEW, boxes = [];
+  for (let b = el.parentElement; b && b !== document.body && b.localName !== "dialog"; b = b.parentElement) boxes.push([b, stopsIn(b).indexOf(el)]);
+  setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (VIEW !== view) { $("view-title").focus({ preventScroll: true }); return; }
+    for (const [b, at] of boxes) {
+      const to = !focusGone(b) && nearStop(b, at);
+      if (to) { to.focus(); return; }
+    }
+  });
+}, true);
+// ---- the page's edges and the keys that scroll ----
+// What stands over the page's top and foot while it scrolls (sticky bars; the bar of views is --views-foot).
+// app.css keeps a control that gets the focus clear of them: scroll-padding from --over-head and --over-foot,
+// measured before the key acts, since a bar comes and goes and takes two lines when it must.
+const OVER = { head: ['.main > [role="status"]', ".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
+function overEdges() {
+  const tall = (list, side) => Math.max(0, ...[...document.querySelectorAll(list.join())].map(el => {
+    const s = getComputedStyle(el);
+    return s.position === "sticky" && el.getClientRects().length ? el.offsetHeight + (parseFloat(s[side]) || 0) : 0;
+  }));
+  const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - foot - 96), root = document.documentElement.style;  // room for two lines at the least
+  for (const [k, v] of [["--over-head", Math.min(tall(OVER.head, "top"), room)], ["--over-foot", foot]])
+    if (root.getPropertyValue(k) !== v + "px") root.setProperty(k, v + "px");
+}
+// With a layer open these keys scroll that layer, wherever in it the focus is: the browser would scroll the box
+// around the focus, and the X that has it first stands outside the text. The page behind stands still (app.css).
+const SCROLLS = { PageDown: b => b.clientHeight * .875, PageUp: b => -b.clientHeight * .875, " ": b => b.clientHeight * .875, ArrowDown: () => 40, ArrowUp: () => -40, End: () => 1e7, Home: () => -1e7 };
+const scrollsDown = el => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+function layerScroll(e) {  // on the window, so after everyone who has another use for the key
+  const d = topDialog(), el = e.target;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !d || !SCROLLS[e.key] || !(el instanceof Element)) return;
+  if (el.closest('input:not([type="checkbox"]), select, textarea, video, audio, canvas, [contenteditable="true"]')) return;
+  if (e.key === " " && el.closest("button, summary, a, input")) return;
+  for (let b = el; b && d.contains(b); b = b.parentElement) if (scrollsDown(b)) return;  // the browser does it
+  const box = [d, ...d.querySelectorAll("*")].filter(b => b.getClientRects().length && scrollsDown(b)).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!box) return;
+  e.preventDefault();
+  box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
+}
+addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
+addEventListener("keydown", layerScroll);
 // An empty list says why it is empty and what fills it.
 function emptyState(title, body, ...actions) {
   return h("div", { class: "empty" }, h("b", null, title), body ? h("p", null, body) : null, actions);
@@ -194,6 +249,7 @@ function said(text) {
   if (SAID.mute) return;
   clearTimeout(SAID.timer);
   SAID.timer = setTimeout(() => {
+    SAID.timer = 0;
     if (text === SAID.last) return;
     SAID.last = text;
     $("said").textContent = text;
@@ -201,6 +257,7 @@ function said(text) {
 }
 function saidForget() {  // another view: what was to be said is over
   clearTimeout(SAID.timer);
+  SAID.timer = 0;
   SAID.last = "";
   $("said").textContent = "";
 }
@@ -275,9 +332,9 @@ function layerWire(dialog) {
   if (layerWired.has(dialog)) return;
   layerWired.add(dialog);
   dialog.addEventListener("close", () => { layersReap(); histSync(); });  // Esc
-  dialog.addEventListener("cancel", e => {  // Esc in a step inside the dialog goes back that one step
-    const [under, top] = HIST.open.slice(-2);
-    if (e.target !== dialog || !top || top.dialog !== dialog || under.dialog !== dialog) return;
+  dialog.addEventListener("cancel", e => {  // Esc: one step back, here and now and not with the late "close" event
+    const top = HIST.open.at(-1);
+    if (e.defaultPrevented || e.target !== dialog || !top || top.dialog !== dialog) return;
     e.preventDefault();
     layerClose(top);
   });
@@ -303,11 +360,14 @@ function layerEnd(l) {
   if (f) f();
 }
 function layerRefocus(l) {
-  if (document.activeElement && document.activeElement !== document.body) return;  // the dialog gave it back
+  const now = document.activeElement, top = topDialog();
+  // the dialog gave it back; until the next frame it may still stand on what was closed with it
+  if (now && now !== document.body && !focusGone(now) && (!top || top.contains(now))) return;
   const had = l.had, find = q => document.querySelector(q);
-  const el = l.focus ? l.focus() : !had ? null : had.el.isConnected ? had.el
+  const el = l.focus ? l.focus() : !had ? null : !focusGone(had.el) ? had.el
     : had.id ? $(had.id) : had.f ? find(`[data-f="${CSS.escape(had.f)}"]`) : null;
-  if (el) el.focus({ preventScroll: true });
+  const to = el && !focusGone(el) ? el : top ? nearStop(top, 0) : had ? $("view-title") : null;
+  if (to) to.focus({ preventScroll: true });
 }
 function layersReap() {  // the layers whose dialog was closed directly
   const gone = HIST.open.filter(l => !l.dialog.open);

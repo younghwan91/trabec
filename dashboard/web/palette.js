@@ -245,10 +245,10 @@ function openKeys() {
   const of = v => COMMANDS.filter(c => c.key && (c.layer || c.view || null) === v).map(c => [c.key, c.label]);
   const layers = Object.keys(KEY_LAYERS), here = on && layers.includes(on.id) ? on.id : null;
   const views = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden);
-  fill($("keys-body"), here && list(KEY_LAYERS[here], of(here)), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
+  fill($("keys-body"), h("div", { class: "keys-cols" }, here && list(KEY_LAYERS[here], of(here)), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
     list("화면 이동", views.map(v => ["g " + VIEW_KEYS[v], VIEWS[v]])),
     [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))),
-    layers.filter(l => l !== here).map(l => list(KEY_LAYERS[l], of(l))));
+    layers.filter(l => l !== here).map(l => list(KEY_LAYERS[l], of(l)))));
   layer({ dialog: d, again: openKeys });
   d.focus();
 }

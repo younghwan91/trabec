@@ -5,11 +5,13 @@
   src: url("/vendor/pretendard/PretendardVariable.woff2") format("woff2-variations");
 }
 :root {
+  --over-head: 0px; --over-foot: 0px;  /* the sticky bars at the top and the foot, measured (ui.js overEdges) */
   --views-foot: 0px;  /* how high the bar of views stands at the foot of the page, when it does (shell.css) */
   color-scheme: light dark;
   /* surfaces: a cool instrument grey; panels are white, wells (.sunken) sit below the page */
   --bg: #eef1f3; --card: #ffffff; --sunken: #e6eaed; --fg: #11181d; --muted: #55636c;
-  --line: #d5dce0; --line-strong: #a3b0b8; --track: #dde3e7;
+  --line: #d5dce0; --line-strong: #a3b0b8; --line-control: #788790; --track: #dde3e7;
+  /* -strong: rules; -control: what marks a field, a select or a button, 3:1 on every ground (WCAG 1.4.11) */
   /* one accent, the blue of the part in every render: actions, selection and the design's own data */
   --accent: #2b4acb; --accent-fill: #2b4acb;
   --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--card));
@@ -33,7 +35,7 @@
 /* Theme: follows the system unless the reader picked one (html[data-theme], kept in localStorage). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --bg: #0e1316; --card: #161d21; --sunken: #0a0e10; --fg: #e9eef0; --muted: #9aa8af;
-  --line: #28333a; --line-strong: #4a5b65; --track: #232d33;
+  --line: #28333a; --line-strong: #4a5b65; --line-control: #637581; --track: #232d33;
   --accent: #93a8ff; --accent-fill: #3f5ce0;
   --good: #2fb56c; --warn: #f0a91b; --bad: #ef6a6a;
   --good-ink: #58d08d; --warn-ink: #f3b843; --bad-ink: #ff8f8f;
@@ -41,7 +43,7 @@
   --shadow: 0 16px 40px rgba(0, 0, 0, .55); }
 }
 :root[data-theme="dark"] { color-scheme: dark; --bg: #0e1316; --card: #161d21; --sunken: #0a0e10; --fg: #e9eef0; --muted: #9aa8af;
-  --line: #28333a; --line-strong: #4a5b65; --track: #232d33;
+  --line: #28333a; --line-strong: #4a5b65; --line-control: #637581; --track: #232d33;
   --accent: #93a8ff; --accent-fill: #3f5ce0;
   --good: #2fb56c; --warn: #f0a91b; --bad: #ef6a6a;
   --good-ink: #58d08d; --warn-ink: #f3b843; --bad-ink: #ff8f8f;
@@ -55,6 +57,13 @@
 }
 
 * { box-sizing: border-box; }
+/* a control that gets the focus stands clear of every bar at the page's edges, its ring too */
+html { scroll-padding: calc(var(--over-head) + var(--s-2)) 0 calc(max(var(--views-foot), var(--over-foot)) + var(--s-2)); scrollbar-gutter: stable; }
+/* what stands in such a bar is in sight already: the page does not move for it */
+:is(.compare-bar, .runs-table thead, .ed-stage, .ed-runbar) :is(a, button, input, canvas) {
+  scroll-margin: calc(-1 * (var(--over-head) + var(--s-2))) 0 calc(-1 * (max(var(--views-foot), var(--over-foot)) + var(--s-2))); }
+/* under an open layer the page stands still; the gutter keeps its width when the scrollbar goes */
+html:has(dialog[open]) { overflow: hidden; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 400 var(--fs-3)/1.5 "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
@@ -84,14 +93,14 @@ input, select, textarea { font-size: var(--fs-field); }
 .toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
 .toolbar .search { flex: 0 1 300px; }
-.toolbar select { min-height: var(--control); max-width: min(100%, 260px); padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); text-overflow: ellipsis; }
+.toolbar select { min-height: var(--control); max-width: min(100%, 260px); padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); text-overflow: ellipsis; }
 .view > .toolbar { margin-bottom: calc(-1 * var(--s-1)); }  /* nearer to its card than two cards are */
 @media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; } }
 .foot { font-size: var(--fs-1); color: var(--muted); margin-top: var(--s-3); }
 
 /* ---- controls (ui.js) ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-3);
-  border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); color: var(--fg);
+  border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); color: var(--fg);
   font-size: var(--fs-2); font-weight: 550; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background var(--fast), border-color var(--fast); }
 @media (hover: hover) { .btn:hover { background: var(--sunken); } }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -102,7 +111,7 @@ input, select, textarea { font-size: var(--fs-field); }
 .btn.icon { flex: none; width: var(--control); padding: 0; }  /* never squeezed by what stands beside it */
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .glyph { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
-.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-2); overflow: hidden; background: var(--card); }
+.seg { display: inline-flex; border: 1px solid var(--line-control); border-radius: var(--r-2); overflow: hidden; background: var(--card); }
 .seg button { min-width: var(--control); min-height: var(--control); padding: 0 var(--s-3); border: 0; border-left: 1px solid var(--line); background: transparent;
   font-size: var(--fs-2); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .seg button:first-child { border-left: 0; }
@@ -114,7 +123,7 @@ input, select, textarea { font-size: var(--fs-field); }
   .btn:active, .seg button:active { background: var(--track); }
   .btn.primary:active { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
 }
-.search { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-2); border: 1px solid var(--line-strong);
+.search { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-2); border: 1px solid var(--line-control);
   border-radius: var(--r-2); background: var(--card); color: var(--muted); }
 .search:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
 ::placeholder { color: var(--muted); opacity: 1; }
@@ -158,7 +167,7 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
 .drawer-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
 .drawer-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; flex: 1; min-width: 0; }
-.drawer-body { overflow: auto; padding: var(--s-4) var(--s-5) var(--s-6); }
+.drawer-body { overflow: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-5) var(--s-6); }
 
 /* what the reader collects to compare: one bar, at the foot of the list it was collected from. The
    items first, then .hint, then the quiet way out and the primary action at the right end. */
@@ -179,7 +188,7 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 .err { color: var(--bad-ink); font-size: 13px; }
 /* a section whose endpoint failed: quiet, inside that section only */
 .quiet { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
-.quiet::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-1);
+.quiet::before { content: "!"; content: "!" / ""; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-1);
   border: 1px solid var(--warn); color: var(--warn-ink); font-size: var(--fs-1); line-height: 1; font-weight: 700; }
 /* a run's name (ui.js runLabel): the problem gives way first, h and the folder stay */
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
@@ -200,8 +209,8 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 /* collapse */
 details.more { margin-top: 8px; }
 details.more > summary { display: flex; align-items: center; min-height: var(--control); cursor: pointer; color: var(--muted); font-size: var(--fs-2); list-style: none; }
-details.more > summary::before { content: "▸"; margin-right: 6px; }
-details.more[open] > summary::before { content: "▾"; }
+details.more > summary::before { content: "▸"; content: "▸" / ""; margin-right: 6px; }  /* / "": an ornament, not read */
+details.more[open] > summary::before { content: "▾"; content: "▾" / ""; }
 details.more > summary::-webkit-details-marker { display: none; }
 .chip { border-color: transparent; background: color-mix(in srgb, var(--c, #888) 16%, transparent); color: var(--fg); }
 .spark { display: flex; align-items: center; gap: 8px; }
@@ -240,4 +249,16 @@ details.more > summary::-webkit-details-marker { display: none; }
 @media (max-width: 560px) {
   .wrap { padding: 10px 10px calc(30px + env(safe-area-inset-bottom)); }
   .card { padding: var(--s-4); }
+}
+
+/* ---- Windows contrast themes: the system's colours take every background away ----
+   Whatever is chosen, pressed or current is filled with the system's own colour for that; a small square or
+   a meter that says something by its colour keeps it. One rule for every view, by role and not by class. */
+@media (forced-colors: active) {
+  :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])) {
+    forced-color-adjust: none; background: Highlight !important; border-color: Highlight !important; color: HighlightText !important; }
+  :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])) :not(svg, svg *) {
+    background: transparent !important; border-color: HighlightText !important; color: HighlightText !important; }
+  :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])):focus-visible { outline: 4px double HighlightText !important; outline-offset: -5px !important; }
+  .bar, .bar > i, .dot, .chip::before, .rs-cells button::before, .runs-key, .job::before, .spend-legend i, .cells, .cells *, .rs-limit, .rs-key::before, input[type="range"] { forced-color-adjust: none; }
 }

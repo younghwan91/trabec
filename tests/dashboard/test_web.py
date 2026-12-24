@@ -460,6 +460,19 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
             assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
 
 
+def test_what_marks_a_control_is_seen_in_both_themes():
+    """The border is the only sign of a field: 3:1 on every ground under it (WCAG 1.4.11); it was
+    1.96 in the light theme. A rule may be paler, so a control never takes a rule's colour."""
+    rules = _rules(page_css())
+    light = rules[":root"]
+    for theme in (light, {**light, **rules[':root[data-theme="dark"]']}):
+        for ground in ("--bg", "--card", "--sunken"):
+            assert _ratio(theme["--line-control"], theme[ground]) >= 3, ground
+    for sel in (".btn", ".seg", ".search", ".toolbar select", ".g-select", ".runs-order select",
+                ".ed-btn", ".en-input", ".v3d-tools button"):  # fmt: skip
+        assert "var(--line-control)" in rules[sel]["border"], sel
+
+
 def test_every_page_names_its_icon():
     """Without one the browser asks for /favicon.ico and logs a 404 on every page."""
     assert (WEB / "icon.svg").read_text().startswith("<svg ")

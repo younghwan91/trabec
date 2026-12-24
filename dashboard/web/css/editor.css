@@ -5,7 +5,7 @@
   background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: var(--fs-1); font-weight: 600; line-height: 1.4; }
 
 /* controls: .ed-btn and .ed-run also dress the confirm window's buttons */
-.ed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0 var(--s-3); border: 1px solid var(--line-strong);
+.ed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0 var(--s-3); border: 1px solid var(--line-control);
   border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-2); font-weight: 550; white-space: nowrap; cursor: pointer; }
 @media (hover: hover) { .ed-btn:hover:not(:disabled) { background: var(--sunken); } }
 .ed-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -91,7 +91,7 @@
 .ed-form .diff > .lab::before, .ed-form details.diff > summary > b::before { margin-right: 6px; vertical-align: 1px; }
 .ed-form .fld > .was, .ed-form .fld > .ferr { grid-column: 2; }
 .ed-form .ctl { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
-.ed-form .inp, .ed-form select { min-height: var(--control); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-field); }
+.ed-form .inp, .ed-form select { min-height: var(--control); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-field); }
 .ed-form select { width: 100%; min-width: 0; padding: 0 var(--s-2); }
 .ed-form .inp { display: inline-flex; align-items: center; flex: 0 0 132px; min-width: 0; padding-right: var(--s-2); }
 .ed-form .inp:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
@@ -114,7 +114,7 @@
   .ed-form .rng::-moz-range-thumb { width: 18px; height: 18px; }
 }
 /* cells to choose from (물리, 고정 축, 방향): one box, the chosen ones tinted */
-.ed-form .radios, .ed-form .axes, .ed-form .axes6 { border: 1px solid var(--line-strong); border-radius: var(--r-2); overflow: hidden; }
+.ed-form .radios, .ed-form .axes, .ed-form .axes6 { border: 1px solid var(--line-control); border-radius: var(--r-2); overflow: hidden; }
 .ed-form .radios { display: flex; flex: 1; }
 .ed-form .radio { flex: 1; display: flex; align-items: center; justify-content: center; min-height: calc(var(--control) - 2px); border-left: 1px solid var(--line); color: var(--muted); cursor: pointer; }
 .ed-form .radio:first-child { border-left: 0; }
