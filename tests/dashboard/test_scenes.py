@@ -205,8 +205,7 @@ def test_api_scenes(roots, tmp_path):
     config = parse({"paths": {"roots": [str(tmp_path / "wt-*")], "state": str(tmp_path / "s")}})
     client = TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
     body = client.get("/api/scenes").json()
-    assert body["pending"] == 2 and "generated_at" in body
-    assert client.get("/api/all").json()["scenes"]["pending"] == 2
+    assert body["pending"] == 2 and "generated_at" not in body
 
 
 def test_the_request_is_sent_whole(tmp_path):

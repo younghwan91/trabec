@@ -2,21 +2,25 @@
 
 Every collector reads through `read_text` / `read_json`, so no collector can open a secret file
 (`.env*`, `~/.modal.toml`, any `*.toml` under the home directory other than the dashboard's own
-config, keys and credentials). Files are served to the browser only through `resolve_served`,
-which accepts a path relative to a configured root, resolves symlinks and `..`, and refuses
-anything that lands outside that root, is not a served file or is a secret. Served files are media
-(png, webm, mp4), design meshes (`.stl`, at most `MAX_STL_BYTES`) and a run's `scene.json` (the
-app validates it before sending it). Collectors pass `within=<root>` so that a symlinked batch
-directory or file never leads a read outside the root either.
+config, keys and credentials). Files are served to the browser only through `resolve_served`, which
+accepts a path relative to a configured root, resolves symlinks and `..`, and refuses anything that
+lands outside that root, is not a served file or is a secret. Served files are media (png, webm,
+mp4), design meshes (`.stl`, at most `MAX_STL_BYTES`) and a run's `scene.json` (the app validates
+it before sending it). An address (`file_url`) carries the file's `version`, so that what a browser
+has kept is never shown for a file written again at the same path. Collectors pass `within=<root>`
+so that a symlinked batch directory or file never leads a read outside the root either.
 """
 
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
+import os
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
+from urllib.parse import quote
 
 MAX_READ_BYTES = 32 * 1024 * 1024  # a history.json is ~200 kB; anything this big is not ours
 MAX_STL_BYTES = 50 * 1024 * 1024  # the 3D viewer's cap; a drone design.stl is ~0.3-5 MB
@@ -155,6 +159,23 @@ def resolve_served(roots: list[Root], root_id: str, rel: str, guard: Guard) -> P
                 "그리지 않습니다."
             )
     return target
+
+
+def version(st: os.stat_result) -> str:
+    """Short text that changes whenever the file does, also when it is replaced within the same
+    second or gets its old time back (ctime and inode cannot be set by whoever writes it)."""
+    key = f"{st.st_mtime_ns}.{st.st_ctime_ns}.{st.st_size}.{st.st_ino}"
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def file_url(root_id: str, rel: str, st: os.stat_result) -> str | None:
+    """The address of a served file with its version, or None for a name that no address can
+    hold (bytes that are not UTF-8). `v` is only compared by the server, never used to find a
+    file: `resolve_served` decides from the path alone."""
+    try:
+        return f"/files/{quote(root_id)}/{quote(rel)}?v={version(st)}"
+    except UnicodeEncodeError:
+        return None
 
 
 def media_type(path: Path) -> str:
