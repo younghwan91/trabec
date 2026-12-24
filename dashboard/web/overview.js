@@ -394,6 +394,12 @@ function ovTiles(designs) {
   nodes.forEach((n, i) => { if (OV_TILELIST.children[i] !== n) OV_TILELIST.insertBefore(n, OV_TILELIST.children[i] || null); });
   return OV_TILELIST;
 }
+// The figure of a design and, where runs of its name differ in it, the volume its J0 was filled with (rule 65).
+function ovFacts(run) {
+  if (!run || !isNum(run.j_ratio)) return [];
+  const vol = runVolumeTold(run);
+  return [h("span", { title: ofDesign(run) ? `${jWhat(run)}입니다. ${J0_TITLE}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"}`), vol ? h("span", null, vol) : null].filter(Boolean);
+}
 function ovTileMade({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
   return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + galleryKey(m), title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
@@ -401,7 +407,7 @@ function ovTileMade({ m, run }) {
     h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : D.runs ? h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")) : galleryFolder(ovDir(m.path).replace(/\/$/, "")),
-    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `${jWhat(run)}입니다. ${J0_TITLE}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
+    h("span", { class: "ov-meta num" }, ovFacts(run).map(f => [f, " "]), h("span", null, when(m.file_mtime)))));
 }
 function ovRunRow({ key, r, n, dirs, tests }) {
   if (tests) return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + key, onclick: () => runsFind("테스트") },

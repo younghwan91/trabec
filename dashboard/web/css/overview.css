@@ -71,10 +71,12 @@
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
 @media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }
-.ov-meta { font-size: var(--fs-1); color: var(--muted); }
+/* the dot belongs to the fact after it; where that begins a line, the dot falls outside and is cut away */
+.ov-meta { display: flex; flex-wrap: wrap; overflow: hidden; font-size: var(--fs-1); color: var(--muted); }
+.ov-meta > span { margin: 0 var(--s-3) 0 calc(-1 * var(--s-3)); }
+.ov-meta > span::before { content: "·"; display: inline-block; width: var(--s-3); text-align: center; }
 /* a run's name on two lines: the problem gives way, h and the folder are always whole */
 #view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
-#view-overview .run-id b.h { white-space: pre-wrap; }  /* the volume goes under the h before it is cut */
 #view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .ov-runs li { border-top: 1px solid var(--line); }
 /* the marks' column holds the longest mark, 0/1 거부 — 결과 아님, so that the names keep one left edge */
