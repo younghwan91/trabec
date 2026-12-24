@@ -72,7 +72,8 @@ async function loadLive() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     LIVE = await r.json();
   } catch (e) { LIVE = LIVE || null; }  // the list is a bonus: a failed poll keeps the last one
-  guarded("live", "실시간", renderLive);
+  // a row that ends with the focus on its button leaves it to the next one, else to what follows the strip
+  keepFocus($("live"), () => guarded("live", "실시간", renderLive), near => near || $("home").querySelector("button") || $("view-title"));
   layerFollow();
 }
 // The strip on 개요. It is asked every 5 s, so a run's row is built once and only words that changed are
@@ -81,8 +82,8 @@ const LIVE_ROWS = new Map();  // run id -> {el, badge, name, meta, path, r}
 let LIVE_HEAD = null;
 function liveRow(r) {
   const row = { r, badge: h("span"), name: h("b"), meta: h("span", { class: "num" }), path: h("span", { class: "muted" }) };
-  row.el = h("li", { class: "liverun" }, row.badge, h("div", { class: "what" }, row.name, row.path, h("div", { class: "meta" }, row.meta)),
-    btn("실시간 보기", () => openLive(row.r), { icon: "cube", title: "최적화 중인 모양을 3D로 봅니다 (결과 아님)" }));
+  row.el = h("li", { class: "liverun" }, row.badge, h("div", { class: "what" }, row.name, " ", row.path, h("div", { class: "meta" }, row.meta)),
+    row.open = btn("실시간 보기", () => openLive(row.r), { icon: "cube", title: "최적화 중인 모양을 3D로 봅니다 (결과 아님)" }));
   return row;
 }
 function renderLive() {
@@ -91,7 +92,7 @@ function renderLive() {
   if (!LIVE_HEAD || !box.contains(LIVE_HEAD.ul)) {  // the first time, or after guarded() wrote its message
     LIVE_ROWS.clear();
     LIVE_HEAD = { n: h("span", { class: "muted num" }), ul: h("ul") };
-    fill(box, h("h2", null, "실시간", LIVE_HEAD.n), LIVE_HEAD.ul);
+    fill(box, h("h2", null, "실시간 ", LIVE_HEAD.n), LIVE_HEAD.ul);
   }
   shellText(LIVE_HEAD.n, `${list.length}건 · 결과 아님`);
   for (const id of LIVE_ROWS.keys()) if (!list.some(r => r.id === id)) { LIVE_ROWS.get(id).el.remove(); LIVE_ROWS.delete(id); }
@@ -100,7 +101,7 @@ function renderLive() {
     const row = LIVE_ROWS.get(r.id), b = liveBadge(r).key;
     row.r = r;
     if (row.key !== b) { row.key = b; fill(row.badge, liveBadgeEl(r, true)); }
-    shellText(row.name, r.run || r.path);
+    if (row.name.textContent !== (r.run || r.path)) { shellText(row.name, r.run || r.path); row.open.setAttribute("aria-label", `실시간 보기: ${r.run || r.path}`); }
     shellText(row.path, `${r.root}/${r.path}`);
     shellText(row.meta, `${liveStat(r)} · ${r.live && !r.final ? `${Math.round(r.age_seconds)}초 전 갱신` : liveState(r)}`);
     if (LIVE_HEAD.ul.children[i] !== row.el) LIVE_HEAD.ul.insertBefore(row.el, LIVE_HEAD.ul.children[i] || null);

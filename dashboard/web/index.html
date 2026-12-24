@@ -30,27 +30,27 @@
   <aside class="rail">
     <div class="brand">
       <svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 2h7v7H2zM10.5 2h7v7h-7zM19 2h7v7h-7zM10.5 10.5h7v7h-7zM10.5 19h7v7h-7z"/><path class="void" d="M2 10.5h7v7H2zM19 10.5h7v7h-7zM2 19h7v7H2zM19 19h7v7h-7z"/></svg>
-      <h1>trabec <small>연구 현황</small></h1>
+      <p>trabec <small>연구 현황</small></p>
     </div>
-    <!-- one tab per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
+    <!-- one button per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
     <nav aria-label="화면">
-      <div class="tabs" id="tabs" role="tablist" aria-label="화면" aria-orientation="vertical">
-        <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="view-overview"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span><span class="n bad num" id="n-overview" hidden></span></button>
-        <button type="button" role="tab" id="tab-inbox" aria-selected="false" aria-controls="view-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="q num" id="n-scenes" hidden></span><span class="n ask num" id="n-inbox" hidden></span></button>
-        <button type="button" role="tab" id="tab-runs" aria-selected="false" aria-controls="view-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
-        <button type="button" role="tab" id="tab-gallery" aria-selected="false" aria-controls="view-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
-        <button type="button" role="tab" id="tab-spend" aria-selected="false" aria-controls="view-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
-        <button type="button" role="tab" id="tab-research" aria-selected="false" aria-controls="view-research" tabindex="-1"><span class="gl" data-glyph="research"></span><span class="lab">연구</span></button>
-        <button type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="editor" tabindex="-1" hidden><span class="gl" data-glyph="editor"></span><span class="lab">문제 편집</span></button>
+      <div class="tabs" id="tabs">
+        <button type="button" id="tab-overview" aria-current="page"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span><span class="n bad num" id="n-overview" aria-hidden="true" hidden></span><span class="sr" id="say-overview"></span></button>
+        <button type="button" id="tab-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="q num" id="n-scenes" aria-hidden="true" hidden></span><span class="n ask num" id="n-inbox" aria-hidden="true" hidden></span><span class="sr" id="say-inbox"></span></button>
+        <button type="button" id="tab-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
+        <button type="button" id="tab-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
+        <button type="button" id="tab-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
+        <button type="button" id="tab-research" tabindex="-1"><span class="gl" data-glyph="research"></span><span class="lab">연구</span></button>
+        <button type="button" id="tab-editor" tabindex="-1" hidden><span class="gl" data-glyph="editor"></span><span class="lab">문제 편집</span></button>
       </div>
       <!-- phones: the views that have no place in the bar (shell.js SHELL_REST) -->
-      <button type="button" class="more-tab" id="more-open" aria-haspopup="dialog"><span class="gl" data-glyph="more"></span><span class="lab">더보기</span></button>
+      <button type="button" class="more-tab" id="more-open" aria-haspopup="dialog" tabindex="-1"><span class="gl" data-glyph="more"></span><span class="lab">더보기</span></button>
     </nav>
     <button type="button" class="rail-foot" id="keys-open" aria-haspopup="dialog"><span class="gl" data-glyph="keyboard"></span><span class="lab">단축키</span><kbd aria-hidden="true">?</kbd></button>
   </aside>
   <div class="main">
     <header class="top">
-      <h2 class="view-title" id="view-title" tabindex="-1">개요</h2>
+      <h1 class="view-title" id="view-title" tabindex="-1">개요</h1>
       <div class="fresh" id="fresh-box"><div id="fresh"></div></div>
       <button type="button" class="btn quiet-btn icon" id="refresh" aria-label="새로 고침" title="새로 고침"><span class="gl" data-glyph="reset"></span></button>
       <button type="button" class="btn find" id="palette-open" aria-haspopup="dialog" aria-label="찾기"><span class="gl" data-glyph="search"></span><span class="lab">찾기</span><kbd id="palette-key" aria-hidden="true">Ctrl K</kbd></button>
@@ -61,9 +61,9 @@
       </div>
     </header>
     <div role="status"><div class="offline" id="offline" hidden></div></div>
-    <main id="research">
-      <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <section id="health" aria-label="지금 상황" aria-live="polite">
+    <main id="research" aria-labelledby="view-title">
+      <section class="view" id="view-overview">
+        <section id="health" aria-label="지금 상황">
           <div class="ov-head"><span class="skel"></span></div>
           <p class="ov-lead">기록을 읽고 있습니다.</p>
         </section>
@@ -75,28 +75,28 @@
           <section id="ov-verdicts" aria-label="판정"></section>
         </div>
       </section>
-      <section class="view" id="view-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden>
+      <section class="view" id="view-inbox" hidden>
         <div class="decide" id="decide"><p class="muted">불러오는 중입니다.</p></div>
       </section>
-      <section class="view" id="view-runs" role="tabpanel" aria-labelledby="tab-runs" hidden>
+      <section class="view" id="view-runs" hidden>
         <div id="runs-best" role="group" aria-label="문제별 최저 J/J0" hidden></div>
         <section id="runs" aria-label="최근 실행"><p class="muted">실행 기록을 불러오는 중입니다.</p></section>
       </section>
-      <section class="view" id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+      <section class="view" id="view-gallery" hidden>
         <section id="media" aria-label="그림·영상">
           <div class="g-wait" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
         </section>
       </section>
-      <section class="view" id="view-spend" role="tabpanel" aria-labelledby="tab-spend" hidden>
+      <section class="view" id="view-spend" hidden>
         <section id="spend" aria-label="Modal 지출"></section>
         <section class="spend-detail" id="spend-detail" aria-label="실행별 지출" hidden></section>
       </section>
-      <section class="view" id="view-research" role="tabpanel" aria-labelledby="tab-research" hidden>
+      <section class="view" id="view-research" hidden>
         <section id="verdicts" aria-label="연구 질문"><span class="skel"></span></section>
         <section id="lanes" aria-label="작업 갈래"><span class="skel"></span></section>
       </section>
     </main>
-    <section id="editor" class="editor" role="tabpanel" aria-labelledby="tab-editor" data-state="idle" hidden></section>
+    <section id="editor" class="editor" role="main" aria-labelledby="view-title" data-state="idle" hidden></section>
   </div>
 </div>
 <div class="sr" id="said" role="status"></div>
@@ -112,8 +112,8 @@
     <input type="text" id="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="화면, 실행, 장면, 명령 찾기"
       placeholder="화면, 실행, 장면, 명령" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
     <button type="button" class="btn quiet-btn icon" id="pal-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>
-  <div class="pal-list" id="pal-list" role="listbox" aria-label="찾은 것"></div>
-  <p class="pal-none" id="pal-none" role="status"></p>
+  <div class="pal-list" id="pal-list" role="listbox" tabindex="-1" aria-label="찾은 것"></div>
+  <p class="pal-none" id="pal-none"></p>
 </dialog>
 <dialog id="keys" class="keys" tabindex="-1" aria-labelledby="keys-title">
   <div class="drawer-head"><h2 id="keys-title">단축키</h2><button type="button" class="btn quiet-btn icon" id="keys-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>
