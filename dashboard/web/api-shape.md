@@ -105,8 +105,11 @@ FEM numbers and is neither refused, disconnected nor reached through a link; a r
 none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
 (tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
 shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
-against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
-so its end differs from a "design" value.
+against the other (best per problem, order, comparison). J/J0 compares only under one J0,
+which goes with `volume_fraction`: the lowest J/J0 is of one problem, h and volume, its figure draws
+the runs under its result's J0 and counts the others, and the volume stands with a run's name where
+runs of that name differ in it. `curve` always holds the steps' own values, so its end differs from
+a "design" value.
 
 `task`: `p0 run` and tools/opt_run.py are an optimisation (a local history.json is one, too), `p0 q4`
 a study, pytest tests; tools/bench_*, tools/stagnation_ab.py and `p0 profile` a measurement; anything

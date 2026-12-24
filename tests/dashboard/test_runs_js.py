@@ -91,6 +91,15 @@ def test_the_volume_stands_with_the_name_only_where_it_differs():
         "부피\u00a08.7%", "부피\u00a016.4%", None, None, None]  # fmt: skip
 
 
+def test_two_groups_of_one_name_are_told_apart():
+    """Also when no record says the volume of one of them; a name that stands alone says nothing."""
+    runs = [_run("a", 0.1, volume_fraction=0.1), _run("b", 0.1, J0=287.0),
+            _run("c", 0.1, h_mm=6, volume_fraction=0.1)]  # fmt: skip
+    expr = f"(gs => gs.map(g => groupVolume(g, gs)))(runsBest({json.dumps(runs)}))"
+    assert _js((*BEST, "groupVolume"), expr) == [
+        "부피\u00a010.0%", "부피\u00a0기록 없음", None]  # fmt: skip
+
+
 def test_the_small_curves_say_their_scale_without_a_pointer():
     """Log scale, its lines and the length of a curve are visible words; no line marks the lower
     edge, which is 0.005 and would read as zero."""

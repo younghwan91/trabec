@@ -220,8 +220,8 @@ function way3d(r, { main = false, onclick = () => open3d(r), ...attrs } = {}) {
 // The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
 // cut, not the h or the folder (.run-id in app.css). runTitle and runName (runs.js) are its words.
 // What tells two runs of one problem apart and is never cut: h, and the volume where the runs differ in it.
-function runHeight(r) {
-  const h_mm = runTitle(r).slice(r.example.length), vol = runVolumeTold(r);
+function runHeight(r, vol = runVolumeTold(r)) {
+  const h_mm = runTitle(r).slice(r.example.length);
   return h_mm || vol ? h("b", { class: "h" }, h_mm, vol ? [" ", h("span", { class: "vol num" }, vol)] : null) : null;
 }
 function runLabel(r) {

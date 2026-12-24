@@ -624,16 +624,18 @@ function renderRunsBest(rs) {
   // a problem without a result to show is one line, not a figure; a phone folds them into one
   keepFocus(box, () => fill(box, top.length ? h("div", { class: "runs-tops" }, top.map(g =>  // the scale of all of them is said once
     h("button", { type: "button", class: "runs-top opens", "data-f": "best|" + g.key, onclick: () => openRun(g.best[0]), title: g.title + "\nJ/J0가 가장 낮은 실행 열기" },
-      runLabelShort(g.best[0]), chevron(),
+      runLabelShort(g.best[0], groupVolume(g, groups)), chevron(),
       h("span", { class: "headline" }, g.low.toFixed(3), " ", h("small", null, "최저 J/J0")),
       bestCurves(g), h("span", { class: "counts num" }, h("span", null, counts(g)), g === top[0] ? h("span", null, ` 로그 눈금, 가로줄 ${CURVE_DECADES.join("과 ")}`) : null)))) : null,
     none.length ? h("div", { class: "runs-none" + (RUNS_UI.none ? " open" : "") }, h("span", { class: "muted word" }, "아직 결과 없음"),
       h("button", { type: "button", class: "fold opens", "data-f": "best|none", "aria-expanded": String(!!RUNS_UI.none), onclick: () => { RUNS_UI.none = !RUNS_UI.none; renderRunsBest(rs); } },
         h("span", { class: "muted" }, `아직 결과 없음 ${none.length}가지`), chevron("down")), none.map(g =>
-      h("button", { type: "button", class: "one opens", "data-f": "best|" + g.key, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(newest(g)), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
+      h("button", { type: "button", class: "one opens", "data-f": "best|" + g.key, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(newest(g), groupVolume(g, groups)), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
 }
 // Problem and h alone: the problem's name is what gives way.
-const runLabelShort = r => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), runHeight(r));
+const runLabelShort = (r, vol) => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), runHeight(r, vol));
+// What tells a group from another one of its name: its volume, also when no record says it.
+const groupVolume = (g, groups) => groups.some(q => q !== g && q.title === g.title) ? `부피\u00a0${runVolume(g.runs.find(runVolume) || {}) || "기록 없음"}` : null;
 function bestCurves(g) {
   const W = 240, H = 56, far = Math.max(1, ...g.drawn.map(r => r.curve[r.curve.length - 1].iteration || 0));
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "runs-lines", "aria-hidden": "true" });
