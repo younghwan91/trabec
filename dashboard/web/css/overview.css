@@ -74,9 +74,10 @@
 #view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .ov-runs li { border-top: 1px solid var(--line); }
 /* the marks' column holds the longest mark, 0/1 거부 — 결과 아님, so that the names keep one left edge */
-.ov-runrow { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+.ov-runrow { display: grid; grid-template-columns: 117px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
 .ov-runrow > :is(.st-mark, .ver) { justify-self: start; }
+.ov-runrow > .ov-at { margin: 0 calc(-1 * var(--s-2)) 0 calc(-1 * var(--s-1)); }  /* the sign to its right has room of its own */
 .ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
 .ov-run > .muted { font-size: var(--fs-1); }
 
