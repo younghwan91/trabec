@@ -63,6 +63,7 @@ const PAL_NAMES = { overview: ["홈", "overview", "home"], inbox: ["질문", "�
   gallery: ["이미지", "사진", "gallery", "media"], spend: ["비용", "돈", "spend", "cost"], research: ["판정", "작업 갈래", "research"], editor: ["editor"] };
 const PAL_THEMES = { auto: "시스템 테마 따르기", light: "밝은 테마", dark: "어두운 테마" };
 const PAL_RECENT = 5;
+const PAL_TOUCH = matchMedia("(pointer: coarse)");  // most likely no keys: neither their marks (shell.css) nor their list
 // {id, group, label, face: () => the label as drawn, names, detail, glyph, kind: a word at the row's end, marks: () => chips, key, weight, run}
 function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
@@ -79,7 +80,7 @@ function palEntries() {
       names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
       marks: () => [nr ? verChip(nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
-  for (const c of COMMANDS) if (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden))
+  for (const c of COMMANDS) if (!(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
       run: () => { if (c.view && c.view !== VIEW) goTo(c.view); c.run(); } });
   for (const t of THEMES) out.push({ id: "theme:" + t, group: "테마", label: PAL_THEMES[t], names: ["theme " + t, THEME_LAB[t]], glyph: THEME_GLYPH[t], run: () => setTheme(t) });
@@ -129,7 +130,7 @@ function palDraw(keep) {
   palMove(Math.max(0, at), true);
 }
 function palRow(e, i) {
-  return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: () => { if (palAt !== i) palMove(i); } },
+  return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: ev => { if (ev.pointerType === "mouse" && palAt !== i) palMove(i); } },
     glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label" }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
       e.detail ? h("span", { class: "pal-detail" }, e.detail) : null),
     e.key ? palKbd(e.key) : e.kind ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, e.kind) : null);
@@ -153,6 +154,14 @@ function palGo(i) {
   if (e.group === "화면") $("view-title").focus({ preventScroll: true });
   e.run();
 }
+// An open screen keyboard covers the page without making it smaller: only the visual viewport knows what is
+// left. The window ends there, so the last row can be scrolled into sight.
+function palFit() {
+  const v = window.visualViewport, d = $("palette");
+  if (!v || !d.open || v.scale > 1.01) return;
+  d.style.setProperty("--pal-seen", Math.round(v.height) + "px");
+  d.style.setProperty("--pal-top", Math.round(v.offsetTop) + "px");
+}
 // Never over another window that waits for an answer (the run confirmation).
 const PAL_OVER = ["drawer", "lb", "v3d", "keys", "more"];
 function openPalette() {
@@ -164,6 +173,7 @@ function openPalette() {
   $("pal-q").value = "";
   layer({ dialog: d, again: openPalette });
   palDraw();
+  palFit();
   $("pal-q").focus();
 }
 // New data while the window is open (it can open before the first answer): the list is drawn again
@@ -182,6 +192,7 @@ function setupPalette() {
   $("pal-close").addEventListener("click", () => layerShut(d));
   d.addEventListener("click", e => { if (e.target === d) layerShut(d); });
   q.addEventListener("input", () => palDraw());
+  if (window.visualViewport) for (const t of ["resize", "scroll"]) visualViewport.addEventListener(t, palFit);
   q.addEventListener("keydown", e => {
     if (e.isComposing) return;  // the key belongs to the Hangul being typed
     const n = palShown.length, j = { ArrowDown: palAt + 1, ArrowUp: palAt - 1, PageDown: Math.min(n - 1, palAt + 8), PageUp: Math.max(0, palAt - 8) }[e.key];

@@ -119,13 +119,17 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
 .sheet-views + .sheet-row { margin-top: var(--s-2); }
 
 @media (pointer: coarse) {
-  .find kbd, .rail-foot { display: none; }
+  .find kbd, .rail-foot, .pal-kbd { display: none; }  /* no keys to press */
+}
+@media (hover: none) {
+  .tabs button:active, .more-tab:active, .sheet-views button:active { background: var(--sunken); }
 }
 @media (max-width: 1180px) {
   .fresh .rec:not(.old) { display: none; }
 }
-@media (min-width: 901px) and (max-width: 1180px) {
-  /* the rail folds to its icons; a name comes out on hover and focus */
+/* Where the views stand on a narrower page. SHELL_PHONE (shell.js) has the widths of the five views with 더보기.
+   901-1180 px wide: the rail folds to its icons, with a mouse; a name comes out on hover and focus */
+@media (min-width: 901px) and (max-width: 1180px) and (min-height: 481px) and (not (pointer: coarse)) {
   .app { grid-template-columns: calc(64px + env(safe-area-inset-left)) minmax(0, 1fr); }
   .main { padding: 0 calc(var(--s-5) + env(safe-area-inset-right)) var(--s-7) var(--s-5); }
   .rail { padding: 0 var(--s-2) calc(var(--s-2) + env(safe-area-inset-bottom)) calc(var(--s-2) + env(safe-area-inset-left)); }
@@ -139,32 +143,64 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   @media (hover: hover) { .tabs button:hover .lab, .rail-foot:hover .lab { opacity: 1; } }
   .tabs .n, .tabs .go { position: absolute; top: 3px; left: calc(50% + 6px); box-shadow: 0 0 0 2px var(--card); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
 }
-@media (max-width: 900px) {
-  /* the rail becomes a bar at the bottom, in the thumb's reach */
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .main { padding: 0 calc(var(--s-3) + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); }
-  .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-top: 1px solid var(--line); }
-  .brand, .rail-foot, .tabs .wide, #tab-research, #tab-editor, .theme { display: none; }
-  .rail nav { display: grid; grid-template-columns: 5fr 1fr; }
-  .tabs { grid-template-columns: repeat(5, 1fr); gap: 0; }
-  .tabs button, .more-tab { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; border-radius: 0; color: var(--muted); font-size: var(--fs-1); line-height: 16px; }
+/* on touch, on a phone and below 900 px a name always stands under its icon */
+@media (max-width: 900px), (max-width: 1180px) and (max-height: 480px), (max-width: 1180px) and (pointer: coarse) {
+  .rail-foot, .tabs .wide { display: none; }
+  .brand { justify-content: center; padding: 0; }
+  .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tabs { gap: 0; }
+  .tabs button, .more-tab { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; border-radius: 0; color: var(--muted); font-size: var(--fs-1); line-height: 16px; }
   /* the scenes that wait stand beside the name, as in the wide rail */
   #tab-inbox { flex-flow: row wrap; align-content: center; column-gap: var(--s-1); }
   #tab-inbox .gl { flex: 0 0 100%; justify-content: center; }
   .tabs .q { margin: 0; line-height: 16px; }
   .tabs button[aria-selected="true"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
   .more-tab[data-on] .gl { color: var(--accent); }
-  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { content: ""; position: absolute; top: -1px; width: 24px; height: 3px; background: var(--accent); }
+  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { content: ""; position: absolute; background: var(--accent); }
   .tabs .n, .tabs .go { position: absolute; top: 4px; left: calc(50% + 7px); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
+}
+/* the names stand in a column at the left edge: a tablet, and a phone on its side, whose height is the scarce side */
+@media (min-width: 901px) and (max-width: 1180px) and (pointer: coarse), (min-width: 560px) and (max-width: 1180px) and (max-height: 480px) {
+  .app { grid-template-columns: calc(76px + env(safe-area-inset-left)) minmax(0, 1fr); }
+  .main { padding: 0 calc(var(--s-4) + env(safe-area-inset-right)) var(--s-7) var(--s-4); }
+  .rail { padding: 0 0 env(safe-area-inset-bottom) env(safe-area-inset-left); overflow-y: auto; }
+  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { left: 0; width: 3px; height: 24px; }
+}
+@media (min-width: 560px) and (max-width: 1180px) and (max-height: 480px) {
+  .brand { display: none; }
+  .rail nav { flex: 1; display: grid; grid-template-rows: 5fr 1fr; }
+  .tabs button, .more-tab { min-height: 44px; }
+  .top { height: 48px; }
+}
+/* they become a bar at the bottom, in the thumb's reach */
+@media (max-width: 559px), (max-width: 900px) and (min-height: 481px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .main { padding: 0 calc(var(--s-3) + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); }
+  .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-top: 1px solid var(--line); }
+  .brand { display: none; }
+  .tabs { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { top: -1px; width: 24px; height: 3px; }
+}
+/* five views and 더보기, which holds the rest and the theme */
+@media (max-width: 700px), (max-width: 1180px) and (max-height: 480px) {
+  #tab-research, #tab-editor, .theme { display: none; }
+  .more-tab { display: flex; }
   .find { width: var(--control); margin: 0; padding: 0; border-color: transparent; background: transparent; }
   .find .lab, .find kbd { display: none; }
   .keys-body { columns: 1; }
+}
+@media (max-width: 559px), (max-width: 700px) and (min-height: 481px) { .rail nav { display: grid; grid-template-columns: 5fr 1fr; } }
+/* a phone, either way up: the palette takes what the screen keyboard leaves (palette.js palFit) */
+@media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 480px) {
+  dialog.palette { max-height: none; margin-top: calc(var(--s-2) + max(var(--pal-top, 0px), env(safe-area-inset-top))); }
+  .pal-list { max-height: calc(var(--pal-seen, 100dvh) - 52px - 2 * var(--s-2) - 2px - env(safe-area-inset-top)); }
 }
 @media (max-width: 560px) {
   /* a long name keeps its line; what it is goes under it */
   .pal-row { padding: 6px var(--s-2) 6px var(--s-3); }
   .pal-text { flex-wrap: wrap; gap: 2px var(--s-2); }
   .pal-label { flex-basis: 100%; }
-  dialog.palette { margin-top: 12px; }
+  .pal-label .run-id { flex-wrap: wrap; }
+  .pal-label .run-id .dir { flex-basis: 100%; margin: 0; }
   .offline { flex-wrap: wrap; }
 }

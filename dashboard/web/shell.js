@@ -81,10 +81,12 @@ document.addEventListener("visibilitychange", () => {
 // "#editor[=...]" is the editor's own and "#3d=" / "#live=" open a run's 3D view over 실행.
 const VIEWS = { overview: "개요", inbox: "내가 정할 것", runs: "실행", gallery: "그림·영상", spend: "지출", research: "연구", editor: "문제 편집" };
 let VIEW = "overview";
-// g, then the letter, goes to the view (palette.js). A phone's bar holds five views; SHELL_REST
-// are in its 더보기 sheet.
+// g, then the letter, goes to the view (palette.js). A phone holds five views at its edge, below or, on
+// its side, at the left; SHELL_REST are in its 더보기 sheet. The widths are shell.css's.
 const VIEW_KEYS = { overview: "o", inbox: "i", runs: "r", gallery: "m", spend: "s", research: "v", editor: "e" };
-const SHELL_REST = ["research", "editor"], SHELL_PHONE = matchMedia("(max-width: 900px)");
+const SHELL_REST = ["research", "editor"], SHELL_PHONE = matchMedia("(max-width: 700px), (max-width: 1180px) and (max-height: 480px)");
+// A number and its unit on one line: the space between them does not break. For words that come as data.
+const unparted = text => String(text ?? "").replace(/(\d) (?=(?:[mcµ]?m[²³]?|k?g|k?N(?:·m+)?|[kMG]?Pa|m?W|K|°C?|%|USD|회|건)(?![A-Za-z]))/g, "$1\u00a0").replace(/N·m/g, "N\u2060·\u2060m");
 function viewOf(hash) {
   if (/^#editor(=|$)/.test(hash)) return "editor";
   if (/^#(3d|live|run|compare)=/.test(hash)) return "runs";

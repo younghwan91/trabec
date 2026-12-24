@@ -126,6 +126,29 @@ def test_every_view_has_its_own_letter_and_a_place_on_a_phone():
     assert len([v for v in views if v not in rest]) == 5
     css = (WEB / "css" / "shell.css").read_text()
     assert all(f"#tab-{v}" in css for v in rest)  # hidden in the bar, listed in the sheet
+    # the page's own idea of a phone is the stylesheet's: else a view is in neither bar nor sheet
+    phone = re.search(r'SHELL_PHONE = matchMedia\("(.*?)"\)', src).group(1)
+    assert f"@media {phone} {{\n  #tab-research" in css
+
+
+def test_a_number_keeps_its_unit():
+    say = [
+        "격자를 2 mm로 줄일까요?",
+        "40 N·m about z",
+        "18 % 낮아",
+        "0.16 USD에서",
+        "3 more",
+        "h 2 wide",
+        None,
+    ]
+    got = _js(("unparted",), f"{json.dumps(say)}.map(unparted)")
+    assert got[0] == "격자를 2\u00a0mm로 줄일까요?" and got[1] == "40\u00a0N\u2060·\u2060m about z"
+    assert got[2] == "18\u00a0% 낮아" and got[3] == "0.16\u00a0USD에서"
+    assert got[4:] == ["3 more", "h 2 wide", ""]
+
+
+def test_a_finger_that_scrolls_the_palette_chooses_nothing():
+    assert 'pointerType === "mouse"' in _decl(page_js(), "palRow")
 
 
 def test_a_run_in_the_palette_carries_its_status_words():
