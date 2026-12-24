@@ -38,7 +38,7 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-digest .rest { margin-left: var(--s-2); }
 .cf-digest .cells { display: inline-flex; vertical-align: middle; border: 1px solid var(--accent); border-radius: var(--r-1); color: var(--fg); background: var(--accent-soft); }
 .cf-digest .cells:empty { display: none; }
-.cf-digest .cells i { width: var(--cell); font: var(--fw-strong) var(--fs-5)/36px var(--mono); text-align: center; }
+.cf-digest .cells i { width: var(--cell); font: var(--fw-strong) var(--fs-5)/1.8 var(--mono); text-align: center; }
 .cf-digest .cells i + i { border-left: 1px solid var(--line); }
 .cf-digest .cells i:nth-child(5) { border-left: 2px solid var(--accent); }
 .cf-end { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }

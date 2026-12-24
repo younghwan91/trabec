@@ -222,13 +222,13 @@
    An ended job has its reason where the stages were. */
 .ed-job-list { display: grid; grid-template-columns: auto minmax(0, 1fr) 196px 96px auto auto 16px; column-gap: var(--s-4); padding: var(--s-2) var(--pad) var(--s-3); }
 .ed-job-list > :not(.job) { grid-column: 1 / -1; }
-.job { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0 calc(-1 * var(--s-2)); padding: 6px var(--s-2); border-bottom: 1px solid var(--line); font-size: var(--fs-2);
+.ed-job-list .job { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0 calc(-1 * var(--s-2)); padding: 6px var(--s-2); border-bottom: 1px solid var(--line); font-size: var(--fs-2);
   grid-template-areas: "state head steps curve cost acts go" "state head facts curve cap acts go" ". msg msg msg msg msg msg"; }
-.job:last-child { border-bottom: 0; }
+.ed-job-list .job:last-child { border-bottom: 0; }
 /* what waits or runs ends here */
-.job:is([data-state="queued"], [data-state="submitting"], [data-state="running"]):has(+ .job:not([data-state="queued"], [data-state="submitting"], [data-state="running"])) { border-bottom-color: var(--line-strong); }
-.job:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-.job[aria-current="true"] { background-color: var(--accent-soft); }  /* in the 3D view now */
+.ed-job-list .job:is([data-state="queued"], [data-state="submitting"], [data-state="running"]):has(+ .job:not([data-state="queued"], [data-state="submitting"], [data-state="running"])) { border-bottom-color: var(--line-strong); }
+.ed-job-list .job:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed-job-list .job[aria-current="true"] { background-color: var(--accent-soft); }  /* in the 3D view now */
 .job-head { grid-area: head; display: grid; justify-items: start; min-width: 0; }
 .job-title { max-width: 100%; padding: 0; border: 0; background: none; font-size: var(--fs-3); font-weight: var(--fw-strong); text-align: left; color: var(--fg); cursor: pointer; }
 .job-title:disabled { cursor: default; }
@@ -240,13 +240,13 @@
 .job-state { grid-area: state; }
 .job-facts { grid-area: facts; font-size: var(--fs-1); color: var(--muted); }
 .job-cost { grid-area: cost; grid-row-end: span 2; text-align: right; white-space: nowrap; }
+.job-status:has(~ .job-cap) .job-cost { grid-row-end: auto; }  /* the cap under it */
 .job-cost.over { color: var(--bad-ink); }
-.job-cost:has(~ *), .job-status:has(~ .job-cap) .job-cost { grid-row-end: span 1; }
 .job-cost small, .job-cap { display: block; font-size: var(--fs-1); color: var(--muted); text-align: right; }
 .job-cap { grid-area: cap; }
-.job[data-state="queued"] .job-cap { grid-row: 1 / 3; }
+.ed-job-list .job[data-state="queued"] .job-cap { grid-row: 1 / 3; }
 .job-actions { grid-area: acts; display: flex; justify-content: flex-end; gap: var(--s-2); }
-.job > .chev { grid-area: go; }
+.ed-job-list .job > .chev { grid-area: go; }
 .job-why { grid-area: 1 / 3 / 3 / 5; margin: 0; overflow-wrap: anywhere; }
 .job-why p { margin: 0; }
 .job-why summary { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); }
@@ -267,10 +267,11 @@
 /* narrower: the stages, the curve or the reason under the name, in the room the name leaves */
 @media (max-width: 1240px) {
   .ed-job-list { grid-template-columns: auto minmax(0, 1fr) 96px auto auto 16px; }
-  .job { row-gap: 2px; grid-template-areas: "state head head cost acts go" "state steps curve cap acts go" "state facts curve cap acts go" ". msg msg msg msg msg"; }
+  .ed-job-list .job { row-gap: 2px; grid-template-areas: "state head head cost acts go" "state steps curve cap acts go" "state facts curve cap acts go" ". msg msg msg msg msg"; }
   .job-steps { max-width: 240px; }
   .job-why { grid-area: 2 / 2 / 3 / 4; }
-  .job[data-state="queued"] .job-cap { grid-row: 1 / 3; }
+  .job-cap { align-self: start; }  /* right under the cost */
+  .ed-job-list .job[data-state="queued"] .job-cap { grid-row: 1 / 3; align-self: center; }
 }
 /* fixed at the bottom of the editor: an editor run is never evidence for a research verdict */
 .ed-note { position: sticky; bottom: var(--views-foot); z-index: 2; height: 30px; margin: var(--s-4) 0 0; padding: 0 var(--s-3); line-height: 29px; text-align: center; font-size: var(--fs-1); font-weight: var(--fw-strong);
@@ -296,14 +297,15 @@
    what is under way or why it ended */
 @media (max-width: 760px) {
   .ed-job-list { display: block; padding-inline: var(--pad); }
-  .job { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); padding: 10px var(--s-2); }
-  .job::before { content: ""; order: 1; flex: 0 0 100%; margin-top: calc(-1 * var(--s-1)); }  /* ends the first line */
-  .job-head { flex: 1 1 0; }
-  .job-state, .job-cost, .job-cap { order: 2; }
-  .job-cost small, .job-cap { display: inline; }
-  .job-cost, .job[data-state="queued"] .job-cap { margin-left: auto; }
-  .job-steps, .job-why, .job-msg { order: 3; flex: 0 0 100%; max-width: none; margin-top: var(--s-1); }
-  .job-facts { order: 4; flex: 0 0 100%; }
+  .ed-job-list .job { grid-template-columns: auto minmax(0, 1fr) auto 16px; gap: var(--s-1) var(--s-2); padding-block: 10px;
+    grid-template-areas: "head head acts go" "state cost cost cost" "steps steps steps steps" "facts facts facts facts" "msg msg msg msg"; }
+  .ed-job-list .job:not(:has(.chev)) .job-actions { grid-column-end: span 2; }
+  .ed-job-list .job > .job-why { grid-area: steps; }
+  .ed-job-list .job > .job-status .job-cost { grid-row-end: auto; }
+  .job-cost small { display: inline; }
+  .ed-job-list .job > .job-cap { grid-area: facts; }  /* at the end of the line of facts */
+  .ed-job-list .job[data-state="queued"] > .job-cap { grid-area: cost; }
+  .job-steps { max-width: none; }
   .job-curve { display: none; }  /* as in 실행: a phone has the figure, the curve is one press away */
   .job-why summary { min-height: var(--control); }
 }
