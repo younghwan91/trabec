@@ -417,14 +417,6 @@ function runsHead() {
       key ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, on ? glyph(up ? "up" : "down") : null) : word);
   }));
 }
-// `draw()` with the keyboard's place kept: the control with the same data-f gets the focus back.
-function keepFocus(root, draw) {
-  const el = document.activeElement, f = el && root.contains(el) ? el.dataset.f : null;
-  draw();
-  if (!f) return;
-  const now = root.querySelector(`[data-f="${CSS.escape(f)}"]`);
-  if (now && now !== document.activeElement) now.focus({ preventScroll: true });
-}
 function runsMenu(dim) {
   const list = h("div", { class: "runs-opts", role: "group", "aria-label": RUN_DIMS[dim] });
   const box = h("details", { class: "runs-menu" }, h("summary", { class: "btn" }, RUN_DIMS[dim], glyph("down")), list);

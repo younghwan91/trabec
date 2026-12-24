@@ -97,7 +97,9 @@ function when(iso) {  // relative time; the ticker keeps it current without a re
   if (!iso || Number.isNaN(t)) return "—";
   return h("span", { class: "ago", "data-iso": iso, title: KST.format(new Date(t)) + " KST" }, ago(iso));
 }
-function tickAges() { for (const el of document.querySelectorAll(".ago[data-iso]")) el.textContent = ago(el.dataset.iso); }
+function tickAges() {  // an age that did not change is not written again: a live region around it would speak
+  for (const el of document.querySelectorAll(".ago[data-iso]")) { const t = ago(el.dataset.iso); if (el.textContent !== t) el.textContent = t; }
+}
 const est = on => on ? [" ", h("span", { class: "est" }, "추정")] : null;
 
 function more(key, items, fn, label) {
@@ -129,7 +131,8 @@ async function load() {
     FAILED[k] = g.status === "rejected" ? (g.reason && g.reason.message) || String(g.reason) : "빈 응답";
   });
   if (got.some(g => g.status === "fulfilled")) lastOk = Date.now();
-  render();
+  SAID.mute = true;  // the refresh is nobody's act (ui.js)
+  try { render(); } finally { SAID.mute = false; }
   layerFollow();
 }
 
