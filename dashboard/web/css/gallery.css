@@ -46,7 +46,16 @@
 .g-pic :is(img, video) { display: block; width: 100%; height: auto; max-height: 75cqw; aspect-ratio: auto 50 / 27; object-fit: contain; }
 .g-cover img, .g-cover video, .lb-th img, .lb-th video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 :is(.g-cover, .lb-th) > [data-look="own"] { object-fit: cover; }  /* a plot has its paper around it; any other fills the frame */
-.g-none { padding: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
+/* the words on a plate whose picture did not come (media.js galleryPlate); a small plate has room for one line */
+.g-none { display: grid; justify-items: center; gap: 2px; padding: var(--s-2); font-size: var(--fs-2); line-height: 1.4; text-align: center; color: var(--muted); }
+.g-none small { font-size: var(--fs-1); }
+.g-none .btn { margin-top: var(--s-2); }
+:is(.g-cover, .lb-th) .g-none { padding: 2px; font-size: var(--fs-1); }
+:is(.g-cover, .lb-th) .g-none :is(.g-it, small) { display: none; }
+.g-none ~ :is(.g-play, .lb-play) { display: none; }
+:is(img, video):not([data-lost]) + .g-none { position: absolute; inset: 0; align-content: center; pointer-events: none; }  /* on its way: over the plate, which keeps its size */
+.lb-view video + .g-none { background: var(--sunken); }  /* a film without a frame is nearly black in both themes */
+.g-pic:has(> [data-lost]) { aspect-ratio: 50 / 27; }  /* the room most renders take: the list keeps its height */
 .g-play { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-2); background: var(--card); color: var(--fg); }
 .g-play .glyph { fill: currentColor; }
 .g-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s-2); padding: var(--s-2) 0 0; font-size: var(--fs-2); }
@@ -87,7 +96,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-view { position: relative; display: grid; flex: 1; place-items: center; min-height: 0; overflow: hidden; }
 .lb-view img { width: 100%; height: 100%; min-height: 0; object-fit: contain; user-select: none; }
 .lb-view { touch-action: none; }  /* a swipe turns the page here, over a film too */
-.lb-view:has(img) { cursor: zoom-in; }
+.lb-view:has(img:not([data-lost])) { cursor: zoom-in; }
 .lb-stage[data-zoomed="true"] .lb-view { cursor: grab; }
 .lb-stage[data-zoomed="true"] .lb-view:active { cursor: grabbing; }
 .lb-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

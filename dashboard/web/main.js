@@ -63,6 +63,7 @@ setupLightbox();
 setup3d();
 setupTabs();
 onServerBack(loadLive);
+onServerBack(() => { galleryAgain(true); });
 load();
 keepPlaces();
 setTimeout(() => { if (held || ENDPOINTS.some(k => !D[k])) drawNow(true); }, OV_FIRST_MS);  // the headline waits that long for the rest

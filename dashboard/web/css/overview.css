@@ -60,6 +60,7 @@
 .ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
 .ov-pic img.in { opacity: 1; }
 .ov-pic.cut img { inset: auto; height: auto; }
+.ov-pic .g-none { position: absolute; inset: 0; align-content: center; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
 @media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }

@@ -130,6 +130,20 @@ LIVE = ("LIVE_LIST_MS", "LIVE_IDLE_MS", "LIVE_LABEL", "liveBadge", "liveDelay", 
         "liveEvery")  # fmt: skip
 
 
+def test_a_live_state_is_as_old_as_its_last_answer():
+    """R8-11: without answers the age goes on counting; after a minute the run is no longer called
+    진행 중. A run that ended stays ended, and an old frame of a server that answers is its own."""
+    names = ("LIVE_LIST_MS", "LIVE_UNHEARD_S", "liveAge", "liveUnheard", "liveAgeWords")
+    f = "{ age_seconds: 1 }"
+    at = "[0, 11, 70, 7300].map(s => liveAgeWords(F, 0, 1000 * s))".replace("F", f)
+    assert _js(names, at) == [
+        "1초 전 갱신", "12초 전 갱신",
+        "1분째 소식이 없습니다", "2시간째 소식이 없습니다"]  # fmt: skip
+    assert _js(names, "liveUnheard({ age_seconds: 300 }, 0, 2000)") is False
+    badge = _js(LIVE, "[{ live: true }, { final: true }].map(f => liveBadge(f, true).text)")
+    assert badge == ["소식 없음 — 결과 아님", "최적화 끝 — 결과 아님"]
+
+
 def test_a_live_badge_follows_its_frame():
     """진행 중 only while the run writes frames; a final frame says the optimisation ended and a
     silent one that it stopped, each "결과 아님". Frames are read every 0.5 s while it runs,
@@ -175,11 +189,12 @@ def test_page_wiring():
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)
     assert miss and "wait = liveRetry(misses)" in miss.group(1), tick
-    assert "liveBadgeEl(f)" in tick and "liveDelay(f)" in tick and "liveRetry(" in tick
+    assert "liveMark(f)" in tick and "liveBadgeEl(f" in _decl(src, "liveMark")
+    assert "liveDelay(f)" in tick and "liveRetry(" in tick
     assert "liveEvery(" in tick and "liveEvery(" in _decl(src, "openLive")
     assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "open3d")
     assert "화면을 30초마다 자동" in _decl(src, "renderFresh")
-    assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f)" in _decl(
+    assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f, " in _decl(
         src, "liveBadgeEl"
     )
     assert "healthHead(" in _decl(src, "renderHealth")

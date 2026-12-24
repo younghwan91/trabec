@@ -21,6 +21,22 @@ function galleryRunName(folder) {
   const name = parts[i].replace(/-\d{8}T\d{4,6}Z?$/, "") || parts[i];
   return { name, rest: [parts.slice(0, i).join("/"), parts.slice(i + 1).join("/")].filter(Boolean).join(" · ") };
 }
+// A run folder as the run list names it (runs.js runName), for a picture whose run is not known: its last two
+// parts without the case, the CLI's own folder in it and the time stamp. "build/photo/wrench/run" -> "wrench/run".
+function galleryDir(folder) {
+  const parts = String(folder || "").split("/").filter(Boolean), at = parts.findIndex(p => /^case-\d+$/.test(p));
+  const own = at > 0 ? parts.slice(0, at) : parts, from = ["build", "modal"].filter((w, i) => own[i] === w).length;
+  return own.slice(own.length > from ? from : 0).slice(-2).join("/").replace(/-\d{8}T\d{4,6}Z?$/, "") || "build";
+}
+// What an answer of the server says about a picture that could not be shown: "gone" only after a 404, "bad" for a
+// file that came and is no picture, else "down": not known, so it is asked for again.
+const plateWhy = (status, broken = false) => status === 404 ? "gone" : status >= 200 && status < 300 && broken ? "bad" : "down";
+// The words on a plate without its picture: [which thing, what happened, what comes next].
+function plateWords(why, film) {
+  const [it, file] = film ? ["영상을", "영상 파일"] : ["그림을", "그림 파일"];
+  return { down: [it, "불러오지 못했습니다", "30초마다 다시 시도합니다."], gone: [file + "이", "지워졌습니다", ""],
+    bad: [file + "을", "읽지 못했습니다", "깨졌거나 아직 다 쓰이지 않은 파일일 수 있습니다."] }[why];
+}
 const galleryBase = p => String(p || "").split("/").pop();
 // The figure a file is a version of: media.py's _version_key (folder, picture or video, bare stem).
 function galleryFigure(path) {
@@ -176,8 +192,14 @@ function galleryPartner(list, i, older) {
   }
   const stem = m => galleryBase(m.path).replace(/(\.edit)?\.\w+$/, "");
   const figure = e => (e.k === "design" && FIGURE[stem(e.m).toLowerCase()]) || stem(e.m);
+  // While the run list is missing, a design is named by what the library knows: its problem, if it has one, and its
+  // folder in the run list's words. The h and the way into 3D come with the run list (runsMissing says so).
+  const problemOf = r => { const p = D.media.projects.find(x => x.runs.some(y => y.run_id === r.run_id)); return p && !["other", "editor"].includes(p.id) ? p.name : null; };
+  const nameless = r => { const name = problemOf(r), dir = galleryDir(r.folder); return h("span", { class: "run-id" }, h("b", null, name || dir), name ? h("span", { class: "dir" }, dir) : null); };
   // A picture's run by its problem, h and folder (ui.js runLabel); without a run, the figure and its folder.
-  const label = e => e.run ? runLabel(e.run) : h("span", { class: "run-id" }, h("b", null, figure(e)), h("span", { class: "dir" }, galleryRunName(e.r.folder).name));
+  const label = e => e.run ? runLabel(e.run) : !D.runs ? nameless(e.r) : h("span", { class: "run-id" }, h("b", null, figure(e)), h("span", { class: "dir" }, galleryRunName(e.r.folder).name));
+  window.galleryFolder = folder => nameless({ folder, run_id: null, ...((D.media && D.media.projects) || []).flatMap(p => p.runs).find(r => r.folder === folder) });
+  window.runsMissing = () => D.runs || !FAILED.runs || serverLost() ? null : quietNote(`h와 [3D]는 실행 기록에서 오는데 그 기록을 불러오지 못했습니다. ${RETRY_KO}`, { lost: true, title: `/api/runs: ${FAILED.runs}` });
 
   // ---- pictures ------------------------------------------------------------------------------------
   // How a picture looks in the dark (css/parts.css, by its data-look): "paper" is a line plot on white, which
@@ -208,6 +230,129 @@ function galleryPartner(list, i, older) {
     }
     return img;
   };
+  // Every picture and film of every view comes from here: the gallery, 개요, the full-size view, its strip and the
+  // picture that stands in for a 3D shape. One that cannot be shown says so on its plate (data-lost and .g-none),
+  // is asked for again with every refresh and when the server is back, and is a picture again when it comes.
+  // `onload(el)`: it is there (each time); `onlost(why)`; `eager`: it loads at once, so a long wait is said, too;
+  // `again`: the plate has room for a [다시 시도].
+  const PLATES = new WeakMap(), PLATE_ROOM = 4, PLATE_SLOW = 4000, PLATE_LIMIT = 20000;
+  const plateLine = [];
+  let plateAsking = 0, plateStop = new AbortController();
+  window.galleryPlate = function galleryPlate(m, { attrs = {}, onload = null, onlost = null, eager = false, again = false } = {}) {
+    const url = mediaUrl(m.url), film = m.media === "video";
+    if (!url) return h("span", { class: "g-none" }, "주소를 쓸 수 없습니다");
+    const el = film ? h("video", { playsinline: true, tabindex: "-1", "data-look": "own", ...attrs }) : h("img", { alt: "", decoding: "async", draggable: "false", loading: eager ? null : "lazy", ...attrs });
+    const p = { el, m, url, film, again, onlost, why: null, note: null, etag: null, asked: false, timers: [] };
+    PLATES.set(el, p);
+    el.addEventListener(film ? "loadedmetadata" : "load", () => { plateFound(p); if (onload) onload(el); });
+    el.addEventListener("error", () => { if (el.getAttribute("src")) plateLost(p); });
+    if (film) el.muted = true;
+    else {
+      galleryLook(el, m);
+      el.src = url;
+    }
+    if (eager || !seenPlates) plateWait(p); else seenPlates.observe(el);
+    return el;
+  };
+  // A wait is said after a while and ends. What loads only when it is seen is waited for from then on.
+  function plateWait(p) {
+    if (p.film ? p.el.readyState > 0 : p.el.complete && p.el.naturalWidth) return;
+    p.timers = [setTimeout(() => plateNote(p, "slow"), PLATE_SLOW), setTimeout(() => plateLost(p), PLATE_LIMIT)];
+  }
+  const seenPlates = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      seenPlates.unobserve(e.target);
+      const p = PLATES.get(e.target);
+      if (!p.why) plateWait(p);
+    }
+  }) : null;
+  function plateNote(p, why) {  // the words beside the hidden picture; null takes them away
+    const box = p.el.parentElement, host = p.el.closest("button");
+    if (p.note) p.note.remove();
+    p.note = null;
+    p.el.hidden = !!why && (why !== "slow" || !!p.why);
+    if (why && why !== "slow") p.el.dataset.lost = why; else delete p.el.dataset.lost;
+    if (!why || !box) { if (host) host.removeAttribute("aria-description"); return; }
+    const size = isNum(p.m.bytes) ? ` 크기는 ${(p.m.bytes / 1e6).toFixed(1)} MB입니다.` : "";
+    const [it, what, next] = why === "slow" ? [p.film ? "영상을" : "그림을", "불러오는 중입니다", size.trim()] : plateWords(why, p.film);
+    p.note = h("span", { class: "g-none" }, h("span", null, h("span", { class: "g-it" }, it + " "), what), next ? h("small", null, next) : null,
+      p.again && why !== "slow" ? btn("다시 시도", () => {
+        keepFocus(box, () => plateNote(p, "slow"), () => box.closest("[tabindex]") || box);
+        plateAsk(p);
+      }, { "data-f": "again" }) : null);
+    p.el.after(p.note);
+    if (host) host.setAttribute("aria-description", `${it} ${what}. ${next}`.trim());  // its name covers what stands in it
+  }
+  function plateFound(p) {
+    p.timers.forEach(clearTimeout);
+    const was = p.why;
+    p.why = null;
+    p.etag = null;
+    p.tried = false;
+    if (p.note) plateNote(p, null);
+    if (was) for (const q of platesLost()) if (q.url === p.url) plateAsk(q);  // the same picture elsewhere
+  }
+  function plateLost(p, why = null) {
+    p.timers.forEach(clearTimeout);
+    const first = !p.why;
+    p.why = why || p.why || "down";
+    plateNote(p, p.why);
+    if (p.onlost) p.onlost(p.why);
+    if (first && !why) plateAsk(p);  // the browser does not say why: the server does
+  }
+  const platesLost = () => [...document.querySelectorAll("[data-lost]")].map(el => PLATES.get(el)).filter(Boolean);
+  // A few at a time. The first that gets no answer sends the others home: they come again with the next refresh.
+  function plateAsk(p) {
+    if (p.asked) return;
+    p.asked = true;
+    plateLine.push(p);
+    plateNext();
+  }
+  function plateNext() {
+    while (plateAsking < PLATE_ROOM && plateLine.length) {
+      const p = plateLine.shift();
+      if (!p.el.isConnected) { p.asked = false; continue; }
+      plateAsking++;
+      plateTry(p).then(answered => {
+        if (!answered) for (const q of plateLine.splice(0)) { q.asked = false; if (!q.why) plateLost(q, "down"); }
+      }).finally(() => { plateAsking--; p.asked = false; plateNext(); });
+    }
+  }
+  async function plateTry(p) {  // whether the server answered
+    const ask = method => fetch(p.url, { method, cache: "no-cache", signal: AbortSignal.any([AbortSignal.timeout(PLATE_LIMIT), plateStop.signal]) });
+    let r = null, broken = false;
+    try {
+      if (p.film || p.why === "bad") {
+        r = await ask("HEAD");
+        if (p.why === "bad" && r.ok && !p.film && p.etag && r.headers.get("etag") === p.etag) { plateNote(p, "bad"); return true; }  // the same broken file
+      }
+      if (!p.film && (!r || r.ok)) {
+        r = await ask("GET");
+        if (r.ok) { const blob = await r.blob(); try { (await createImageBitmap(blob)).close(); } catch (e) { broken = true; } }
+      }
+    } catch (e) { r = null; }
+    if (!r || !r.ok || broken) {
+      p.etag = r && broken ? r.headers.get("etag") : null;
+      plateLost(p, plateWhy(r ? r.status : 0, broken));
+      return !!r;
+    }
+    if (p.film && p.why === "down" && p.tried) p.why = "bad";  // it is there and was refused twice: no film
+    p.tried = true;
+    if (p.film) { if (!p.el.getAttribute("src")) p.el.src = p.el.dataset.src || p.url; p.el.load(); } else p.el.src = p.url;
+    return true;
+  }
+  // Every lost picture once more: with each refresh (several draws, one for each source), and at once when the
+  // server is back (main.js).
+  let platesAt = 0;
+  window.galleryAgain = (now = false) => {
+    if (!now && Date.now() - platesAt < REFRESH_MS / 2) return;
+    platesAt = Date.now();
+    if (!now) { platesLost().forEach(plateAsk); return; }
+    plateStop.abort();  // what still waits for the server as it was before
+    plateStop = new AbortController();
+    setTimeout(() => platesLost().forEach(plateAsk), 50);
+  };
   // A video loads nothing until it scrolls into view; then the frame at 0.5 s is its poster.
   const posters = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
     for (const e of entries) {
@@ -218,15 +363,8 @@ function galleryPartner(list, i, older) {
     }
   }, { rootMargin: "200px" }) : null;
   function thumb(m) {
-    const url = mediaUrl(m.url);
-    if (!url) return h("span", { class: "g-none" }, "주소를 쓸 수 없습니다");
-    if (m.media !== "video") {
-      const img = h("img", { src: url, alt: "", loading: "lazy", decoding: "async", draggable: "false" });
-      img.addEventListener("error", () => img.replaceWith(h("span", { class: "g-none" }, "불러오지 못했습니다")));
-      return galleryLook(img, m);
-    }
-    const v = h("video", { preload: "none", playsinline: true, muted: true, tabindex: "-1", "data-src": url + "#t=0.5", "data-look": "own" });
-    v.muted = true;
+    if (m.media !== "video" || !mediaUrl(m.url)) return galleryPlate(m);
+    const v = galleryPlate(m, { attrs: { preload: "none", "data-src": mediaUrl(m.url) + "#t=0.5" } });
     if (posters) posters.observe(v); else v.src = v.dataset.src;
     return [v, h("span", { class: "g-play" }, glyph("play"))];
   }
@@ -319,7 +457,7 @@ function galleryPartner(list, i, older) {
   function groupHead(g, many) {
     const { r } = g, e = (g.list[0] || g.old[0]), run = e.run, n = galleryRunName(r.folder), path = `${r.worktree}/${r.folder}`;
     const rest = [many ? r.worktree : null, n.rest].filter(Boolean).join(" · ");
-    if (!run) return [h("h3", { title: path }, h("span", { class: "run-id" }, h("b", null, n.name))), h("span", { class: "g-rest", title: rest || null }, rest), h("span", { class: "g-when num" }, when(r.time))];
+    if (!run) return [h("h3", { title: path }, D.runs ? h("span", { class: "run-id" }, h("b", null, n.name)) : nameless(r)), h("span", { class: "g-rest", title: rest || null }, D.runs ? rest : many ? r.worktree : null), h("span", { class: "g-when num" }, when(r.time))];
     const no = notResult(run), j = runVerdict(run) === "result" ? jWords(run) : null;
     return [h("h3", null, runLabel(run)), many ? h("span", { class: "g-rest", title: r.worktree }, r.worktree) : null,
       // the run's own state, in the run list's words; each picture under it carries its own
@@ -338,7 +476,7 @@ function galleryPartner(list, i, older) {
       had.el = h("section", { class: "g-run", "aria-label": run ? `${runTitle(run)} ${runName(run)}` : galleryRunName(r.folder).name }, had.head, had.grid);
       groups.set(key, had);
     }
-    const sig = JSON.stringify([r.time, many, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design, NOT_RESULT_FLAGS.map(f => run[f])]]);
+    const sig = JSON.stringify([r.time, many, !D.runs, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design, NOT_RESULT_FLAGS.map(f => run[f])]]);
     if (had.sig !== sig) { had.sig = sig; fill(had.head, groupHead(g, many)); }
     had.grid.hidden = !g.list.length;
     drawTiles(had.grid, had.tiles, g.list.slice(0, room));
@@ -513,6 +651,7 @@ function galleryPartner(list, i, older) {
 
   window.renderMedia = function renderMedia() {
     const M = D.media;
+    galleryAgain();
     if (!M || !Array.isArray(M.projects)) {
       P = null;
       if (FAILED.media) fill($("media"), quiet("media"));
@@ -522,8 +661,10 @@ function galleryPartner(list, i, older) {
     if (!F) F = { project: null, kind: "all", ver: "all", place: "all", size: "big", ...pref("gallery.view", {}), q: "" };
     if (!M.projects.some(p => p.id === F.project)) F.project = (M.projects.find(p => p.count > 0) || M.projects[0] || {}).id || null;
     if (!P || !P.root.isConnected) build();
+    fill(P.note, runsMissing(), leftOut("media"));
     fill(P.hidden, hiddenLine(M.hidden));
     draw();
+    dispatchEvent(new Event("medialist"));  // view3d.js may wait for a run's picture
   };
 
   // For lightbox.js: the entry of a picture id anywhere in the library, with the list around it.
@@ -559,8 +700,14 @@ function galleryPartner(list, i, older) {
   // A picture's one name, wherever it stands: its run (problem, h, folder), which figure it is, and its state,
   // since a shape that is no result says so in its name, too. act: what the control does with it.
   window.galleryName = (e, act = "") => {
-    const dir = e.run ? runName(e.run) : galleryRunName(e.r.folder).name;
+    const dir = e.run ? runName(e.run) : D.runs ? galleryRunName(e.r.folder).name : [problemOf(e.r), galleryDir(e.r.folder)].filter(Boolean).join(", ");
     return [e.run ? runTitle(e.run) : null, dir, [figure(e), act].filter(Boolean).join(" "), VER[verOf(e.m)]].filter(Boolean).join(", ").replace(/\u00a0/g, " ");
+  };
+  // The picture of a run's own design, for where its shape cannot be shown (view3d.js), or null.
+  window.galleryOfRun = function galleryOfRun(run) {
+    for (const p of (D.media && D.media.projects) || []) for (const r of p.runs) for (const e of entries(r))
+      if (e.run && e.run.id === run.id && e.k === "design" && e.m.media === "image" && figure(e) === FIGURE.design) return e;
+    return null;
   };
   window.galleryThumb = thumb;
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };

@@ -567,6 +567,33 @@ EDGE = [
     ["closed, nothing moved", "while (HIST.open.length) HIST.open.at(-1).close()",
      "!document.querySelector('dialog[open]') && wide() === was[0] && scrollY === was[1]"],
 ]  # fmt: skip
+# The files do not come, then the server is back: every picture returns without a reload (R8-08).
+LOST = "[...document.querySelectorAll('#media [data-lost]')]"
+PLATES = [
+    ["a picture says it did not come", "goTo('gallery')",
+     f"{LOST}.length > 0 && document.querySelector('#media .g-none').textContent"
+     ".includes('불러오지 못했습니다')"],
+    ["nothing is called deleted", "", "!$('media').textContent.includes('지워졌습니다')"],
+    ["the server is back", "serve", "true"],
+    ["the pictures are, too", "serverBack('back')",
+     f"{LOST}.length === 0 && !document.querySelector('#media .g-none')"],
+]  # fmt: skip
+# The browser takes the graphics away and gives them back: the same view, no label alone (R8-10).
+LABELS = (
+    "[...document.querySelectorAll('#v3d .v3d-label')].filter(e => e.style.display !== 'none' "
+    "&& getComputedStyle(e).visibility !== 'hidden').length"
+)
+CONTEXT = [
+    ["a shape", "open3d(D.runs.runs.find(r => r.design && r.scene))",
+     "$('v3d').dataset.state === 'ready' && $('v3d').dataset.scene === 'drawn'"],
+    ["the graphics are gone", "window.pose = JSON.stringify(VIEWER.pose()); "
+     "window.gl = VIEWER.renderer.getContext().getExtension('WEBGL_lose_context'); "
+     "gl.loseContext()",
+     f"document.querySelector('#v3d .v3d-msg').textContent.includes('끊겨') && {LABELS} === 0"],
+    ["they are back", "gl.restoreContext()",
+     "!document.querySelector('#v3d .v3d-msg').textContent && "
+     "!document.querySelector('#v3d [data-lost]') && JSON.stringify(VIEWER.pose()) === pose"],
+]  # fmt: skip
 SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
 
 
@@ -590,6 +617,9 @@ def walk(base: str) -> dict[str, dict]:
     jobs += [{**page, "key": f"names at {w}", "steps": names, "width": w, "phone": w < 1100}
              for w in NAME_WIDTHS]  # fmt: skip
     jobs.append({**page, "key": "the edge of a layer", "steps": EDGE})
+    feeds["no files"] = {**feeds["normal"], "fail": ["/files/"]}
+    jobs.append({**page, "key": "pictures come back", "scenario": "no files", "steps": PLATES})
+    jobs.append({**page, "key": "graphics come back", "steps": CONTEXT})
     jobs.append({**page, "key": TINY, "steps": tiny_flow(), "width": 360, "height": 250})
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
@@ -634,6 +664,11 @@ def test_the_keyboard(report, name):
 def test_an_open_layer_reaches_the_edge_and_the_page_stays(report):
     """A strip of 15 px stood undimmed at the right of every layer: the gutter of the page."""
     name = "the edge of a layer"
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+@pytest.mark.parametrize("name", ["pictures come back", "graphics come back"])
+def test_a_loss_ends_without_a_reload(report, name):
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 

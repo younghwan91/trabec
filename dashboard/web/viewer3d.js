@@ -30,6 +30,7 @@ const MAX_EDGE_TRIANGLES = 200000;  // over this the edge lines cost seconds and
 const NARROW = 560;  // px: css/view3d.css folds the legend at the same width
 const LABEL_ROOM = 30;  // px beside the outermost arrow for its number
 const LEGEND_GAP = 16;  // px between the legend and the part
+const LOST_MS = 3000;  // a lost graphics context is waited for this long
 const UP = new THREE.Vector3(0, 1, 0);
 export const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];
 export const MAX_MASK_CELLS = 50000;
@@ -46,6 +47,58 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
   return e;
+}
+
+// ---- files ------------------------------------------------------------------------------------------
+// What went wrong with one thing, in the reader's words. `why`: "down" (no answer, or an error of the server:
+// asking again may help), "gone" (the server said 404), "bad" (it came and cannot be read), "size" or "gl" (no
+// WebGL here); `raw`: the browser's own words, for a tooltip.
+export class Trouble extends Error {
+  constructor(text, why, raw = "") { super(text); this.why = why; this.raw = raw; }
+}
+const SILENT_MS = 20000, SLOW_MS = 5000;  // no byte for this long: no answer; after this long the wait is said
+const mb = n => (n / 1e6).toFixed(n < 995000 ? 2 : 1) + " MB";
+// The words for a file on its way: how much of it came, or how large it is, if the server told it.
+export function waitWords(what, got, size) {
+  const know = Number.isFinite(size) && size > 0;
+  if (got > 0 && know) return `${what} 불러오는 중입니다. ${mb(size)} 가운데 ${mb(Math.min(got, size))}를 받았습니다.`;
+  return `${what} 불러오는 중입니다. 서버의 응답을 기다립니다.${know ? ` 파일 크기는 ${mb(size)}입니다.` : ""}`;
+}
+// Why a file did not come, from the server's status (0: no answer). `what`: "설계 형상을", `file`: "설계 형상 파일(design.stl)이".
+export function troubleOf(what, file, status, said = "") {
+  if (status === 404) return new Trouble(`${file} 지워졌습니다.`, "gone", "HTTP 404");
+  if (status === 413 || status === 422) return new Trouble(said || `${what} 불러오지 못했습니다(HTTP ${status}).`, status === 413 ? "size" : "bad", `HTTP ${status}`);
+  // 502 and 504 come from `tailscale serve` in front of a server that does not answer
+  return new Trouble(`${what} 불러오지 못했습니다. ${!status || status === 502 || status === 504 ? "서버가 응답하지 않습니다." : `서버가 오류로 답했습니다(HTTP ${status}).`}`, "down", status ? `HTTP ${status}` : said);
+}
+// The bytes of `url`, or a Trouble. A slow file may take its time, a silent server SILENT_MS; `onwait(words)`
+// from SLOW_MS on, each second.
+async function bytesOf(url, what, file, { size = 0, onwait = null } = {}) {
+  const stop = new AbortController(), t0 = performance.now();
+  let heard = t0, got = 0;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    if (now - heard > SILENT_MS) stop.abort();
+    else if (onwait && now - t0 > SLOW_MS) onwait(waitWords(what, got, size));
+  }, 1000);
+  try {
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw troubleOf(what, file, r.status, await r.text().then(t => { try { return JSON.parse(t).error || ""; } catch (e) { return r.status === 413 ? t : ""; } }));
+    size = size || Number(r.headers.get("content-length")) || 0;
+    const reader = r.body.getReader(), parts = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      heard = performance.now();
+      got += value.length;
+      parts.push(value);
+      if (got > MAX_STL_BYTES) { stop.abort(); throw new Trouble("STL 파일이 상한 50 MB를 넘어 그리지 않습니다.", "size"); }
+    }
+    return await new Blob(parts).arrayBuffer();
+  } catch (e) {
+    if (e instanceof Trouble) throw e;
+    throw troubleOf(what, file, 0, (e && e.message) || String(e));
+  } finally { clearInterval(timer); }
 }
 
 // ---- meshes for the overlay items -------------------------------------------------------------
@@ -234,25 +287,14 @@ export class Viewer {
   // its own legend, which no force label may lie under; narrow(): whether the legend starts folded (by
   // default on a stage of NARROW px or less, like the css); onview(name | null): the preset shown, null
   // once the reader turned the view; onspin(on): the turntable started or stopped; onwords(text): what
-  // is drawn, in words, changed; oninks({layer: css colour}): the colours of the layers in this theme.
-  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null, oninks = null } = {}) {
+  // is drawn, in words, changed; oninks({layer: css colour}): the colours of the layers in this theme;
+  // onlost(on): the graphics context was lost, or is back.
+  constructor(stage, { hud = false, insets = null, covers = null, narrow = null, onview = null, onspin = null, onwords = null, oninks = null, onlost = null } = {}) {
     this.stage = stage;
     this.narrow = narrow || (() => stage.clientWidth <= NARROW);
-    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords; this.oninks = oninks;
+    this.insets = insets; this.covers = covers; this.onview = onview; this.onspin = onspin; this.onwords = onwords; this.oninks = oninks; this.onlost = onlost;
     this.name = "";  // whose shape it is and what it is worth (called())
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.localClippingEnabled = true;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
-    const canvas = this.renderer.domElement;
-    canvas.className = "v3d-canvas";
-    canvas.tabIndex = 0;
-    // it takes the focus and its own keys: an application region, labelled in words (describe)
-    canvas.setAttribute("role", "application");
-    canvas.setAttribute("aria-roledescription", "3D 보기");
-    canvas.addEventListener("keydown", e => this.key3d(e));
+    this.makeRenderer();
     this.labels = el("div", "v3d-labels");
     this.legendEl = el("div", "v3d-legend");
     this.legendEl.setAttribute("role", "toolbar");
@@ -298,6 +340,79 @@ export class Viewer {
     new ResizeObserver(() => this.resize()).observe(stage);
     this.theme();
     this.describe();
+  }
+
+  // The canvas and its graphics context. The context may be lost under way (a driver reset, sleep, too many
+  // tabs): then nothing of the drawing stands, labels and legend neither, and it is drawn again when the browser
+  // gives the context back, or in a new one (renew) when it does not within LOST_MS.
+  makeRenderer() {
+    let r;
+    try { r = new THREE.WebGLRenderer({ antialias: true, stencil: true }); }
+    catch (e) { throw new Trouble("이 브라우저에서 WebGL을 쓸 수 없어 3D를 그리지 못했습니다.", "gl", (e && e.message) || String(e)); }
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    r.localClippingEnabled = true;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = false;
+    const canvas = r.domElement;
+    canvas.className = "v3d-canvas";
+    canvas.tabIndex = 0;
+    // it takes the focus and its own keys: an application region, labelled in words (describe)
+    canvas.setAttribute("role", "application");
+    canvas.setAttribute("aria-roledescription", "3D 보기");
+    canvas.addEventListener("keydown", e => this.key3d(e));
+    canvas.addEventListener("webglcontextlost", () => { if (canvas === this.renderer.domElement) this.contextLost(); });
+    canvas.addEventListener("webglcontextrestored", () => { if (canvas === this.renderer.domElement) this.contextBack(); });
+    this.renderer = r;
+  }
+  contextLost() {
+    if (this.lost) return;
+    this.lost = { text: "3D 그래픽이 끊겨 다시 그리는 중입니다.", kind: null, acts: [] };
+    this.stage.dataset.lost = this.legendEl.dataset.lost = "";
+    this.spin(false);
+    this.showMessage();
+    if (this.onlost) this.onlost(true);
+    clearTimeout(this.lostTimer);
+    // one that was lost again right after it was renewed is not renewed by itself: that would go on for ever
+    const soon = this.renewedAt && performance.now() - this.renewedAt < 30000;
+    this.lostTimer = setTimeout(() => { if (this.lost) { if (soon) this.lostFor(); else this.tryRenew(); } }, LOST_MS);
+  }
+  lostFor() {  // it does not come back by itself: the reader may ask for it
+    const b = el("button", "btn", "다시 시도");
+    b.type = "button";
+    b.addEventListener("click", () => { this.stage.closest("[tabindex]")?.focus({ preventScroll: true }); this.tryRenew(); });
+    this.lost = { text: "브라우저가 3D 그래픽을 끊어 형상을 그리지 못했습니다.", kind: "err", acts: [b] };
+    this.showMessage();
+  }
+  tryRenew() { try { this.renew(); } catch (e) { this.lostFor(); } }
+  contextBack() {  // three.js has set the context up again; what is drawn goes to it with the next frame
+    clearTimeout(this.lostTimer);
+    if (!this.lost) return;
+    this.lost = null;
+    delete this.stage.dataset.lost;
+    delete this.legendEl.dataset.lost;
+    this.sun.shadow.dispose();
+    this.sun.shadow.map = null;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.showMessage();
+    this.resize();
+    if (this.onlost) this.onlost(false);
+  }
+  // A new canvas in the place of the lost one: the shape, the camera, the section and the layers stay as they are.
+  renew() {
+    const old = this.renderer, was = old.domElement, touch = was.style.touchAction, focused = document.activeElement === was;
+    this.makeRenderer();  // throws without WebGL: the lost one stays, and its message
+    const canvas = this.renderer.domElement;
+    canvas.setAttribute("aria-label", was.getAttribute("aria-label") || "");
+    was.replaceWith(canvas);
+    this.controls.disconnect();
+    this.controls.connect(canvas);
+    canvas.style.touchAction = touch;
+    this.renderer.setClearColor(this.colours.bg);
+    old.dispose();
+    this.renewedAt = performance.now();
+    if (focused) canvas.focus({ preventScroll: true });
+    this.contextBack();
   }
 
   makeHud() {
@@ -367,8 +482,16 @@ export class Viewer {
     if (this.onwords) this.onwords(words);
   }
 
-  message(text, kind) {
-    this.msg.textContent = text || "";
+  // The one message on the stage; it takes the place of the one before. `acts`: buttons under it, `raw`: the
+  // tooltip. While the graphics are lost, that is what is said, and this message comes after it.
+  message(text, kind, acts = [], raw = "") {
+    this.note = { text: text || "", kind, acts, raw };
+    this.showMessage();
+  }
+  showMessage() {
+    const { text, kind, acts, raw } = this.lost || this.note;
+    this.msg.replaceChildren(text, ...acts);
+    this.msg.title = raw || "";
     this.msg.className = "v3d-msg" + (kind ? " " + kind : "") + (text ? "" : " hidden");
   }
 
@@ -401,6 +524,7 @@ export class Viewer {
     this.refused = {};
     this.stage.dataset.layers = "";
     this.stage.dataset.labels = "";
+    if (this.hud) this.hud.hidden = true;  // no axes and no scale beside an empty stage
     this.describe();
   }
 
@@ -422,6 +546,7 @@ export class Viewer {
   async load(run) {
     const token = this.token = (this.token || 0) + 1;
     const stale = () => token !== this.token;
+    if (this.lost) this.renew();
     this.clear();
     const info = { stl: null, scene: null, sceneError: null, has: NONE(), refused: {} };
     const design = run.design;
@@ -431,17 +556,17 @@ export class Viewer {
     }
     this.message("설계 형상을 불러오는 중입니다…");
     const t0 = performance.now();
-    const r = await fetch(design.url);
-    if (!r.ok) throw new Error(r.status === 413 ? await r.text() : `설계 파일을 불러오지 못했습니다(HTTP ${r.status}).`);
-    const buf = await r.arrayBuffer();
+    const buf = await bytesOf(design.url, "설계 형상을", "설계 형상 파일이", { size: design.bytes, onwait: words => { if (!stale()) this.message(words); } });
     if (stale()) return null;
-    if (buf.byteLength > MAX_STL_BYTES) throw new Error("STL 파일이 상한 50 MB를 넘어 그리지 않습니다.");
     let geo;
-    try { geo = new STLLoader().parse(buf); } catch (e) { throw new Error("STL 파일을 읽지 못했습니다(" + (e && e.message || e) + ")."); }
-    const n = geo.getAttribute("normal");
-    if (!n || (n.count && n.getX(0) === 0 && n.getY(0) === 0 && n.getZ(0) === 0)) geo.computeVertexNormals();  // once
-    geo.computeBoundingBox();
-    if (!geo.getAttribute("position") || !geo.getAttribute("position").count) throw new Error("STL 파일에 삼각형이 없습니다.");
+    try {
+      geo = new STLLoader().parse(buf);
+      const n = geo.getAttribute("normal"), at = geo.getAttribute("position");
+      if (!at || !at.count) throw new Error("no triangles");
+      if (!n || (n.count && n.getX(0) === 0 && n.getY(0) === 0 && n.getZ(0) === 0)) geo.computeVertexNormals();  // once
+      geo.computeBoundingBox();
+      if (!geo.boundingBox.getSize(new THREE.Vector3()).toArray().every(Number.isFinite)) throw new Error("not a number");
+    } catch (e) { throw new Trouble("설계 형상 파일을 읽지 못했습니다. 파일이 깨졌거나 STL 파일이 아닙니다.", "bad", (e && e.message) || String(e)); }
     const triangles = geo.getAttribute("position").count / 3, shape = new THREE.Group(), body = new THREE.Mesh(geo, this.shapeMat);
     body.castShadow = body.receiveShadow = true;
     shape.add(body);
@@ -452,8 +577,20 @@ export class Viewer {
 
     if (!await this.loadScene(run, info, stale)) return null;
     this.fit();
+    this.sceneMessage(run, info);
+    this.render();
+    return info;
+  }
+  sceneMessage(run, info) {
     this.message(info.sceneError ? "조건을 그리지 못했습니다: " + info.sceneError : run.scene ? "" : "조건 기록 없음",
-      info.sceneError ? "err" : run.scene ? null : "note");
+      info.sceneError ? "err" : run.scene ? null : "note", [], info.sceneRaw);
+  }
+  // The conditions once more, for a shape that is drawn without them; the camera stays if the reader turned it.
+  async addScene(run) {
+    const token = this.token, info = { scene: null, sceneError: null, has: NONE(), refused: {} };
+    if (!await this.loadScene(run, info, () => token !== this.token)) return null;
+    if (info.scene && !this.moved) this.fit(this.view || "iso");
+    this.sceneMessage(run, info);
     this.render();
     return info;
   }
@@ -462,11 +599,10 @@ export class Viewer {
   async loadScene(run, info, stale) {
     if (!run.scene) return true;
     try {
-      const sr = await fetch(run.scene.url);
-      let body = null;
-      try { body = await sr.json(); } catch (e) { throw new Error("scene.json이 올바른 JSON이 아닙니다."); }
+      const buf = await bytesOf(run.scene.url, "조건 기록을", "조건 기록(scene.json)이");
       if (stale()) return false;
-      if (!sr.ok) throw new Error((body && body.error) || `scene.json을 불러오지 못했습니다(HTTP ${sr.status}).`);
+      let body = null;
+      try { body = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { throw new Trouble("조건 기록(scene.json)이 올바른 JSON이 아닙니다.", "bad", e.message); }
       this.drawScene(G.validateScene(body));
       info.scene = body;
       info.has = this.has;
@@ -475,6 +611,8 @@ export class Viewer {
       if (stale()) return false;  // a newer load owns the view: leave its overlays alone
       this.clearScene();
       info.sceneError = (e && e.message) || String(e);
+      info.sceneWhy = (e && e.why) || "bad";
+      info.sceneRaw = (e && e.raw) || "";
     }
     return true;
   }
@@ -486,6 +624,7 @@ export class Viewer {
     const token = this.token = (this.token || 0) + 1;
     const stale = () => token !== this.token;
     const threshold = this.live ? this.live.threshold : 0.5;
+    if (this.lost) this.renew();
     this.clear();
     this.live = { threshold, grid: null, rho: null, key: null, shown: 0 };
     const info = { scene: null, sceneError: null, has: NONE(), refused: {} };
@@ -611,6 +750,7 @@ export class Viewer {
   showScene(doc, refit = false) {
     this.token = (this.token || 0) + 1;  // a load still in flight gives way
     G.validateScene(doc);
+    if (this.lost) this.renew();
     this.clearScene();
     this.drop("frame");
     this.sel = null;
@@ -1087,13 +1227,13 @@ export class Viewer {
   }
 
   renderNow() {
-    if (!this.stage.clientWidth) return;
+    if (!this.stage.clientWidth || this.lost) return;
     this.head.position.copy(this.camera.position);
     this.head.target.position.copy(this.controls.target);
     // level with the ground its lines pile up into a bar, and from below they cross the part
     if (this.groups.ground) this.groups.ground.visible = this.camera.position.z - this.controls.target.z > 0.04 * this.camera.position.distanceTo(this.controls.target);
     this.renderer.render(this.scene, this.camera);
-    if (this.hud) this.drawHud();
+    if (this.hud) { this.hud.hidden = !(this.groups.shape || this.groups.live || this.sceneDoc); this.drawHud(); }
     const w = this.stage.clientWidth, h = this.stage.clientHeight, pts = this.labelPts || [];
     let boxes = pts.map(l => {
       const v = l.p.clone().project(this.camera);

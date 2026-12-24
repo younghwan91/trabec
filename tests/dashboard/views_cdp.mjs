@@ -9,7 +9,7 @@
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys),
+//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
 //     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -492,7 +492,7 @@ async function visit(browser, job) {
     const same = page.findings.find(f => f.check === check && f.element === element && f.detail === detail);
     if (same) same.count++; else page.findings.push({ check, element, text, detail, value: 0, count: 1 });
   };
-  const rules = plan.scenarios[job.scenario], flying = new Set(), urls = new Map(), planned = new Set();
+  const rules = { ...plan.scenarios[job.scenario] }, flying = new Set(), urls = new Map(), planned = new Set();
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
   const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
@@ -592,7 +592,7 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else await evaluate(`(() => { ${act} })()`);
+        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
