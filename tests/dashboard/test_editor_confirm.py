@@ -296,6 +296,41 @@ def test_refusals_write_nothing(ctx, soft, change, status):
     assert "confirmation" not in read_yaml(ctx.rev_path)
 
 
+@pytest.mark.parametrize("owner", [OTHER, "former@github"])
+def test_a_passkey_of_another_login_is_refused(ctx, soft, owner):
+    """The passkey must be the asking login's own, and that login allowed (a
+    passkey enrolled by a login since removed from allowed_logins confirms nothing)."""
+    opened = ctx.challenge()
+    assert opened.status_code == 200, opened.text
+    path = ctx.keys / "passkeys.json"  # re-enrolled by another login after the window opened
+    entries = json.loads(path.read_text())
+    for e in entries:
+        e["login"] = owner
+    path.write_text(json.dumps(entries))
+    r = ctx.post("jobs", ctx.body(soft, opened.json()))
+    assert r.status_code == 403 and r.json()["field"] == "assertion", r.text
+    assert "다른 로그인" in r.json()["error"]
+    assert ctx.job_dirs() == [] and ctx.record_lines() == []
+    assert [e["sign_count"] for e in json.loads(path.read_text())] == [0]  # not even counted
+
+
+def test_the_challenge_offers_only_the_asking_logins_passkeys(ctx, soft):
+    """allowCredentials lists the asking login's own passkeys only; a
+    login with none gets 409 and no challenge."""
+    path = ctx.keys / "passkeys.json"
+    (mine,) = json.loads(path.read_text())
+    theirs = {**mine, "id": "QUJDREVGR0hJSktM", "login": OTHER, "name": "friend PC"}
+    path.write_text(json.dumps([mine, theirs]))
+    r = ctx.challenge()
+    assert r.status_code == 200, r.text
+    assert [c["id"] for c in r.json()["publicKey"]["allowCredentials"]] == [mine["id"]]
+    r = ctx.challenge(login=OTHER)
+    assert [c["id"] for c in r.json()["publicKey"]["allowCredentials"]] == [theirs["id"]]
+    path.write_text(json.dumps([mine]))
+    r = ctx.challenge(login=OTHER)
+    assert r.status_code == 409 and "이 로그인" in r.json()["error"], r.text
+
+
 def test_a_refused_attempt_spends_its_challenge(ctx, soft):
     opened = ctx.challenge().json()
     assertion = soft.assert_(opened["publicKey"])

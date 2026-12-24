@@ -7,10 +7,13 @@ are gone, so a phase's records can fall short of the ledger, or be empty. A part
 phase list that does not read as `name: x of y` is named in the ledger's `warnings`, never
 dropped in silence.
 
-`floor` is the spend so far by the rule the editor's budget (editor/budget.py) uses before its
-job estimates: the larger of the ledger header plus the editor's spend lines the ledger body
-does not name yet (`unrecorded`), and the de-duplicated spend files. The research page's
-headline shows it, so the page and the editor's 10 USD check cannot disagree.
+`floor` is the spend so far by the rule the editor's budget (editor/budget.py) uses: the larger
+of the ledger header plus the editor's spend lines the ledger body does not name yet
+(`unrecorded`), and the de-duplicated spend files. Runs that only the editor's own spend log
+(`editor_log`) still knows, their worktree gone or their spend an estimate, count on both sides
+(`gone_sides`), each run once. The research page's headline shows it. The editor's total adds
+only an estimate its queue holds and the log does not (a log write that failed). `total`,
+`phases` and `entries` stay the spend files' own.
 
 The runner appends one line per invocation; worktrees made from each other carry copies of the
 same lines, so a line counts once per `out_dir` (a billed, non-estimate line wins over an
@@ -24,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Container
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -42,6 +46,7 @@ LEDGER_PHASE = re.compile(
     rf"\s*(?P<name>[A-Za-z][\w-]*):\s*(?P<usd>{NUM})\s+of\s+~?(?P<cap>{NUM})(?![\d.])"
 )
 EDITOR_PREFIX = "editor-"
+EDITOR_LOG = "editor-spend.jsonl"  # in the editor's state folder (editor.passkey_dir)
 
 
 def recorded(out_dir: str, ledger_body: str) -> bool:
@@ -158,6 +163,79 @@ def floor(ledger_usd: float | None, unrecorded: list[dict], files_usd: float | N
     return {"usd": files_usd, "from": "records", "ledger_usd": side}
 
 
+def editor_log_path(state_dir: str) -> Path:
+    """The editor's spend log in its state folder (`editor.passkey_dir`)."""
+    return Path(state_dir).expanduser() / EDITOR_LOG
+
+
+def spend_log_key(repo: str, job: str, out_dir: str | None) -> str:
+    """One log entry per run: its `out_dir` (unique across repos by its stamp), else the job in
+    its repo (job ids are per repo)."""
+    return out_dir if out_dir else f"{repo}#{EDITOR_PREFIX}{job}"
+
+
+def _log_entry_ok(e) -> bool:
+    if not isinstance(e, dict):
+        return False
+    usd, out_dir = e.get("usd"), e.get("out_dir")
+    return (isinstance(e.get("job"), str) and isinstance(e.get("repo"), str)
+            and (out_dir is None or isinstance(out_dir, str))
+            and not isinstance(usd, bool) and isinstance(usd, int | float)
+            and math.isfinite(usd) and usd >= 0
+            and isinstance(e.get("estimate"), bool))  # fmt: skip
+
+
+def read_editor_log(path: Path) -> tuple[dict[str, dict], list[str]]:
+    """({key: entry} of the editor's spend log, the larger `usd` where a key repeats; Korean
+    errors). No file is an empty log."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, UnicodeDecodeError) as err:
+        return {}, [f"편집기 지출 기록 {path}: 읽지 못했습니다: {err}"]
+    out: dict[str, dict] = {}
+    errors = []
+    for k, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            e = json.loads(raw)
+        except ValueError:
+            errors.append(f"편집기 지출 기록 {path} {k}번째 줄: JSON이 아닙니다")
+            continue
+        if not _log_entry_ok(e):
+            errors.append(f"편집기 지출 기록 {path} {k}번째 줄: 항목이 올바르지 않습니다")
+            continue
+        key = spend_log_key(e["repo"], e["job"], e["out_dir"])
+        if key not in out or e["usd"] > out[key]["usd"]:
+            out[key] = e
+    return out, errors
+
+
+def gone_runs(log: dict[str, dict], lines: Container[str]) -> list[dict]:
+    """The log's runs with a spend and no spend line in any root (`lines`: their out_dirs)."""
+    return [e for e in log.values() if e["out_dir"] not in lines and e["usd"] > 0]
+
+
+def gone_sides(gone: list[dict], body: str | None) -> tuple[list[dict], float, list[dict]]:
+    """How `gone_runs` count in the floor: (rows for the ledger side, USD for the files side,
+    estimates for both sides). A gone line counts as the line did: with the files always, with
+    the ledger while its `body` does not name the run. A gone estimate counts on both sides until
+    the ledger names it. `body` None (not read) names nothing."""
+
+    def name(e: dict) -> str:
+        return e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}"
+
+    unnamed = [e for e in gone if body is None or not recorded(name(e), body)]
+    rows = [{"out_dir": name(e), "usd": e["usd"], "logged": True}
+            for e in unnamed if not e["estimate"]]  # fmt: skip
+    files_usd = sum((e["usd"] for e in gone if not e["estimate"]), 0.0)
+    estimates = [{"out_dir": name(e), "usd": e["usd"], "logged": True}
+                 for e in unnamed if e["estimate"]]  # fmt: skip
+    return rows, files_usd, estimates
+
+
 def unrecorded_editor(
     entries: list[dict], ledger: dict, guard: Guard
 ) -> tuple[list[dict], str | None]:
@@ -181,7 +259,10 @@ def collect_spend(
     phase_caps: dict[str, float],
     rules: list[PhaseRule],
     ledgers: list[Path] | None = None,
+    editor_log: Path | None = None,
 ) -> dict:
+    """`editor_log`: the editor's spend log, whose runs without a spend line count in `floor`;
+    None leaves them out (editor/budget.py adds them itself, next to its queue's estimates)."""
     entries: dict[str, dict] = {}
     order: list[str] = []
     errors: list[str] = []
@@ -254,9 +335,24 @@ def collect_spend(
         })  # fmt: skip
     unassigned = [r for r in rows if r["phase"] is None]
     unrecorded, unrecorded_error = unrecorded_editor(rows, ledger, guard)
+    files_usd = spent if rows else None
+    log, log_errors = read_editor_log(editor_log) if editor_log is not None else ({}, [])
+    errors += log_errors
+    if gone := gone_runs(log, entries):
+        body = None
+        if ledger["source"]:
+            try:
+                body = guard.read_text(Path(ledger["source"]))
+            except (OSError, Refused) as err:
+                unrecorded_error = f"ledger unreadable: {err}"
+        gone_rows, gone_files_usd, gone_estimates = gone_sides(gone, body)
+        unrecorded = unrecorded + gone_rows + gone_estimates
+        gone_files_usd += sum(e["usd"] for e in gone_estimates)
+        if rows or gone_files_usd > 0:
+            files_usd = spent + gone_files_usd
     return {
         "floor": {
-            **floor(ledger["usd"], unrecorded, spent if rows else None),
+            **floor(ledger["usd"], unrecorded, files_usd),
             "unrecorded": unrecorded,
             "error": unrecorded_error,
         },  # fmt: skip

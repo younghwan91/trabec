@@ -17,6 +17,7 @@
 .undo:hover { background: var(--accent-soft); }
 .undo .glyph { width: 14px; height: 14px; }
 .ferr { flex-basis: 100%; color: var(--bad-ink); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.ferr, #ed-check { white-space: pre-line; }  /* an engine refusal: its Korean line, then the engine's */
 .ferr[hidden] { display: none; }
 
 /* the head */

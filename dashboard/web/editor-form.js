@@ -402,6 +402,12 @@ export const postJson = (url, data) => request(url, { method: "POST", credential
 export const refusal = res => res.offline ? OFFLINE
   : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `요청이 실패했습니다 (HTTP ${res.status}).`;
 
+// A failed preview's text: its Korean line, then (an engine refusal) the engine's own words.
+export const previewErrorText = err => {
+  const msg = err && typeof err.message === "string" && err.message ? err.message : "미리보기가 실패했습니다.";
+  return err && typeof err.detail === "string" && err.detail ? `${msg}\n${err.detail}` : msg;
+};
+
 // ---- the job list ------------------------------------------------------------------------------
 export const ACTIVE_JOB = new Set(["submitting", "running"]);
 
