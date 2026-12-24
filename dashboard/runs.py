@@ -11,7 +11,9 @@ is the time the run itself reports when it does (`seconds_from: "run"`), else th
 in the container, setup included (`"wall"`); `wall_seconds` is always the latter. The
 convergence curve is J / J0 per history row (J0 from the row itself), thinned to at most
 `max_points` points (first and last kept). Costs are per batch (Modal bills the batch, not
-the case): `batch_usd` is the runner's estimate (`batch_usd_estimate: true`).
+the case): `batch_usd` is read by `spend.batch_cost`, the runner's estimate unless its summary says
+it was billed (`batch_usd_estimate`). A batch that left a summary and no case files (a remote test
+run) is one row too, `case` null: its `final` and `pytest_summary` say how it ended (`batch_case`).
 
 For the 3D viewer each row names the run's `design` (design.stl) and `scene` (scene.json beside
 it) when they exist inside the root, with their `/files/` URLs, and three provenance flags taken
@@ -81,13 +83,12 @@ from . import media
 from .config import DEFAULT_EXCLUDE_DIRS
 from .files import MAX_STL_BYTES, Guard, Refused, Root, inside
 from .media import FolderRecords
+from .spend import batch_cost
 from .verdicts import is_supplementary
-from .walk import EDITOR_DIR, build_files, is_editor_path
+from .walk import EDITOR_DIR, STAMP, build_files, is_editor_path
 
-STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
-STAMPED = re.compile(r"-(\d{8}T\d{6}Z)(?=/|$)")  # in any folder of a path
 MODAL_CASE = re.compile(r"(?:^|/)build/modal/([^/]+)/(case-\d+)/")
-EDITOR_BATCH = re.compile(r"^editor-(\d+)-\d{8}T\d{6}Z$")
+EDITOR_BATCH = re.compile(r"^editor-(\d+)" + STAMP.pattern)
 MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 PROBLEM_ARG = re.compile(r"(?:^|/)problems/([\w.-]+)\.ya?ml$")
 
@@ -102,8 +103,7 @@ def stamp_iso(out_dir: str) -> str | None:
 
 def folder_stamp(rel: str) -> str | None:
     """The time stamp of the innermost stamped folder of `rel`, as `stamp_iso`; else None."""
-    found = STAMPED.findall(rel)
-    return stamp_iso("-" + found[-1]) if found else None
+    return next((t for part in reversed(rel.split("/")) if (t := stamp_iso(part))), None)
 
 
 def _arg(args: list[str], flag: str) -> str | None:
@@ -325,7 +325,8 @@ def _volume(rec: FolderRecords, hist: dict, *options) -> float | None:
 
 
 def _gain(rec: FolderRecords, row: dict) -> float | None:
-    """J of the reference over J of the design at equal mass, for a confirmed plain design."""
+    """The reference's mean compliance over the design's, minus 1 (trabec/problem/reference.py), at
+    equal mass, for a confirmed plain design."""
     doc = rec.get("comparison.json")
     if (
         row["verification"] != "fem"
@@ -603,6 +604,41 @@ def run_from_case(
     return {**row, "gain": _gain(rec, row)}
 
 
+def batch_case(summary: dict) -> dict:
+    """The case record of a batch that left only its summary, in the form `run_from_case` reads.
+    Its exit code is `final.returncode`, else the first of `returncodes` that is not 0."""
+    final = summary.get("final") if isinstance(summary.get("final"), dict) else {}
+    codes = summary.get("returncodes")
+    codes = codes if isinstance(codes, list) else []
+    code = final.get("returncode", next((c for c in codes if c != 0), 0 if codes else None))
+    return {
+        "args": final.get("args") or summary.get("args"),
+        "returncode": code,
+        "ended": "returncode" in final or bool(codes),
+        "wall_seconds": final.get("wall_seconds"),
+        "gpu_requested": summary.get("gpu"),
+        "threads": summary.get("threads"),
+        "stdout": summary.get("pytest_summary"),
+    }
+
+
+def _one_row_per_batch(runs: list[dict]) -> tuple[list[dict], int]:
+    """A batch whose case files another root still has is those cases: the row made from its summary
+    alone goes, its ids kept in the first case's `copies`."""
+    cases: dict[str, dict] = {}
+    for r in runs:
+        if r["source"] == "modal" and r["case"] is not None:
+            if r["out_dir"] not in cases or r["case"] < cases[r["out_dir"]]["case"]:
+                cases[r["out_dir"]] = r
+    kept = []
+    for r in runs:
+        if r["source"] == "modal" and r["case"] is None and r["out_dir"] in cases:
+            cases[r["out_dir"]]["copies"] += [r["id"], *r["copies"]]
+        else:
+            kept.append(r)
+    return kept, len(runs) - len(kept)
+
+
 def collect_runs(
     roots: list[Root], guard: Guard, max_points: int = 200, exclude_dirs: list[str] | None = None
 ) -> dict:
@@ -630,8 +666,11 @@ def collect_runs(
             if not isinstance(summary, dict):
                 errors.append(f"{root.id}/{batch.name}/summary.json: not an object")
                 continue
-            usd = _float(summary.get("usd_estimate"))
-            for case_path in sorted(batch.glob("case-*.json")):
+            cost = batch_cost(summary)
+            if cost["error"]:
+                errors.append(f"{root.id}/{batch.name}/summary.json: {cost['error']}")
+            case_paths = sorted(batch.glob("case-*.json"))
+            for case_path in case_paths or [summary_path]:
                 try:  # as above: warn and skip; read_json(within=) re-checks
                     inside(case_path, root.path)
                 except Refused as err:
@@ -644,6 +683,8 @@ def collect_runs(
                     continue
                 if not isinstance(case, dict):
                     continue
+                if not case_paths:
+                    case = batch_case(case)
                 where = f"{root.id}/{batch.name}/{case_path.name}"
                 try:
                     found: list[str] = []
@@ -662,19 +703,23 @@ def collect_runs(
                     source="modal",
                     root=root.id,
                     out_dir=batch.name,
-                    case=case_path.stem,
+                    case=case_path.stem if case_paths else None,
                     editor=is_editor_path(batch.relative_to(root.path)),
                     started_at=stamp_iso(batch.name),
                     ended_at=None,  # its files were written by the download
                     written_at=None,
                     batch_cases=summary.get("cases"),
-                    batch_usd=usd,
-                    batch_usd_estimate=usd is not None,
+                    batch_usd=cost["usd"],
+                    batch_usd_estimate=cost["estimate"],
                     batch_worst_case_usd=_float(summary.get("worst_case_usd")),
                 )
+                if case.get("ended") is False:  # no record says how the batch ended
+                    row["status"] = "unknown"
                 runs.append(row)
         runs += _local_runs(root, guard, max_points, exclude_dirs, errors, warnings)
     runs, dropped = _merge_copies(runs, {r.id for r in roots if _is_main_checkout(r.path)})
+    runs, bare = _one_row_per_batch(runs)
+    dropped += bare
     runs, local = _merge_local(runs)
     dropped += local
     _link_parts(runs)

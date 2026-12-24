@@ -16,14 +16,14 @@
 .runs-top > :not(.run-id, .chev) { grid-column: 1 / -1; }
 .runs-top .headline { line-height: 42px; }
 .runs-top .headline small { font-size: var(--fs-2); }
-.runs-top .counts { margin-top: var(--s-1); font-size: var(--fs-1); color: var(--muted); }
+.runs-top .counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-3); margin-top: var(--s-1); font-size: var(--fs-1); color: var(--muted); }
 .runs-none { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-5); min-width: 0; font-size: var(--fs-2); }
 .runs-none button { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; max-width: 100%; min-height: var(--control); margin-inline: calc(-1 * var(--s-2)); padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: none; cursor: pointer; }
 .runs-none button > .muted, .runs-none .chev { flex: none; }
 .runs-none .fold { display: none; }
 .runs-lines { width: 100%; height: 56px; display: block; }
 .runs-lines path, .runs-curve path, .runs-chart path { fill: none; vector-effect: non-scaling-stroke; }
-.runs-lines .base, .runs-curve .base { stroke: var(--line-strong); stroke-width: 1; }
+.runs-lines .decades, .runs-curve .decades { stroke: var(--line); stroke-width: 1; }
 .runs-lines .line { stroke: var(--runs-grey); stroke-width: 1; }
 .runs-lines .line.low { stroke: var(--accent); stroke-width: 2; }
 
@@ -75,7 +75,10 @@
 .runs-row .sub { display: block; font-size: var(--fs-1); color: var(--muted); }
 /* the curve, and beside it the figure over what it is of: no taller than a name and its reason */
 .runs-row > .spark { display: table-cell; padding-block: 0; }
-.runs-row .spark svg { display: inline-block; vertical-align: middle; margin-right: var(--s-2); }
+.runs-row .spark svg { display: block; }
+/* the curve over how many iterations it took: every curve has one width */
+.runs-row .drawn { display: inline-grid; justify-items: end; vertical-align: middle; margin-right: var(--s-2); }
+.runs-row .drawn .len { font-size: var(--fs-1); line-height: 14px; color: var(--muted); }
 .runs-row .spark .j { display: inline-block; vertical-align: middle; }
 .runs-row .v { font-size: var(--fs-2); font-weight: var(--fw-title); }
 .runs-row .v.no { color: var(--muted); font-weight: var(--fw-text); }
@@ -177,7 +180,7 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
   .runs-row .spark svg { width: 72px; }
 }
 @media (max-width: 1100px) {
-  .runs-row .spark svg { display: none; }
+  .runs-row .drawn, .runs-table th.spark .scale { display: none; }
 }
 @media (max-width: 760px) {
   /* two lines a run: what it is and its J/J0; why it ended and when. The rest is in the drawer. */

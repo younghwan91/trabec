@@ -1807,7 +1807,7 @@ function renderJobs() {
   const list = $("ed-job-list");
   if (!list) return;
   const active = S.jobs.filter(j => F.ACTIVE_JOB.has(j.state)).length, queued = S.jobs.filter(j => j.state === "queued").length;
-  $("ed-jobs-sum").textContent = S.jobs.length ? `${S.jobs.length}개 · 진행 ${active} · 대기 ${queued}` : "";
+  $("ed-jobs-sum").textContent = S.jobs.length ? [`${S.jobs.length}개`, `진행 ${active}`, `대기 ${queued}`, F.spentHead(S.jobs)].filter(Boolean).join(" · ") : "";
   if (!S.jobs.length) {
     drawnRows.clear();
     list.replaceChildren(emptyState("아직 실행한 작업이 없습니다", "조건을 정하고 [확인하고 실행]을 누르면 진행과 비용이 여기에 나타납니다."));
@@ -1850,9 +1850,9 @@ function jobTimeline(j) {
 function jobSpark(j) {
   const c = R.curveShape(S.curves.get(j.id), 96, 28);
   if (!c) return null;
-  const pic = svgEl("svg", { viewBox: "0 0 96 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, 반복 ${c.last}회에서 ${c.now.toFixed(3)}` });
+  const pic = svgEl("svg", { viewBox: "0 0 96 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 ${c.name}, 반복 ${c.last}회에서 ${c.now.toFixed(3)}` });
   pic.append(svgEl("path", { d: c.d }), svgEl("rect", { x: Math.min(91, c.x - 2.5), y: c.y - 2.5, width: 5, height: 5 }));
-  return h("span", { class: "job-curve", title: `J/J0 · 반복 ${c.first}–${c.last}` }, pic);
+  return h("span", { class: "job-curve", title: `${c.name} · 반복 ${c.first}–${c.last}` }, pic);
 }
 function jobWhy(j, why) {
   const w = failureWords(why);  // ui.js: the run drawer says the same
@@ -1907,7 +1907,7 @@ function jobRow(j, st, note) {
   row.dataset.label = j.label || "";
   return row;
 }
-// "0.050 USD (추정: 최대 비용)": the amount, its caveat under it in quieter type.
+// "0.050 USD (최대 비용)": the amount, its caveat under it in quieter type.
 function costText(text) {
   const i = text.indexOf(" (");
   return i < 0 ? text : [text.slice(0, i), " ", h("small", null, text.slice(i + 1))];
@@ -2097,13 +2097,13 @@ function drawCurve(curve) {
     return;
   }
   const pic = svgEl("svg", { viewBox: "0 0 600 90", preserveAspectRatio: "none", class: "curve", role: "img",
-    "aria-label": `J/J0 ${c.now.toFixed(3)}, 반복 ${c.last}` });
+    "aria-label": `${c.name}: ${c.now.toFixed(3)}, 반복 ${c.last}` });
   pic.append(svgEl("path", { d: c.d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
   const dot = h("i", { class: "now" });  // outside the stretched drawing, so it stays square
   dot.style.left = c.x / 6 + "%";
   dot.style.top = c.y / 0.9 + "%";
   box.replaceChildren(
-    h("div", { class: "ed-curve-head num" }, h("span", null, "수렴 곡선 J/J0"), " ", h("b", null, `지금 ${c.now.toFixed(3)}`)),
+    h("div", { class: "ed-curve-head num" }, h("span", null, `수렴 곡선 ${c.name}`), " ", h("b", null, `지금 ${c.now.toFixed(3)}`)),
     h("div", { class: "ed-curve-plot num" }, h("span", { class: "hi" }, c.hi.toFixed(3)), h("span", { class: "lo" }, c.lo.toFixed(3)),
       h("div", { class: "area" }, pic, dot)),
     h("div", { class: "ed-curve-axis num" }, h("span", null, `반복 ${c.first}`), h("span", null, String(c.last))));

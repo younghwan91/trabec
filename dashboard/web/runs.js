@@ -13,6 +13,20 @@ function runTitle(r) {  // a line may break before the dot, never inside "h 2 mm
   const a = m >= 0 && args[m + 1] ? args[m + 1] : args.find(x => !x.startsWith("-"));  // "-m trabec.cli" -> trabec.cli
   return (r.task === "measurement" ? "측정 " : "") + (a ? a.split("/").pop() : r.kind && r.kind !== "unknown" ? r.kind : "실행");
 }
+// The share of the design space a run was allowed to fill, "8.7%", or null when no record says so. J0 and J/J0 go
+// with it: where runs of one problem and h differ in it, it stands with their name (runVolumeTold).
+const runVolume = r => isNum(r.volume_fraction) ? fmtPercent(r.volume_fraction * 100, { digits: 1 }) : null;
+// VOLUMES.mixed: the titles with several volumes, of the last answer of /api/runs.
+const VOLUMES = { of: null, mixed: new Set() };
+function runVolumeTold(r) {
+  const runs = (D.runs && D.runs.runs) || null;
+  if (VOLUMES.of !== runs) {
+    const seen = new Map();
+    for (const q of runs || []) if (runVolume(q)) seen.set(runTitle(q), (seen.get(runTitle(q)) || new Set()).add(runVolume(q)));
+    Object.assign(VOLUMES, { of: runs, mixed: new Set([...seen].filter(([, v]) => v.size > 1).map(([t]) => t)) });
+  }
+  return runVolume(r) && VOLUMES.mixed.has(runTitle(r)) ? "부피\u00a0" + runVolume(r) : null;
+}
 // The device its record names ("cuda (Tesla T4)", "cpu"), else the one that was asked for.
 function device(r) {
   const on = String(r.device || ""), asked = r.gpu && r.gpu !== "none" ? r.gpu : null;
@@ -20,10 +34,13 @@ function device(r) {
   const card = (/\((.+)\)/.exec(on) || [])[1] || (/^cuda/i.test(on) ? asked || "GPU" : on);
   return card.replace(/^(?:NVIDIA |Tesla )+/, "") || asked || "장치 기록 없음";
 }
-// The height (0..1) of a J/J0 on the small curves' one scale: log, from CURVE_FLOOR at the hairline to
-// 1 at the top. Linear would press every converged tail flat against the floor.
+// The height (0..1) of a J/J0 on the small curves' one scale: log, from CURVE_FLOOR at the lower edge to
+// 1 at the top. No line marks that edge, which would read as zero: the lines are the decades 0.1 and 0.01. Linear would press every converged tail flat against the floor.
 const CURVE_FLOOR = 0.005;
 const curveHeight = v => Math.max(0, Math.min(1, 1 - Math.log(Math.max(v, CURVE_FLOOR)) / Math.log(CURVE_FLOOR)));
+const CURVE_DECADES = [0.1, 0.01];
+// The decades' lines across a w wide small chart; y: a J/J0 to its place.
+const curveDecades = (w, y) => svg("path", { d: CURVE_DECADES.map(v => `M0 ${y(v).toFixed(1)}H${w}`).join(""), class: "decades" });
 // Reading a chart with a pointer: at(clientX) while it reads, end() once it does not. A mouse reads where it
 // hovers. A finger on a chart mostly wants to scroll the page: it reads when it moves sideways or rests, and
 // the reading ends with it, lifted or taken over by the scroll (pointercancel).
@@ -61,7 +78,7 @@ function spark(curve, { result = true, of = "", f = null } = {}) {  // of: whose
   const s = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "runs-curve" + (result ? "" : " no"), tabindex: -1, role: "slider",
     "aria-label": of ? `${of}, 수렴 곡선` : "수렴 곡선", "aria-valuemin": 0, "aria-valuemax": pts.length - 1 });
   if (f) s.dataset.f = f;
-  s.append(svg("path", { d: `M0 ${H}H${W}`, class: "base" }), svg("path", { d, class: "line" }),
+  s.append(curveDecades(W, y), svg("path", { d, class: "line" }),
     svg("path", { d: "", class: "at" }),
     svg("rect", { x: W - 2.5, y: y(last.j_ratio) - 2.5, width: 5, height: 5, class: "end" }),
     svg("rect", { width: W, height: H, fill: "transparent" }));
@@ -75,6 +92,9 @@ function spark(curve, { result = true, of = "", f = null } = {}) {  // of: whose
 // what it is. The curve's points are steps, so its end is not the design's value.
 const runJ = r => isNum(r.j_ratio) ? r.j_ratio : null;
 const ofDesign = r => r.j_ratio_of === "design";
+// What the number is measured against (trabec/topopt/optimize.py, J0): neither the first design nor a reference.
+const J0_BLOCK = "허용 부피를 고르게 채운 블록의 J";
+const J0_TITLE = `J0는 ${J0_BLOCK}입니다.`;
 const STEP_TITLE = "0/1 설계의 값이 없어 마지막 반복의 값을 보여 줍니다. 설계의 값이 아닙니다.";
 // What the figure is, as far as the records bear it out: a FEM value only where the check's record was read.
 const jWhat = r => !ofDesign(r) ? "마지막 반복(설계 값 아님)" : { missing: "0/1 설계의 값(FEM 확인 기록 없음)", unreadable: "0/1 설계의 값(FEM 확인 기록을 읽지 못함)" }[r.fem_record] || "0/1 설계의 FEM 값";
@@ -155,7 +175,7 @@ function flagBadges(r) {
 // A run in the words that are heard: its name and folder, and its state. `always`: a result says so, too (a button that
 // opens a run); without it only a run that is no result does (a row's header, a curve, a 3D button).
 const FLAG_WORD = { unverified: "UNVERIFIED", synthetic: "SYNTHETIC", supplementary: "보조 결과(연결 보정)", linked: "링크된 형상" };
-const runCalled = r => [runTitle(r), runName(r)].filter(Boolean).join(" ");
+const runCalled = r => [runTitle(r), runVolumeTold(r), runName(r)].filter(Boolean).join(" ");
 function runStateWords(r) {
   const all = runStates(r), v = all[0], none = !r.design && runJ(r) == null && !VER_STATES.has(v);  // it left nothing that could be taken for a result
   return [...all.map(k => RUN_ST[k][3]), ...NOT_RESULT_FLAGS.filter(k => r[k] === true).map(k => FLAG_WORD[k]), v === "result" || none ? null : "결과 아님"].filter(Boolean).join(", ");
@@ -200,6 +220,8 @@ function runReason(r) {
 }
 // Why the run ended, in a few words, or null when no record says so.
 function runWhy(r) {
+  const q4 = q4Refused(r);
+  if (q4) return `${q4Where(q4)}에서 0/1 거부`;
   if (r.refused) return refusedText(r.refused, r.components) + (failed(r) && r.returncode != null ? `, 종료 코드 ${r.returncode}` : "");
   if (failed(r) && r.source !== "local") return runReason(r) || (r.returncode == null ? "종료 코드 없음" : "종료 코드 " + r.returncode);
   const by = r.converged_by || r.stopped_by;
@@ -214,7 +236,7 @@ function fmtSecs(s) {
 const RUN_TONE = { ok: "good", warn: "warn", bad: "bad", unk: "" };
 function runState(r, small = false, v = runVerdict(r)) {
   const [, ico, , word] = RUN_ST[v];
-  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
+  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
       : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null });
 }
 // The marks of a run in this view, [state, what stands beside the name or null]: a state the gallery has too is its
@@ -240,10 +262,10 @@ function runRow(r) {
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${name} 비교에 담기`,
     checked: at >= 0, disabled: at < 0 && RUNS_UI.picked.length >= RUNS_PICK_MAX, onchange: choosing ? null : () => runsPick(r.id) });
   const figure = () => h("span", { class: "j" }, h("span", { class: "jn" }, "J/J0 "), ofDesign(r) ? h("span", { class: "sr" }, "0/1 설계 ") : null,
-    h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : jWhat(r) + "입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
+    h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : `${jWhat(r)}입니다. ${J0_TITLE}` + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
     ofDesign(r) ? null : h("span", { class: "step" }, "마지막 반복"));
   const prep = isNum(r.seconds) && r.seconds_from === "wall" ? h("span", { class: "sub", title: "계산 시간의 기록이 없어 컨테이너를 준비한 시간까지 셉니다." }, " 준비 포함") : null;
-  const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `${r.batch_cases}건 합계` : null, r.batch_usd_estimate ? null : "확정"].filter(Boolean).join(" · ")) : null;
+  const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `${r.batch_cases}건 합계` : null, r.batch_usd_estimate ? null : "청구"].filter(Boolean).join(" · ")) : null;
   const by = key === "j" ? j == null ? null : figure() : key === "usd" ? isNum(r.batch_usd) ? [`${fmtMoney(r.batch_usd)} USD`, usd] : "비용 기록 없음"
     : key === "secs" ? isNum(r.seconds) ? [fmtSecs(r.seconds), prep] : "시간 기록 없음" : runWhen(r);
   return h("tr", { class: "opens runs-row" + (at >= 0 ? " on" : ""), role: "row", "data-id": r.id,
@@ -252,12 +274,13 @@ function runRow(r) {
     cell("state", state),
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": runHeard(r) },
       runsLine(choosing ? h("span", { class: "ttl" }, runLabel(r)) : h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", "aria-label": runHeard(r, true), onclick: () => openRun(r) }, runLabel(r)), by,
-        RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
+        RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, 부피, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
         r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
       h("div", { class: "l2", title: ids }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null,
         r.chain ? h("span", { title: `${r.resumed_from}\n반복은 처음부터 세고, 시간과 비용은 이 부분만의 값입니다.` }, "앞 실행을 이어 감") : null,
         isNum(r.seconds) ? h("span", { class: "took" }, `${fmtSecs(r.seconds)} 걸림${prep ? "(준비 포함)" : ""}`) : null)),
-    cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : spark(runCurve(r), { result: v === "result", of: runHeard(r), f: r.id + "|curve" }),
+    cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : h("span", { class: "drawn" }, spark(runCurve(r), { result: v === "result", of: runHeard(r), f: r.id + "|curve" }),
+      isNum(r.iterations) && (r.curve || []).length > 1 ? h("span", { class: "len num" }, `${r.iterations}회`) : null),
       j == null ? null : figure()),
     cell("dev", h("span", { title: device(r) }, r.source === "local" ? "로컬 · " : null, device(r))),
     cell("r num at", runWhen(r)),
@@ -294,18 +317,27 @@ function runsCost(rs) {
   const by = new Map(rs.filter(r => isNum(r.batch_usd)).map(r => [r.out_dir, r.batch_usd]));
   return by.size ? [...by.values()].reduce((a, v) => a + v, 0) : null;
 }
+// For how many runs that sum stands: "합계" when it is exactly these, "3건 합계" when a batch's price covers others
+// too or a run has no cost on record; null without a cost.
+function runsCostOf(rs) {
+  const by = new Map();
+  for (const r of rs) if (isNum(r.batch_usd)) { const b = by.get(r.out_dir) || { mine: 0, of: r.batch_cases || 0 }; b.mine++; by.set(r.out_dir, b); }
+  if (!by.size) return null;
+  const all = [...by.values()], exact = rs.every(r => isNum(r.batch_usd)) && all.every(b => b.of <= b.mine);
+  return exact ? "합계" : `${all.reduce((a, b) => a + Math.max(b.of, b.mine), 0)}건 합계`;
+}
 function runsGroup({ runs }) {
   if (runs.length === 1) return runRow(runs[0]);
-  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
+  const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), usd = runsCost(runs), covers = usd == null ? null : h("span", { class: "sub" }, runsCostOf(runs)), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return [h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", chevron("down")), cell("state", runMarkPair(r, true)[0]),
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
-      { at: () => runWhen(r), usd: () => [`${fmtMoney(runsCost(runs))} USD`, h("span", { class: "sub" }, "합계")] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
+      { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", runWhen(r)), cell("r num secs"),
-    cell("r num cost", fmtMoney(runsCost(runs)), h("span", { class: "sub" }, "합계")), cell("d3"), cell("go", chevron("down"))),
+    cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down"))),
     open ? runs.map(x => { const row = runRow(x); row.classList.add("in"); return row; }) : null];
 }
 // Problem-editor runs (`editor: true`: a path segment starts `editor-`) are kept apart from the
@@ -350,18 +382,22 @@ function sortRuns(rs, { key, dir }) {  // runs without the value come last eithe
   const [get, , group = () => 0] = RUN_KEYS[key];
   return rs.map(r => [get(r), r]).sort(([a, r], [b, q]) => isNum(a) && isNum(b) ? group(r) - group(q) || (a - b) * dir : isNum(b) - isNum(a)).map(x => x[1]);
 }
-// One entry per problem and h that has convergence curves, newest first: its runs, and the lowest
-// J/J0 of a 0/1 design among its results alone (runVerdict "result"). J/J0 compares only under one J0, so results
-// with another J0 than the newest result's are left out and counted. `best` holds every run that
-// reads the same at three decimals.
+// One entry per problem, h and allowed volume that has convergence curves, newest first: its runs, and the lowest
+// J/J0 of a 0/1 design among its results alone (runVerdict "result"). J/J0 compares only under one J0, that of the
+// newest result: `drawn` holds the runs under it, `otherJ0` counts the ones left out. `best` holds every run that
+// reads the same at three decimals. A run whose volume is not on record stands with the runs of its J0.
+const sameJ0 = (a, b) => isNum(a.J0) && isNum(b.J0) && b.J0 > 0 && Math.abs(a.J0 / b.J0 - 1) < 0.01;
 function runsBest(rs) {
-  const by = new Map();
-  for (const r of rs) if (r.example && (!r.task || r.task === "optimisation") && (r.curve || []).length > 1) by.set(runTitle(r), [...(by.get(runTitle(r)) || []), r]);
-  return [...by].map(([title, runs]) => {
+  const by = new Map(), all = rs.filter(r => r.example && (!r.task || r.task === "optimisation") && (r.curve || []).length > 1);
+  for (const r of all) {
+    const like = runVolume(r) ? r : all.find(q => runTitle(q) === runTitle(r) && runVolume(q) && sameJ0(q, r)) || r, key = runTitle(r) + "|" + (runVolume(like) || "");
+    by.set(key, [...(by.get(key) || []), r]);
+  }
+  return [...by].map(([key, runs]) => {
     const done = sortRuns(runs.filter(r => runVerdict(r) === "result" && ofDesign(r) && isNum(runJ(r))), { key: "at", dir: -1 });
-    const same = done.filter(r => r.J0 === done[0].J0 || Math.abs(r.J0 / done[0].J0 - 1) < 0.01);
+    const same = done.filter(r => r === done[0] || sameJ0(r, done[0])), drawn = done.length ? runs.filter(r => r === done[0] || sameJ0(r, done[0])) : runs;
     const low = same.length ? Math.min(...same.map(runJ)) : null;
-    return { title, runs, results: same, low, best: same.filter(r => runJ(r).toFixed(3) === low.toFixed(3)), otherJ0: done.length - same.length };
+    return { key, title: runTitle(runs[0]), runs, drawn, results: same, low, best: same.filter(r => runJ(r).toFixed(3) === low.toFixed(3)), otherJ0: runs.length - drawn.length };
   });
 }
 // What the browser remembers, checked: storage may hold anything.
@@ -452,8 +488,8 @@ function runsHead() {
     const on = key && RUNS_UI.sort.key === key, up = RUNS_UI.sort.dir === 1;
     return h("th", { class: cls, role: "columnheader", scope: "col", "aria-sort": on ? (up ? "ascending" : "descending") : null,
       "aria-label": cls === "pick" ? "비교에 담기" : cls === "d3" ? "3D 보기" : cls === "go" ? "열기" : null,
-      title: cls === "spark" ? `숫자는 0/1 설계의 FEM 값입니다. 설계 값이 없는 실행은 마지막 반복의 값을 따로 표시하고, 정렬할 때 뒤에 둡니다. 곡선은 모두 같은 로그 눈금(${CURVE_FLOOR}~1)입니다.` : null },
-      key ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, on ? glyph(up ? "up" : "down", true) : null) : word);
+      title: cls === "spark" ? `숫자는 0/1 설계의 FEM 값입니다. 설계 값이 없는 실행은 마지막 반복의 값을 따로 표시하고, 정렬할 때 뒤에 둡니다. 곡선은 모두 같은 로그 눈금(${CURVE_FLOOR}~1)이고 가로줄은 ${CURVE_DECADES.join("과 ")}입니다. 너비는 반복 수와 상관없이 같습니다.` : null },
+      key ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null, on ? glyph(up ? "up" : "down", true) : null) : word);
   }));
 }
 // ---- the keyboard in a list of runs (지출 has one, too) ----
@@ -615,30 +651,32 @@ function renderRunsBest(rs) {
   const newest = g => sortRuns(g.runs, { key: "at", dir: -1 })[0];
   const counts = g => {
     const n = new Map();
-    for (const r of g.runs) for (const v of runStates(r)) n.set(v, (n.get(v) || 0) + 1);
-    return Object.keys(RUN_ST).filter(v => n.has(v)).sort((a, b) => (b === "result") - (a === "result")).map(v => `${RUN_ST[v][3]} ${n.get(v)}`).join(" · ");
+    for (const r of g.drawn) for (const v of runStates(r)) n.set(v, (n.get(v) || 0) + 1);
+    return Object.keys(RUN_ST).filter(v => n.has(v)).sort((a, b) => (b === "result") - (a === "result")).map(v => `${RUN_ST[v][3]} ${n.get(v)}`).join(" · ") + (g.otherJ0 ? ` · J0가 다른 ${g.otherJ0}건 제외` : "");
   };
   // a problem without a result to show is one line, not a figure; a phone folds them into one
-  keepFocus(box, () => fill(box, top.length ? h("div", { class: "runs-tops" }, top.map(g =>
-    h("button", { type: "button", class: "runs-top opens", "data-f": "best|" + g.title, onclick: () => openRun(g.best[0]),
-      title: g.title + "\nJ/J0가 가장 낮은 실행 열기" + (g.otherJ0 ? `. J0가 다른 FEM 확인 실행 ${g.otherJ0}건은 비교하지 않았습니다.` : "") },
-      runLabelShort(g.best[0]), chevron(),
+  keepFocus(box, () => fill(box, top.length ? h("div", { class: "runs-tops" }, top.map(g =>  // the scale of all of them is said once
+    h("button", { type: "button", class: "runs-top opens", "data-f": "best|" + g.key, onclick: () => openRun(g.best[0]), title: g.title + "\nJ/J0가 가장 낮은 실행 열기" },
+      runLabelShort(g.best[0], groupVolume(g, groups)), chevron(),
       h("span", { class: "headline" }, g.low.toFixed(3), " ", h("small", null, "최저 J/J0")),
-      bestCurves(g), h("span", { class: "counts num" }, counts(g))))) : null,
+      bestCurves(g), h("span", { class: "counts num" }, h("span", null, counts(g)), g === top[0] ? h("span", null, ` 로그 눈금, 가로줄 ${CURVE_DECADES.join("과 ")}`) : null)))) : null,
     none.length ? h("div", { class: "runs-none" + (RUNS_UI.none ? " open" : "") }, h("span", { class: "muted word" }, "아직 결과 없음"),
       h("button", { type: "button", class: "fold opens", "data-f": "best|none", "aria-expanded": String(!!RUNS_UI.none), onclick: () => { RUNS_UI.none = !RUNS_UI.none; renderRunsBest(rs); } },
-        h("span", { class: "muted" }, `아직 결과 없는 문제 ${none.length}개`), chevron("down")), none.map(g =>
-      h("button", { type: "button", class: "one opens", "data-f": "best|" + g.title, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(g.runs[0]), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
+        h("span", { class: "muted" }, `아직 결과 없음 ${none.length}가지`), chevron("down")), none.map(g =>
+      h("button", { type: "button", class: "one opens", "data-f": "best|" + g.key, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(newest(g), groupVolume(g, groups)), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
 }
 // Problem and h alone: the problem's name is what gives way.
-const runLabelShort = r => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), r.h_mm != null ? h("b", { class: "h" }, runTitle(r).slice(r.example.length)) : null);
+const runLabelShort = (r, vol) => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), runHeight(r, vol));
+// What tells a group from another one of its name: its volume, also when no record says it.
+const groupVolume = (g, groups) => groups.some(q => q !== g && q.title === g.title) ? `부피\u00a0${runVolume(g.runs.find(runVolume) || {}) || "기록 없음"}` : null;
 function bestCurves(g) {
-  const W = 240, H = 56, far = Math.max(1, ...g.runs.map(r => r.curve[r.curve.length - 1].iteration || 0));
+  const W = 240, H = 56, far = Math.max(1, ...g.drawn.map(r => r.curve[r.curve.length - 1].iteration || 0));
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "runs-lines", "aria-hidden": "true" });
-  const path = r => r.curve.map((p, i) => (i ? "L" : "M") + ((p.iteration || 0) / far * W).toFixed(1) + " " + (H - 2 - curveHeight(p.j_ratio) * (H - 4)).toFixed(1)).join("");
+  const y = v => H - 2 - curveHeight(v) * (H - 4);
+  const path = r => r.curve.map((p, i) => (i ? "L" : "M") + ((p.iteration || 0) / far * W).toFixed(1) + " " + y(p.j_ratio).toFixed(1)).join("");
   const rank = r => g.best[0] === r ? 2 : 0;
-  s.append(svg("path", { d: `M0 ${H - .5}H${W}`, class: "base" }),
-    ...[...g.runs].sort((a, b) => rank(a) - rank(b)).map(r => svg("path", { d: path(r), class: "line" + (rank(r) ? " low" : "") })));
+  s.append(curveDecades(W, y),
+    ...[...g.drawn].sort((a, b) => rank(a) - rank(b)).map(r => svg("path", { d: path(r), class: "line" + (rank(r) ? " low" : "") })));
   return s;
 }
 

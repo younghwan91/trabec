@@ -2,7 +2,11 @@
 with the digest kept equal to the engine's (`trabec.problem.scene_confirm`)."""
 
 import copy
+import json
+import os
 import shutil
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -214,3 +218,105 @@ def test_the_request_is_sent_whole(tmp_path):
     out = ds.collect_scenes([Root("r", tmp_path.resolve())], Guard(home=tmp_path), [])
     by = {s["name"]: (s["said"], s["said_cut"]) for s in out["scenes"]}
     assert by == {"whole": (whole, False), "over": (over[: ds.MAX_SAID], True)}
+
+
+# ---- a confirmation that no longer matches, and the inputs of runs that are over ----------------
+AT = 1_766_000_000  # when the scenes below were confirmed
+
+
+def _confirmed_mesh(folder: Path, name: str = "wrench") -> Path:
+    """An agent's scene with a mesh beside it, confirmed by a person at AT."""
+    _put(folder / "reference.stl", "solid x\nendsolid x\n")
+    raw = _raw(SHELF)
+    raw["name"] = name
+    raw["geometry"]["source"] = {"kind": "mesh", "path": "reference.stl", "unit": "mm"}
+    at = datetime.fromtimestamp(AT, UTC).isoformat()
+    raw["confirmation"] = {"by": "Kim", "at": at, "digest": sc.conditions_digest(raw, folder)}
+    scene = _put(folder / "scene.yaml", yaml.safe_dump(raw))
+    os.utime(scene, (AT + 0.9, AT + 0.9))  # the confirmation's own write
+    os.utime(folder / "reference.stl", (AT - 60, AT - 60))
+    return scene
+
+
+def _collected(tmp_path: Path) -> dict:
+    return ds.collect_scenes([Root("wt", (tmp_path / "wt").resolve())], Guard(home=tmp_path), [])
+
+
+def test_a_mismatch_names_the_file_written_after_the_confirmation(tmp_path):
+    """R7-11: a run wrote its own reference.stl over the scene's shape file; the page said that the
+    conditions had been changed."""
+    folder = tmp_path / "wt/problems"
+    scene = _confirmed_mesh(folder)
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "confirmed" and s["written_after"] == []
+    mesh = folder / "reference.stl"
+    mesh.write_text("solid y\nendsolid y\n")
+    os.utime(mesh, (AT + 1257, AT + 1257))
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale" and s["needs_confirmation"] and s["command"]
+    later = datetime.fromtimestamp(AT + 1257, UTC).isoformat()
+    assert s["written_after"] == [{"file": "reference.stl", "kind": "shape", "at": later}]
+    assert s["confirmed_by"] is None  # it does not hold; what the file says stands apart
+    at = datetime.fromtimestamp(AT, UTC).isoformat()
+    assert s["confirmation_says"] == {"by": "Kim", "at": at}
+    # the scene file edited instead
+    _confirmed_mesh(folder)
+    scene.write_text(scene.read_text().replace("sigma_deg: 20.0", "sigma_deg: 30.0"))
+    os.utime(scene, (AT + 500, AT + 500))
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale"
+    assert [(f["file"], f["kind"]) for f in s["written_after"]] == [("scene.yaml", "scene")]
+    # the shape file is gone: no time to give
+    _confirmed_mesh(folder)
+    mesh.unlink()
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale"
+    assert s["written_after"] == [{"file": "reference.stl", "kind": "missing", "at": None}]
+
+
+def _history(folder: Path, stopped_by: str, age_s: float = 0.0) -> None:
+    result = {"converged": stopped_by == "rule", "stopped_by": stopped_by}
+    p = _put(folder / "history.json", json.dumps({"result": result, "rows": []}))
+    if stopped_by != "running":
+        _put(folder / "final.json", '{"refused": "cut"}')
+    t = time.time() - age_s
+    for q in folder.iterdir():
+        if q.name in ("history.json", "final.json"):
+            os.utime(q, (t, t))
+    assert p.is_file()
+
+
+def test_the_input_of_a_run_that_is_over_does_not_wait(tmp_path):
+    text = SHELF.read_text()
+    for name in ("waits", "going", "ended", "dead", "modal"):
+        where = "build/modal/x-20261221T000000Z/case-00/run" if name == "modal" else f"build/{name}"
+        named = text.replace("name: shelf_bracket", f"name: {name}")
+        _put(tmp_path / "wt" / where / "s.yaml", named)
+    build = tmp_path / "wt/build"
+    _history(build / "going", "running")
+    _history(build / "ended", "max_iter")
+    _history(build / "dead", "running", age_s=7200)
+    for p in (build / "dead").iterdir():
+        os.utime(p, (time.time() - 7200,) * 2)
+    _put(build / "modal/x-20261221T000000Z/case-00.json", '{"returncode": 0}')
+    out = _collected(tmp_path)
+    by = {s["name"]: s for s in out["scenes"]}
+    assert {n for n, s in by.items() if s["of_ended_run"]} == {"ended", "dead", "modal"}
+    assert out["pending"] == 2
+    # the state is never softened: not confirmed, with the command
+    assert all(s["state"] == "unconfirmed" and s["needs_confirmation"] and s["command"]
+               for s in by.values())  # fmt: skip
+    assert [s["of_ended_run"] for s in out["scenes"]] == [False, False, True, True, True]
+
+
+def test_a_copy_that_still_waits_stands_before_the_runs_own(tmp_path):
+    text = SHELF.read_text()
+    a, b = tmp_path / "wt-a", tmp_path / "wt-b"
+    _put(a / "build/run/s.yaml", text)
+    _history(a / "build/run", "rule")
+    _put(b / "problems/s.yaml", text)
+    roots = [Root(p.name, p.resolve()) for p in (a, b)]
+    out = ds.collect_scenes(roots, Guard(home=tmp_path), [])
+    (s,) = out["scenes"]
+    assert (s["root"], s["path"], s["of_ended_run"]) == ("wt-b", "problems/s.yaml", False)
+    assert s["also_in"] == [{"root": "wt-a", "path": "build/run/s.yaml"}] and out["pending"] == 1

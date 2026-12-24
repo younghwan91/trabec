@@ -22,12 +22,13 @@ case code.
 `build/editor/jobs.jsonl` is an append-only record of events `{job, state, at, ...}`; a job's
 current state and fields are its events folded in order. When a job ends, its spend line (the
 runner's `build/modal/spend.jsonl` line whose `out_dir` is the job's folder) gives `usd` and
-`complete`; without one the job's worst case is recorded as `usd` (`estimate: true`), and a job
-that never started (refused, or a dirty repo) records 0. The reservation is released whenever a
-job ends, whatever the end (`try`/`finally` around every path that holds one). A job that ended
-with a spend (`usd` > 0) is also appended to the editor's spend log (`Budget.log_spend`, outside
-the repository), and `start` logs every ended job the log does not have yet: the editor cap
-counts them after their worktree and its spend file are gone.
+`complete`; without one the job's worst case is recorded as `usd` (`estimate: true`), and a job that
+never started (refused, or a dirty repo) records 0. `estimate` marks the worst case alone: the
+line's amount is an estimate too, the runner's, and a view's `usd_from` names which it is. The
+reservation is released whenever a job ends, whatever the end (`try`/`finally` around every path
+that holds one). A job that ended with a spend (`usd` > 0) is also appended to the editor's spend
+log (`Budget.log_spend`, outside the repository), and `start` logs every ended job the log does not
+have yet: the editor cap counts them after their worktree and its spend file are gone.
 
 The runner is a `subprocess.Popen` polled by its watcher (asyncio's subprocess transport would
 kill it when finalised at shutdown); a job is alive while its leader runs or any process of its
@@ -315,6 +316,15 @@ EXCEPTION_LINE = re.compile(
     r"(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Interrupt|Exit)(?::\s.*)?"
 )
 CAUSE_CHARS = 240
+
+
+def usd_from(rec: dict) -> str | None:
+    """What an ended job's `usd` is: "worst" (no spend line, so its worst case counts), "runner"
+    (the runner's own estimate, the usual spend line), "bill" (a line that says it is no estimate)
+    or None (nothing was spent, or nothing is recorded)."""
+    if not rec.get("usd"):
+        return None
+    return "worst" if rec.get("estimate") is True else "bill" if rec.get("billed") else "runner"
 
 
 def last_exception(tail: list[str]) -> str | None:
@@ -855,7 +865,8 @@ class Jobs:
                 fields.update(usd=0.0, complete=False, estimate=False)
             elif line is not None:
                 fields.update(usd=float(line["usd"]), complete=line.get("complete") is True,
-                              estimate=False)  # fmt: skip
+                              estimate=False,
+                              billed=line.get("estimate") is False)  # fmt: skip
             else:
                 fields.update(usd=rec.get("worst_usd"), complete=False, estimate=True)
             if d is not None:
@@ -966,6 +977,7 @@ class Jobs:
             "usd": rec.get("usd"),
             "complete": rec.get("complete"),
             "estimate": rec.get("estimate"),
+            "usd_from": usd_from(rec),
             "live": live,
             "files": files,
             "created_at": rec.get("created_at"),

@@ -65,10 +65,12 @@ function ovCapWords(p) {
 }
 // The 주의 lines of the last 24 hours' research runs: a refused, failed or aborted run. Editor runs are
 // the owner's own experiments, never research health (they show in their own group instead).
+// When a run was: its start by the folder's stamp, else, for a local run, when its last record was written.
+const ovRunAt = r => r.started_at || r.ended_at || r.written_at || null;
 function runProblems(rs, now) {
   const out = [];
   for (const r of runGroups(rs).research) {
-    const at = (runAt(r) || {}).at, title = { refused: "FEM 확인에서 0/1 설계가 거부되었습니다", failed: "실행이 실패했습니다", aborted: "실행이 중단되었습니다" }[runVerdict(r)];
+    const at = ovRunAt(r), title = { refused: "FEM 확인에서 0/1 설계가 거부되었습니다", failed: "실행이 실패했습니다", aborted: "실행이 중단되었습니다" }[runVerdict(r)];
     if (!title || !at || now - Date.parse(at) > DAY) continue;
     out.push({ level: "warn", title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
       raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
@@ -97,7 +99,7 @@ function ovWaits(decisions, scenes) {
     const late = scenes.filter(s => s.state === "stale"), names = [...new Set([...late, ...scenes].map(s => s.name))];
     const list = names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "");
     rows.push({ tag: "장면", scenes: true, title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
-      sub: late.length ? `확인받은 뒤 조건이 바뀐 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
+      sub: late.length ? `확인 기록과 맞지 않는 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
   }
   return { asks: ds.length, scenes: scenes.length, known: decisions != null, rows };
 }
@@ -177,13 +179,14 @@ function ovDesigns(media, runs) {
       return { m, run: held[0] || null, ids: held.map(r => r.id) };  // ids: every run this picture stands for
     });
 }
-// The latest runs, neighbours with the same title and outcome as one row with their count.
+// The latest runs, neighbours with the same title and outcome as one row with their count and their folders.
 function ovRunRows(runs) {
   const out = [];
   for (const r of runs) {
-    const key = [runTitle(r), ...runStates(r), runChip(r), ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
-    if (last && last.key === key) last.n++;
-    else out.push({ key, r, n: 1 });
+    const key = [runTitle(r), ...runStates(r), runChip(r), r.verification, ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
+    const dir = runName({ ...r, batch_cases: 1 });
+    if (last && last.key === key) { last.n++; if (!last.dirs.includes(dir)) last.dirs.push(dir); }
+    else out.push({ key, r, n: 1, dirs: [dir] });
   }
   return out.slice(0, OV_RUNS);
 }
@@ -278,18 +281,20 @@ function ovTile({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
   return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
     h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
-    h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
+    h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
-    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `처음 설계 대비 목적함수, ${jWhat(run)}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
+    h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `${jWhat(run)}입니다. ${J0_TITLE}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
-function ovRunRow({ r, n }) {
+function ovRunRow({ r, n, dirs }) {
   const [state, chip] = runMarkPair(r, true);
   return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
-    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `${n}회`) : null, flagBadges(r), chip),
+    h("span", { class: "ov-run" }, n > 1 ? [ovRunsLabel(r, dirs), h("span", { class: "muted num" }, `${n}회`)] : runLabel(r), flagBadges(r), chip),
     h("span", { class: "ov-at num" }, runWhen(r)), chevron()));
 }
+// Several runs under one name: a folder is named only when it is that of all.
+const ovRunsLabel = (r, dirs) => h("span", { class: "run-id", title: [runTitle(r), ...dirs].join("\n") }, h("b", null, runTitle(r)), dirs.length === 1 ? h("span", { class: "dir" }, dirs[0]) : null);
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
   const shown = new Set(designs.flatMap(d => d.ids)), rs = all ? runGroups(all).research : null;
@@ -323,25 +328,27 @@ const OV_OVER = { bad: "상한 초과", warn: "상한의 80% 이상" };  // the 
 const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : null;
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
-  ovDraw("ov-spend", t ? { ...t, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
+  ovDraw("ov-spend", t ? { ...t, asOf: t.from === "원장" ? spendAsOf() : null, phases: phaseRows().filter(p => p.used > 0) } : ovMissing("spend"), m => {
     if (typeof m === "string") return [ovTitle("지출", "spend"), quietNote(m, { lost: true })];
     const r = ratio(m.used, m.cap), left = isNum(m.used) && isNum(m.cap) ? m.cap - m.used : null;
     if (left == null) return [ovTitle("지출", "spend"), emptySmall("아직 지출 기록이 없습니다.")];
+    const guess = m.estimate && m.phases.every(p => p.estimate);  // the figure says it for its parts
     return [ovTitle("지출", "spend"),
-      h("div", { class: "headline ov-fig" }, fmtUsd(m.used), h("small", null, ` / ${fmtUsd(m.cap, 0)} USD`, est(m.estimate),
-        left < 0 ? h("span", { class: "over" }, ` · ${fmtUsd(-left)} 초과`) : ` · ${fmtUsd(left)} 남음`)),
+      h("div", { class: "headline ov-fig" }, m.least ? h("small", null, "적어도 ") : null, fmtUsd(m.used), h("small", null, ` / ${fmtUsd(m.cap, 0)} USD`,
+        left < 0 ? h("span", { class: "over" }, ` · ${fmtUsd(-left)} 초과`) : ` · ${m.least ? "많아야 " : ""}${fmtUsd(left)} 남음`, est(m.estimate))),
+      m.asOf ? h("p", { class: "ov-asof num" }, m.asOf) : null,
       bar(r, ovLevel(r)),
       h("ul", { class: "ov-caps" }, m.phases.map(p => {
         const q = ratio(p.used, p.cap);
-        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(p.estimate)));
+        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(!guess && p.estimate)));
       }))];
   });
-  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : ovMissing("verdicts"), m => {
+  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status, questionWord(v), questionJudged(v)]) : ovMissing("verdicts"), m => {
     if (typeof m === "string") return [ovTitle("판정", "research"), quietNote(m, { lost: true })];
     return [ovTitle("판정", "research"),
-      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[1] === "pass").length), h("small", null, ` / ${m.length} 통과`)),
-        h("ul", { class: "ov-qs" }, m.map(([q, s]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
-          h("span", { class: "vchip " + (VCLS.has(s) ? s : "unknown") }, VLAB[s] || s))))]
+      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[3]).length), h("small", null, ` / ${m.length} 판정`)),
+        h("ul", { class: "ov-qs" }, m.map(([q, s, word]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
+          verdictMark(s, word))))]
         : emptySmall("아직 판정이 없습니다.")];
   });
 }

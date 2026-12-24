@@ -14,10 +14,11 @@ from tests.dashboard.test_status_js import RUN, _js
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
-         "runTimeout", "runReason", "runWhy", "runName", "runJ", "ofDesign", "jWhat",
-         "jWords", "runAt", "runOthers")  # fmt: skip
+         "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName", "runJ", "ofDesign",
+         "jWhat", "jWords", "runAt", "runOthers")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits", "runMatches",
         "runCounts", "sortRuns")  # fmt: skip
+BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 
 
 def _run(rid: str, end: float | None = None, **over) -> dict:
@@ -33,9 +34,11 @@ def _run(rid: str, end: float | None = None, **over) -> dict:
 
 
 def _best(runs: list[dict]) -> list[dict]:
-    expr = (f"runsBest({json.dumps(runs)}).map(g => ({{title: g.title, low: g.low, "
-            "best: g.best.map(r => r.id), otherJ0: g.otherJ0}))")  # fmt: skip
-    return _js((*LIST, "runsBest"), expr)
+    expr = (
+        f"runsBest({json.dumps(runs)}).map(g => ({{title: g.title, low: g.low, "
+        "best: g.best.map(r => r.id), drawn: g.drawn.map(r => r.id), otherJ0: g.otherJ0}))"
+    )
+    return _js(BEST, expr)  # fmt: skip
 
 
 def test_only_a_result_can_be_the_best_run():
@@ -61,8 +64,50 @@ def test_the_best_compares_one_problem_one_h_one_j0():
     drone3, drone6 = _best(runs)
     title = "drone_frame ·\u00a0h\u00a03\u00a0mm"  # never parted
     assert drone3 == {"title": title, "low": 0.05, "best": ["a", "tie"],
-                      "otherJ0": 1}  # fmt: skip
+                      "drawn": ["a", "tie"], "otherJ0": 1}  # fmt: skip
     assert drone6["best"] == ["h6"]
+
+
+def test_a_figure_holds_one_volume_and_one_j0():
+    """Two wrenches of one name, one allowed almost twice the material, are two groups; a figure
+    draws the runs of its result's J0 and counts the others, whatever their state. A run whose
+    volume is not on record stands with the runs of its J0."""
+    lost = {"converged": False, "stopped_by": "max_iter"}
+    runs = [_run("thin", 0.010, volume_fraction=0.0873, J0=2.611),
+            _run("thick", 0.029, volume_fraction=0.1642, J0=2.407, **lost),
+            _run("unsaid", 0.03, J0=2.611, **lost), _run("alone", 0.03, J0=9.0, **lost),
+            _run("j0", 0.2, volume_fraction=0.0873, J0=7.2, **lost)]  # fmt: skip
+    got = [(g["low"], g["drawn"], g["otherJ0"]) for g in _best(runs)]
+    assert got == [(0.010, ["thin", "unsaid"], 1), (None, ["thick"], 0), (None, ["alone"], 0)]
+
+
+def test_the_volume_stands_with_the_name_only_where_it_differs():
+    runs = [_run("a", volume_fraction=0.0873), _run("b", volume_fraction=0.1642), _run("c"),
+            _run("d", volume_fraction=0.3, h_mm=6),
+            _run("e", volume_fraction=0.30001, h_mm=6)]  # fmt: skip
+    names = ("isNum", "fmtPercent", "runTitle", "runVolume", "VOLUMES", "runVolumeTold")
+    expr = "((rs) => { globalThis.D = { runs: { runs: rs } }; return rs.map(runVolumeTold); })"
+    assert _js(names, f"{expr}({json.dumps(runs)})") == [
+        "부피\u00a08.7%", "부피\u00a016.4%", None, None, None]  # fmt: skip
+
+
+def test_two_groups_of_one_name_are_told_apart():
+    """Also when no record says the volume of one of them; a name that stands alone says nothing."""
+    runs = [_run("a", 0.1, volume_fraction=0.1), _run("b", 0.1, J0=287.0),
+            _run("c", 0.1, h_mm=6, volume_fraction=0.1)]  # fmt: skip
+    expr = f"(gs => gs.map(g => groupVolume(g, gs)))(runsBest({json.dumps(runs)}))"
+    assert _js((*BEST, "groupVolume"), expr) == [
+        "부피\u00a010.0%", "부피\u00a0기록 없음", None]  # fmt: skip
+
+
+def test_the_small_curves_say_their_scale_without_a_pointer():
+    """Log scale, its lines and the length of a curve are visible words; no line marks the lower
+    edge, which is 0.005 and would read as zero."""
+    src = page_js()
+    assert "로그 곡선" in src and "로그 눈금, 가로줄" in src and 'class: "len num"' in src
+    assert 'class: "base"' not in src
+    names = ("CURVE_FLOOR", "curveHeight", "CURVE_DECADES")
+    assert _js(names, "CURVE_DECADES.every(v => curveHeight(v) > 0.1)") is True
 
 
 def test_filters_count_under_the_other_filters():
@@ -107,7 +152,7 @@ def test_a_step_value_never_ranks_against_a_design_value():
     assert group["best"] == ["lo"] and group["low"] == 0.1
     (group,) = _best([runs[0]])
     assert group["best"] == [] and group["low"] is None
-    pair = _js(("isNum", "runTitle", "ofDesign", "compareCaveat"),
+    pair = _js(("isNum", "fmtPercent", "runTitle", "runVolume", "ofDesign", "compareCaveat"),
                f"compareCaveat({json.dumps(runs[:2])})")  # fmt: skip
     assert "마지막 반복" in pair and "우열을 가릴 수 없습니다" in pair
 
@@ -218,6 +263,24 @@ def test_the_verdict_in_words_never_softens():
     assert "남긴 설계는 없습니다" in rest[-1]
 
 
+def test_a_q4_study_without_an_answer_is_no_crash():
+    """Exit code 3 of a study: the row's reason and the drawer's sentence say what was not
+    measured, never an error, an exit code or the engine's own line."""
+    study = _run("q4", returncode=3, converged=None, design=None, verification=None, refused="x",
+                 sigmas=["15", "30"], refused_sigmas=["15", "30"])  # fmt: skip
+    some = {**study, "refused": None, "sigmas": ["15", "30", "45"]}
+    failure = ("limitAdvice", "refusedAdvice", "q4Words", "FAILURE_REFUSED", "FAILURES",
+               "failureWords")  # fmt: skip
+    got = _js((*WORDS, *failure, "runSay"),
+              f"{json.dumps([study, some])}.map(r => [runWhy(r), runSay(r)])")  # fmt: skip
+    assert [why for why, _ in got] == [
+        "모든 방향 오차에서 0/1 거부",
+        "방향 오차 15°, 30°에서 0/1 거부",
+    ]
+    for _, say in got:
+        assert "답을 재지 못했습니다." in say and "오류" not in say and "종료 코드" not in say
+
+
 def test_run_numbers_in_words():
     got = _js(("isNum", "fmtSecs"), "[8.2, 59.7, 688, 780, 3600, 3725, null].map(fmtSecs)")
     assert got == ["8초", "1분", "11분 28초", "13분", "1시간", "1시간 2분", "—"]
@@ -235,12 +298,15 @@ def test_command_flags_are_read_for_the_comparison():
 def test_a_comparison_says_when_j_over_j0_cannot_rank():
     runs = [_run("a", 0.05), _run("b", 0.06)]
     pairs = [runs, [runs[0], _run("h", 0.1, h_mm=6)], [runs[0], _run("j", 0.1, J0=5.8)],
-             [runs[0], _run("n", 0.1, J0=None)]]  # fmt: skip
+             [runs[0], _run("n", 0.1, J0=None)],
+             [_run("v", 0.1, volume_fraction=0.0873),
+              _run("w", 0.1, volume_fraction=0.1642)]]  # fmt: skip
     got = _js(
-        ("isNum", "runTitle", "ofDesign", "compareCaveat"),
+        ("isNum", "fmtPercent", "runTitle", "runVolume", "ofDesign", "compareCaveat"),
         f"{json.dumps(pairs)}.map(compareCaveat)",
     )
-    assert got[0] is None and all("우열을 가릴 수 없습니다" in t for t in got[1:])
+    assert got[0] is None and all("우열을 가릴 수 없" in t for t in got[1:])
+    assert "8.7%, 16.4%" in got[-1]  # the reason, not only that J0 differs
 
 
 def test_the_chart_axis_holds_the_data_and_reads_round():
@@ -295,6 +361,20 @@ def test_neighbours_with_nothing_to_compare_take_one_row():
     assert got == ["abc", "d", "e", "f", "g", "h"]
     assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_a_sum_says_for_how_many_runs_it_stands():
+    """R7-21: a batch of three costs what it costs, whichever of its cases the row holds."""
+
+    def words(*runs):
+        rs = [{"out_dir": d, "batch_usd": usd, "batch_cases": n} for d, usd, n in runs]
+        return _js(("isNum", "runsCostOf"), f"runsCostOf({json.dumps(rs)})")
+
+    a, b = ("a", 0.058, 3), ("b", 0.1, 1)
+    assert words(a, a, a) == words(b, ("c", 0.1, 1)) == words(a, a, a, b) == "합계"
+    assert words(a, a) == "3건 합계" and words(a, a, b) == "4건 합계"
+    assert words(b, ("c", 0.2, None), ("d", None, 1)) == "2건 합계"  # one has no cost on record
+    assert words(("d", None, 1), ("e", None, 1)) is None
 
 
 def test_an_unconverged_run_has_one_mark_and_it_is_the_full_one():
@@ -389,7 +469,8 @@ def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger(
         assert chart in src  # the small curves, a run's chart and the spend over time
 
 
-HEARD = (*WORDS, "FLAG_WORD", "runCalled", "runStateWords", "runHeard")
+TOLD = ("fmtPercent", "runVolume", "VOLUMES", "runVolumeTold")
+HEARD = (*WORDS, *TOLD, "FLAG_WORD", "runCalled", "runStateWords", "runHeard")
 
 
 def test_a_run_is_heard_with_its_folder_and_never_as_a_result_it_is_not():
@@ -404,7 +485,9 @@ def test_a_run_is_heard_with_its_folder_and_never_as_a_result_it_is_not():
         _run("late", 0.2, out_dir="c", status="failed", returncode=1, design=None),
     ]
     heard, opens = _js(
-        HEARD, f"[false, true].map(all => {json.dumps(runs)}.map(r => runHeard(r, all)))"
+        HEARD,
+        "(globalThis.D = {}, "
+        f"[false, true].map(all => {json.dumps(runs)}.map(r => runHeard(r, all))))",
     )
     name = "drone_frame ·\u00a0h\u00a03\u00a0mm "
     assert heard[0] == name + "rec-c2" and opens[0] == name + "rec-c2, FEM 확인"
@@ -444,3 +527,15 @@ def test_the_arrows_go_from_row_to_row_and_up_to_the_search():
     })()"""  # noqa: E501
     got = _js(("runsShown", "RUNS_STOPS", "runsArrows"), code)
     assert got == {"seen": ["c", "a", "search", "tc"], "took": [True] * 6 + [False] * 2}
+
+
+def test_only_a_confirmed_design_is_set_beside_its_reference():
+    """R7-10: `gain` is the reference's mean compliance over the design's, minus 1, so a gain
+    of 4.88 is a reference of 5.9 times the compliance, not 4.9."""
+    rows = [_run("a", 0.01, gain=4.8827), _run("b", 0.05), _run("c", 0.05, gain=-0.1),
+            _run("d", 0.01, gain=4.88, converged=False, verification="unconverged"),
+            _run("e", 0.01, gain=4.88, refused="cut"),
+            _run("f", 0.01, gain=4.88, synthetic=True)]  # fmt: skip
+    got = _js((*LIST, "runGain"), f"{json.dumps(rows)}.map(runGain)")
+    line = "같은 질량의 참조 설계는 평균 컴플라이언스가 이 설계의 {}배입니다."
+    assert got == [line.format("5.9"), None, line.format("0.9"), None, None, None]

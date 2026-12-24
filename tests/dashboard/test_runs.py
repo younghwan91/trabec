@@ -406,3 +406,50 @@ def test_an_editor_run_takes_its_problem_from_the_scene_it_froze(roots, guard):
     assert (named["example"], named["h_mm"], named["job"]) == ("wall_bracket", 5.0, 7)
     assert (other["example"], other["job"]) == (None, 7)
     assert {r["job"] for r in rows.values() if not r["editor"]} == {None}
+
+
+def _suite(root, name="pytest-20261221T173936Z", **over):
+    """A batch that wrote only its summary (the runner's remote test runs)."""
+    doc = {"gpu": "none", "phase": "P1", "args": ["-m", "pytest", "-q"], "cpu": 8.0, "cases": 1,
+           "usd": 0.035, "estimate": True, "final": {"returncode": 1, "wall_seconds": 234.6},
+           "pytest_summary": "2 failed, 1381 passed, 45 skipped in 227.74s (0:03:47)",
+           **over}  # fmt: skip
+    path = root.path / "build/modal" / name / "summary.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({k: v for k, v in doc.items() if v is not None}))
+    return f"{root.id}/{name}/summary"
+
+
+@pytest.mark.parametrize(
+    "over, status, code, tail",
+    [
+        ({}, "failed", 1, "2 failed, 1381 passed, 45 skipped in 227.74s (0:03:47)"),
+        ({"final": {"returncode": 0, "wall_seconds": 9.0}}, "ok", 0, None),
+        ({"pytest_summary": None}, "failed", 1, None),
+        ({"final": None, "returncodes": [0, 0]}, "ok", 0, None),
+        ({"final": None, "returncodes": [0, 2], "pytest_summary": None}, "failed", 2, None),
+        # nothing says how it ended: neither a failure nor a success
+        ({"final": None, "pytest_summary": None}, "unknown", None, None),
+    ],
+)
+def test_a_batch_without_case_files_is_one_row(roots, guard, over, status, code, tail):
+    rid = _suite(roots[0], **over)
+    out = collect_runs(roots, guard)
+    r = next(r for r in out["runs"] if r["id"] == rid)
+    assert out["errors"] == []
+    assert (r["status"], r["returncode"], r["error_tail"]) == (status, code, tail)
+    assert (r["kind"], r["case"], r["source"], r["batch_cases"]) == ("tests", None, "modal", 1)
+    assert (r["batch_usd"], r["batch_usd_estimate"]) == (0.035, True)
+    assert r["started_at"] == "2026-12-21T17:39:36+00:00" and r["design"] is None
+
+
+def test_a_copy_with_the_case_files_stands_for_the_bare_one(roots, guard):
+    """One worktree kept the case files and the other the summary only: one run, not two."""
+    name = "pytest-20261221T173936Z"
+    bare, _ = _suite(roots[0], name), _suite(roots[1], name)
+    case = {"args": ["-m", "pytest"], "returncode": 1, "stdout": "x"}
+    (roots[1].path / "build/modal" / name / "case-00.json").write_text(json.dumps(case))
+    out = collect_runs(roots, guard)
+    (r,) = [r for r in out["runs"] if r["out_dir"] == name]
+    assert r["case"] == "case-00" and r["copies"] == [bare]
+    assert out["duplicates_dropped"] == 1

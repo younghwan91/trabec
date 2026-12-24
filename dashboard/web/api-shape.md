@@ -66,7 +66,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "sigmas": null, "refused_sigmas": null, // a Q4 study: every sigma, those with a refused design
     "solver_converged": null,        // a measurement's linear solver (`converged` is an optimisation's)
     "volume_fraction": 0.0873,       // what the run was allowed | null
-    "gain": 4.88,                    // J of the reference / J of the design at equal mass; null unless
+    "gain": 4.88,                    // mean compliance of the reference / of the design, minus 1, at equal mass; null unless
                                      // the design is confirmed ("fem") and plain (no flag below)
     "fem_record": "read | missing | unreadable | null", // the folder's final.json; null: no folder
     "unreadable": [],                // records of the folder that could not be read (also in `errors`)
@@ -105,8 +105,11 @@ FEM numbers and is neither refused, disconnected nor reached through a link; a r
 none). `"step"`: no such value exists, so it is J of the last optimisation step, a grey density
 (tools/opt_run.py's `J_run_last`, `J_opt_last` or the history's last row). `null`: no ratio. The page
 shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
-against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
-so its end differs from a "design" value.
+against the other (best per problem, order, comparison). J/J0 compares only under one J0,
+which goes with `volume_fraction`: the lowest J/J0 is of one problem, h and volume, its figure draws
+the runs under its result's J0 and counts the others, and the volume stands with a run's name where
+runs of that name differ in it. `curve` always holds the steps' own values, so its end differs from
+a "design" value.
 
 `task`: `p0 run` and tools/opt_run.py are an optimisation (a local history.json is one, too), `p0 q4`
 a study, pytest tests; tools/bench_*, tools/stagnation_ab.py and `p0 profile` a measurement; anything
@@ -156,7 +159,14 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`. A folded row
+says "합계" only when its sum covers exactly its rows, else for how many runs it stands.
+
+`batch_usd` is `usd_estimate` of the batch's summary.json, else its `usd` (`batch_usd_estimate` false
+only when the summary says `estimate: false`): `spend.batch_cost`, which `/api/spend` uses too. A batch
+with a summary and no case files is one row, its id `<root>/<out_dir>/summary` and its `case` null:
+`final` (or `returncodes`) gives the exit code and `pytest_summary` the reason. `status` is "unknown"
+when neither says how it ended.
 
 ## `GET /api/spend`
 
@@ -171,22 +181,31 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
   // runs it does not list yet) and the run records
   "floor": {"usd": 0.78, "from": "ledger | records | null", "ledger_usd": 0.78, "unrecorded": [{"out_dir": "…", "usd": 0.0044}], "error": null},
   "unassigned": {"spent_usd": 0.0, "estimate": false, "runs": 0},
-  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "source": "…/ledger.md", "error": null},
+  // as_of: the header's "as of <date> ~<time> KST" (ISO, or a bare day), estimate: true when its
+  // "source: …" names estimates; each null when the header does not say
+  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "as_of": "2026-12-23T03:02:00+09:00",
+             "estimate": true, "source": "…/ledger.md", "file_mtime": "…", "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
-               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "rule *"}],
+               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "line | batch | rule *",
+               "phase_assumed": true}],  // true: from a rule that fits everything; the page shows 미지정
   // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
-  // `entries`, always an estimate. In no total, phase or `floor` above.
+  // `entries`, `phase` the batch's own when it names one. In no total, phase or `floor` above.
   "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
   "unlisted_errors": [],             // a summary.json that could not be read
+  "unpriced": [],                    // out_dirs of batches that ran and whose files hold no cost
   "errors": []
 }
 ```
 
 The headline is the larger of `ledger.usd` and `total.spent_usd`, which is the same rule the
 runner's budget guard uses. The page names which one it used. For P0 it takes the larger of
-`ledger.p0_usd` and the P0 row. The difference between the ledger and the records is shown as
-"원장에만 있는 N USD". The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
-of them only), says how many come from `unlisted`, and never adds them to the headline.
+`ledger.p0_usd` and the P0 row. The headline says as of when the ledger holds (`as_of`, else its file
+time, called "원장 파일 시각") and 추정 when it is made of estimates. The line over time draws dated runs
+only, from 0; what the ledger holds beyond the listed runs stands beside it as an amount. When the
+ledger cannot be read, the headline and the phases are the sum of everything listed (`entries`,
+`unlisted` and the editor's logged runs, once each) and the money left is an upper limit ("많아야"); the
+editor's budget is not concerned, it refuses to run without the ledger. The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
+of them only), says how many come from `unlisted`, and adds them to the headline only in that case.
 
 ## `GET /api/verdicts`
 
@@ -194,23 +213,36 @@ of them only), says how many come from `unlisted`, and never adds them to the he
 {
   "generated_at": "…",
   "verdicts": [{
-    "question": "Q1", "status": "none | pass | fail | incomplete | unknown",  // newest non-supplementary file
-    "headline": 0,                   // index in results of that file; null if every file is supplementary
-    "supplementary_results": 0,      // files never used for status
+    "question": "Q1", "status": "none | pass | fail | refused | running | aborted | unknown | mixed",
+    "examples": [{                   // one answer per example, by name; [] without a file that counts
+      "example": "drone_frame", "status": "pass",
+      "record": 0,                   // index in results of the record that answers; null: none does
+      "records": [0]                 // all its records but the supplementary ones, newest first
+    }],
+    "supplementary_results": 0,      // files that never answer
     "results": [{"status": "…", "pass": true, "complete": true, "example": "drone_frame", "h_mm": 6.0,
                  "supplementary": false, "badge": null,   // true: "보조 결과(연결 보정)"; repaired 0/1 cut
                  "repaired_designs": null, "label": null, // the file's own count and status text, if any
                  "rule": "…", "sigmas": {}, "passed_sigmas": [30], "invalid_sigmas": [], "error": null,
-                 "root": "p0-cli", "path": "build/…/q4.json", "file_mtime": "…"}]
+                 "root": "p0-cli", "path": "build/…/q4.json",
+                 "at": "…", "at_from": "stamp | record | file", "file_mtime": "…"}]
   }],
   "errors": []
 }
 ```
 
+An example's answer is that of its newest record that finished, measured something and is not
+supplementary, at whatever h. The question has the status all its examples share; when they differ
+it is "mixed" (no rule that joins them is registered) and the page counts them, `통과 2 · 실패 1`.
+"refused": every sigma was refused, so nothing was measured. A record without `complete: true` is
+"running" while its run goes on, "aborted" once that is over (`dashboard/ended.py`).
+`at` is the stamp of the record's folder, else a time in the record; the file's time is the last
+resort, and the page then says `파일 시각`. `results` are newest first by `at`.
+
 A file is supplementary when it says `supplementary: true` or names a 0/1 cut other than
 "plain" (`options.cut`, e.g. "connect", or the older "connected" written before the label
 existed). Its designs were joined by `connect_cut`, so it is listed with the badge and never
-becomes the question's status or the card's evidence line.
+answers for its example.
 
 Files under a problem-editor run (a path segment starting `editor-`) are never read: an editor
 run is not evidence for a research question.
@@ -249,6 +281,10 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
         "verification": "fem", "verification_from": "final.json | recording | provenance | path | … | null",
         "project_from": "record:runtime.json | provenance:<video>.provenance.json | scene:problem.yaml | name | path | none",  // path: editor
         "editor": false,             // a segment of its path starts `editor-`
+        "given": false,              // true: the shape the run was given (`reference.*` beside its records), shown as
+                                     // 참조 without the run's state; false when the reference was refused or is synthetic
+        "gap": null,                 // only with "unknown": null no record; "unreadable" a record could not be read;
+                                     // "folder" its provenance names a run folder not under this root; "recording" another recording
         "versions": 0,               // older versions of this file in the same folder
         "places": 1, "copies": [{"root": "…", "path": "…", "url": "…"}]   // same bytes elsewhere
       }],
@@ -343,10 +379,17 @@ A lane links to a PR when `lane.pr` matches a PR's `number`, or when `lane.branc
 Scene files (`schema: trabec.scene/1`) under each root's `problems/` and `build/`, listed once per
 content (`also_in` names the other places). `state` is "not needed" (written by a human; an
 agent's or the problem editor's scene needs a person's confirmation),
-"confirmed", "stale" (confirmed, then the conditions changed), "unconfirmed" or "unknown" (the
+"confirmed", "stale" (confirmed, but the files no longer match the digest), "unconfirmed" or "unknown" (the
 digest could not be computed here). `needs_confirmation` is true for the last three; those come
 first and the page shows them under 내가 정할 것 with a "확인 필요" badge and `command`, the CLI
 call that prints the conditions (confirming is `--yes` on it, never a page action).
+`written_after` names what the digest covers and was written after the confirmation, by file times
+(`kind`: "scene", "shape" or, with `at` null, a "missing" shape file); a run that writes its own
+`reference.stl` over the scene's is such a case. `confirmation_says` is what the file says about
+who confirmed it and when, whether or not it still holds; `confirmed_by` and `confirmed_at` are set
+only while it does. `of_ended_run`: every copy lies in the folder of a run that is over. Such a
+scene keeps its state and command, but it does not wait: `pending` leaves it out, and the page
+lists it last, in a group of its own.
 `said` is the request the scene was written from, whole: the reader checks the conditions against it.
 Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_cut` is true.
 
@@ -357,7 +400,8 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
     {"name": "shelf_bracket", "root": "p0-baseline", "path": "problems/scenes/shelf_bracket.yaml",
      "also_in": [{"root": "p-confirm", "path": "problems/scenes/shelf_bracket.yaml"}],
      "author": "agent", "state": "unconfirmed", "needs_confirmation": true,
-     "confirmed_by": null, "confirmed_at": null, "said": "A bracket to hold a shelf ...",
+     "of_ended_run": false, "confirmed_by": null, "confirmed_at": null,
+     "confirmation_says": null, "written_after": [], "said": "A bracket to hold a shelf ...",
      "said_cut": false,
      "assumed": 7, "command": "uv run trabec scene confirm problems/scenes/shelf_bracket.yaml --by <이름>",
      "modified_at": "2026-12-20T16:00:00+00:00"}
@@ -411,10 +455,13 @@ is an ordinary GET, so the app stays a plain read-only Starlette app behind `tai
   The last 4 frames' densities are kept; an older one answers 404 and the page waits for the next
   frame (it shows a frame's step, J and β only together with its own density).
 - `GET /api/live/steps?run=<id>`: the run's convergence curve from `live/steps.jsonl`,
-  `{"generated_at", "id", "rows": 41, "steps": [[0, 0.0198], [1, 0.0187], …], "j0": 0.0198,
-  "last_step": 40}`: [step, J] of every row with an integer step and a finite J (others are
-  skipped), thinned evenly to at most 400 points (first and last kept); `j0` is the first finite
-  J, so the page draws J/J0. Every frame and list row carries its `steps_url`.
+  `{"generated_at", "id", "rows": 41, "steps": [[0, 0.0198], [1, 0.0187], …], "j_first": 0.0198,
+  "j0": 0.0198, "last_step": 40}`: [step, J] of every row with an integer step and a finite J (others are
+  skipped), thinned evenly to at most 400 points (first and last kept); `j_first` is the first finite
+  J. `j0` is J0, the J of the block evenly filled with the allowed volume, and null where the file
+  does not hold it: a row's `f` is J/J0 plus the weighted penalties, so J / f is J0 only while it is the
+  same in every row (at least two). The first J is no J0 for a run started from a reference or resumed.
+  The page gives J/J0 where `j0` is known, and always the share of the first step. Every frame and list row carries its `steps_url`.
 - Run ids resolve like `/files/` paths (inside the root after symlinks, never a secret, a folder
   named `live`); anything else is 404 `{"error": "..."}` in Korean. `is_result` is always false:
   the page labels a frame by its own flags, never as a result: "진행 중 — 결과 아님" while `live`,
@@ -549,6 +596,11 @@ give each job `label` and `label_from`. A job that ended with a result folder
 result folder (queued, cancelled, refused before starting) has `label: null`. The page shows the
 label with media.js's words (p-badge), so "FEM 확인" appears only for `fem`. The test runner's
 fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
+
+`usd` of an ended job is one of three amounts, and `usd_from` says which: `"runner"` (its spend
+line, the runner's own estimate; the head of the list says "비용은 추정" once), `"worst"` (no spend
+line, so its worst case counts: "최대 비용") or `"bill"` (a line with `estimate: false`: "청구");
+`null` when it spent nothing. `estimate` is true for the worst case alone (the budget reads it).
 
 ## How the page judges 고장 and 주의
 

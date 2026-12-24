@@ -137,14 +137,18 @@ def test_the_slots_joined_are_the_status_line():
 
 
 @needs_node
-def test_a_curve_needs_two_steps_and_a_j0():
-    ok, one, no_j0 = _js(
+def test_a_curve_needs_two_steps_and_says_its_base():
+    """J/J0 only where the live file holds J0; else the figure is of the first step and says so."""
+    ok, one, no_j0, later = _js(
         ("curveShape", [{"steps": [[0, 2.0], [1, None], [4, 1.0]], "j0": 2.0}, 100, 20]),
         ("curveShape", [{"steps": [[0, 2.0]], "j0": 2.0}, 100, 20]),
         ("curveShape", [{"steps": [[0, 2.0], [1, 1.0]], "j0": None}, 100, 20]),
+        ("curveShape", [{"steps": [[167, 2.0], [168, 1.0]], "j0": None}, 100, 20]),
     )
     assert (ok["first"], ok["last"], ok["now"], ok["points"]) == (0, 4, 0.5, 2)
-    assert ok["d"] == "M0.0 3.0L100.0 17.0" and one is None and no_j0 is None
+    assert ok["d"] == "M0.0 3.0L100.0 17.0" and one is None
+    assert ok["name"] == "J/J0" and no_j0["now"] == 0.5
+    assert no_j0["name"] == "J, 첫 반복 = 1" and later["name"] == "J, 반복 167회 = 1"
 
 
 def test_the_window_still_locks_blocks_and_signs():

@@ -199,7 +199,9 @@ def test_the_overview_warns_of_the_refusal_first_and_of_a_run_that_stopped():
     runs = [BOTH, _going("aborted"), _going("running"), _run("ok", 0.05), {**BOTH, **old}]
     now = "Date.parse('2026-12-25T12:00:00Z')"
     runs[0] = {**BOTH, "started_at": "2026-12-25T01:00:00Z"}
-    names = tuple(dict.fromkeys((*LIST, "DAY", "isEditorRun", "runGroups", "runProblems")))
+    names = tuple(
+        dict.fromkeys((*LIST, "DAY", "isEditorRun", "runGroups", "ovRunAt", "runProblems"))
+    )
     got = _js(names, f"runProblems({json.dumps(runs)}, {now}).map(p => [p.title, p.at])")
     assert got == [
         ["FEM 확인에서 0/1 설계가 거부되었습니다", "2026-12-25T01:00:00Z"],

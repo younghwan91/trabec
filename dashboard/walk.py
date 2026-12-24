@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Iterator
 from fnmatch import fnmatch
 from pathlib import Path, PurePath
 
+# the time stamp the runner ends a batch folder's name with
+STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
 MAX_FILES_VISITED = 200_000  # per root and walk; a build tree with more is not scanned further
 # the problem editor's drafts, previews and job copies (build/editor/); no collector lists them
 EDITOR_DIR = "editor"
