@@ -14,7 +14,6 @@ const SCENE_NOTE = {
   stale: "확인을 받은 뒤에 조건이 바뀌었습니다. 다시 확인해야 합니다.",
   unknown: "확인 기록은 있지만 그 뒤로 조건이 바뀌었는지 이 화면에서는 계산하지 못했습니다. 아래 명령을 실행하면 알 수 있습니다.",
 };
-const SAID_MAX = 200;  // = scenes.MAX_SAID: a request this long was cut by the server
 const INBOX = {
   q: "", state: pref("inbox.state", "all"), folder: pref("inbox.folder", "all"),
   open: new Set(), key: null, drawn: {}, el: null,
@@ -29,7 +28,7 @@ const inboxPlaces = s => [{ root: s.root, path: s.path }, ...(s.also_in || [])];
 function inboxSaid(s) {  // an edit's request is recorded as "edit: ..."
   if (!s.said) return { label: "요청", text: null };
   const edit = /^edit:\s*/i.exec(s.said);
-  return { label: edit ? "수정 요청" : "요청", text: s.said.slice(edit ? edit[0].length : 0) + (s.said.length >= SAID_MAX ? "…" : "") };
+  return { label: edit ? "수정 요청" : "요청", text: s.said.slice(edit ? edit[0].length : 0) + (s.said_cut ? "…" : "") };
 }
 function inboxMatch(s, { q, state, folder }) {
   if (state !== "all" && s.state !== state) return false;

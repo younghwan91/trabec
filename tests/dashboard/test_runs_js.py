@@ -58,7 +58,8 @@ def test_the_best_compares_one_problem_one_h_one_j0():
     runs = [_run("a", 0.05), _run("tie", 0.0502), _run("h6", 0.01, h_mm=6),
             _run("other-j0", 0.01, J0=5.8, started_at="2026-12-19T10:00:00Z")]  # fmt: skip
     drone3, drone6 = _best(runs)
-    assert drone3 == {"title": "drone_frame · h 3 mm", "low": 0.05, "best": ["a", "tie"],
+    title = "drone_frame ·\u00a0h\u00a03\u00a0mm"  # never parted
+    assert drone3 == {"title": title, "low": 0.05, "best": ["a", "tie"],
                       "otherJ0": 1}  # fmt: skip
     assert drone6["best"] == ["h6"]
 

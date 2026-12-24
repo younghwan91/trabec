@@ -47,7 +47,7 @@ function runFlags(args) {
 const runRecord = r => { const p = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : r.history; return p ? `${r.root}/${p}` : null; };
 function runBrief(r) {
   const v = runVerdict(r), code = v === "failed" ? (r.returncode == null ? ", 종료 코드 없음" : `, 종료 코드 ${r.returncode}`) : "";
-  return [`실행: ${runTitle(r)} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${RUN_ST[v][3]}${code}, 결과 아님`,
+  return [`실행: ${runTitle(r).replaceAll("\u00a0", " ")} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${RUN_ST[v][3]}${code}, 결과 아님`,
     runWhy(r) ? `이유: ${runWhy(r)}` : null, r.refused ? `거부 원문: ${r.refused}` : null, r.error_tail ? `마지막 출력:\n${r.error_tail.trim()}` : null].filter(Boolean).join("\n");
 }
 const shellWord = a => /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replaceAll("'", "'\\''") + "'";

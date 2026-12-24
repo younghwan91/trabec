@@ -8,7 +8,7 @@
 .ptab .g-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptab .n { color: var(--muted); }
 .ptab .g-cover { grid-column: 1 / -1; }
-.ptab:not(.on):hover .g-name { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .ptab:not(.on):hover .g-name { text-decoration: underline; text-underline-offset: 3px; } }
 .ptab.on { font-weight: 650; }
 .ptab.zero { width: auto; align-content: end; color: var(--muted); }
 .g-cover { position: relative; display: grid; place-items: center; aspect-ratio: 13 / 7; overflow: hidden; border-radius: var(--r-1); background: var(--sunken); outline: 1px solid var(--line); outline-offset: -1px; }
@@ -19,7 +19,7 @@
 /* ---- controls ---- */
 .g-controls { margin-bottom: var(--s-5); }
 .g-controls .search { width: 220px; }
-.g-select { min-height: var(--control); width: 100%; max-width: 200px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); }
+.g-select { min-height: var(--control); width: 100%; max-width: 200px; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); }
 .g-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
 /* ---- runs and their pictures ---- */
@@ -141,9 +141,6 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
   .g-rest { display: none; }
   .lb-top { flex-wrap: wrap; gap: 0 var(--s-3); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); }
   .lb-cap { flex: 1 0 100%; order: 2; min-height: 32px; }
-  /* the folder tells two runs of one problem apart: a line of its own, so nothing else is cut for it */
-  .lb-cap .run-id, .lb-who .run-id { flex-wrap: wrap; }
-  .lb-cap .dir, .lb-who .dir { flex: 1 0 100%; margin-left: 0; }
   .lb-tools { flex: 1; justify-content: flex-end; }
   .lb-ctl { gap: 0; justify-content: space-between; }
   .lb-count { min-width: 52px; }
