@@ -87,13 +87,12 @@ const VIEW_KEYS = { overview: "o", inbox: "i", runs: "r", gallery: "m", spend: "
 const SHELL_REST = ["research", "editor"], SHELL_PHONE = matchMedia("(max-width: 900px)");
 function viewOf(hash) {
   if (/^#editor(=|$)/.test(hash)) return "editor";
-  if (/^#(3d|live)=/.test(hash)) return "runs";
+  if (/^#(3d|live|run|compare)=/.test(hash)) return "runs";
   const m = /^#\/([a-z]+)/.exec(hash);
   return m && m[1] in VIEWS && m[1] !== "editor" ? m[1] : "overview";
 }
-function viewUrl(name = VIEW) {  // the address of a view, without a run's 3D view
-  return location.pathname + location.search + (name === "editor" ? "#editor" : name === "overview" ? "" : "#/" + name);
-}
+const viewBase = name => name === "editor" ? "#editor" : name === "overview" ? "" : "#/" + name;
+const viewUrl = (name = VIEW) => location.pathname + location.search + viewBase(name);  // without a layer's own
 // The editor view appears only when GET /api/editor/whoami answers 200 (the editor is on); its
 // script (editor.js, which brings the 3D viewer) is loaded the first time the view opens.
 let EDITOR = null, WHO = null;
@@ -123,7 +122,7 @@ function showTab(name) {
   }
 }
 function goTo(name) {  // a reader's move to a view: a step of the browser's history
-  if (name !== VIEW) try { history.pushState(null, "", viewUrl(name)); } catch (e) { /* file: or sandbox */ }
+  histTurn(name);  // ui.js
   showTab(name);
   scrollTo(0, 0);
 }
@@ -156,17 +155,16 @@ async function setupTabs() {
   $("refresh").addEventListener("click", refreshNow);
   $("more-open").addEventListener("click", openMore);
   $("more").addEventListener("click", e => { if (e.target === $("more")) $("more").close(); });
-  addEventListener("popstate", () => showTab(viewOf(location.hash)));
   // its "#view-title" is no address of a view: following it would open 개요
   document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); $("view-title").focus(); });
-  showTab(viewOf(location.hash));
+  histStart();
   let r;
   try { r = await fetch("/api/editor/whoami", { cache: "no-store" }); } catch (e) { return; }
   if (r.status === 200) {
     WHO = {};
     try { WHO = await r.json() || {}; } catch (e) { /* the tab still opens; POSTs will say why they fail */ }
     $("tab-editor").hidden = false;
-    if (viewOf(location.hash) === "editor") showTab("editor");
+    if (HIST.page.view === "editor") showTab("editor");
   }
 }
 // The numbers beside the rail's names: what is broken and what waits for the reader, never a total.
