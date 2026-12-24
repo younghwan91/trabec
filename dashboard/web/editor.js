@@ -661,6 +661,8 @@ async function loadPasskey() {
 }
 
 // ---- the confirm window --------------------------------------------------------------------------
+// What the window and the job list word and measure (no check of the run path): editor-run.js.
+import * as R from "./editor-run.js";
 const cfEl = () => $("confirm");
 function cfState(state) { cfEl().dataset.state = state; }
 function cfMsg(text, kind) {
@@ -668,7 +670,33 @@ function cfMsg(text, kind) {
   m.textContent = text || "";
   m.className = "cf-msg" + (kind ? " " + kind : "");
 }
+// The look of the window: the reader's one next step (data-step) and how far they have read. It
+// follows the state the checks below set and decides nothing itself.
+function cfPaint() {
+  const dlg = cfEl(), c = S.cf, st = dlg.dataset.state, box = $("cf-scroll");
+  const live = !!(c && c.body), read = live && dlg.dataset.unlocked === "true";
+  if (live) c.seen = Math.max(c.seen || 0, box.scrollTop + box.clientHeight);
+  const pct = live ? R.readPercent(c.seen, box.scrollHeight, read) : 0;
+  $("cf-read-bar").firstElementChild.style.width = pct + "%";
+  $("cf-read-bar").setAttribute("aria-valuenow", String(pct));
+  $("cf-read").textContent = pct + "%";
+  const step = st === "error" || (c && c.expired) ? "again" : !live ? "wait" : !read ? "read"
+    : F.typedOk($("cf-typed").value, c.body.digest) ? "key" : "type";
+  dlg.dataset.step = step;
+  const order = ["read", "type", "key"], at = order.indexOf(step);
+  for (const li of dlg.querySelectorAll(".cf-steps li")) {
+    const i = order.indexOf(li.dataset.s);
+    li.dataset.now = i === at ? "true" : i < at ? "done" : "false";
+    i === at ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current");
+  }
+}
+// the server's words as a sentence, then what to do about them
+const cfRefusal = res => {
+  const why = refusal(res), then = R.adviceFor(res.body && res.body.field);
+  return then ? `${why}${/[.!?]$/.test(why) ? "" : "."} ${then}` : why;
+};
 function cfGoOk() {
+  cfPaint();
   const c = S.cf;
   $("cf-go").disabled = !(c && c.body && !c.expired && !c.spent && cfEl().dataset.state === "ready"
     && cfEl().dataset.unlocked === "true" && F.typedOk($("cf-typed").value, c.body.digest));
@@ -688,7 +716,7 @@ function wireConfirm() {
   // the digits are read and typed, never carried over: paste and drop are refused
   for (const ev of ["paste", "drop"]) typed.addEventListener(ev, e => {
     e.preventDefault();
-    cfMsg("붙여넣기와 끌어 놓기는 막혀 있습니다. 위의 digest를 보고 직접 적어 주세요.", "warn");
+    cfMsg("붙여넣기와 끌어 놓기는 막혀 있습니다. 위의 큰 글자 8개를 보고 직접 적어 주세요.", "warn");
   });
   typed.addEventListener("beforeinput", e => {
     if (typeof e.inputType === "string" && /^insertFrom(Paste|Drop)/.test(e.inputType)) e.preventDefault();
@@ -696,12 +724,12 @@ function wireConfirm() {
   typed.addEventListener("input", () => {
     const v = typed.value;
     if (v && !/^[0-9a-f]*$/i.test(v)) cfMsg("16진 숫자(0–9, a–f)만 적어 주세요.", "warn");
-    else if (v.length === 8 && S.cf && S.cf.body && !F.typedOk(v, S.cf.body.digest)) cfMsg("digest의 sha256: 다음 8자와 다릅니다.", "warn");
+    else if (v.length === 8 && S.cf && S.cf.body && !F.typedOk(v, S.cf.body.digest)) cfMsg(`digest와 다릅니다. ${R.firstWrong(v, S.cf.body.digest.slice(7, 15))}번째 글자부터 다시 보세요.`, "warn");
     else if (cfEl().dataset.state === "ready") cfMsg("");
     cfGoOk();
   });
-  $("cf-scroll").addEventListener("scroll", cfUnlock);
-  new ResizeObserver(cfUnlock).observe($("cf-scroll"));
+  $("cf-scroll").addEventListener("scroll", () => { cfUnlock(); cfPaint(); });
+  new ResizeObserver(() => { cfUnlock(); cfPaint(); }).observe($("cf-scroll"));
   $("cf-close").addEventListener("click", () => dlg.close());
   $("cf-go").addEventListener("click", () => signAndSubmit());
   $("cf-again").addEventListener("click", () => { if (S.cf) requestChallenge(S.cf); });
@@ -714,6 +742,7 @@ function wireConfirm() {
     dlg.dataset.unlocked = "false";
     typed.value = "";
     typed.disabled = true;
+    cfPaint();
   });
 }
 
@@ -742,7 +771,7 @@ async function requestChallenge(c) {
   const gen = c.gen = ++S.cfGen;
   clearTimeout(S.cfRetry);
   clearTimeout(S.cfExpiry);
-  c.body = null; c.expired = false; c.spent = false;
+  c.body = null; c.expired = false; c.spent = false; c.seen = 0;
   cfState("loading");
   cfEl().dataset.unlocked = "false";
   $("cf-typed").disabled = true;
@@ -755,8 +784,9 @@ async function requestChallenge(c) {
   if (gen !== S.cfGen || S.cf !== c) return;  // closed, reopened or asked again meanwhile
   if (!res.ok || !res.body || !res.body.publicKey || typeof res.body.digest !== "string") {
     cfState("error");
-    cfMsg(refusal(res) + (res.body && res.body.field ? ` (${res.body.field})` : ""), "err");
+    cfMsg(cfRefusal(res), "err");
     $("cf-again").hidden = false;
+    cfGoOk();
     // asking for a challenge spends nothing: while unreachable, ask again by itself
     if (res.offline) S.cfRetry = setTimeout(() => { if (S.cf === c && gen === S.cfGen) requestChallenge(c); }, RETRY_MS);
     return;
@@ -767,34 +797,40 @@ async function requestChallenge(c) {
   S.cfExpiry = setTimeout(() => {
     if (S.cf !== c || gen !== S.cfGen) return;
     c.expired = true;
-    cfMsg("확인 요청이 만료되었습니다(2분). 다시 받아 주세요.", "warn");
+    cfMsg("확인 요청의 2분이 지났습니다. 다시 받아 조건을 끝까지 읽으면 이어서 확인할 수 있습니다.", "warn");
     $("cf-again").hidden = false;
     cfGoOk();
   }, Math.max(0, ttl - 3000));
 }
 
+// "a → b" with the new value in front of the eye; any other text as it is.
+function changeText(what) {
+  const i = what.indexOf(" → ");
+  return i < 0 ? what : [h("span", { class: "was" }, what.slice(0, i)), " → ", h("b", null, what.slice(i + 3))];
+}
+// The digest as sent, its 8 digits to type in cells of the typing box's width, the rest quiet.
+function drawDigest(digest) {
+  const p = R.digestParts(digest);
+  $("cf-digest").replaceChildren(h("span", { class: "pre" }, p.prefix),
+    h("b", { class: "cells" }, [...p.digits].map(x => h("i", null, x))), h("span", { class: "rest" }, p.rest));
+}
+
 function renderConfirm(c) {
   const b = c.body, run = b.run || c.run;
   const row = (k, v) => [h("dt", null, k), h("dd", null, v)];
-  $("cf-run").replaceChildren(...[
-    row("h", `${g(run.h_mm)} mm`), row("최대 단계", String(run.max_iter)),
-    row("비용 상한", isNum(run.max_usd) ? `${run.max_usd.toFixed(3)} USD` : "—"),
-    row("최대 비용", isNum(b.worst_usd) ? `${b.worst_usd.toFixed(4)} USD` : "—"),
-    row("시간 제한", isNum(b.timeout_s) ? `${b.timeout_s} 초` : "—"),
-  ].flat());
+  $("cf-run").replaceChildren(...[row("h", `${g(run.h_mm)} mm`), row("최대 단계", String(run.max_iter))].flat());
   const changes = Array.isArray(b.changes) ? b.changes : [];
   $("cf-changes").replaceChildren(...(changes.length
-    ? changes.map(x => h("li", null, h("span", { class: "mono" }, String(x.field)), " ", String(x.what)))
-    : [h("li", { class: "muted" }, "없음 — 출발점 그대로입니다")]));
-  $("cf-sum").textContent = [
-    `비용 상한 ${isNum(run.max_usd) ? run.max_usd.toFixed(3) + " USD" : "—"}`,
-    `최대 비용 ${isNum(b.worst_usd) ? b.worst_usd.toFixed(4) + " USD" : "—"}`,
-    `시간 제한 ${isNum(b.timeout_s) ? b.timeout_s + "초" : "—"}`].join(" · ");
+    ? changes.map(x => h("li", null, h("span", { class: "mono" }, String(x.field)), " ", changeText(String(x.what))))
+    : [h("li", { class: "muted" }, "없습니다. 출발점 그대로 실행합니다.")]));
+  const usd = (v, d) => isNum(v) ? [v.toFixed(d), h("small", null, " USD")] : "—";
+  $("cf-sum").replaceChildren(...[["최대 비용", usd(b.worst_usd, 4)], ["비용 상한", usd(run.max_usd, 3)],
+    ["시간 제한", isNum(b.timeout_s) ? F.elapsedText(b.timeout_s) : "—"]].map(([k, v]) => h("div", null, h("dt", null, k), " ", h("dd", null, v))));
   $("cf-summary").textContent = typeof b.summary === "string" ? b.summary : "(엔진 요약이 없습니다)";
-  $("cf-digest").textContent = b.digest;
+  drawDigest(b.digest);
   cfState("ready");
   cfMsg(navigator.credentials && window.PublicKeyCredential ? "" :
-    "이 주소에서는 패스키를 쓸 수 없습니다. tailnet의 HTTPS 주소로 여세요.", "warn");
+    "이 주소에서는 패스키를 쓸 수 없습니다. 창을 닫고 tailnet의 HTTPS 주소로 다시 여세요.", "warn");
   drawConfirmPreview(c);
   $("cf-scroll").scrollTop = 0;
   requestAnimationFrame(cfUnlock);  // a window that needs no scrolling is read already
@@ -835,7 +871,7 @@ async function signAndSubmit() {
   } catch (e) {
     if (gen !== S.cfGen || S.cf !== c) return;
     cfState("ready");  // the challenge is not spent: the reader may try the passkey again
-    cfMsg(e && e.name === "NotAllowedError" ? "패스키 확인이 취소되었거나 시간이 지났습니다. 다시 누르면 다시 묻습니다."
+    cfMsg(e && e.name === "NotAllowedError" ? "패스키 확인이 취소되었거나 시간이 지났습니다. [패스키로 실행]을 누르면 다시 묻습니다."
       : `패스키를 쓰지 못했습니다: ${(e && e.message) || e}`, "err");
     cfGoOk();
     return;
@@ -858,7 +894,7 @@ async function signAndSubmit() {
   }
   cfState("error");
   cfMsg(res.offline ? "대시보드에 닿지 못했습니다. 작업이 들어갔는지 작업 목록에서 확인하고, 아니면 확인 요청을 다시 받으세요."
-    : refusal(res) + (res.body && res.body.field ? ` (${res.body.field})` : ""), "err");
+    : cfRefusal(res), "err");
   $("cf-again").hidden = false;
   cfGoOk();
 }
@@ -869,20 +905,36 @@ const labelTip = k => window.trabecVer ? window.trabecVer.tip(k) : "";
 const liveQuery = id => "?run=" + encodeURIComponent(id);
 const fileUrl = u => typeof u === "string" && u.startsWith("/files/") && !u.includes("..") ? u : null;
 
+const PAST_CURVES = 8;  // the newest ended jobs whose curve the list shows
+const curveAsked = new Set();
+const openWhy = new Set();  // jobs whose raw reason the reader opened, kept across redraws
+const drawnRows = new Map();  // job id -> {key, el}: a row is redrawn only when what it shows changed
+
 async function loadJobs() {
   const seq = ++S.jobsSeq;
   const res = await getJson("/api/editor/jobs");
   if (seq !== S.jobsSeq) return;  // a newer poll was sent: its answer is the one shown
   const box = $("ed-jobs-err");
   if (!res.ok || !res.body || !Array.isArray(res.body.jobs)) {
-    box.textContent = res.status === 404 ? "이 대시보드에는 작업 대기열이 없습니다." : "작업 목록을 받지 못했습니다: " + refusal(res);
+    box.textContent = res.status === 404 ? "이 대시보드에는 작업 대기열이 없습니다."
+      : `작업 목록을 받지 못했습니다: ${refusal(res)}${S.jobs.length ? " 아래는 마지막으로 받은 목록입니다." : ""}`;
     box.hidden = false;
+    if (!S.jobs.length) {  // never "불러오는 중" for good
+      box.hidden = true;
+      $("ed-job-list").replaceChildren(h("div", { class: "empty" }, h("b", null, "작업 목록을 받지 못했습니다"),
+        h("p", null, res.status === 404 ? "이 대시보드에는 작업 대기열이 없습니다." : `${refusal(res)} ${JOBS_MS / 1000}초마다 다시 확인합니다.`)));
+    }
     return;  // the next poll (JOBS_MS) tries again
   }
   box.hidden = true;
   S.jobs = res.body.jobs.filter(j => j && typeof j.id === "string" && JOB_ID.test(j.id));
   const errs = Array.isArray(res.body.errors) ? res.body.errors : [];
   if (errs.length) { box.textContent = "대기열 기록: " + errs[errs.length - 1]; box.hidden = false; }
+  for (const j of S.jobs.filter(x => x.live && !F.ACTIVE_JOB.has(x.state)).slice(0, PAST_CURVES)) {
+    if (S.curves.has(j.id) || curveAsked.has(j.id)) continue;
+    curveAsked.add(j.id);  // an ended job's curve no longer changes: read once
+    loadCurve(j);
+  }
   for (const j of S.jobs) {
     if (j.draft && DRAFT_ID.test(j.draft)) askTemplate(j.draft);
     if (j.live && (F.ACTIVE_JOB.has(j.state) || (S.job && S.job.id === j.id && !S.curves.has(j.id)))) loadCurve(j);
@@ -919,33 +971,105 @@ function renderJobs() {
   if (!list) return;
   const active = S.jobs.filter(j => F.ACTIVE_JOB.has(j.state)).length, queued = S.jobs.filter(j => j.state === "queued").length;
   $("ed-jobs-sum").textContent = S.jobs.length ? `${S.jobs.length}개 · 진행 ${active} · 대기 ${queued}` : "";
-  if (!S.jobs.length) { list.replaceChildren(h("p", { class: "muted note" }, "아직 실행한 작업이 없습니다.")); return; }
-  list.replaceChildren(...S.jobs.map(jobRow));
+  if (!S.jobs.length) {
+    drawnRows.clear();
+    list.replaceChildren(h("div", { class: "empty" }, h("b", null, "아직 실행한 작업이 없습니다"),
+      h("p", null, "조건을 정하고 [확인하고 실행]을 누르면 진행과 비용이 여기에 나타납니다.")));
+    return;
+  }
+  // the control in use keeps the keyboard when its row is redrawn
+  const at = document.activeElement, held = at && list.contains(at) && at.dataset.act
+    ? { id: at.closest(".job").dataset.job, act: at.dataset.act } : null;
+  const ids = new Set(S.jobs.map(j => j.id));
+  for (const id of drawnRows.keys()) if (!ids.has(id)) drawnRows.delete(id);
+  const rows = S.jobs.map(j => {
+    const note = rowNote(j), now = Date.now();
+    const st = F.jobStatus(j, labelWord, S.curves.get(j.id) || null, now), curve = S.curves.get(j.id);
+    const key = JSON.stringify([j, st, S.templateOf.get(j.draft) || null, curve ? [curve.last_step, curve.rows] : null,
+      !!(S.job && S.job.id === j.id), S.cancelling.has(j.id), note]);
+    const old = drawnRows.get(j.id);
+    if (old && old.key === key) return old.el;
+    const el = jobRow(j, st, note);
+    drawnRows.set(j.id, { key, el });
+    return el;
+  });
+  if (rows.length !== list.children.length || rows.some((el, i) => list.children[i] !== el)) list.replaceChildren(...rows);
+  if (held && !list.contains(document.activeElement)) {
+    const row = rows.find(el => el.dataset.job === held.id), el = row && row.querySelector(`[data-act="${held.act}"]`);
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+  }
 }
 
-function jobRow(j) {
-  const st = F.jobStatus(j, labelWord, S.curves.get(j.id) || null, Date.now());
+// 대기, 준비, 실행, 끝 as cells; while it runs, the third fills with its steps of the most allowed.
+function jobTimeline(j) {
+  const curve = S.curves.get(j.id), most = j.run && j.run.max_iter;
+  const share = j.state === "running" && curve && Number.isInteger(curve.last_step) && most > 0 ? Math.min(100, curve.last_step / most * 100) : null;
+  const word = { done: "지남", now: "지금", end: "끝남", skip: "거치지 않음" };
+  return h("ol", { class: "job-steps", "aria-label": "진행" }, R.jobStages(j).map((s, i) => {
+    const fill = h("i");
+    if (s === "now" && i === 2) fill.style.width = (share ?? 0) + "%";
+    return h("li", { "data-s": s, "aria-current": s === "now" ? "step" : null, title: share !== null && i === 2 ? `최대 ${most}단계 가운데 ${curve.last_step}단계` : word[s] },
+      h("span", { class: "cell" }, fill), R.STAGES[i]);
+  }));
+}
+function jobSpark(j) {
+  const c = R.curveShape(S.curves.get(j.id), 120, 28);
+  if (!c) return null;
+  const pic = svgEl("svg", { viewBox: "0 0 120 28", class: "job-spark", role: "img", "aria-label": `수렴 곡선 J/J0, ${c.last}단계에서 ${c.now.toFixed(3)}` });
+  pic.append(svgEl("path", { d: c.d }), svgEl("rect", { x: Math.min(115, c.x - 2.5), y: c.y - 2.5, width: 5, height: 5 }));
+  return h("span", { class: "job-curve num", title: `J/J0 · 단계 ${c.first}–${c.last}` }, pic, F.ACTIVE_JOB.has(j.state) ? null : `J/J0 ${c.now.toFixed(3)}`);
+}
+function jobWhy(j, why) {
+  const w = R.jobReason(why);
+  if (!w.raw) return h("p", { class: "job-why" }, w.text);
+  const raw = h("details", { ontoggle: e => { e.target.open ? openWhy.add(j.id) : openWhy.delete(j.id); } },
+    h("summary", { "data-act": "why" }, "원문"), h("code", { class: "mono" }, w.raw));
+  raw.open = openWhy.has(j.id);
+  return h("div", { class: "job-why" }, h("p", null, w.text), raw);
+}
+
+function jobRow(j, st, note) {
   const tpl = S.templateOf.get(j.draft);
   const design = j.files && fileUrl(j.files["design.stl"]);
   const canLive = !!j.live && st.active, canShow = canLive || !!design;
   const title = `#${Number(j.id)} ${tpl || j.draft || "—"} r${j.rev ?? "—"}`;
   const actions = [];
   const asking = S.cancelling.has(j.id);  // one stop/cancel request at a time per job
-  if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { disabled: !!j.stopping || asking, "aria-label": `작업 ${title} 중지` }));
-  else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { disabled: asking, "aria-label": `작업 ${title} 취소` }));
-  if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => showJob(j.id), { class: "ed-btn v3d-btn" }));
+  if (st.active) actions.push(button(j.stopping ? "중지하는 중" : "중지", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: !!j.stopping || asking, "aria-label": `작업 ${title} 중지` }));
+  else if (j.state === "queued") actions.push(button("취소", () => cancelJob(j), { class: "btn", "data-act": "stop", disabled: asking, "aria-label": `작업 ${title} 취소` }));
+  if (canShow) actions.push(button(canLive ? "실시간 보기" : "3D 보기", () => showJob(j.id), { class: "btn v3d-btn", "data-act": "show", "aria-label": `작업 ${title} ${canLive ? "실시간 보기" : "3D 보기"}` }));
   const shown = S.job && S.job.id === j.id;
+  const cost = R.jobCost(j), took = st.active || j.state === "queued" ? null : R.jobSeconds(j);
   const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, "aria-current": shown ? "true" : null },
-    h("button", { type: "button", class: "job-title mono", disabled: !canShow, onclick: () => showJob(j.id),
-      title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, title),
-    // a done job's tooltip explains its label; any other job's reason is the text line below
-    h("span", { class: "job-status num", title: j.state === "done" ? labelTip(j.label || "unknown") : null }, st.parts.join(" · ")),
+    h("div", { class: "job-head" },
+      h("button", { type: "button", class: "job-title mono", "data-act": "title", disabled: !canShow, onclick: () => showJob(j.id),
+        title: canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, title),
+      st.active ? null : h("span", { class: "job-when num" },  // an active job's line says how long it has run
+        h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
+        took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
+    // one line of text ("상태 · … · … USD"), its parts placed in the row's columns by css; a done
+    // job's tooltip explains its label, any other job's reason is the text under the row
+    h("span", { class: "job-status num" }, R.statusSlots(st.parts).map(([slot, texts], i) => [i ? h("span", { class: "sep" }, " · ") : null,
+      h("span", { class: "job-" + slot, title: i === 0 && j.state === "done" ? labelTip(j.label || "unknown") : null }, slot === "cost" ? costText(texts.join(" · ")) : texts.join(" · "))])),
+    jobTimeline(j),
+    cost ? h("span", { class: "job-cap num" }, meter(cost), `상한 ${cost.cap.toFixed(3)}`) : null,
+    jobSpark(j),
     h("span", { class: "job-actions" }, actions),
-    st.why ? h("span", { class: "job-why" }, st.why) : null,
-    rowNote(j));
+    st.why ? jobWhy(j, st.why) : null,
+    note ? h("p", { class: "job-msg", role: "status" }, note) : null);
   row.dataset.state = j.state;
   row.dataset.label = j.label || "";
   return row;
+}
+// "0.050 USD (추정: 최대 비용)": the amount, its caveat under it in quieter type.
+function costText(text) {
+  const i = text.indexOf(" (");
+  return i < 0 ? text : [text.slice(0, i), " ", h("small", null, text.slice(i + 1))];
+}
+function meter(cost) {
+  const i = h("i", { class: cost.over ? "bad" : cost.held ? "held" : null });  // held: reserved, not spent
+  i.style.width = cost.percent + "%";
+  return h("span", { class: "bar thin", title: `상한의 ${Math.round(cost.percent)}%` }, i);
 }
 
 // A row's note (a request just made, or its refusal) lasts while the job stays in the state it
@@ -953,7 +1077,7 @@ function jobRow(j) {
 function rowNote(j) {
   const m = S.rowMsg.get(j.id);
   if (m && m.state !== j.state) S.rowMsg.delete(j.id);
-  return m && m.state === j.state ? h("span", { class: "job-msg", role: "status" }, m.text) : null;
+  return m && m.state === j.state ? m.text : null;
 }
 async function cancelJob(j) {
   if (S.cancelling.has(j.id)) return;
@@ -1020,7 +1144,7 @@ async function showJob(id) {
   renderJobs();
   updateCost();
   const curve = S.curves.get(id);
-  if (curve) drawCurve(curve); else { $("ed-curve").hidden = false; $("ed-curve").replaceChildren(h("p", { class: "muted" }, "수렴 기록을 읽는 중…")); }
+  if (curve) drawCurve(curve); else { $("ed-curve").hidden = false; $("ed-curve").replaceChildren(h("p", { class: "muted" }, "수렴 기록을 읽는 중입니다.")); }
   if (j.live) loadCurve(j);
   const mine = () => S.job && S.job.token === token;
   try {
@@ -1119,20 +1243,23 @@ function svgEl(tag, attrs) {
 function drawCurve(curve) {
   const box = $("ed-curve");
   box.hidden = false;
-  const pts = (curve.steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1]));
-  if (!(pts.length > 1 && isNum(curve.j0) && curve.j0 !== 0)) {
-    box.replaceChildren(h("p", { class: "muted" }, pts.length ? "수렴 곡선: 단계가 하나뿐입니다." : "수렴 곡선: 아직 기록된 단계가 없습니다."));
+  const c = R.curveShape(curve, 600, 90, 4);
+  if (!c) {
+    const n = (curve.steps || []).filter(p => Array.isArray(p) && isNum(p[0]) && isNum(p[1])).length;
+    box.replaceChildren(h("p", { class: "muted" }, n ? "수렴 곡선은 두 번째 단계부터 그립니다." : "수렴 곡선: 아직 기록된 단계가 없습니다."));
     return;
   }
-  const W = 600, H = 90, ys = pts.map(p => p[1] / curve.j0);
-  const lo = Math.min(...ys), hi = Math.max(...ys), s0 = pts[0][0], s1 = pts[pts.length - 1][0];
-  const x = st => s1 === s0 ? 0 : (st - s0) / (s1 - s0) * W, y = v => hi === lo ? H / 2 : (hi - v) / (hi - lo) * (H - 8) + 4;
-  const d = pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(ys[i]).toFixed(1)).join("");
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "curve", role: "img",
-    "aria-label": `J/J0 ${ys[ys.length - 1].toFixed(3)}, 단계 ${s1}` });
-  svg.append(svgEl("path", { d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
-  box.replaceChildren(h("div", { class: "ed-curve-head num" },
-    `수렴 곡선 J/J0 · 단계 ${s0}–${s1} · 지금 ${ys[ys.length - 1].toFixed(3)} · 범위 ${lo.toFixed(3)}–${hi.toFixed(3)}`), svg);
+  const pic = svgEl("svg", { viewBox: "0 0 600 90", preserveAspectRatio: "none", class: "curve", role: "img",
+    "aria-label": `J/J0 ${c.now.toFixed(3)}, 단계 ${c.last}` });
+  pic.append(svgEl("path", { d: c.d, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
+  const dot = h("i", { class: "now" });  // outside the stretched drawing, so it stays square
+  dot.style.left = c.x / 6 + "%";
+  dot.style.top = c.y / 0.9 + "%";
+  box.replaceChildren(
+    h("div", { class: "ed-curve-head num" }, h("span", null, "수렴 곡선 J/J0"), " ", h("b", null, `지금 ${c.now.toFixed(3)}`)),
+    h("div", { class: "ed-curve-plot num" }, h("span", { class: "hi" }, c.hi.toFixed(3)), h("span", { class: "lo" }, c.lo.toFixed(3)),
+      h("div", { class: "area" }, pic, dot)),
+    h("div", { class: "ed-curve-axis num" }, h("span", null, `단계 ${c.first}`), h("span", null, String(c.last))));
 }
 
 // ---- mounting ----------------------------------------------------------------------------------

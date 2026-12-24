@@ -1,49 +1,158 @@
 /* confirm: loaded after app.css, whose tokens and parts it uses. */
-/* the run confirmation window */
-dialog.confirm { width: min(760px, calc(100% - 24px)); }
-.cf-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.cf-head #cf-close { margin-left: auto; }
-.cf-head .muted { font-size: 12px; overflow-wrap: anywhere; }
-.cf-scroll { max-height: min(58vh, 640px); overflow: auto; padding: 4px 16px 12px; }
-.cf-scroll h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
-.cf-lead { font-size: 13px; margin: 10px 0 0; }
-.cf-run { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; font-size: 13px; }
-.cf-run dt { color: var(--muted); }
+/* ---- the run confirmation window: head and money, the conditions, the three steps ---- */
+dialog.confirm { --cell: 26px; --cf-x: var(--s-5); width: min(920px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; }
+dialog.confirm[open] { display: flex; flex-direction: column; }
+.cf-head { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-4) var(--cf-x) 0; }
+.cf-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
+.cf-head .muted { font-size: var(--fs-2); min-width: 0; }
+.cf-head #cf-close { margin-left: auto; align-self: center; }
+.cf-sum { display: flex; align-items: flex-end; gap: var(--s-2) var(--s-6); margin: 0; min-height: 68px; padding: var(--s-1) var(--cf-x) var(--s-4); border-bottom: 1px solid var(--line); }
+.cf-sum dt { font-size: var(--fs-1); color: var(--muted); }
+.cf-sum dd { margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; }
+.cf-sum small { font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+/* the most it can cost is the largest thing in the window */
+.cf-sum div:first-child dd { font-size: var(--fs-6); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
+.cf-sum div:first-child small { font-size: var(--fs-2); letter-spacing: 0; }
+
+.cf-scroll { flex: 1 1 auto; min-height: 0; max-height: min(58vh, 640px); overflow: auto; overscroll-behavior: contain; padding: var(--s-4) var(--cf-x); }
+.cf-scroll:focus-visible { outline-offset: -2px; }
+.cf-scroll h3 { margin: var(--s-5) 0 var(--s-2); font-size: var(--fs-2); font-weight: 650; }
+.cf-lead { margin: 0 0 var(--s-4); }
+.cf-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 0 var(--s-5); }
+.cf-top > div > h3:first-child { margin-top: 0; }
+.cf-changes { list-style: none; margin: 0; padding: 0; font-size: var(--fs-3); }
+.cf-changes li { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.cf-changes li:last-child { border-bottom: 1px solid var(--line); }
+.cf-changes .mono { display: block; color: var(--muted); }
+.cf-changes .was { color: var(--muted); }
+.cf-changes b { font-weight: 650; }
+.cf-run dt { font-size: var(--fs-1); color: var(--muted); }
 .cf-run dd { margin: 0; font-weight: 600; }
-.cf-changes { margin: 0; padding-left: 18px; font-size: 12px; }
-.cf-stage { height: 220px; border-radius: 8px; }
-.cf-summary { white-space: pre-wrap; margin: 0; font-size: 11px; padding: 8px; border-radius: 6px; background: var(--track); overflow-wrap: anywhere; }
-.cf-digest { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
-.cf-end { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
-.cf-foot { display: grid; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
-.cf-sum { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.cf-type { display: grid; gap: 4px; font-size: 13px; }
-.cf-type input { font: inherit; font-family: var(--mono, ui-monospace, monospace); font-size: 16px; letter-spacing: 2px; width: 10em;
-  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: var(--card); color: inherit; }
-.cf-type input:disabled { opacity: .5; }
-.cf-msg { margin: 0; min-height: 1.2em; font-size: 13px; overflow-wrap: anywhere; }
+.cf-run { display: grid; margin: 0; grid-template-columns: max-content 1fr; gap: 2px var(--s-4); align-items: baseline; }
+.cf-stage { height: 260px; border-radius: var(--r-2); }
+.cf-summary { white-space: pre-wrap; margin: 0; line-height: 1.65; padding: var(--s-3) var(--s-4); border-radius: var(--r-2); background: var(--sunken); overflow-wrap: anywhere; }
+/* the digest: the 8 digits to type in cells as wide as the typing box's, the rest quiet */
+.cf-digest { margin: 0; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.cf-digest .pre { margin-right: var(--s-2); }
+.cf-digest .rest { margin-left: var(--s-2); }
+.cf-digest .cells { display: inline-flex; vertical-align: middle; border: 1px solid var(--accent); border-radius: var(--r-1); color: var(--fg); background: var(--accent-soft); }
+.cf-digest .cells:empty { display: none; }
+.cf-digest .cells i { width: var(--cell); font: 650 var(--fs-5)/36px var(--mono); text-align: center; }
+.cf-digest .cells i + i { border-left: 1px solid var(--line); }
+.cf-digest .cells i:nth-child(5) { border-left: 2px solid var(--accent); }
+.cf-end { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }
+
+/* the steps: all three in sight, the reader's next one in full colour */
+.cf-foot { padding: var(--s-3) var(--cf-x) var(--s-4); border-top: 1px solid var(--line-strong); }
+.cf-steps { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s-6); margin: 0; padding: 0; }
+.cf-steps li { display: grid; grid-template-rows: auto 1fr; gap: var(--s-2); align-items: center; min-width: 0; }
+.cf-type { display: contents; }
+.cf-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-2); color: var(--muted); white-space: nowrap; }
+.cf-name::before { content: "1"; display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1px solid var(--line-strong); border-radius: var(--r-1);
+  font-size: var(--fs-1); font-weight: 600; line-height: 1; }
+.cf-steps li[data-s="type"] .cf-name::before { content: "2"; }
+.cf-steps li[data-s="key"] .cf-name::before { content: "3"; }
+.cf-steps li[data-now="true"] .cf-name { color: var(--fg); font-weight: 650; }
+.cf-steps li[data-now="true"] .cf-name::before { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.cf-steps li[data-s][data-now="done"] .cf-name::before { content: "✓"; border-color: var(--accent); color: var(--accent); }
+.cf-read { display: grid; grid-template-columns: 1fr 5ch; gap: var(--s-3); align-items: center; font-size: var(--fs-2); color: var(--muted); }
+.cf-read > .num { text-align: right; }
+/* 8 cells drawn as the box itself; the caret after the last digit needs the few pixels past them */
+.cf-steps input { --w: calc(8 * var(--cell)); justify-self: start; width: calc(var(--w) + 10px); height: max(40px, var(--control)); border: 0; border-radius: 0; outline-offset: 2px;
+  padding: 0 0 0 calc((var(--cell) - 1ch) / 2); font: 650 var(--fs-5)/1 var(--mono); letter-spacing: calc(var(--cell) - 1ch); text-transform: lowercase; color: var(--fg);
+  background: linear-gradient(var(--edge), var(--edge)) 0 0 / var(--w) 1px no-repeat, linear-gradient(var(--edge), var(--edge)) 0 100% / var(--w) 1px no-repeat,
+    linear-gradient(var(--edge), var(--edge)) 0 0 / 1px 100% no-repeat, linear-gradient(var(--edge), var(--edge)) calc(var(--w) - 1px) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--edge), var(--edge)) calc(4 * var(--cell) - 1px) 0 / 2px 100% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 1px), var(--line) calc(var(--cell) - 1px) var(--cell)) 0 0 / var(--w) 100% no-repeat; }
+.cf-steps li { --edge: var(--line-strong); }
+.cf-steps li[data-s="type"][data-now="true"], .cf-steps li[data-s="type"][data-now="done"] { --edge: var(--accent); }
+.cf-steps input:disabled { opacity: .5; cursor: not-allowed; }
+.cf-steps .btn { min-height: max(40px, var(--control)); }
+.cf-steps .btn:disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); opacity: 1; }
+.cf-say { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); min-height: calc(var(--control) + var(--s-2)); padding-top: var(--s-2); }
+.cf-say .btn { flex: none; }
+.cf-msg { margin: 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
 .cf-msg.err { color: var(--bad-ink); font-weight: 600; }
 .cf-msg.warn { color: var(--warn-ink); }
 .cf-msg.ok { color: var(--good-ink); font-weight: 600; }
-/* the passkey enrolment page (enroll.html) */
-.enroll-wrap { max-width: 760px; }
-.en-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
-.en-header h1 { margin: 0; font-size: var(--fs-4); font-weight: 700; }
-.en-header h1 small { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
-.en-header a { text-decoration: none; padding: 4px 10px; }
-.enroll { display: grid; gap: 16px; margin-top: 16px; }
-.en-intro ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
-.en-intro p { margin: 0; font-size: 12px; }
-.en-list { margin: 0; padding-left: 20px; font-size: 14px; }
-.en-list:empty { display: none; }
-.en-devices p { margin: 0; font-size: 13px; }
-.en-step { display: grid; gap: 10px; }
+/* nothing to read yet, or refused before it came: no empty headings */
+dialog.confirm[data-step="wait"] .cf-scroll > * { visibility: hidden; }
+dialog.confirm[data-state="error"]:has(.cf-sum:empty) :is(.cf-sum, .cf-scroll, .cf-steps) { display: none; }
+dialog.confirm[data-state="error"]:has(.cf-sum:empty) .cf-foot { border: 0; }
+dialog.confirm[data-state="error"]:has(.cf-sum:empty) .cf-say { flex-wrap: wrap; gap: var(--s-4); }
+dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
+@media (max-width: 760px) {
+  dialog.confirm { --cf-x: var(--s-4); }
+  .cf-sum { justify-content: space-between; gap: var(--s-3); min-height: 64px; padding-bottom: var(--s-3); }
+  .cf-top { grid-template-columns: minmax(0, 1fr); }
+  .cf-pre { margin-top: var(--s-5); }
+  .cf-scroll { max-height: none; }
+  .cf-stage { height: 200px; }
+  .cf-digest .rest { display: block; margin: var(--s-2) 0 0; }
+  /* one step at a time in one place of a fixed height; the typed digits stay beside the passkey */
+  .cf-steps { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-height: 96px; align-content: start; }
+  .cf-steps li { grid-template-rows: auto; }
+  .cf-steps li[data-now="false"], .cf-steps li[data-s="read"][data-now="done"] { display: none; }
+  dialog.confirm[data-step="wait"] .cf-steps li[data-s="read"], dialog.confirm[data-step="again"] .cf-steps li[data-s="read"] { display: grid; }
+  .cf-steps li[data-s="type"][data-now="done"] .cf-name, .cf-steps li[data-s="key"] .cf-name { display: none; }
+  .cf-say { flex-wrap: wrap; }
+}
+/* a finger on the small picture scrolls the conditions instead of turning it */
+@media (pointer: coarse) { .cf-stage { touch-action: auto; } .cf-stage canvas { pointer-events: none; } }
+
+/* ---- the passkey enrolment page (enroll.html) ---- */
+.enroll-wrap { max-width: 1000px; }
+.en-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) 0 var(--s-5); }
+.en-header h1 { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.01em; }
+.en-header p { margin: var(--s-1) 0 0; font-size: var(--fs-2); color: var(--muted); }
+.enroll { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--s-5); align-items: start; }
+.enroll .ed-banner { grid-column: 1 / -1; margin: 0; font-size: var(--fs-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-2); }
+.en-flow { counter-reset: step; padding: 0 var(--s-5); }
+.en-step { counter-increment: step; position: relative; display: grid; gap: var(--s-3); padding: var(--s-5) 0 var(--s-5) 40px; }
+.en-step + .en-step:not([hidden]) { border-top: 1px solid var(--line); }
+.en-step h2 { margin: 0; line-height: 26px; }
+.en-step h2::before { content: counter(step); position: absolute; left: 0; display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-1); color: var(--muted); font-size: var(--fs-2); font-weight: 650; }
 .en-step p { margin: 0; }
-.en-step .ed-run { justify-self: start; }
-.en-input { border: 1px solid var(--line); background: var(--card); color: inherit; border-radius: 6px; padding: 4px 8px; font: inherit; min-width: 14em; }
-.en-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .08em; }
+.en-step .btn { justify-self: start; }
+.en-cmd { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--r-2); }
+.en-cmd code span { white-space: nowrap; }
+.en-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2); }
+.en-fields { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: flex-start; }
+.en-fields label { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
+.en-fields .ferr { max-width: 32ch; }
+.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: var(--fs-3); }
+.en-code { width: 11em; font: 600 var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+.en-input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
 .en-input:disabled { opacity: .6; }
-.enroll .ed-banner { margin: 0; }
 .en-step .cf-msg:empty { display: none; }
-.enroll[data-state="done"] .en-form .fld, .enroll[data-state="done"] #en-go { display: none; }
-.cf-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.en-devices h2 { font-size: var(--fs-3); }
+.en-devices { padding: var(--s-5) 0; }
+.en-devices > .muted { margin: 0; font-size: var(--fs-2); }
+.en-devices > .muted:empty { display: none; }
+.en-list { list-style: none; margin: 0 0 var(--s-4); padding: 0; }
+.en-list:empty { display: none; }
+.en-list li { padding: var(--s-2) 0; border-top: 1px solid var(--line-strong); color: transparent; font-size: 0; }
+.en-list b, .en-list span { display: block; font-size: var(--fs-3); font-weight: 600; color: var(--fg); }
+.en-list span { font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+/* the step to do now, and those behind it */
+.enroll[data-state="first"] #en-form h2::before, .enroll[data-state="confirm"] #en-step-confirm h2::before, .enroll[data-state="confirming"] #en-step-confirm h2::before,
+.enroll[data-state="confirmed"] #en-form h2::before, .enroll[data-state="registering"] #en-form h2::before { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.enroll[data-state="confirmed"] #en-step-confirm h2::before, .enroll[data-state="done"] .en-step h2::before { content: "✓"; border-color: var(--good); color: var(--good-ink); }
+.enroll[data-state="done"] .en-fields, .enroll[data-state="done"] #en-go, .enroll:not([data-state="done"]) #en-done { display: none; }
+.enroll:is([data-state="confirmed"], [data-state="registering"], [data-state="done"]) #en-confirm { display: none; }
+/* the page cannot go on: the reason and the way out alone */
+.enroll:not([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"]) #en-retry { display: none; }
+.enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"]) :is(#en-intro, #en-step-confirm, .en-fields, #en-go, .en-devices) { display: none; }
+.enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"]) #en-form { padding-left: 0; border: 0; }
+.enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"]) #en-form h2::before { display: none; }
+@media (max-width: 760px) {
+  .enroll { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+  .en-flow { padding: 0 var(--s-4); }
+  .en-step { padding-left: 0; }
+  .en-step h2 { padding-left: 36px; }
+  .en-cmd { flex-wrap: wrap; }
+  .en-fields label, .en-input { width: 100%; }
+  .en-step .btn { justify-self: stretch; }
+  .en-devices { padding: var(--s-3) var(--s-1); }
+}
