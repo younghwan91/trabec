@@ -75,7 +75,7 @@ function galleryPartner(list, i, older) {
 }
 
 (() => {
-  const CLASS = { design: "설계", video: "영상", still: "장면 스틸", graph: "그래프", cond: "조건", other: "그 밖" };
+  const CLASS = { design: "설계", video: "영상", still: "스틸컷", graph: "그래프", cond: "조건", other: "그 밖" };
   const PART = {  // the heads of the list's parts, and what a reader must know about one
     fem: ["FEM으로 확인한 설계"], design: ["그 밖의 실행"], video: ["영상"],
     cond: ["조건 그림", "하중과 지지를 그린 그림이며 설계가 아닙니다."], other: ["그 밖의 그림", "어느 실행의 그림인지 기록이 없습니다."],
@@ -91,23 +91,23 @@ function galleryPartner(list, i, older) {
     supplementary: "보조 결과(연결 보정)", unverified: "UNVERIFIED", unknown: "미상",
   };
   const VER_TIP = {
-    fem: "수렴한 실행의 0/1 설계를 FEM으로 평가했고 검사를 통과했습니다. 그 수치가 기록에 있습니다.",
+    fem: "수렴한 실행의 0/1 설계를 FEM으로 평가했고 검사를 통과했습니다. 수치는 실행 기록에 있습니다.",
     fem_final: "영상 끝의 최종 설계만 FEM으로 확인했습니다. 중간 프레임은 확인 대상이 아닙니다.",
     synthetic: "합성 데이터입니다. 결과가 아닙니다.",
-    aborted: "실행이 끝나지 않은 채 한 시간 넘게 아무것도 기록하지 않았습니다 (중단·시간 초과). 결과가 아닙니다.",
-    running: "실행이 아직 끝나지 않았습니다 (0/1 설계의 FEM 평가 전). 결과가 아닙니다.",
-    unconverged: "최적화가 수렴하지 않고 멈췄습니다 (반복 상한 또는 시간 상한). 결과가 아닙니다.",
-    refused: "FEM이 0/1 설계를 거부했습니다 (하중과 지지가 이어지지 않는 등). 결과가 아닙니다.",
-    check_failed: "0/1 설계가 검사(연결·출력 가능)를 통과하지 못했습니다. 결과가 아닙니다.",
-    reference_refused: "FEM이 참조 설계를 거부해 같은 질량 비교가 없습니다. 결과가 아닙니다.",
-    mass_refused: "참조와 질량이 같지 않아 이득을 보고하지 않습니다. 결과가 아닙니다.",
-    not_a_result: "실행 기록(runtime.json의 status)이 결과가 아니라고 적었습니다.",
+    aborted: "실행이 끝나지 않은 채 한 시간 넘게 아무것도 기록하지 않았습니다(중단되었거나 제한 시간을 넘김). 결과가 아닙니다.",
+    running: "실행이 아직 끝나지 않았습니다(0/1 설계의 FEM 평가 전). 결과가 아닙니다.",
+    unconverged: "최적화가 수렴하지 않은 채 멈췄습니다(반복 상한 또는 시간 상한). 결과가 아닙니다.",
+    refused: "FEM 확인에서 0/1 설계가 거부되었습니다(하중과 지지가 이어지지 않는 등). 결과가 아닙니다.",
+    check_failed: "0/1 설계가 연결 검사나 3D 출력 검사를 통과하지 못했습니다. 결과가 아닙니다.",
+    reference_refused: "FEM 확인에서 참조 설계가 거부되어 같은 질량으로 비교한 값이 없습니다. 결과가 아닙니다.",
+    mass_refused: "참조 설계와 질량이 같지 않아 이득을 말할 수 없습니다. 결과가 아닙니다.",
+    not_a_result: "실행 기록에 결과가 아니라고 적혀 있습니다.",
     supplementary: "0/1 설계를 connect_cut으로 이어 붙인(연결 보정) 보조 결과입니다. 최적화가 낸 결과가 아닙니다.",
-    unverified: "FEM 확인이 없거나 거부되었습니다.",
-    unknown: "이 파일에 대한 FEM 근거가 없습니다 (중간 프레임·입력·참고 그림 포함).",
+    unverified: "FEM 확인을 받지 않았거나 통과하지 못했습니다. 결과가 아닙니다.",
+    unknown: "이 파일을 FEM으로 확인한 기록이 없습니다. 중간 프레임, 입력, 참고 그림도 여기에 듭니다.",
   };
   const HIDE = {
-    pytest_temp: "pytest 임시", partial: "인코딩 중", empty: "빈 파일", thumbnail_cache: "썸네일 캐시",
+    pytest_temp: "pytest 임시 파일", partial: "인코딩 중", empty: "빈 파일", thumbnail_cache: "썸네일 캐시",
     outside_root: "루트 밖 링크", link_in_root: "따라가지 않은 폴더 링크", secret: "비밀 파일",
     unreadable: "읽을 수 없음", truncated: "파일 수 상한에서 멈춘 워크트리",
   };
@@ -250,12 +250,12 @@ function galleryPartner(list, i, older) {
     const no = notResult(run), j = runVerdict(run) === "result" ? jWords(run) : null;
     return [h("h3", null, runLabel(run)), many ? h("span", { class: "g-rest", title: r.worktree }, r.worktree) : null,
       // the run's own state, in the run list's words; each picture under it carries its own
-      h("span", { class: "g-marks" }, flagBadges(run).length ? flagBadges(run) : verChip(no || "fem", true)),
+      h("span", { class: "g-marks" }, flagBadges(run).length ? flagBadges(run) : verChipOf(run, no || "fem", true)),
       j ? h("span", { class: "num" }, "J/J0 " + j) : null,
       h("span", { class: "g-when num" }, when(r.time)),
       h("span", { class: "g-go" },
         run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runHeard(run)}, 3D 보기` }) : null,
-        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runHeard(run, true)}, 실행 기록`, title: "이 실행의 수치와 기록" }))];
+        btn("실행 기록", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runHeard(run, true)}, 실행 기록`, title: "이 실행의 수치와 기록" }))];
   }
   function group(g, many, room) {  // room: how many of its pictures are drawn by now
     const { r } = g, key = F.project + "|" + r.run_id, k = "mold:" + key, run = (g.list[0] || g.old[0]).run;
@@ -316,7 +316,7 @@ function galleryPartner(list, i, older) {
     P.end.hidden = room > 0;
     const left = p ? p.count - p.runs.reduce((n, r) => n + (r.items || []).length, 0) : 0;
     P.capped.hidden = left <= 0;
-    P.capped.textContent = left > 0 ? `오래된 그림 ${left}개는 목록에 없습니다. 모두 ${p.count}개 중 최근 ${p.count - left}개를 받았습니다.` : "";
+    P.capped.textContent = left > 0 ? `그림·영상 ${p.count}개 가운데 최근 ${p.count - left}개만 보여 줍니다.` : "";
     if (!P.end.hidden && P.near) { P.near.unobserve(P.end); P.near.observe(P.end); }  // still in sight: fires again
   }
 
@@ -406,7 +406,7 @@ function galleryPartner(list, i, older) {
   function hiddenLine(hd) {
     if (!hd) return null;
     const parts = Object.entries(hd.reasons || {}).filter(([, n]) => n > 0).map(([k, n]) => `${HIDE[k] || k} ${n}`);
-    const out = [hd.count ? `숨긴 파일 ${hd.count}개 (${parts.join(" · ")}).` : null,
+    const out = [hd.count ? `숨긴 파일 ${hd.count}개(${parts.join(" · ")}).` : null,
       hd.excluded_dirs > 0 ? `제외 폴더 ${hd.excluded_dirs}곳은 열어 보지 않습니다.` : null].filter(Boolean);
     if (!out.length) return null;
     const names = Object.entries(hd.excluded_names || {}).map(([k, n]) => `${k} ${n}`).join(", ");

@@ -71,7 +71,7 @@ def test_the_rooms_under_the_caps_are_not_money_to_spend():
         return _js(f"spendRoom({json.dumps(total)}, {json.dumps(phases)})")
 
     assert "모든 단계를 합해 2.15 USD" in said(7.85, 10.0)
-    assert "더 쓸 수 있는 돈은 없습니다" in said(10.4, 10.0)
+    assert "더 쓸 수 없습니다" in said(10.4, 10.0)
     assert said(7.85, 20.0) is None and said(7.85, None) is None
     assert said(7.85, 10.0, [{"used": 0, "cap": None}]) is None
 

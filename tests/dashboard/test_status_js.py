@@ -84,9 +84,9 @@ def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
     # the chips: the gallery's words; a flagged run carries its own badge instead
     u = "unconverged"
     assert [g[2] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, u, u, u, None, None, None, None]  # fmt: skip
+                                   None, u, u, u, None, "refused", None, None]  # fmt: skip
     assert [g[3] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, u, u, u, "not_a_result", "not_a_result", "unknown",
+                                   None, u, u, u, "not_a_result", "refused", "unknown",
                                    "unknown"]  # fmt: skip
 
 
@@ -102,7 +102,7 @@ def test_a_linked_design_is_never_green():
 
 def test_stop_reasons_are_korean():
     got = _js(("STOP",), '["max_seconds", "max_iter", "objective"].map(k => STOP[k])')
-    assert got == ["시간 상한", "반복 상한", "수렴: 목적함수"]
+    assert got == ["시간 상한", "반복 상한", "목적함수 수렴"]
 
 
 def test_an_editor_run_is_named_as_in_the_editor():

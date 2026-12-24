@@ -153,13 +153,13 @@ def test_heat_and_mask_layers_in_a_browser(thermal_site):
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["loads", "supports", "heat"], dom[-2000:]
     assert "열원 2 W" in dom and "냉각면" in dom
-    assert "고체(유지)" not in dom  # keep-in is off by default
+    assert '<span class="nm">고체<' not in dom  # no legend row: keep-in is off by default
     assert 'data-layers="loads,supports,heat"' in dom.split('id="v3d-stage"', 1)[1][:400]
 
     dom = shot.chrome(CHROME, url + "&layers=solid", "--dump-dom")
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["solid"], dom[-2000:]
-    assert "고체(유지)" in dom
+    assert '<span class="nm">고체<' in dom
     assert "열원 2 W" not in dom and "냉각면" not in dom
     button = re.search(r'<button[^>]*id="v3d-solid"[^>]*>', dom)
     assert button and 'aria-pressed="true"' in button.group(0)
@@ -170,8 +170,8 @@ def test_a_mask_with_too_many_cells_is_not_drawn(thermal_site):
     dom = shot.chrome(CHROME, url, "--dump-dom")
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["loads"], dom[-2000:]  # the 64,000-cell keep-in layer is turned off
-    assert "셀이 많아 그리지 않았습니다" in dom
-    assert "고체(유지)" in dom  # named in that note
+    assert "개를 넘어 그리지 않았습니다" in dom
+    assert "고체: 셀 " in dom  # named in that note
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium over CDP)")

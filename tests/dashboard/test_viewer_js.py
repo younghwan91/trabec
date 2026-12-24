@@ -235,7 +235,7 @@ def test_heat_items_and_masks_match_python(name, tmp_path):
     if name == "heated_bracket":
         assert "service  열원 2 W" in texts and "고정 지지" in texts
         assert "power  열원 1–4 W  시나리오 3개" in texts
-    assert ("고체(유지)" in texts) is bool(spec.solid.any())
+    assert ("고체" in texts) is bool(spec.solid.any())
     assert ("비움" in texts) is bool(spec.void.any())
     assert {r["kind"] for r in js["legend"]["rows"]} >= {"heat", "cooled"}
     no_heat = js["noHeat"]["rows"]  # the heat layer off: no heat or cooled rows at all
@@ -244,7 +244,7 @@ def test_heat_items_and_masks_match_python(name, tmp_path):
     # the viewer hands its precomputed `has` (masks decoded once): the same rows, and the mask
     # rows follow `has` rather than decoding the masks again
     assert js["withHas"] == js["legend"]
-    assert not {"고체(유지)", "비움"} & {r["text"] for r in js["noMasks"]["rows"]}
+    assert not {"고체", "비움"} & {r["text"] for r in js["noMasks"]["rows"]}
     assert js["layers"]["heat"] is True
     assert js["layers"]["solid"] is bool(spec.solid.any())
     assert js["layers"]["void"] is bool(spec.void.any())
@@ -281,7 +281,7 @@ def test_mask_cells_decode_packed_bits(tmp_path):
     assert js["counts"] == {"solid": int(solid.sum()), "void": int(void.sum())}
     assert js["layers"] == {"loads": False, "supports": False, "uncertainty": False,
                             "heat": False, "solid": True, "void": True}  # fmt: skip
-    assert [r["text"] for r in js["legend"]["rows"]] == ["고체(유지)", "비움"]
+    assert [r["text"] for r in js["legend"]["rows"]] == ["고체", "비움"]
     # the viewer's KEEP_IN / KEEP_OUT are twins of the videos' (trabec.viz.overlays)
     colours = {r["kind"]: r["colour"] for r in js["legend"]["rows"]}
     close(colours["solid"], KEEP_IN, "keep-in colour")

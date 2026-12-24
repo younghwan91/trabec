@@ -29,6 +29,8 @@ const lbSwipes = (film, y, box) => !film || y < box.bottom - LB_SEEK;
 
 // Upright, a phone has the tools at its foot; on its side they stand between the picture and its controls.
 const LB_SMALL = matchMedia("(max-width: 900px), (max-height: 500px)"), LB_SIDE = matchMedia("(max-height: 500px) and (orientation: landscape)");
+// A desk at 400 % zoom: the picture has the whole width, and every control but 닫기 is behind 더보기.
+const LB_TINY = matchMedia("(max-width: 560px) and (max-height: 500px) and (orientation: landscape)");
 const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null };
 // LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
 
@@ -91,7 +93,7 @@ function lbFromAddress(hash) {  // for ui.js layerAddress: null while the librar
   if (!D.media) return null;
   const ids = lbIds(hash) || [], a = ids[0] ? galleryFind(ids[0], true) : null, b = ids[1] ? galleryFind(ids[1]) : null;
   if (!a) {
-    toast("이 주소의 그림을 찾지 못했습니다. 지워졌거나 오래된 파일입니다.");
+    toast("이 주소의 그림을 찾지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다.");
     return false;
   }
   openLb(a.entry, a.list, { other: b && b.entry });
@@ -131,7 +133,7 @@ function lbPane(e, i, two, play) {
     box.append(img);
   }
   return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "data-f": "who" + i, "aria-pressed": String(i === LB.at), "aria-label": galleryName(e),
-    title: "아래 목록과 화살표가 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
+    title: "목록과 화살표로 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
 }
 function lbStage(play = false) {
   const walking = $("lb-strip").contains(document.activeElement);  // the arrows take the focus along the strip
@@ -277,7 +279,7 @@ function lbDetails(e) {
     h("dl", null,
       // the run's number, and whether it is a result: the picture alone does not say
       e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, jWords(e.run)), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
-      row("판정 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryWhat(e).kind),
+      row("확인 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryWhat(e).kind),
       row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [fullTime(m.file_mtime), " · ", when(m.file_mtime)]),
       row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
       row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
@@ -290,6 +292,7 @@ function lbFold() {  // the panel opened or closed by the reader
   else { LB.info = !LB.info; setPref("gallery.info", LB.info); }
   // closed by its own X: back to the button that opens it, on a phone 더보기
   keepFocus($("lb"), () => { lbInfo(); lbApply(); }, () => stopsIn($("lb-tools")).find(b => b === LB.tools.info) || $("lb-tools").querySelector(".lb-more"));
+  if (LB_TINY.matches && !$("lb-info").hidden) $("lb-info").scrollIntoView({ block: "start" });  // it lies under the picture
 }
 function lbInfo() {
   const open = LB.on.length > 1 ? LB.infoTwo : LB.info;  // two pictures need the width: folded at first
@@ -352,7 +355,14 @@ function toolSheet(items, foot = null) {
 }
 function lbMore() {
   const t = LB.tools, two = LB.on.length > 1, open = !$("lb-info").hidden;
+  const walk = LB_TINY.matches && !LB.walk.hidden, zoom = LB_TINY.matches && LB.zoom.dataset.film !== "true";
   toolSheet([
+    LB_TINY.matches && !t.d3.hidden ? ["cube", "3D 보기", () => t.d3.click()] : null,
+    LB_TINY.matches && !t.run.hidden ? ["runs", "실행 기록", () => t.run.click()] : null,
+    walk ? ["left", "이전 그림", () => lbStep(-1)] : null,
+    walk ? ["right", "다음 그림", () => lbStep(1)] : null,
+    zoom ? ["search", "확대", () => lbZoomBy(1.5)] : null,
+    zoom && LB.view.s > 1 ? ["expand", "화면에 맞춤", lbReset] : null,
     t.compare.hidden ? null : ["compare", two ? "비교 끝내기" : "다른 그림과 비교", () => lbCompare()],
     ["link", "링크 복사", () => lbCopy()],
     t.download.hidden ? null : ["download", "파일 내려받기", () => t.download.click()],
@@ -362,7 +372,7 @@ function lbMore() {
 
 // The Tab key walks what is seen: the tools stand in the document where the layout shows them.
 function lbOrder() {
-  const tools = $("lb-tools"), before = !LB_SMALL.matches ? $("lb-cap") : LB_SIDE.matches ? $("lb").querySelector(".lb-mid") : $("lb-strip");
+  const tools = $("lb-tools"), before = !LB_SMALL.matches || LB_TINY.matches ? $("lb-cap") : LB_SIDE.matches ? $("lb").querySelector(".lb-mid") : $("lb-strip");
   if (before.nextElementSibling === tools) return;
   const at = tools.contains(document.activeElement) ? document.activeElement : null;
   before.after(tools);
@@ -379,7 +389,7 @@ function setupLightbox() {
   LB.fit = btn("맞춤", lbReset, { quiet: true, class: "lb-fit", title: "화면에 맞춤 (0)" });
   LB.tools = {
     d3: tool("cube", "3D", "이 설계를 3D로 보기", () => open3d(LB.on[LB.at].run)),
-    run: tool("runs", "실행", "이 실행의 수치와 기록", () => openRun(LB.on[LB.at].run)),
+    run: tool("runs", "실행 기록", "이 실행의 수치와 기록", () => openRun(LB.on[LB.at].run), { "aria-label": "실행 기록" }),
     compare: tool("compare", "비교", "다른 그림과 나란히 비교 (C)", () => lbCompare()),
     link: tool("link", "링크", "이 화면의 링크 복사", e => lbCopy(e.currentTarget)),
     download: fill(h("a", { class: "btn quiet-btn", title: "파일 내려받기", "aria-label": "파일 내려받기" }), glyph("download"), h("span", { class: "lab" }, "내려받기")),
@@ -397,12 +407,12 @@ function setupLightbox() {
   setupZoom(stage);
   lb.addEventListener("keydown", e => { if (e.key === "=" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); zoom("+"); } });  // + without Shift
   lbOrder();
-  for (const m of [LB_SMALL, LB_SIDE]) m.addEventListener("change", lbOrder);
+  for (const m of [LB_SMALL, LB_SIDE, LB_TINY]) m.addEventListener("change", lbOrder);
   const key = (id, label, key, run) => command({ id: "lb." + id, label, layer: "lb", key, run });
   const zoom = k => { if (LB.zoom.dataset.film !== "true") lbZoomBy(k === "+" ? 1.5 : 1 / 1.5); };
   key("step", "이전, 다음 그림", ["ArrowLeft", "ArrowRight"], k => lbStep(k === "ArrowLeft" ? -1 : 1));
   key("ends", "처음, 마지막 그림", ["Home", "End"], k => lbEnd(k === "Home" ? 1 : -1));
-  key("film", "영상에 초점이 있을 때 앞뒤로 감기", ["ArrowLeft", "ArrowRight"]);
+  key("film", "영상을 누른 뒤 앞뒤로 감기", ["ArrowLeft", "ArrowRight"]);
   key("zoom", "확대, 축소", ["+", "-"], zoom);
   key("fit", "화면에 맞춤", "0", lbReset);
   key("compare", "다른 그림과 나란히 비교", "c", () => { if (!LB.tools.compare.hidden) lbCompare(); });
