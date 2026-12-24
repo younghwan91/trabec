@@ -799,6 +799,8 @@ GOOD = (
 <label style="display:inline-block;min-width:44px;min-height:44px"><input type="checkbox">t</label>
 <button class="none" onfocus="this.style.background='#cde'"
   onblur="this.style.background=''">fill</button>
+<button class="none" id="slow" onfocus="setTimeout(() => this.style.background='#cde', 250)"
+  onblur="this.style.background=''">a busy page shows it late</button>
 <p>a sentence with <a href="#x">a link</a> in it</p>
 <button class="grown">+</button>
 <style>.grown { position: relative; min-width: 0; min-height: 0; width: 20px; height: 20px;
@@ -826,6 +828,23 @@ const draw = () => {
 draw(); setInterval(draw, 30000); console.warn("only a warning");
 </script>"""
 )
+# The dashboard's own way to load, on a page whose answers are slow: its refresh moves the page and
+# speaks 700 ms after it began. Whoever looks before that finds nothing.
+SLOW = (
+    STYLE
+    + """<body>
+<p id="tells" role="status">all well</p><div id="grows">list</div><p>after the list</p>
+<script>
+const ENDPOINTS = ["runs"], LOADED = {};
+let loadRound = 0, drawTimer = 0;
+const load = () => { const n = ++loadRound; setTimeout(() => {
+  LOADED.runs = n;
+  document.getElementById("grows").style.height = 50 * n + "px";
+  if (n > 1) document.getElementById("tells").textContent = "all well";
+}, 700); };
+load(); setInterval(load, 30000);
+</script>"""
+)
 
 
 @contextlib.contextmanager
@@ -849,9 +868,10 @@ def planted(tmp_path_factory):
     folder = tmp_path_factory.mktemp("planted")
     (folder / "bad.html").write_text(BAD)
     (folder / "good.html").write_text(GOOD)
+    (folder / "slow.html").write_text(SLOW)
     phone = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
     phone |= {"dark": False, "focus": True, "wait": None}
-    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in ("bad", "good")]
+    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in ("bad", "good", "slow")]
     with static(folder) as base:
         pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1)
     return {p["key"]: p["findings"] for p in pages}
@@ -876,6 +896,11 @@ def test_planted_defects_are_found(planted):
 
 def test_near_misses_are_not_reported(planted):
     assert planted["good"] == []
+
+
+def test_what_a_slow_refresh_does_is_seen(planted):
+    found = {(f["check"], f["element"]) for f in planted["slow"]}
+    assert found == {("shift", "div#grows"), ("spoken", "p#tells")}
 
 
 def test_one_state_in_two_forms_is_found():
