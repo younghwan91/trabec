@@ -545,7 +545,7 @@ def test_the_spend_card_headline_is_the_budget_floor(budget_with):
         assert b.snapshot()["floor_usd"] == pytest.approx(page["floor"]["usd"])
 
 
-# --- the editor's own spend log (final review M4) ------------------------------------------------
+# --- the editor's own spend log ------------------------------------------------------------------
 
 ED = "editor-0003-20261222T010203Z"
 
@@ -575,6 +575,21 @@ def test_the_log_never_lowers_what_the_files_say(budget_with, tmp_path):
     b.log_spend(_logged(usd=0.20))  # less than its line says: the line wins
     assert b.snapshot()["editor_used_usd"] == pytest.approx(0.40)
     assert budget_with(spend=files).snapshot()["editor_used_usd"] == pytest.approx(0.40)
+
+
+def test_runs_only_logged_and_runs_only_in_the_files_add_up(budget_with, tmp_path):
+    """One run is only in the log (its worktree is gone), another only in the files, a third only
+    an estimate of the queue (neither logged): different money, so editor use is their sum, not
+    the larger of the log and the files."""
+    log = tmp_path / "editor-spend.jsonl"
+    b = budget_with(spend=[{"out_dir": "editor-0004-20261222T020000Z", "usd": 0.2}],
+                    estimates=[{"job": "0005", "out_dir": None, "usd": 0.05}],
+                    ledger_usd=1.0, spend_log=log)  # fmt: skip
+    b.log_spend(_logged(usd=0.20))
+    s = b.snapshot()
+    assert s["editor_used_usd"] == pytest.approx(0.45), s
+    assert s["floor_usd"] == pytest.approx(1.45)
+    assert "편집기 상한" in b.refusal(0.06, 0.25)
 
 
 def test_a_logged_estimate_gives_way_to_its_spend_line_while_there_is_one(budget_with, tmp_path):
@@ -621,7 +636,7 @@ def test_the_log_is_the_editors_state_dir_when_the_editor_is_on(tmp_path):
 ])  # fmt: skip
 def test_removing_the_worktree_never_lowers_the_total_floor(budget_with, tmp_path, ledger_usd,
                                                               body, files):  # fmt: skip
-    """Coordinator follow-up 1: the 10 USD floor reads the editor's log too. The root holding
+    """The 10 USD floor reads the editor's log too. The root holding
     an editor job's spend line is removed: the floor, the editor use and the refusals stay."""
     import shutil
 

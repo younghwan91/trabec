@@ -495,7 +495,7 @@ def test_an_engine_refusal_names_the_engine_field(client):
     out = r.json()
     assert out["ok"] is False and out["error"]["field"] == "cases.swing.direction.plane"
     assert out["scene_url"] is None and out["label"] == LABEL
-    # final review M5: the reader's line is Korean; the engine's own English stays as the detail
+    # the reader's line is Korean; the engine's own English stays as the detail
     assert out["error"]["message"] == pv.ENGINE_REFUSED_KO, out["error"]
     assert out["error"]["message"].endswith("습니다.") and not any(
         "a" <= c.lower() <= "z" for c in out["error"]["message"])  # fmt: skip

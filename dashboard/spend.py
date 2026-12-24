@@ -8,9 +8,10 @@ phase list that does not read as `name: x of y` is named in the ledger's `warnin
 dropped in silence.
 
 `floor` is the spend so far by the rule the editor's budget (editor/budget.py) uses before its
-job estimates: the larger of the ledger header plus the editor's spend lines the ledger body
-does not name yet (`unrecorded`), and the de-duplicated spend files. The research page's
-headline shows it, so the page and the editor's 10 USD check cannot disagree.
+job estimates and the runs only its own spend log still knows (their worktree is gone): the
+larger of the ledger header plus the editor's spend lines the ledger body does not name yet
+(`unrecorded`), and the de-duplicated spend files. The research page's headline shows it; the
+editor's 10 USD check is this or more, never less.
 
 The runner appends one line per invocation; worktrees made from each other carry copies of the
 same lines, so a line counts once per `out_dir` (a billed, non-estimate line wins over an

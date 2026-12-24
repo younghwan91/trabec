@@ -17,13 +17,14 @@ restart): each counts, on both sides of the floor and in editor use, until a spe
 it has none). Editor use is the spend of lines whose `out_dir` starts with `editor-`, whatever
 the phase rules say.
 
-Editor use outlives the spend files (final review M4): when a job ends with a spend (`usd` > 0),
+Editor use outlives the spend files: when a job ends with a spend (`usd` > 0),
 the queue appends `{job, repo, out_dir, usd, estimate}` to the editor's own spend log,
 `editor-spend.jsonl` in the editor's state folder (`editor.passkey_dir`, outside every
 repository, so removing a worktree or its build/ never takes it), and on start logs every ended
-job not logged yet. Editor use is the larger of the live sum above and the log's sum (one entry
-per `out_dir`, or per repo and job when the job has none; a logged estimate gives way to its
-run's spend line while that line is still there), so the log can only raise it. A log that
+job not logged yet. Editor use counts every run once, wherever it is found: the live sum above
+plus the logged runs with no spend line in any root (one log entry per `out_dir`, or per repo and
+job when the job has none; a logged estimate gives way to its run's spend line while that line is
+still there), so the log can only raise it. A log that
 cannot be read refuses, like the files. The total floor reads it too: a logged run whose spend
 line is in no root any more counts as that line did (in the files side, and in `unrecorded`
 while the ledger body does not name it; a logged estimate on both sides, as a live one), so
@@ -221,7 +222,6 @@ class Budget:
             errors.insert(0, spend_failed)
         files_usd = sum((e["usd"] for e in spend["entries"]), 0.0)
         editor = [e for e in spend["entries"] if e["out_dir"].startswith(EDITOR_PREFIX)]
-        editor_used = sum((e["usd"] for e in editor), 0.0)
 
         reserved = 0.0
         for row in reserved_rows:
@@ -256,11 +256,13 @@ class Budget:
         # counts in the total floor as its line did, so a removal never lowers it
         queue_repo = getattr(self.jobs, "repo", None)
 
+        def same_run(c: dict, e: dict) -> bool:  # the queue's estimate `c` and the log's entry `e`
+            if e["out_dir"] or c["out_dir"]:
+                return c["out_dir"] == e["out_dir"]
+            return c["job"] == e["job"] and (queue_repo is None or str(queue_repo) == e["repo"])
+
         def live_estimate(e: dict) -> bool:  # the queue still reports this job's estimate
-            return any((c["out_dir"] == e["out_dir"]) if e["out_dir"] else
-                       (c["out_dir"] is None and c["job"] == e["job"]
-                        and (queue_repo is None or str(queue_repo) == e["repo"]))
-                       for c in candidates)  # fmt: skip
+            return any(same_run(c, e) for c in candidates)
 
         gone = [e for e in log.values() if e["out_dir"] not in lines and e["usd"] > 0
                 and not (e["estimate"] and live_estimate(e))]  # fmt: skip
@@ -276,7 +278,6 @@ class Budget:
                          if not recorded(c["out_dir"] or f"{EDITOR_PREFIX}{c['job']}",
                                          body)]  # fmt: skip
         estimated = sum((c["usd"] for c in estimates), 0.0)
-        editor_used += estimated
 
         def named(e: dict) -> bool:
             return body is not None and recorded(e["out_dir"] or f"{EDITOR_PREFIX}{e['job']}", body)
@@ -294,7 +295,14 @@ class Budget:
         live_lines = {e["out_dir"]: e["usd"] for e in editor}
         logged_usd = sum((live_lines[e["out_dir"]] if e["estimate"] and e["out_dir"] in live_lines
                           else e["usd"] for e in log.values()), 0.0)  # fmt: skip
-        editor_used = max(editor_used, logged_usd)
+        # every run once: its spend line (or its logged spend, if larger), else its log entry,
+        # else the queue's estimate
+        logged_final = {e["out_dir"]: e["usd"] for e in log.values() if not e["estimate"]}
+        editor_used = (
+            sum(max(usd, logged_final.get(d, 0.0)) for d, usd in live_lines.items())
+            + sum(e["usd"] for e in log.values() if e["out_dir"] not in live_lines)
+            + sum(c["usd"] for c in estimates if not any(same_run(c, e) for e in log.values()))
+        )
 
         ok = not errors
         floor = (spend_floor(ledger_usd, unrecorded + gone_unrecorded,

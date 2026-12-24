@@ -298,7 +298,7 @@ def test_refusals_write_nothing(ctx, soft, change, status):
 
 @pytest.mark.parametrize("owner", [OTHER, "former@github"])
 def test_a_passkey_of_another_login_is_refused(ctx, soft, owner):
-    """Final review M3: the passkey must be the asking login's own, and that login allowed (a
+    """The passkey must be the asking login's own, and that login allowed (a
     passkey enrolled by a login since removed from allowed_logins confirms nothing)."""
     opened = ctx.challenge()
     assert opened.status_code == 200, opened.text
@@ -315,7 +315,7 @@ def test_a_passkey_of_another_login_is_refused(ctx, soft, owner):
 
 
 def test_the_challenge_offers_only_the_asking_logins_passkeys(ctx, soft):
-    """Coordinator follow-up 2: allowCredentials lists the asking login's own passkeys only; a
+    """allowCredentials lists the asking login's own passkeys only; a
     login with none gets 409 and no challenge."""
     path = ctx.keys / "passkeys.json"
     (mine,) = json.loads(path.read_text())

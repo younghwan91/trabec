@@ -290,7 +290,7 @@ def test_a_refused_new_start_says_so_and_offers_a_retry(repo, tmp_path):
     page = s["refusedPage"]
     assert page["stale"] == "true" and page["again"] is True, s
     assert "불러오지 못했습니다" in page["note"] and "시험의 거절" in page["note"]
-    # final review M6: the 3D view says it too, never "불러오는 중" for good
+    # the 3D view says it too, never "불러오는 중" for good
     assert "불러오는 중" not in page["view"] and "불러오지 못했습니다" in page["view"], page
     assert s["stillRefused"]["state"] == "error" and s["stillRefused"]["hash"] == s["start"]["hash"]
     assert s["started"]["errors"] == [] and s["startedPage"] == {"stale": None, "switching": False}

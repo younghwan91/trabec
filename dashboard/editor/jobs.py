@@ -11,8 +11,8 @@ shell (`submit_command`), in a new session (its pid is its process group), its o
 (`--tag editor-<id>`); the job is `running` once that folder exists. Only a folder stamped at or
 after the job's start is its own (`clock` is wall time, as the runner's stamp is): an older one is
 a run of the same id whose record was lost. Ids never repeat while any trace of one is left: the
-next id is one more than any the record, `build/editor/jobs/`, `build/modal/` or its spend lines
-name.
+next id is one more than any the record, `build/editor/jobs/`, `build/modal/`, its spend lines or
+this repo's entries in the editor's spend log name.
 
 States: queued, submitting, running, done, refused, failed, cancelled, stopped, budget_refused,
 aborted. `refused`: the case ran to its end but exited CUT_REFUSED_RC (the run's 0/1 design was
@@ -424,7 +424,9 @@ class Jobs:
     def new_id(self) -> str:
         """The next job id: one more than any id the record, this server or any folder or spend
         line of a job names (`build/editor/jobs/<id>`, `build/modal/editor-<id>-<stamp>` and
-        its spend line): a record lost while the results stay never gives an id again."""
+        its spend line), or the editor's spend log names for this repo: a record lost while the
+        results stay never gives an id again, nor does a repo folder removed and made again (the
+        log knows a run with no result folder by its repo and id only)."""
         used = set(self._jobs) | self._issued
         jobs_dir = self.repo / JOBS_DIR
         if jobs_dir.is_dir():
@@ -433,6 +435,9 @@ class Jobs:
         if results.is_dir():
             used |= {j for p in results.iterdir() if (j := _result_job(p.name))}
         used |= {j for name in self._spend_out_dirs() if (j := _result_job(name))}
+        logged, _ = self.budget.logged()  # an unreadable log refuses every job in the budget
+        used |= {e["job"] for e in logged.values()
+                 if e["repo"] == str(self.repo) and JOB_ID.fullmatch(e["job"])}  # fmt: skip
         jid = f"{max((int(j) for j in used), default=0) + 1:04d}"
         self._issued.add(jid)
         return jid

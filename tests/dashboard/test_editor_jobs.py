@@ -392,24 +392,31 @@ def test_a_refused_design_is_a_finished_job_but_no_result(jobs_fake, monkeypatch
         run(jobs_fake.cancel(v["id"]))
 
 
+def _result_name(jobs: Jobs, jid: str) -> str:
+    """A result folder of job `jid` stamped now by the queue's clock (a fixed stamp would be
+    older than the job's start on any later day, so not its own)."""
+    return f"editor-{jid}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(jobs.clock()))}"
+
+
 def test_a_refused_and_a_crashed_case_is_failed(jobs_fake, monkeypatch):
     """Only cases that all ended (0 or the refused code) make a refused job: any other code among
     them is a failure."""
     jid = jobs_fake.enqueue(frozen(jobs_fake))["id"]
-    d = jobs_fake.repo / "build" / "modal" / f"editor-{jid}-20261222T120000Z"
+    d = jobs_fake.repo / "build" / "modal" / _result_name(jobs_fake, jid)
     d.mkdir(parents=True)
     (d / "summary.json").write_text(json.dumps({"returncodes": [3, 1]}))
     jobs_fake._append(jid, "running", out_dir=d.name)
     jobs_fake._reserve(jid, W)
     jobs_fake._end(jid, 0)
     assert state(jobs_fake, jid) == "failed"
+    assert "[3, 1]" in jobs_fake.get(jid)["reason"]  # by its summary, not for lack of one
 
 
 def _failed_with_log(jobs: Jobs, log: str, codes: list | None) -> dict:
     """A job whose runner ended with `log` in log.txt and `codes` in summary.json (None: none)."""
     jid = jobs.enqueue(frozen(jobs))["id"]
     (jobs.job_dir(jid) / "log.txt").write_text(log)
-    d = jobs.repo / "build" / "modal" / f"editor-{jid}-20261222T120000Z"
+    d = jobs.repo / "build" / "modal" / _result_name(jobs, jid)
     d.mkdir(parents=True)
     if codes is not None:
         (d / "summary.json").write_text(json.dumps({"returncodes": codes}))
@@ -488,7 +495,7 @@ def test_runner_budget_refusal(jobs_fake, monkeypatch):
 
 
 def test_the_refusal_and_the_spent_usd_come_from_one_budget_read(jobs_fake):
-    """Final review M2: the check and the runner's --spent-usd use the same snapshot (a second
+    """The check and the runner's --spent-usd use the same snapshot (a second
     read could see other spend than the one the check passed on)."""
     real, seen = jobs_fake.budget.snapshot, []
 
@@ -627,7 +634,7 @@ def _log_rows(jobs: Jobs) -> list[dict]:
 
 
 def test_an_ended_jobs_spend_is_logged_outside_the_repo(jobs_fake, make_jobs):
-    """Final review M4: the editor cap still counts a job's spend once its worktree (and so its
+    """The editor cap still counts a job's spend once its worktree (and so its
     spend file) is gone; a start logs the ended jobs the log does not have yet, once."""
     v = run(finish(jobs_fake))
     rows = _log_rows(jobs_fake)
@@ -665,6 +672,22 @@ def test_ids_count_result_folders_and_spend_lines_too(jobs_fake):
     assert jobs_fake.new_id() == "0012"
 
 
+def test_ids_count_the_spend_log_too(jobs_fake, tmp_path):
+    """A worktree removed with its build/ and made again at the same path starts with no trace of
+    its jobs but the log. An id given again would share the log entry of the older job (a run
+    with no result folder is known by repo and id only), so its spend would not be counted."""
+    crash = tmp_path / "crash.py"
+    crash.write_text("raise SystemExit(3)\n")
+    jobs_fake.modal_command = (sys.executable, str(crash))
+    log = jobs_fake.budget
+    log.log_spend({"job": "0099", "repo": "/another/repo", "out_dir": None, "usd": 0.01,
+                   "estimate": True})  # fmt: skip
+    log.log_spend({"job": "0001", "repo": str(jobs_fake.repo), "out_dir": None, "usd": W,
+                   "estimate": True})  # fmt: skip
+    assert run(finish(jobs_fake))["id"] == "0002"  # ids are per repo: not 0100
+    assert jobs_fake.budget.snapshot()["editor_used_usd"] == pytest.approx(0.01 + 2 * W)
+
+
 def _stale_result(jobs: Jobs, jid: str, stamp: str = "20261201T000000Z") -> Path:
     """An older run's result folder of job id `jid` (a done run: summary, design, spend line)."""
     d = jobs.repo / "build" / "modal" / f"editor-{jid}-{stamp}"
@@ -677,7 +700,7 @@ def _stale_result(jobs: Jobs, jid: str, stamp: str = "20261201T000000Z") -> Path
 
 
 def test_a_reused_id_never_takes_an_older_runs_folder(jobs_fake, monkeypatch):
-    """Final review I1: a job ends by its own result folder only, one stamped at or after its
+    """A job ends by its own result folder only, one stamped at or after its
     start; an older run of the same id (its record lost) is not this job's."""
     monkeypatch.setenv("FAKE_MODAL_MODE", "refuse")
     f = frozen(jobs_fake)

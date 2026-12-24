@@ -642,7 +642,7 @@ def test_editor_copy_attaches_particles_and_avoids_translationese():
 
 @needs_node
 def test_an_engine_refusal_reads_korean_then_the_engines_words():
-    """Final review M5: the preview's Korean line first, the engine's English on a second line."""
+    """The preview's Korean line first, the engine's English on a second line."""
     got = _many([
         ("previewErrorText", [{"message": "엔진이 이 조건을 받아들이지 않았습니다.",
                                "detail": "direction must lie in the swing plane"}]),
