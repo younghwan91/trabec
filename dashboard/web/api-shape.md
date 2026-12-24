@@ -17,6 +17,8 @@ start): when it changes, the open page is an old one and says so.
   and inode. With the version the file has now it may be kept for good (`immutable`); without one,
   or with another, the answer is the file as it is now, with `no-cache`. `v` is only compared, never
   used to find a file. A refusal is `no-store`.
+  The cut of a render to its part (`partPicture` in `cut.js`) is kept by that address too, and worked out
+  once by a worker that reads the file from the browser's cache.
 - **The page's own files** are asked for again at each load, except for a vendored release in a
   folder named after it (`/vendor/<name>/v<numbers>/`), which is kept for good.
 - **Everything else** under `/api` (the editor, a live run's frame, density and curve) is `no-store`.
