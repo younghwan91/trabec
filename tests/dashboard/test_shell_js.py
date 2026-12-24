@@ -107,13 +107,18 @@ def test_a_key_runs_the_shown_views_command_first():
             {"key": "G", "code": "KeyG", "shiftKey": True},
             {"key": "?", "code": "Slash", "shiftKey": True},
             {"key": "Process", "code": "KeyC"}]  # fmt: skip
-    assert _js(("palKeyName",), f"{json.dumps(keys)}.map(palKeyName)") == list("gggG?c")
-    cmds = [{"id": "all", "key": "/"}, {"id": "runs", "key": "/", "view": "runs"},
-            {"id": "inbox", "key": "c", "view": "inbox"}]  # fmt: skip
-    ask = [["/", "runs"], ["/", "spend"], ["c", "inbox"], ["c", "runs"]]
-    run = f"palCommand(k, v, {json.dumps(cmds)})"
-    got = _js(("palCommand",), f"{json.dumps(ask)}.map(([k, v]) => ({run} || {{id: null}}).id)")
-    assert got == ["runs", "all", "inbox", None]
+    assert _js(("keyName",), f"{json.dumps(keys)}.map(keyName)") == list("gggG?c")
+    cmds = [{"id": "all", "key": "/"}, {"id": "keys", "key": "?"},
+            {"id": "runs", "key": "/", "view": "runs"},
+            {"id": "inbox", "key": "c", "view": "inbox"},
+            {"id": "step", "key": ["ArrowLeft", "ArrowRight"], "layer": "lb"}]  # fmt: skip
+    ask = [["/", "runs", None], ["/", "spend", None], ["c", "inbox", None], ["c", "runs", None],
+           ["ArrowRight", "gallery", "lb"], ["ArrowRight", "gallery", None],
+           ["?", "runs", "lb"], ["/", "runs", "lb"], ["Escape", "runs", None]]  # fmt: skip
+    listed = '{ id: "close", key: "Escape" }'  # without run(): in the sheet only
+    run = f"palCommand(k, v, [...{json.dumps(cmds)}.map(c => ({{ ...c, run: 1 }})), {listed}], l)"
+    got = _js(("palCommand",), f"{json.dumps(ask)}.map(([k, v, l]) => ({run} || {{id: null}}).id)")
+    assert got == ["runs", "all", "inbox", None, "step", None, "keys", None, None]
 
 
 def test_every_view_has_its_own_letter_and_a_place_on_a_phone():
