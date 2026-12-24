@@ -10,6 +10,8 @@
 <meta name="theme-color" content="#11171a" media="(prefers-color-scheme: dark)" data-t="dark">
 <title>trabec 연구 현황</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<!-- not deferred: it asks for the sources while the rest of the page is still on its way -->
+<script src="ask.js" data-early="state scenes verdicts runs spend media prs"></script>
 <script>
   // Apply the saved theme before the first paint (no flash). "auto" follows the system.
   function headTheme(t) {  // t: "light", "dark" or "auto"
@@ -299,7 +301,6 @@
 </dialog>
 <noscript><p class="wrap err">이 화면을 보려면 JavaScript가 필요합니다. API: <a href="/api/state">/api/state</a></p></noscript>
 <script src="media.js" defer></script>
-<script src="ask.js" defer></script>
 <script src="app.js" defer></script>
 <script src="ui.js" defer></script>
 <script src="shell.js" defer></script>

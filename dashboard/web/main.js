@@ -40,13 +40,16 @@ function render(changed = null) {  // changed: the sources that answered, a Set;
 // remembered per window width; on the next opening the part keeps it until its sources have answered.
 const PLACES = { "#health": ENDPOINTS.filter(k => k !== "prs"), "#home": ["media", "runs"], ".inbox-asks": ["state"], "#verdicts": ["verdicts"] };
 const PLACED = pref("shell.places", {});
+// Before a first visit has measured it: one row of designs beside the runs, as most labs have it. Narrower, 개요 is one
+// column and what stands under them is out of sight.
+const placeOf = (sel, key) => PLACED[key] || (sel === "#home" && innerWidth > 1180 ? 320 : 0);
 function keepPlaces() {
   let news = false;
   for (const [sel, sources] of Object.entries(PLACES)) {
     const el = document.querySelector(sel);
     if (!el) continue;
     const key = sel + "@" + innerWidth;
-    if (sources.some(k => !D[k] && !FAILED[k])) { if (PLACED[key]) el.style.minHeight = PLACED[key] + "px"; continue; }
+    if (sources.some(k => !D[k] && !FAILED[k])) { if (placeOf(sel, key)) el.style.minHeight = placeOf(sel, key) + "px"; continue; }
     el.style.minHeight = "";
     if (!sources.every(k => D[k] && !FAILED[k]) || el.dataset.placed) continue;
     const tall = Math.round(el.getBoundingClientRect().height);

@@ -2,6 +2,7 @@
 .skip { position: absolute; left: var(--s-3); top: -60px; z-index: 70; padding: var(--s-2) var(--s-3); background: var(--fg); color: var(--bg); border-radius: var(--r-2); }
 .skip:focus { top: var(--s-3); }
 .gl { display: inline-flex; }
+.gl:empty { width: 18px; height: 18px; }  /* its glyph is still on the way (shell.js setupTabs) */
 .app { display: grid; grid-template-columns: calc(208px + env(safe-area-inset-left)) minmax(0, 1fr); min-height: 100dvh; }
 .main { width: 100%; max-width: 1360px; padding: 0 calc(var(--s-6) + env(safe-area-inset-right)) var(--s-7) var(--s-6); }
 

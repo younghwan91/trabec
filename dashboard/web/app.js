@@ -153,19 +153,22 @@ function loadTake(k, n, res) {  // -> whether it was a good answer
 }
 // One round: every source asked at once. Resolves when all have answered or failed and the page shows it.
 // `renew`: the reader's own refresh, or the first look after waking: the first answer tells serverBack.
-async function load({ renew = false } = {}) {
+// `only`: the sources to ask, when not all (a hidden page, shell.js); such a round wakes nothing else.
+async function load({ renew = false, only = null } = {}) {
   const n = ++loadRound, had = new Set(Object.keys(FAILED));
   let told = false;
-  await Promise.all(ENDPOINTS.map(async k => {
+  await Promise.all((only || ENDPOINTS).map(async k => {
     ASKED_AT[k] = ASKED_AT[k] || Date.now();
-    const res = await askServer("/api/" + k, { have: HELD[k] }), lost = serverLost();
+    const res = await askEarly("/api/" + k, { have: HELD[k] }), lost = serverLost();
     if (!loadTake(k, n, res) || told || !(lost || renew)) return;
     told = true;
+    if (only) return;  // back after a loss, and nobody looks: the rest is asked for once more, below
     // the server is there again: what the others failed with was its loss, and they are being asked
     if (lost) for (const x of ENDPOINTS) if (waiting(x)) delete FAILED[x];
     serverBack(lost ? "back" : "renew");
   }));
   drawNow(Date.now() - drawnAll > CLOCK_MS);
+  if (only && told) return load();
   const gone = Object.keys(FAILED).filter(k => !had.has(k));
   if (gone.length && gone.length < ENDPOINTS.length) said(`${gone.map((k, i) => i < gone.length - 1 ? SOURCE_KO[k].slice(0, -1) : SOURCE_KO[k]).join(", ")} 불러오지 못했습니다.`);  // all of them: the band says it
 }

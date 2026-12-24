@@ -11,12 +11,14 @@ WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
 
 def scripts() -> list[str]:
     """The classic scripts of index.html, in load order (editor.js and viewer3d.js are modules)."""
-    return re.findall(r'<script src="([\w-]+\.js)" defer>', (WEB / "index.html").read_text())
+    tag = r'<script src="([\w-]+\.js)"(?: defer| data-early="[^"]*")>'
+    return re.findall(tag, (WEB / "index.html").read_text())
 
 
 def styles() -> list[str]:
+    """The page's own stylesheets; the typeface's are the maker's (vendor/pretendard)."""
     return re.findall(
-        r'<link rel="stylesheet" href="([\w/-]+\.css)">', (WEB / "index.html").read_text()
+        r'<link rel="stylesheet" href="((?:css/)?[\w-]+\.css)">', (WEB / "index.html").read_text()
     )
 
 
