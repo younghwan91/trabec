@@ -628,8 +628,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     its end and the 8 digits typed, [패스키로 실행] (navigator.credentials.get) queues a job on the
     fake modal (no Modal, no spend); it runs live in the 3D view ("진행 중 — 결과 아님") and ends
     done with media.js's word for its label (synthetic: fake runs are marked so). The research
-    run list keeps editor runs in their own 편집기 group and out of 이상 여부. The page at the end
-    is build/dashboard/editor.png."""
+    run list keeps editor runs in their own 편집기 group and out of the 주의 rows. The page at
+    the end is build/dashboard/editor.png."""
     import os
     from datetime import UTC, datetime
 
@@ -724,7 +724,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     assert rl["groupHead"] and rl["groupHead"].startswith("편집기"), rl
     assert any(i and failed in i for i in rl["editor"]), rl
     assert not any(i and "editor-" in i for i in rl["research"]), rl
-    assert not any("실행 실패" in w or "editor-" in w for w in rl["warnings"]), rl
+    assert not any("실행이 실패" in w or "editor-" in w for w in rl["warnings"]), rl
 
     assert SHOT.stat().st_size > 10_000
 

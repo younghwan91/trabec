@@ -115,7 +115,7 @@ def test_a_copied_answer_marks_this_question_until_it_changes():
 
 def test_a_copied_answer_is_never_called_an_answer_given():
     note = SRC[SRC.index("function inboxCopiedNote(") : SRC.index("// The text to the clipboard")]
-    assert "답을 복사했습니다" in note and "기록이 바뀔 때" in note
+    assert "답을 복사했습니다" in note and "답이 기록되면" in note
     counts = (WEB / "shell.js").read_text()
     assert "inboxCopied" not in counts[counts.index("function renderCounts(") :]  # still waiting
 

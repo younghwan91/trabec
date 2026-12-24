@@ -247,7 +247,7 @@ def _node(body: str) -> object:
                    "runJ", "ofDesign", "runMatches", "sortRuns", "runsFold",
                    "NOT_RESULT_FLAGS", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
-                   "runProblems")  # fmt: skip
+                   "runProblems", "runWhy", "runReason", "runTimeout")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -303,6 +303,6 @@ console.log(JSON.stringify({{ editorOnly: runProblems(rows, now),
 """
     got = _node(probe)
     assert got["editorOnly"] == []
-    assert got["both"] == [["warn", "research-failed · t8-x"]]
-    # wired into the 이상 여부 list
+    assert got["both"] == [["warn", "research-failed · 종료 코드 2"]]  # which run, and why
+    # wired into the 고장 and 주의 rows of 개요
     assert "...runProblems((D.runs && D.runs.runs) || []" in page_js()
