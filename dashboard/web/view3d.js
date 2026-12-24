@@ -34,7 +34,8 @@ function v3dShareHash(base, pose, cut) {
 }
 const v3dMm = v => String(Number(v.toFixed(v >= 100 ? 0 : 1)));
 const v3dSize = size => size.map(v3dMm).join(" × ") + " mm";
-function v3dShow() {  // the window itself takes the focus: the arrow keys turn the part at once
+function v3dShow() {
+  if ($("v3d").open) closeDrawer();  // the run's drawer lay over this view  // the window itself takes the focus: the arrow keys turn the part at once
   const dlg = $("v3d");
   if (!dlg.open) dlg.showModal();
   dlg.focus();
@@ -47,7 +48,7 @@ function v3dError(text) {
 async function ensureViewer() {
   if (VIEWER) return VIEWER;
   const mod = await import("./viewer3d.js");
-  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, onview: v3dView, onspin: v3dSpin }); }
+  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, onview: v3dView, onspin: v3dSpin }); }
   catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL 을 쓸 수 없습니다."); }
   return VIEWER;
 }
@@ -59,6 +60,8 @@ function v3dInsets() {
   const lg = $("v3d-stage").querySelector(".v3d-legend"), l = lg ? lg.getBoundingClientRect() : { width: 0, height: 0 };
   return { top: 56, bottom, left: side.right - f.left + gap, right: l.height > 60 ? f.right - l.left + gap : 0 };
 }
+// What lies over the stage: no force label is drawn under these.
+const v3dCovers = () => [...$("v3d-side").children, $("v3d-top"), ...$("v3d-bottom").children];
 function v3dView(name) {  // the preset shown, or none once the reader turned the view
   const seg = $("v3d-presets").firstChild;
   if (seg) for (const b of seg.children) b.setAttribute("aria-checked", String(b.dataset.v === name));
@@ -95,6 +98,7 @@ function v3dBlank(title) {
   $("v3d-size").textContent = "";
   $("v3d-say").textContent = "";
   $("v3d-more").open = false;
+  $("v3d-run").hidden = true;
   for (const k of LAYERS) { $("v3d-" + k).disabled = true; $("v3d-" + k).hidden = true; }
   v3dTools(false);
   v3dCutShow(null);
@@ -107,14 +111,22 @@ function v3dTools(on) {  // what needs a drawn part
 function v3dFacts(rows) {
   fill($("v3d-foot"), rows.filter(Boolean).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
 }
+// Which run this shape is from and its J/J0; a press opens the run's numbers over the view.
+function v3dRunLine(r) {
+  const j = jWords(r);
+  fill($("v3d-run"), h("span", { class: "v3d-run-name" }, runName(r)), j ? h("span", { class: "num" }, "J/J0 " + j) : null, glyph("right"));
+  $("v3d-run").hidden = false;
+}
 async function open3d(r, layers = null, at = null) {  // layers: the ones to switch on (from the address); at: its {cam, cut}
   const dlg = $("v3d");
   stopLive();
   V3D_RUN = r;
   v3dBlank(runTitle(r));
   const nr = notResult(r);
-  // never "verified": only what the run's records and the gallery's rule say
-  $("v3d-badges").replaceChildren(...[nr ? verChip(nr) : null, ...flagBadges(r)].filter(Boolean));
+  // what the run's records say about the shape, good or bad (notResult: null for a result or a flagged run)
+  const flags = flagBadges(r);
+  $("v3d-badges").replaceChildren(...[nr ? verChip(nr) : flags.length ? null : verChip("fem"), ...flags].filter(Boolean));
+  v3dRunLine(r);
   const file = h("span", { class: "mono" }, `${r.root}/${r.design.path}`), mb = isNum(r.design.bytes) ? (r.design.bytes / 1e6).toFixed(2) + " MB" : "—";
   v3dFacts([["형상", file], ["크기", mb]]);
   v3dShow();
@@ -275,6 +287,7 @@ function setup3d() {
     b.setAttribute("aria-label", on ? "전체 화면 끝내기" : "전체 화면");
     b.title = b.getAttribute("aria-label");
   });
+  $("v3d-run").addEventListener("click", () => { if (V3D_RUN) openRun(V3D_RUN); });
   $("v3d-png").addEventListener("click", v3dSave);
   $("v3d-link").addEventListener("click", v3dCopyLink);
   $("v3d-close").addEventListener("click", () => dlg.close());
@@ -289,7 +302,7 @@ function setup3d() {
     V3D_RUN = null;
     if (document.fullscreenElement) document.exitFullscreen();
     if (VIEWER) VIEWER.spin(false);
-    try { history.replaceState(null, "", viewUrl()); } catch (e) { /* ignore */ }
+    try { history.replaceState(history.state, "", $("lb").open ? lbAddress() : viewUrl()); } catch (e) { /* ignore */ }
   });
   const retheme = () => { if (VIEWER) VIEWER.theme(); };
   $("theme").addEventListener("click", retheme);

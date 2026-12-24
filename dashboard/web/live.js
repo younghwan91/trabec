@@ -108,8 +108,8 @@ function stopLive() {
 }
 function showLive(f) {
   const shown = VIEWER && VIEWER.live ? VIEWER.live.shown : null;
-  fill($("v3d-live-stat"), h("b", null, `단계 ${f.step}`),
-    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 단계에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
+  fill($("v3d-live-stat"), h("b", null, `반복 ${f.step}회`),
+    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 반복에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
     h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `${shown.toLocaleString("ko-KR")}칸 표시` : null].filter(Boolean).join(" · ")));
 }
 // J against its first value, step by step: is the run still getting better? `steps` = [[step, J]].
@@ -124,7 +124,7 @@ function drawLiveCurve(body) {
   const W = 200, H = 40, c = liveCurvePath(body.steps, body.j0, W, H), box = $("v3d-curve");
   box.hidden = !c;
   if (!c) return;
-  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 단계 ${c.to}에서 처음의 ${(100 * c.now).toFixed(0)}%` });
+  const s = svg("svg", { viewBox: `-1 -4 ${W + 8} ${H + 8}`, role: "img", "aria-label": `J 곡선: 반복 ${c.to}회에서 처음의 ${(100 * c.now).toFixed(0)}%` });
   s.append(svg("path", { d: c.d }), svg("rect", { x: c.end[0] - 3, y: c.end[1] - 3, width: 6, height: 6 }));
   fill(box, s, h("span", { class: "num" }, `J가 처음의 ${(100 * c.now).toFixed(c.now < 0.1 ? 1 : 0)}%`));
 }

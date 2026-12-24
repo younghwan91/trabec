@@ -942,7 +942,7 @@ def _item(
 def collect_media(
     roots: list[Root],
     guard: Guard,
-    max_items: int = 60,
+    max_items: int = 500,
     exclude_dirs: list[str] | None = None,
     cache: HashCache | None = None,
 ) -> dict:

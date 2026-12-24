@@ -84,7 +84,7 @@ def test_live_view_opens_in_a_browser(tmp_path):
     # its last frame is final: the badges in the title and the live bar say it ended, not 진행 중
     dialog = dom.split('<dialog id="v3d"', 1)[1].split("</dialog>", 1)[0]
     assert dialog.count("최적화 끝 — 결과 아님") >= 2 and "진행 중" not in dialog, dialog[:3000]
-    assert "단계 2" in dom
+    assert "반복 2회" in dom
 
 
 def test_an_unconverged_run_reads_as_no_result(tmp_path):

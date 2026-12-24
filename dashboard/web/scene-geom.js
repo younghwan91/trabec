@@ -407,6 +407,31 @@ export function declutter(boxes, pad = 2) {
   });
 }
 
+// The labels moved clear of what lies over the stage: `boxes` as for declutter, `covers` the rects
+// {left, top, right, bottom} of the legend and the tools, w x h the stage. A label under a cover takes
+// the shortest way out that stays on the stage and under no other cover. One that would have to go
+// farther than `reach` px from its arrow is null: left out (and counted), never hidden under a button.
+export function clearLabels(boxes, covers, w, h, reach = 90, gap = 4) {
+  const under = (b, c) => b.x + b.w / 2 + gap > c.left && b.x - b.w / 2 - gap < c.right && b.y + b.h / 2 + gap > c.top && b.y - b.h / 2 - gap < c.bottom;
+  const inside = b => ({ ...b, x: clip(b.x, b.w / 2, Math.max(b.w / 2, w - b.w / 2)), y: clip(b.y, b.h / 2, Math.max(b.h / 2, h - b.h / 2)) });
+  return boxes.map(b => {
+    if (!b) return null;
+    const at = inside(b);
+    if (!covers.some(c => under(at, c))) return at;
+    // every edge of every cover is a way out: two covers side by side are passed together
+    const xs = [at.x, ...covers.flatMap(c => [c.left - gap - b.w / 2, c.right + gap + b.w / 2])];
+    const ys = [at.y, ...covers.flatMap(c => [c.top - gap - b.h / 2, c.bottom + gap + b.h / 2])];
+    let best = null, near = reach;
+    for (const x of xs) for (const y of ys) {
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d > near || x < b.w / 2 || x > w - b.w / 2 || y < b.h / 2 || y > h - b.h / 2) continue;
+      const to = { ...b, x, y };
+      if (!covers.some(c => under(to, c))) { best = to; near = d; }
+    }
+    return best;
+  });
+}
+
 // Which layers the scene has at all (a toggle without anything to show is disabled).
 export function hasLayers(scene) {
   return { loads: scene.loads.length > 0, supports: scene.supports.length > 0,

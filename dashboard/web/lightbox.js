@@ -84,9 +84,11 @@ function lbFromAddress() {  // called with the first list, and on back and forwa
 
 // ---- the stage -----------------------------------------------------------------------------------------
 const LB_FROM = { path: "폴더나 파일 이름", recording: "영상의 기록 파일", provenance: "영상의 출처 파일" };  // else the record's own file name
-const lbTitle = e => galleryBase(e.m.path).replace(/\.\w+$/, "");
+// A picture is named by its run (problem and h), then the run's folder, then which figure it is.
+const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${runTitle(e.run)} ${w.figure}` : w.figure; };
 function lbWho(e) {
-  return [h("b", null, lbTitle(e)), h("span", { class: "muted lb-run" }, galleryRunName(e.r.folder).name), trabecVer.chip(e.m.verification)];
+  const w = galleryWhat(e);
+  return [w.label, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification)];
 }
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
@@ -121,6 +123,7 @@ function lbStage(play = false) {
   const t = LB.tools;
   t.compare.hidden = video || LB.list.filter(x => x.m.media === "image").length + galleryOlder(e).length < 2;
   t.compare.setAttribute("aria-pressed", String(two));
+  lbRunTools();
   const url = mediaUrl(e.m.url);
   t.download.hidden = two || !url;
   if (url) { t.download.href = url; t.download.download = `${galleryRunName(e.r.folder).name}-${galleryBase(e.m.path)}`; }
@@ -133,9 +136,16 @@ function lbStage(play = false) {
   lbStrip();
   try { history.replaceState(history.state, "", lbAddress()); } catch (err) { /* sandbox */ }
 }
+// The picture's run: its shape in 3D and its numbers, one press away. The dialog stays under both.
+function lbRunTools() {
+  const run = LB.on[LB.at].run, d = run && run.design;
+  LB.tools.d3.hidden = !d || !mediaUrl(d.url) || !!d.too_large;
+  LB.tools.run.hidden = !run;
+}
 function lbActive(i) {
   if (LB.at === i) return;
   LB.at = i;
+  lbRunTools();
   $("lb-media").querySelectorAll(".lb-who").forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
   lbStrip();
 }
@@ -224,12 +234,14 @@ function lbDetails(e) {
   const row = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : null;
   const older = m.media === "image" ? galleryOlder(e) : [];
   return h("div", { class: "lb-one" },
-    LB.on.length > 1 ? h("h3", null, lbTitle(e), " ", h("span", { class: "muted" }, galleryRunName(e.r.folder).name)) : null,
+    LB.on.length > 1 ? h("h3", null, lbTitle(e), " ", h("span", { class: "muted" }, galleryWhat(e).rest)) : null,
     // the scope of the label as text: a phone has no hover for the chip's tooltip
     trabecVer.chip(m.verification), h("p", null, trabecVer.tip(m.verification)),
     h("dl", null,
-      row("판정 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryKind(m.kind)),
-      row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [KST.format(new Date(m.file_mtime)), " · ", when(m.file_mtime)]),
+      // the run's number, and whether it is a result: the picture alone does not say
+      e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, jWords(e.run)), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
+      row("판정 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryWhat(e).kind),
+      row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [fullTime(m.file_mtime), " · ", when(m.file_mtime)]),
       row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
       row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
       m.places > 1 ? row("같은 파일", (m.copies || []).map(c => h("div", { class: "mono" }, `${c.root}/${c.path}`))) : null),
@@ -250,8 +262,8 @@ function lbStrip() {
   if (LB.strip !== LB.list) {
     LB.strip = LB.list;
     fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
-      title: `${lbTitle(e)} · ${galleryRunName(e.r.folder).name} · ${trabecVer.word(e.m.verification)}`,
-      "aria-label": `${lbTitle(e)}, ${galleryRunName(e.r.folder).name}, ${trabecVer.word(e.m.verification)}`, onclick: () => lbShow(e) },
+      title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(e.m.verification)}`,
+      "aria-label": `${lbTitle(e)}, ${galleryWhat(e).rest}, ${trabecVer.word(e.m.verification)}`, onclick: () => lbShow(e) },
       galleryThumb(e.m), h("i", { class: "lb-dot " + e.m.verification }))));
   }
   const two = LB.on.length > 1;
@@ -291,6 +303,8 @@ function setupLightbox() {
   LB.scale = h("span", { class: "num lb-scale", "aria-live": "polite" });
   LB.fit = btn("맞춤", lbReset, { quiet: true, title: "화면에 맞춤 (0)" });
   LB.tools = {
+    d3: tool("cube", "3D", "이 설계를 3D로 보기", () => open3d(LB.on[LB.at].run)),
+    run: tool("runs", "실행", "이 실행의 수치와 기록", () => openRun(LB.on[LB.at].run)),
     compare: tool("compare", "비교", "다른 그림과 나란히 비교 (C)", () => lbCompare()),
     link: tool("link", "링크", "이 화면의 주소 복사", e => lbCopy(e.currentTarget)),
     download: fill(h("a", { class: "btn quiet-btn", title: "파일 내려받기", "aria-label": "파일 내려받기" }), glyph("download"), h("span", { class: "lab" }, "내려받기")),
@@ -300,7 +314,7 @@ function setupLightbox() {
       lbInfo();
       lbApply();
     }, { "aria-controls": "lb-info" }),
-    close: btn("닫기", () => lb.close(), { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)" }),
+    close: closeButton(() => lb.close()),
   };
   fill($("lb-tools"), Object.values(LB.tools));
   LB.count = h("span", { class: "num lb-count" });
@@ -322,6 +336,6 @@ function setupLightbox() {
     e.preventDefault();
     run();
   });
-  addEventListener("popstate", lbFromAddress);
+  addEventListener("popstate", () => { if ($("v3d").open) $("v3d").close(); lbFromAddress(); });
   command({ id: "gallery.search", label: "그림 찾기", view: "gallery", key: "/", run: () => gallerySearch() });
 }
