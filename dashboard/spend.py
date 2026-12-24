@@ -163,7 +163,7 @@ def _line(raw: str) -> tuple[dict, tuple[str, ...]]:
         raise ValueError("not an object")
     usd = doc.get("usd")
     if "usd" in bad:
-        raise ValueError(f"bad usd {json.loads(raw)['usd']!r}")
+        raise ValueError(f"bad usd {json.loads(raw)['usd']!r}"[:60])
     if finite(usd) is None:
         raise ValueError(f"bad usd {usd!r}")
     if usd < 0:
@@ -540,10 +540,10 @@ def _unlisted(roots: list[Root], guard: Guard, rules: list[PhaseRule], listed: s
             names = {e.name for e in list_folder(batch, lambda err, at=at: lines.closed(at, err))}
             if "summary.json" not in names:
                 if any(n.startswith("case-") and n.endswith(".json") for n in names):
-                    if not lines.misnamed(at):
+                    if not lines.misnamed(at, folder=True):
                         unpriced.add(name)
                 continue
-            if lines.misnamed(at):
+            if lines.misnamed(at, folder=True):
                 continue
             try:
                 record = guard.record(batch / "summary.json", within=root.path)

@@ -26,6 +26,23 @@ start): when it changes, the open page is an old one and says so.
 
 One scan of a source serves all who ask while it runs, and no source waits for another's scan.
 
+## What a source could not read
+
+- An answer is strict JSON in UTF-8, whatever a record holds. A number that is none (`NaN`,
+  `Infinity`, more digits than a float holds) is null; the rest of its record is there.
+- Every loss is one line, `<root>/<path>: <why>`, in `errors` (`warnings` for state and scenes,
+  `unlisted_errors` for a batch without a spend line). `path` is short for runs and batches:
+  `<batch>/case-00.json, final.json`. The page words the reasons (`leftWhy` in `app.js`); one in
+  Korean is shown as it is.
+- A line stands for: a file that cannot be read, or is too large (32 MB for a record, 1 MB for a
+  YAML file, whoever reads it), or nested deeper than 100 levels; the fields of a record that were
+  made null; a folder that cannot be entered, once in each list that lacks its content; a name
+  that is not UTF-8, once for the folder or file, whose content is left out. A file that is gone
+  between two looks is no fault.
+- `url` of a file (runs, media, scenes of live runs) ends in `?v=<version>`, see above.
+- What was read from a file is kept by its version and read again only when that differs
+  (`dashboard/records.py`); state, age and "still running" are worked out at each scan.
+
 ## Which part of the page waits for which source
 
 Every source is asked at once and drawn when it answers; a part waits only for its own (`PARTS` in
@@ -119,9 +136,9 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "J0": 5.4567, "J_final": 2.3135, "j_ratio": 0.424,
     "j_ratio_of": "design | step | null", // what J_final and j_ratio measure, see below
     "history": "build/…/history.json | null",
-    "design": {"path": "build/…/design.stl", "url": "/files/<root>/build/…/design.stl",
+    "design": {"path": "build/…/design.stl", "url": "/files/<root>/build/…/design.stl?v=…",
                "bytes": 336084, "too_large": false} ,                    // null: no design.stl in the root
-    "scene": {"path": "build/…/scene.json", "url": "/files/<root>/build/…/scene.json",
+    "scene": {"path": "build/…/scene.json", "url": "/files/<root>/build/…/scene.json?v=…",
               "bytes": 5120},                                            // null: an old run, no scene.json
     "synthetic": null,               // true | null: a record says synthetic (null = no record says so)
     "unverified": null,              // true | null: a record says surrogate-only (never "verified")
@@ -136,7 +153,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
                                      // while it is unfinished)
     "batch_cases": 1, "batch_usd": 0.0504, "batch_usd_estimate": true, "batch_worst_case_usd": 0.1954
   }],
-  "errors": [],                      // a case that could not be read or processed
+  "errors": [],                      // a case that could not be read, or a value of it
   "left_out": [{"file": "wt/t8r5/case-00.json", "why": "Expecting value: …"}],  // the records whose runs are not in `runs`, in no other copy either
   "warnings": []                     // e.g. an output path outside the root, skipped unread
 }
@@ -235,7 +252,7 @@ when neither says how it ended.
   // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
   // `entries`, `phase` the batch's own when it names one. In no total, phase or `floor` above.
   "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
-  "unlisted_errors": [],             // a summary.json that could not be read
+  "unlisted_errors": [],             // a summary.json that could not be read, or a value of it
   "unpriced": [],                    // out_dirs of batches that ran and whose files hold no cost
   "errors": []
 }
@@ -318,7 +335,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
       "kinds": ["design", "graph", "still", "video"],
       "items": [{
         "id": "<blake2b-128 of the bytes>", "root": "p0-cli", "path": "build/…/design.png",
-        "url": "/files/p0-cli/build/…/design.png",
+        "url": "/files/p0-cli/build/…/design.png?v=…",
         "media": "image | video", "kind": "design | video | still | graph",
         "media_type": "image/png", "bytes": 451635, "file_mtime": "…",
         "verification": "fem", "verification_from": "final.json | recording | provenance | path | … | null",
@@ -339,7 +356,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
              // (a dir link inside the root, not followed), secret, unreadable, truncated
              "excluded_dirs": 9, "excluded_names": {"__pycache__": 6, "scratch": 1}},  // not entered
   "total_found": 42, "unique": 42,
-  "errors": []                       // a file that could not be hashed
+  "errors": []                       // see "What a source could not read"
 }
 ```
 
@@ -485,7 +502,7 @@ is an ordinary GET, so the app stays a plain read-only Starlette app behind `tai
  "change": 0.031, "volume": 0.3, "seconds": 0.21, "t_wall": 1766300000.1, "final": false,
  "is_result": false, "grid": {"shape": [24, 8, 8], "h_mm": 2.5, "origin_mm": [0, 0, 0]},
  "rho_file": "rho-000041.u8.gz", "age_seconds": 0.4, "updated_at": 1766300000.1, "live": true,
- "scene": {"path": "build/run/live/scene.json", "url": "/files/p-live/build/run/live/scene.json"},
+ "scene": {"path": "build/run/live/scene.json", "url": "/files/p-live/build/run/live/scene.json?v=…"},
  "frame_url": "/api/live/frame?run=...", "steps_url": "/api/live/steps?run=...",
  "rho_url": "/api/live/rho?run=...&file=rho-000041.u8.gz"}
 ```

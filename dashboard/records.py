@@ -227,13 +227,13 @@ class Lines:
             self.left.append(self._seen[path])
         return self._seen[path]
 
-    def misnamed(self, path: str) -> dict | None:
-        """{"file", "why"} when the file `path` cannot be written, so that it is left out; else
-        None."""
+    def misnamed(self, path: str, folder: bool = False) -> dict | None:
+        """{"file", "why"} when the file `path` (or the `folder`) cannot be written, so that it is
+        left out; else None."""
         at = misnamed(path)
         if at is None:
             return None
-        kind, end = ("파일", "") if at == path else ("폴더", self.end)
+        kind, end = ("파일", "") if at == path and not folder else ("폴더", self.end)
         why = f"{kind} 이름이 UTF-8이 아닙니다. 이름을 바꾸면 다음 갱신 때 나타납니다"
         return self._once(at, why, end)
 
@@ -297,7 +297,7 @@ class Kept:
         if known is None or name in ("", ".", ".."):
             return os.path.realpath(path)
         if folder not in known:
-            known[folder] = os.path.realpath(folder)
+            known[folder] = self.real(folder)
         p = os.path.join(known[folder], name)
         return os.path.realpath(p) if os.path.islink(p) else p
 

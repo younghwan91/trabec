@@ -158,7 +158,7 @@ def test_kept_values_are_not_a_way_round_the_rules(tmp_path, guard):
             guard.record(root / "in.json", within=root)
         with pytest.raises(Refused):
             guard.record(root / ".env", within=root)
-        with pytest.raises(TooLarge, match="MB"):
+        with pytest.raises(TooLarge, match="너무 큽니다"):
             guard.record(root / "big.json", max_bytes=3)
 
 
@@ -322,3 +322,19 @@ def test_the_editor_keeps_the_python_reader():
         text = p.read_text()
         assert "CSafeLoader" not in text and "load_yaml" not in text, p
         assert "from ..records" not in text and "dashboard.records" not in text, p
+
+
+def test_a_path_is_resolved_as_the_system_does(tmp_path):
+    (tmp_path / "a/b/c").mkdir(parents=True)
+    (tmp_path / "a/b/c/f").write_text("")
+    (tmp_path / "link").symlink_to("a/b")
+    (tmp_path / "a/b/up").symlink_to("../../a")
+    (tmp_path / "a/loop").symlink_to("loop")
+    (tmp_path / "a/b/out").symlink_to("/etc")
+    ways = ["a/b/c/f", "link/c/f", "link/up/b/c/f", "link/../b", "a/./b/", "a/loop", "a/loop/x",
+            "link/out/hosts", "a/none/x", "link/c/..", ".", ""]  # fmt: skip
+    kept = Kept()
+    with kept.scan("test"):
+        for way in ways * 2:
+            path = f"{tmp_path}/{way}"
+            assert kept.real(path) == os.path.realpath(path), way

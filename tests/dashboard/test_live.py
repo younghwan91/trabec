@@ -163,5 +163,5 @@ def test_steps_over_the_size_cap_are_refused(roots, guard, lives, monkeypatch):
     monkeypatch.setattr(lv, "MAX_STEPS_BYTES", size)
     assert live_steps(roots, guard, rid)["rows"] == 2  # at the cap: read
     monkeypatch.setattr(lv, "MAX_STEPS_BYTES", size - 1)
-    with pytest.raises(Refused, match="읽을 수 있는 크기"):
+    with pytest.raises(Refused, match="파일이 너무 큽니다"):
         live_steps(roots, guard, rid)
