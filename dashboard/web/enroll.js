@@ -22,6 +22,8 @@ const RETRY_MS = 3000;
 const $ = id => document.getElementById(id);
 const S = { devices: [], assertion: null, busy: false };
 
+const TITLES = { done: "등록했습니다", off: "편집기가 꺼져 있습니다", broken: "등록된 패스키를 읽지 못했습니다",
+  error: "대시보드에 닿지 못했습니다", unsupported: "이 주소에서는 등록할 수 없습니다" };
 function setState(state) {
   $("enroll").dataset.state = state;
   const confirming = state === "confirm" || state === "confirming" || state === "confirmed";
@@ -29,7 +31,7 @@ function setState(state) {
   $("en-confirm").disabled = state !== "confirm";
   $("en-go").disabled = !(state === "first" || state === "confirmed");
   for (const id of ["en-code", "en-name"]) $(id).disabled = !["first", "confirm", "confirming", "confirmed"].includes(state);
-  $("en-form-title").textContent = confirming ? "2. 이 기기 등록" : "새 패스키 등록";
+  $("en-form-title").textContent = TITLES[state] || "이 기기 등록";
 }
 // The state to come back to: what the enrolled devices and a held confirmation allow.
 const resting = () => S.devices.length ? (S.assertion ? "confirmed" : "confirm") : "first";
@@ -69,7 +71,10 @@ function showDevices(devices, banner) {
   S.devices = devices;
   $("en-devices").replaceChildren(...devices.map(d => {
     const li = document.createElement("li");
-    li.textContent = `${d.name} — ${F.localTime(d.created_at)} 등록`;
+    const name = document.createElement("b"), at = document.createElement("span");
+    name.textContent = d.name;
+    at.textContent = `${F.localTime(d.created_at)} 등록`;
+    li.append(name, " — ", at);
     return li;
   }));
   $("en-devices-note").textContent = devices.length ? "" : "아직 등록된 패스키가 없습니다. 첫 기기는 등록 코드만으로 등록합니다.";
@@ -113,7 +118,7 @@ async function start() {
     return;
   }
   setState(resting());
-  if (S.devices.length) msg("이미 등록된 패스키가 있습니다. 위에서 기존 패스키로 먼저 확인하세요.");
+  if (S.devices.length) msg("먼저 위에서 기존 패스키로 확인하세요.");
 }
 
 // ---- 1. confirm with an existing passkey ---------------------------------------------------------
@@ -160,7 +165,8 @@ async function confirmExisting() {
       }, left),
     };
     setState("confirmed");
-    confirmMsg("확인했습니다. 2분 안에 아래에서 이 기기를 등록하세요.");
+    confirmMsg("확인했습니다. 2분 안에 아래에서 이 기기를 등록하세요.", "ok");
+    msg("");
   } finally {
     S.busy = false;
   }
@@ -221,7 +227,7 @@ async function register() {
       await loadDevices();
       setState("done");
       confirmMsg("");
-      msg(`등록했습니다: ${fin.body.device.name}. 이제 편집기에서 이 패스키로 실행을 확인합니다. 등록 코드는 쓰였습니다.`, "ok");
+      msg(`이제 편집기에서 ${fin.body.device.name}의 패스키로 실행을 확인할 수 있습니다.`, "ok");
       return;
     }
     if (fin.offline) {
@@ -243,6 +249,13 @@ function fatal(e) {
 }
 
 $("en-form").addEventListener("submit", e => { e.preventDefault(); register().catch(fatal); });
+$("en-retry").addEventListener("click", () => { setState("loading"); msg(""); start().catch(fatal); });
+$("en-copy").addEventListener("click", async () => {
+  const b = $("en-copy");
+  try { await navigator.clipboard.writeText($("en-cmd").textContent); b.textContent = "복사했습니다"; }
+  catch (e) { getSelection().selectAllChildren($("en-cmd")); b.textContent = "Ctrl+C로 복사하세요"; }  // no clipboard here: selected for the keyboard
+  setTimeout(() => { b.textContent = "복사"; }, 2600);
+});
 $("en-confirm").addEventListener("click", () => { confirmExisting().catch(fatal); });
 setState("loading");
 start().catch(fatal);
