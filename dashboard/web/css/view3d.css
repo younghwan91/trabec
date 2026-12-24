@@ -20,6 +20,7 @@
   border-radius: var(--r-1); background: transparent; color: var(--muted); font-size: var(--fs-1); font-weight: 600; text-align: left; cursor: pointer; }
 .v3d-legend-tog::after { content: ""; width: 6px; height: 6px; margin: 0 2px 3px auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .v3d-legend-tog[aria-expanded="true"]::after { margin-bottom: -3px; transform: rotate(-135deg); }
+.v3d-legend :is(.v3d-legend-tog, .row):focus-visible { outline-offset: -2px; }  /* the list scrolls: a ring outside would be cut */
 .v3d-legend-tog:hover, .v3d-legend .row:hover { background: var(--sunken); }
 /* .row is a grid with a top margin on the page (app.css); here it is one line of the key */
 .v3d-legend .row { display: flex; align-items: flex-start; gap: var(--s-2); width: 100%; margin: 0; padding: 3px var(--s-2); border: 0; border-radius: var(--r-1);
@@ -70,9 +71,9 @@ dialog.v3d:focus { outline: none; }
 .v3d-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
 .v3d-title b { font-size: var(--fs-5); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
 .v3d-title #v3d-badges { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
-.v3d-run { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; min-height: 28px; margin-top: var(--s-1); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.v3d-run { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); max-width: 100%; min-height: 28px; margin-top: var(--s-1); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-2); text-align: left; cursor: pointer; }
 .v3d-run:hover .v3d-run-name { text-decoration: underline; text-underline-offset: 3px; }
-.v3d-run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3d-run-name { min-width: 0; overflow-wrap: anywhere; }
 .v3d-run .num { flex: none; color: var(--fg); }
 .v3d-run .glyph { width: 14px; height: 14px; }
 @media (pointer: coarse) { .v3d-run { min-height: var(--control); } }
@@ -163,7 +164,7 @@ dialog.v3d:focus { outline: none; }
   .v3d .v3d-legend { padding: 0; top: auto; bottom: 76px; right: var(--s-3); max-height: 50%; }
   .v3d-bottom { bottom: var(--s-3); }
   .v3d-views { gap: 6px; }
-  .v3d-views .seg button { min-width: 40px; padding: 0 var(--s-2); }
+  .v3d-views .seg button { min-width: 44px; padding: 0 var(--s-2); }
   .v3d-cut { gap: var(--s-2); }
   .v3d-cut input { width: 100px; }
   .v3d-hud { left: var(--s-3); bottom: 72px; }

@@ -42,7 +42,7 @@ function galleryPlace(r) {
 // picture that no run wrote. `ofRun`: the run list or a record beside the file knows its folder.
 // "cond": the files of `scene edit` and `scene draft` (x.edit.png, outline.png), previews, and what lies
 // in the folders that hold only conditions.
-const GALLERY_COND = /(\.edit|(^|[_\-.])(preview|outline))\.png$/i, GALLERY_COND_DIR = /(^|\/)(edits|scene-confirm|previews|agent-drafts)\//;
+const GALLERY_COND = /(\.edit|(^|[/_\-.])(preview|outline))\.png$/i, GALLERY_COND_DIR = /(^|\/)(edits|scene-confirm|previews|agent-drafts)\//;
 function galleryClass(m, ofRun) {
   if (m.media === "video") return "video";
   const file = String(m.path || "");
@@ -78,7 +78,7 @@ function galleryPartner(list, i, older) {
   const CLASS = { design: "설계", video: "영상", still: "장면 스틸", graph: "그래프", cond: "조건", other: "그 밖" };
   const PART = {  // the heads of the list's parts, and what a reader must know about one
     fem: ["FEM으로 확인한 설계"], design: ["그 밖의 실행"], video: ["영상"],
-    cond: ["조건 그림", "하중과 지지를 그린 그림이며 설계가 아닙니다."], other: ["그 밖의 그림", "실행이 만든 그림이 아닙니다."],
+    cond: ["조건 그림", "하중과 지지를 그린 그림이며 설계가 아닙니다."], other: ["그 밖의 그림", "어느 실행의 그림인지 기록이 없습니다."],
   };
   // the CLI's own file names, in the reader's words
   const FIGURE = { design: "설계", reference: "참조 설계", comparison: "참조와 비교" };
@@ -131,13 +131,8 @@ function galleryPartner(list, i, older) {
   }
   const stem = m => galleryBase(m.path).replace(/(\.edit)?\.\w+$/, "");
   const figure = e => (e.k === "design" && FIGURE[stem(e.m).toLowerCase()]) || stem(e.m);
-  // A run by its problem and h, else the folder: {name: [what may be cut short, what may not], rest}.
-  function title(e) {
-    if (!e.run) return { name: [figure(e), ""], rest: galleryRunName(e.r.folder).name };
-    const t = runTitle(e.run), i = t.lastIndexOf(" · ");
-    return { name: i > 0 ? [t.slice(0, i), t.slice(i)] : [t, ""], rest: galleryRunName(e.r.folder).name };
-  }
-  const nameEl = ([a, b]) => [h("span", { class: "g-cut" }, a), b ? h("span", { class: "g-keep" }, b) : null];
+  // A picture's run by its problem, h and folder (ui.js runLabel); without a run, the figure and its folder.
+  const label = e => e.run ? runLabel(e.run) : h("span", { class: "run-id" }, h("b", null, figure(e)), h("span", { class: "dir" }, galleryRunName(e.r.folder).name));
 
   // ---- pictures ------------------------------------------------------------------------------------
   // A video loads nothing until it scrolls into view; then the frame at 0.5 s is its poster.
@@ -187,25 +182,17 @@ function galleryPartner(list, i, older) {
     pick = e;
     for (const b of P.list.querySelectorAll("[data-cmp]")) b.setAttribute("aria-pressed", String(!!e && b.dataset.cmp === e.m.id));
     P.tray.hidden = !e;
-    fill(P.tray, e ? [h("span", null, h("b", null, title(e).name.join("")), " ", h("span", { class: "muted" }, title(e).rest)),
-      h("span", null, "함께 볼 그림의 [비교]를 누르세요"), btn("취소", () => setPick(null))] : null);
+    fill(P.tray, e ? [label(e), h("span", { class: "hint" }, "함께 볼 그림의 [비교]를 누르세요"), btn("취소", () => setPick(null), { quiet: true })] : null);
   }
 
   // ---- the list --------------------------------------------------------------------------------------
   const project = () => D.media.projects.find(p => p.id === F.project);
-  // The run that wrote a folder's files. runs.py names a run's folder through its design.stl, else its history.
-  let runAt = null, runsSeen = null;
-  function runOfFolder(root, folder) {
-    const all = (D.runs && D.runs.runs) || [];
-    if (runsSeen !== all) {
-      runsSeen = all;
-      runAt = new Map();
-      for (const r of all) {
-        const file = (r.design && r.design.path) || r.history;
-        if (file) runAt.set(r.root + "|" + file.split("/").slice(0, -1).join("/"), r);
-      }
-    }
-    return runAt.get(root + "|" + folder) || null;
+  let runAt = new Map(), runsSeen = null;
+  function runOfFolder(root, folder) {  // ui.js runOf, asked once per folder and list of runs
+    if (runsSeen !== D.runs) { runsSeen = D.runs; runAt = new Map(); }
+    const key = root + "|" + folder;
+    if (!runAt.has(key)) runAt.set(key, runOf(root, folder + "/file"));
+    return runAt.get(key);
   }
   function entry(m, r) {
     const run = runOfFolder(r.worktree, r.folder), known = (r.items || []).some(x => x.verification !== "unknown");
@@ -253,9 +240,9 @@ function galleryPartner(list, i, older) {
   function groupHead(g, many) {
     const { r } = g, e = (g.list[0] || g.old[0]), run = e.run, n = galleryRunName(r.folder), path = `${r.worktree}/${r.folder}`;
     const rest = [many ? r.worktree : null, n.rest].filter(Boolean).join(" · ");
-    if (!run) return [h("h3", { title: path }, nameEl([n.name, ""])), h("span", { class: "g-rest" }, rest), h("span", { class: "g-when num" }, when(r.time))];
-    const t = title(e), no = notResult(run), j = runVerdict(run) === "result" ? jWords(run) : null;
-    return [h("h3", { title: path }, nameEl(t.name)), h("span", { class: "g-rest" }, [many ? r.worktree : null, t.rest].filter(Boolean).join(" · ")),
+    if (!run) return [h("h3", { title: path }, h("span", { class: "run-id" }, h("b", null, n.name))), h("span", { class: "g-rest", title: rest || null }, rest), h("span", { class: "g-when num" }, when(r.time))];
+    const no = notResult(run), j = runVerdict(run) === "result" ? jWords(run) : null;
+    return [h("h3", null, runLabel(run)), many ? h("span", { class: "g-rest", title: r.worktree }, r.worktree) : null,
       // the run's own state, in the run list's words; each picture under it carries its own
       h("span", { class: "g-marks" }, flagBadges(run).length ? flagBadges(run) : verChip(no || "fem", true)),
       j ? h("span", { class: "num" }, "J/J0 " + j) : null,
@@ -291,12 +278,14 @@ function galleryPartner(list, i, older) {
     }
     return had.el;
   }
-  function partHead(part, n) {
+  function partHead(part, all) {
+    const own = all.filter(g => g.part === part), n = own.reduce((k, g) => k + g.list.length, 0);
+    const what = [part === "fem" || part === "design" ? `실행 ${own.length}건` : null, part === "video" ? `${n}개` : `그림 ${n}개`].filter(Boolean).join(" · ");
     let el = heads.get(part);
     if (!el) heads.set(part, el = h("div", { class: "g-part" }));
-    if (el.dataset.n !== String(n)) {
-      el.dataset.n = String(n);
-      fill(el, h("h2", null, PART[part][0], " ", h("span", { class: "num" }, String(n))), PART[part][1] ? h("p", null, PART[part][1]) : null);
+    if (el.dataset.what !== what) {
+      el.dataset.what = what;
+      fill(el, h("h2", null, PART[part][0], " ", h("span", { class: "num" }, what)), PART[part][1] ? h("p", null, PART[part][1]) : null);
     }
     return el;
   }
@@ -307,7 +296,7 @@ function galleryPartner(list, i, older) {
     for (const g of all) {
       if (room <= 0) break;
       if (g.part !== last && (parts.size > 1 || PART[g.part][1]))
-        want.push(partHead(g.part, all.reduce((n, x) => n + (x.part === g.part ? x.list.length : 0), 0)));
+        want.push(partHead(g.part, all));
       last = g.part;
       want.push(group(g, many, room));
       room -= Math.max(1, g.list.length);
@@ -416,7 +405,7 @@ function galleryPartner(list, i, older) {
     P = { note: h("div"), tabs: h("div", { class: "ptabs", role: "tablist", "aria-label": "프로젝트" }), kind: h("div"), place: h("div"),
       states: h("div"), search: search.querySelector("input"),
       list: h("div", { class: "g-list" }), end: h("div", { class: "g-end", "aria-hidden": "true" }), capped: h("p", { class: "foot" }), hidden: h("p", { class: "foot" }),
-      tray: h("div", { class: "g-tray", role: "status", hidden: true }) };
+      tray: h("div", { class: "g-tray compare-bar", role: "status", hidden: true }) };
     P.controls = h("div", { class: "g-controls" },
       h("div", { class: "toolbar" }, search, P.kind, P.states, P.place,
         h("div", { class: "push" }, segmented("그림 크기", [["big", "크게"], ["small", "작게"]], F.size, size => change({ size })))));
@@ -441,14 +430,13 @@ function galleryPartner(list, i, older) {
     const M = D.media;
     if (!M || !Array.isArray(M.projects)) {
       P = null;
-      fill($("media"), emptyState("그림 목록을 불러오지 못했습니다", "30초마다 다시 시도합니다. 계속되면 대시보드 서버가 켜져 있는지 확인하세요."),
-        FAILED.media ? h("p", { class: "foot" }, `받은 오류: ${FAILED.media}`) : null);
+      fill($("media"), lostData("media"));
       return;
     }
     if (!F) F = { project: null, kind: "all", ver: "all", place: "all", size: "big", ...pref("gallery.view", {}), q: "" };
     if (!M.projects.some(p => p.id === F.project)) F.project = (M.projects.find(p => p.count > 0) || M.projects[0] || {}).id || null;
     if (!P || !P.root.isConnected) build();
-    fill(P.note, FAILED.media ? h("p", { class: "quiet", title: FAILED.media }, "새 목록을 불러오지 못해 마지막으로 받은 그림을 보여 줍니다.") : null);
+    fill(P.note, quiet("media"));
     fill(P.hidden, hiddenLine(M.hidden));
     draw();
     if (!linked) { linked = true; lbFromAddress(); }
@@ -469,7 +457,7 @@ function galleryPartner(list, i, older) {
     && o.m.path.split("/").slice(0, -1).join("/") === e.m.path.split("/").slice(0, -1).join("/"));
   window.galleryThumb = thumb;
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };
-  window.galleryWhat = e => ({ ...title(e), figure: figure(e), nameEl: nameEl(title(e).name), kind: CLASS[e.k] || e.k });
+  window.galleryWhat = e => ({ label: label(e), figure: figure(e), rest: e.run ? runName(e.run) : galleryRunName(e.r.folder).name, kind: CLASS[e.k] || e.k });
   // The run list and the problem editor's job list show a label in these same words (they hold
   // none of their own): the word, its tooltip, and the chip as the gallery draws it.
   window.trabecVer = Object.freeze({

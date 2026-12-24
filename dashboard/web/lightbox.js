@@ -85,10 +85,10 @@ function lbFromAddress() {  // called with the first list, and on back and forwa
 // ---- the stage -----------------------------------------------------------------------------------------
 const LB_FROM = { path: "폴더나 파일 이름", recording: "영상의 기록 파일", provenance: "영상의 출처 파일" };  // else the record's own file name
 // A picture is named by its run (problem and h), then the run's folder, then which figure it is.
-const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${w.name.join("")} ${w.figure}` : w.figure; };
+const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${runTitle(e.run)} ${w.figure}` : w.figure; };
 function lbWho(e) {
   const w = galleryWhat(e);
-  return [h("b", null, w.nameEl), h("span", { class: "muted lb-run" }, w.rest), e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification)];
+  return [w.label, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification)];
 }
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
@@ -241,7 +241,7 @@ function lbDetails(e) {
       // the run's number, and whether it is a result: the picture alone does not say
       e.run && jWords(e.run) ? row("이 실행의 J/J0", [h("span", { class: "num" }, jWords(e.run)), runVerdict(e.run) === "result" ? null : h("span", { class: "muted" }, " · 결과 아님")]) : null,
       row("판정 근거", LB_FROM[m.verification_from] || m.verification_from), row("종류", galleryWhat(e).kind),
-      row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [KST.format(new Date(m.file_mtime)), " · ", when(m.file_mtime)]),
+      row("저장", Number.isNaN(Date.parse(m.file_mtime)) ? null : [fullTime(m.file_mtime), " · ", when(m.file_mtime)]),
       row("크기", [px, isNum(m.bytes) ? (m.bytes / 1e6).toFixed(2) + " MB" : null].filter(Boolean).join(" · ")),
       row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
       m.places > 1 ? row("같은 파일", (m.copies || []).map(c => h("div", { class: "mono" }, `${c.root}/${c.path}`))) : null),
@@ -314,7 +314,7 @@ function setupLightbox() {
       lbInfo();
       lbApply();
     }, { "aria-controls": "lb-info" }),
-    close: btn("닫기", () => lb.close(), { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)" }),
+    close: closeButton(() => lb.close()),
   };
   fill($("lb-tools"), Object.values(LB.tools));
   LB.count = h("span", { class: "num lb-count" });
