@@ -54,23 +54,34 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import json
 import math
 import os
 import re
+import stat
+import threading
 import time
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from fnmatch import fnmatch
+from fnmatch import fnmatch, translate
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
 
 from .config import DEFAULT_EXCLUDE_DIRS
-from .files import Guard, Refused, Root
+from .files import (
+    MAX_READ_BYTES,
+    MAX_SCENE_BYTES,
+    MAX_YAML_BYTES,
+    Guard,
+    Refused,
+    Root,
+    file_url,
+    version,
+)  # noqa: E501
+from .records import HISTORIES, Lines, Rows, fit, load_json, misnamed, reason_of, settled, shown
 from .verdicts import is_supplementary
-from .walk import EDITOR_DIR, MAX_FILES_VISITED, is_editor_path
+from .walk import EDITOR_DIR, MAX_FILES_VISITED, excluded, is_editor_path, list_folder, tree
 
 # The library's own media types, not files.SERVED_SUFFIXES: /files may serve more than media
 # (the 3D viewer adds .stl), and those must not show up as pictures or videos here.
@@ -84,15 +95,15 @@ EDITOR_NAME = "편집기"
 PYTEST_DIRS = ("pt", "pt-*", "pytest*", "test_*", "basetemp*")
 THUMB_DIRS = (".thumbnails", "thumbnails", ".thumbs", "thumbs", "__thumbs__", ".cache")
 THUMB_FILES = ("._*", "*.thumb.*", "*_thumb.*", "*-thumb.*", "thumb_*", "thumbnail_*")
+_THUMB_FILE = re.compile("|".join(translate(p) for p in THUMB_FILES))
 RUN_SUBDIRS = ("stills", "still", "frames", "frame")  # a file here belongs to the parent run
 RECORDS = ("final.json", "check.json", "q4.json", "profile.json", "runtime.json", "result.json",
            "run.json", "history.json", "history_slim.json", "reference.json",
            "comparison.json")  # fmt: skip
-HISTORIES = ("history.json", "history_slim.json")  # the CLI's, and the slim copy docs/results keeps
 RUN_OPTIONS = (*HISTORIES, "runtime.json")  # the CLI records that carry the run's `options`
-RECORD_MAX_BYTES = 4 * 1024 * 1024
-YAML_MAX_BYTES = 64 * 1024
+RECORD_MAX_BYTES = MAX_READ_BYTES  # one cap for a record, whoever reads it
 NPZ_META_MAX_BYTES = 32 * 1024 * 1024
+MEMO = 16_384  # paths whose parts are remembered, more than the pictures of ten labs
 REASONS = ("pytest_temp", "partial", "empty", "thumbnail_cache", "outside_root", "link_in_root",
            "secret", "unreadable", "truncated")  # fmt: skip
 # The states of a run whose design is not a result (`run_label`), in the order the rule checks them.
@@ -126,38 +137,42 @@ PROVENANCE_SUFFIX = ".provenance.json"  # `<video stem>.provenance.json` beside 
 
 
 class HashCache:
-    """Content hashes keyed by (path, inode, size, mtime_ns, ctime_ns); entries not seen in a scan
-    are dropped. ctime cannot be set from userland, so a rewrite with a restored mtime is caught."""
+    """Content hashes keyed by (path, `files.version`); entries not seen in a scan are dropped.
+    ctime cannot be set from userland, so a rewrite with a restored mtime is caught. Two scans at
+    the same time each keep what they saw; the last to end decides what stays."""
 
     def __init__(self):
         self._known: dict[tuple, str] = {}
-        self._seen: dict[tuple, str] = {}
+        self._scan = threading.local()
         self.hits = 0
         self.misses = 0
 
     def begin(self) -> None:
-        self._seen = {}
+        self._scan.seen = {}
 
     def end(self) -> None:
-        self._known = self._seen
+        self._known = self._scan.seen
 
-    def digest(self, path: Path, st: os.stat_result, algo: str = "blake2b") -> str:
+    def digest(self, path: Path | str, st: os.stat_result, algo: str = "blake2b") -> str:
         """The file's blake2b (the dedupe key) or, with `algo="sha256"`, its sha256 (what a run
         video's provenance file records of its recording)."""
-        key = (algo, str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-        h = self._known.get(key) or self._seen.get(key)
+        if not hasattr(self._scan, "seen"):
+            self.begin()
+        key, seen = (algo, str(path), version(st)), self._scan.seen
+        h = self._known.get(key) or seen.get(key)
         if h is None:
             self.misses += 1
             h = _hash_file(path, algo)
         else:
             self.hits += 1
-        self._seen[key] = h
+        if settled(st):
+            seen[key] = h
         return h
 
 
-def _hash_file(path: Path, algo: str = "blake2b") -> str:
+def _hash_file(path: Path | str, algo: str = "blake2b") -> str:
     h = hashlib.sha256() if algo == "sha256" else hashlib.blake2b(digest_size=16)
-    with path.open("rb") as f:
+    with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -167,10 +182,10 @@ def _hash_file(path: Path, algo: str = "blake2b") -> str:
 class _File:
     root: Root
     rel: str  # relative to the root, posix
-    real: Path
+    real: str
     size: int
     mtime: float
-    stat: os.stat_result | None = None
+    stat: os.stat_result
     digest: str = ""
     copies: list[_File] = field(default_factory=list)
 
@@ -179,118 +194,141 @@ def _any(name: str, patterns) -> bool:
     return any(fnmatch(name, p) for p in patterns)
 
 
-def _hidden_reason(parts: list[str], name: str) -> str | None:
-    low = name.lower()
+def _hidden_folder(parts: tuple[str, ...]) -> str | None:
     if any(_any(p, PYTEST_DIRS) for p in parts):
         return "pytest_temp"
-    if any(p.lower() in THUMB_DIRS for p in parts) or _any(low, THUMB_FILES):
+    return "thumbnail_cache" if any(p.lower() in THUMB_DIRS for p in parts) else None
+
+
+def _hidden_name(low: str) -> str | None:
+    if _THUMB_FILE.match(low):
         return "thumbnail_cache"
-    if ".partial." in low:
-        return "partial"
-    return None
+    return "partial" if ".partial." in low else None
 
 
-def _scan_root(root: Root, guard: Guard, exclude_dirs: list[str], hidden: dict, excluded: list):
-    """The media files of one root to show; hidden ones are counted in `hidden` by reason."""
+def _scan_root(root: Root, guard: Guard, exclude_dirs: list[str], hidden: dict, left: dict,
+               lines: Lines) -> list[_File]:  # fmt: skip
+    """The media files of one root to show; hidden ones are counted in `hidden` by reason, the
+    folders not entered in `left` by name."""
     base = root.path / "build"
-    if not base.is_dir():
-        return []
-    if not base.resolve().is_relative_to(root.path):  # build/ itself links outside: not walked
+    real_base = Path(os.path.realpath(base))
+    if not real_base.is_relative_to(root.path):  # build/ itself links outside: not walked
         hidden["outside_root"] += 1
         return []
     out: list[_File] = []
     visited = 0
-    for dirpath, dirnames, filenames in os.walk(base):
-        parts = Path(os.path.relpath(dirpath, base)).parts
-        parts = [] if parts == (".",) else list(parts)
-        in_pytest = any(_any(p, PYTEST_DIRS) for p in parts)
+    pytest_dir, not_entered = excluded(PYTEST_DIRS), excluded(exclude_dirs)
+
+    def closed(rel: str, err: OSError) -> None:
+        lines.closed(f"{root.id}/build/{rel}".rstrip("/"), err)
+
+    for path, rel, dirs, entries in tree(base, closed):
+        parts = rel.split("/") if rel else []
+        in_pytest = any(pytest_dir(p) for p in parts)
         keep = []
-        for d in sorted(dirnames):
-            if not parts and d == EDITOR_DIR:  # build/editor: drafts and previews, not media
+        for d in dirs:
+            name = d.name
+            if not parts and name == EDITOR_DIR:  # build/editor: drafts and previews, not media
                 continue
-            full = os.path.join(dirpath, d)
-            if os.path.islink(full):  # never followed, always counted (one dir = one entry)
+            if d.is_symlink():  # never followed, always counted (one dir = one entry)
                 try:
-                    target = Path(full).resolve(strict=True)
+                    target = Path(d.path).resolve(strict=True)
                 except (OSError, RuntimeError):
                     hidden["unreadable"] += 1
                     continue
                 # pytest's `<name>current` links to a sibling test dir are noise, wherever the
                 # basetemp sits (e.g. build/bt-r6); so is anything inside a pytest temp dir
                 pytest_link = (
-                    d.endswith("current")
-                    and target.parent == Path(dirpath)
-                    and re.fullmatch(re.escape(d[: -len("current")]) + r"\d+", target.name)
+                    name.endswith("current")
+                    and target.parent == Path(path)
+                    and re.fullmatch(re.escape(name[: -len("current")]) + r"\d+", target.name)
                     is not None
                 )
                 if not (in_pytest or pytest_link):
                     inside = target.is_relative_to(root.path)
                     hidden["link_in_root" if inside else "outside_root"] += 1
                 continue
-            if _any(d, PYTEST_DIRS):
+            if pytest_dir(name):
                 keep.append(d)  # entered, so its files are counted as pytest temp
-            elif _any(d, exclude_dirs):
+            elif not_entered(name):
                 if not in_pytest:  # inside a pytest temp dir the pytest dir is the reason
-                    excluded.append(d)
+                    left[shown(name)] = left.get(shown(name), 0) + 1
             else:
                 keep.append(d)
-        dirnames[:] = keep
-        for name in filenames:
+        dirs[:] = keep
+        real_dir = f"{real_base}/{rel}" if rel else str(real_base)  # no folder on the way is a link
+        temp = _hidden_folder(tuple(parts))
+        for e in entries:
             visited += 1
             if visited > MAX_FILES_VISITED:  # the rest of this root is not scanned; say so
                 hidden["truncated"] += 1
                 return out
-            if os.path.splitext(name.lower())[1] not in MEDIA_SUFFIXES:
+            if os.path.splitext(e.name.lower())[1] not in MEDIA_SUFFIXES:
                 continue
-            path = Path(dirpath) / name
-            reason = _hidden_reason(parts, name)
+            reason = temp or _hidden_name(e.name.lower())
             if reason:
                 hidden[reason] += 1
                 continue
             try:
-                real = path.resolve(strict=True)
-                st = real.stat()
+                real = f"{real_dir}/{e.name}"
+                if e.is_symlink():
+                    real = os.path.realpath(e.path, strict=True)
+                st = os.stat(real)
+            except FileNotFoundError:
+                if e.is_symlink():  # a link to nothing; else gone since the folder was read
+                    hidden["unreadable"] += 1
+                continue
             except (OSError, RuntimeError):
                 hidden["unreadable"] += 1
                 continue
-            if not real.is_relative_to(root.path):
+            if not real.startswith(f"{root.path}/"):
                 hidden["outside_root"] += 1
                 continue
-            if guard.is_secret(real):
+            if guard.names_secret(real):
                 hidden["secret"] += 1
                 continue
             if st.st_size == 0:
                 hidden["empty"] += 1
                 continue
-            rel = path.relative_to(root.path).as_posix()
-            out.append(_File(root, rel, real, st.st_size, st.st_mtime, st))
+            where = f"build/{rel}/{e.name}" if rel else f"build/{e.name}"
+            if lines.misnamed(f"{root.id}/{where}"):
+                continue
+            out.append(_File(root, where, real, st.st_size, st.st_mtime, st))
     return out
 
 
-def known_examples(roots: list[Root]) -> list[str]:
+def known_examples(roots: list[Root], lines: Lines | None = None) -> list[str]:
     """Example names: the `problems/*.yaml` stems under the roots."""
-    names = set()
+    names, lines = set(), lines or Lines()
     for root in roots:
         d = root.path / "problems"
-        if not d.is_dir() or not d.resolve().is_relative_to(root.path):  # a linked problems/
+        if not Path(os.path.realpath(d)).is_relative_to(root.path):  # a linked problems/
             continue
-        for p in [*d.glob("*.yaml"), *d.glob("*.yml")]:
+        for e in list_folder(d, lambda err, r=root: lines.closed(f"{r.id}/problems", err)):
+            stem, ext = os.path.splitext(e.name)
+            if ext not in (".yaml", ".yml") or misnamed(e.name):
+                continue
             try:
-                real = p.resolve(strict=True)
+                real = Path(e.path).resolve(strict=True) if e.is_symlink() else Path(e.path)
+                if real.is_file() and (real.is_relative_to(root.path) or not e.is_symlink()):
+                    names.add(stem)
             except (OSError, RuntimeError):
                 continue
-            if real.is_file() and real.is_relative_to(root.path):
-                names.add(p.stem)
     return sorted(names)
 
 
 # ---- attribution and verification --------------------------------------------------------------
+@lru_cache(maxsize=MEMO)
 def _run_dir(rel: str) -> str:
     """The run folder of a file (relative to the root): its folder, or the parent of stills/."""
-    parent = PurePosixPath(rel).parent
-    if parent.name.lower() in RUN_SUBDIRS:
-        parent = parent.parent
-    return parent.as_posix()
+    folder = _folder(rel)
+    head, _, last = folder.rpartition("/")
+    return (head or ".") if last.lower() in RUN_SUBDIRS else folder
+
+
+def _folder(rel: str) -> str:
+    """The folder of a relative path, "." for one at the top."""
+    return rel.rpartition("/")[0] or "."
 
 
 def _as_example(value, known: set[str]) -> str | None:
@@ -512,17 +550,27 @@ def run_label(
 @dataclass
 class FolderRecords:
     """The records of one run folder: `docs` as `run_label` takes them, `mtimes` when each was
-    written (epoch s), `errors` {name: why} of those that are there and could not be read."""
+    written (epoch s), `errors` {name: why} of those that are there and could not be read. A
+    history's document stands without its rows (`records.Rows`)."""
 
     docs: dict[str, object] = field(default_factory=dict)
     mtimes: dict[str, float] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
     label: tuple[str, str | None] = ("unknown", None)
+    bad: dict[str, tuple[str, ...]] = field(default_factory=dict)  # name -> fields emptied
+    rows: dict[str, Rows] = field(default_factory=dict)  # what a history's rows say
+    folder: Path | None = None  # the folder resolved, when it is no link and holds these itself
+    files: frozenset[str] = frozenset()  # the names in it that are no links
 
     def get(self, name: str) -> dict:
         """The record `name`, {} when it is missing, unreadable or no object."""
         doc = _dict(self.docs.get(name))
         return {} if doc.get(UNREADABLE) else doc
+
+    def own(self, name: str) -> Path | None:
+        """What is called `name` in the folder itself, resolved; None when it is not there or is
+        reached through a link."""
+        return self.folder / name if self.folder is not None and name in self.files else None
 
 
 def folder_records(
@@ -542,6 +590,13 @@ def folder_label(root: Root, guard: Guard, rel_dir: str) -> tuple[str, str | Non
 
 def _npz_meta(path: Path) -> dict | None:
     """The JSON metadata of a trabec recording (.npz), read without numpy; None if not one."""
+    try:
+        return _read_npz_meta(path)
+    except Exception:  # whatever a file that is none does to the readers of zip and npy
+        return None
+
+
+def _read_npz_meta(path: Path) -> dict | None:
     try:
         with zipfile.ZipFile(path) as z:
             info = z.getinfo("meta.npy")
@@ -563,8 +618,8 @@ def _npz_meta(path: Path) -> dict | None:
         if header.get("shape") != () or not isinstance(descr, str) or descr[1:2] != "U":
             return None
         codec = "utf-32-le" if descr[0] in "<|=" else "utf-32-be"
-        meta = json.loads(raw[start + hlen :].decode(codec).rstrip("\x00"))
-    except (ValueError, SyntaxError, KeyError, TypeError, UnicodeDecodeError):
+        meta = load_json(raw[start + hlen :].decode(codec).rstrip("\x00"))[0]
+    except (ValueError, SyntaxError, KeyError, TypeError, RecursionError, MemoryError):
         return None
     fmt = meta.get("format") if isinstance(meta, dict) else None
     if not isinstance(fmt, str) or not fmt.startswith("trabec.viz.recording"):
@@ -574,14 +629,14 @@ def _npz_meta(path: Path) -> dict | None:
 
 @dataclass
 class _Provenance:
-    """What a run video's provenance file says, and the run it leads to. `run_dir` and `meta` are
-    set only when the run folder it names holds a recording with the sha256 it records."""
+    """What a run video's provenance file says, and the run it leads to. `run_dir` and `verdict`
+    are set only when the run folder it names holds a recording with the sha256 it records."""
 
     name: str  # the provenance file's name
     problem: object
     claim: str | None  # a state the file itself gives that lowers the label (synthetic, ...)
     run_dir: str | None = None  # the linked run folder, relative to the root
-    meta: dict | None = None  # the linked recording's metadata
+    verdict: str | None = None  # what the linked recording says (`_recording_verdict`)
     gap: str | None = None  # why the run it names was not followed: "folder" | "recording"
 
 
@@ -590,7 +645,8 @@ def _recording_verdict(meta: dict) -> str:
         return "synthetic"
     if meta.get("synthetic") is not False:
         return "unknown"  # an old recording that does not say
-    for e in meta.get("events") or []:
+    events = meta.get("events")
+    for e in events if isinstance(events, list) else ():
         if isinstance(e, dict) and e.get("kind") == "verified":
             data = e.get("data") if isinstance(e.get("data"), dict) else {}
             if _fem_numbers(data.get("evidence")):
@@ -604,21 +660,35 @@ class _Folders:
     def __init__(self, root: Root, guard: Guard, known: set[str], cache: HashCache | None = None):
         self.root, self.guard, self.known = root, guard, known
         self.cache = cache or HashCache()
+        self._dirs: dict[str, dict[str, os.DirEntry]] = {}
         self._rec: dict[str, tuple] = {}
         self._npz: dict[str, dict] = {}
+        self._scenes: dict[str, tuple] = {}
         self._prov: dict[str, _Provenance | None] = {}
         self._bad: set[str] = set()  # folders and provenance files with a record not readable
         self.refused_reference: set[str] = set()  # folders whose reference.json is a refusal
 
+    def _entries(self, rel_dir: str) -> dict[str, os.DirEntry]:
+        """What lies in a folder, by name. (One that is closed is a line of the walk already.)"""
+        if rel_dir not in self._dirs:
+            found = list_folder(self.root.path / rel_dir, lambda err: None)
+            self._dirs[rel_dir] = {e.name: e for e in found}
+        return self._dirs[rel_dir]
+
+    def _files(self, rel_dir: str, *suffixes: str) -> list[str]:
+        """The names in a folder that end so, sorted suffix by suffix."""
+        names = self._entries(rel_dir)
+        return [n for x in suffixes for n in sorted(names) if n.endswith(x)]
+
     def _own_dir(self, d: Path) -> Path | None:
         """Folder `d` resolved, when no link lies on its way inside the root (its real path is the
         one it is named by) and it is a folder; else None. A linked folder speaks for another."""
-        try:
-            real = d.resolve(strict=True)
-            rel = Path(os.path.normpath(d)).relative_to(os.path.normpath(self.root.path))
-        except (OSError, RuntimeError, ValueError):
+        named, top = os.path.normpath(d), os.path.normpath(self.root.path)
+        if named != top and not named.startswith(top + "/"):
             return None
-        return real if real == self.root.path.resolve() / rel and real.is_dir() else None
+        real = self.guard.kept.real(named)
+        same = real == self.guard.kept.real(top) + named[len(top) :]
+        return Path(real) if same and os.path.isdir(real) else None
 
     def _own_file(self, folder: Path, p: Path) -> Path | None:
         """`p` resolved when it is a file of the real folder `folder` itself (not a link out)."""
@@ -627,10 +697,10 @@ class _Folders:
 
     def _confined(self, p: Path) -> Path | None:
         try:
-            r = p.resolve(strict=True)
-        except (OSError, RuntimeError):
+            r = self.guard.inside(p, self.root.path)
+            return r if r.is_file() else None
+        except (OSError, RuntimeError, Refused):
             return None
-        return r if r.is_relative_to(self.root.path) and r.is_file() else None
 
     def case_end(self, rel_dir: str) -> str | None:
         """`ended_by` of the Modal case that `rel_dir` belongs to: the runner writes
@@ -638,7 +708,7 @@ class _Folders:
         m = _CASE_DIR.match(rel_dir)
         p = self._confined(self.root.path / f"{m[1]}.json") if m else None
         try:
-            doc = self.guard.read_json(p, RECORD_MAX_BYTES) if p is not None else None
+            doc = self.guard.record(p, RECORD_MAX_BYTES).doc if p is not None else None
         except (OSError, ValueError, Refused):
             return None
         return ended_by(doc.get("returncode")) if isinstance(doc, dict) else None
@@ -648,24 +718,32 @@ class _Folders:
         d, out = self.root.path / rel_dir, FolderRecords()
         # a folder reached through a link speaks for another folder: none of its records count,
         # nor does a record that is a link out of this folder (fail closed, never "fem")
-        real_dir = self._own_dir(d)
+        out.folder = real_dir = self._own_dir(d)
         if real_dir is None:
             return out
-        names = [n for n in RECORDS if (d / n).exists()]
-        try:
-            names += sorted(p.name for p in d.glob("case-*.json"))
-        except OSError:
-            pass
-        for n in names:
-            p = self._confined(d / n)
-            if p is None:
-                continue
-            if self._own_file(real_dir, d / n) is None:  # a link to another folder's record
-                out.docs[n] = {UNREADABLE: True}
-                continue
+        entries = self._entries(rel_dir)
+        out.files = frozenset(n for n, e in entries.items() if not e.is_symlink())
+        cases = sorted(n for n in entries if n.startswith("case-") and n.endswith(".json"))
+        for n in [*(n for n in RECORDS if n in entries), *cases]:
+            p = real_dir / n
+            if n not in out.files:
+                p = self._confined(d / n)
+                if p is None:
+                    continue
+                if p.parent != real_dir:  # a link to another folder's record
+                    out.docs[n] = {UNREADABLE: True}
+                    continue
             try:
-                out.mtimes[n] = p.stat().st_mtime
-                out.docs[n] = self.guard.read_json(p, RECORD_MAX_BYTES)
+                written = p.stat()
+                if not stat.S_ISREG(written.st_mode):
+                    continue
+                out.mtimes[n] = written.st_mtime
+                got = self.guard.record(p, RECORD_MAX_BYTES, name=n)
+                out.docs[n], out.rows[n] = got.doc, got.rows
+                if got.bad:
+                    out.bad[n] = got.bad
+            except FileNotFoundError:  # gone since the folder was read
+                out.mtimes.pop(n, None)
             except (OSError, ValueError, Refused) as err:
                 out.docs[n] = {UNREADABLE: True}  # too large or cut off: no "fem"
                 out.errors[n] = str(err)
@@ -704,51 +782,36 @@ class _Folders:
         self._rec[rel_dir] = out
         return out
 
+    def _named(self, rel_dir: str, name: str) -> tuple[str, ...]:
+        """The problem names that a scene.json or problem yaml in a run folder gives."""
+
+        def names_in(text: str) -> tuple[str, ...]:
+            if name.endswith(".json"):
+                return tuple(v for v in _names_in(load_json(text)[0]) if isinstance(v, str))
+            return tuple(_YAML_PROBLEM.findall(text))
+
+        p = self._confined(self.root.path / rel_dir / name)
+        cap = MAX_SCENE_BYTES if name.endswith(".json") else MAX_YAML_BYTES
+        try:
+            return self.guard.made(p, "problem names", names_in, cap) if p is not None else ()
+        except (OSError, ValueError, Refused):
+            return ()
+
     def scene(self, rel_dir: str) -> tuple[str | None, str | None]:
         """(example, source) from a scene.json or problem yaml in a run folder."""
-        d = self.root.path / rel_dir
-        cands = [d / "scene.json"]
-        try:
-            cands += sorted(d.glob("*.yaml")) + sorted(d.glob("*.yml"))
-        except OSError:
-            pass
-        for c in cands:
-            p = self._confined(c)
-            if p is None:
-                continue
-            try:
-                text = self.guard.read_text(p, YAML_MAX_BYTES)
-            except (OSError, Refused):
-                continue
-            if c.suffix == ".json":
-                try:
-                    vals = _names_in(json.loads(text))
-                except ValueError:
-                    continue
-            else:
-                vals = _YAML_PROBLEM.findall(text)
-            for v in vals:
-                if ex := _as_example(v, self.known):
-                    return ex, c.name
-        return None, None
+        if rel_dir not in self._scenes:
+            names = [n for n in ("scene.json",) if n in self._entries(rel_dir)]
+            names += self._files(rel_dir, ".yaml", ".yml")
+            found = (
+                (_as_example(v, self.known), n) for n in names for v in self._named(rel_dir, n)
+            )
+            self._scenes[rel_dir] = next(((ex, n) for ex, n in found if ex), (None, None))
+        return self._scenes[rel_dir]
 
     def declared(self, rel_dir: str) -> set[str]:
         """The `problem:` names of the problem yamls in a run folder (projects of their own)."""
-        out: set[str] = set()
-        d = self.root.path / rel_dir
-        try:
-            cands = sorted(d.glob("*.yaml")) + sorted(d.glob("*.yml"))
-        except OSError:
-            return out
-        for c in cands[:20]:
-            p = self._confined(c)
-            if p is None:
-                continue
-            try:
-                out.update(_YAML_PROBLEM.findall(self.guard.read_text(p, YAML_MAX_BYTES)))
-            except (OSError, Refused):
-                continue
-        return out
+        names = self._files(rel_dir, ".yaml", ".yml")[:20]
+        return {v for n in names for v in self._named(rel_dir, n)}
 
     def _run_folder(self, value) -> Path | None:
         """A provenance file's `run_dir` (relative to the root, or absolute inside it) as a real
@@ -772,9 +835,10 @@ class _Folders:
         path = PurePosixPath(rel)
         side = self.root.path / path.parent / (path.stem + PROVENANCE_SUFFIX)
         out = None
-        p = self._confined(side)
+        here = side.name in self._entries(path.parent.as_posix())
+        p = self._confined(side) if here else None
         try:
-            doc = self.guard.read_json(p, RECORD_MAX_BYTES) if p is not None else None
+            doc = self.guard.record(p, RECORD_MAX_BYTES).doc if p is not None else None
         except (OSError, ValueError, Refused):
             doc = None
             self._bad.add(rel)
@@ -792,7 +856,7 @@ class _Folders:
                 claim = "unverified"
             out = _Provenance(side.name, doc.get("problem"), claim)
             if self._video_matches(rel, _dict(doc.get("video")).get("sha256")):
-                out.run_dir, out.meta = self._linked(doc)
+                out.run_dir, out.verdict = self._linked(doc)
             if out.run_dir is None and isinstance(doc.get("run_dir"), str) and doc["run_dir"]:
                 out.gap = "recording" if self._run_folder(doc["run_dir"]) else "folder"
         self._prov[rel] = out
@@ -803,7 +867,7 @@ class _Folders:
         cannot be read ("unreadable"), or a provenance file whose run folder is not under this root
         ("folder") or holds another recording ("recording"); None when there is no record."""
         prov = self._prov.get(rel)
-        dirs = {_run_dir(rel), PurePosixPath(rel).parent.as_posix(), prov and prov.run_dir}
+        dirs = {_run_dir(rel), _folder(rel), prov and prov.run_dir}
         if rel in self._bad or dirs & self._bad:
             return "unreadable"
         return prov.gap if prov else None
@@ -819,7 +883,18 @@ class _Folders:
         except OSError:
             return False
 
-    def _linked(self, doc: dict) -> tuple[str | None, dict | None]:
+    def _recording(self, path: Path) -> str | None:
+        """`_recording_verdict` of the recording at `path`, None when it is none."""
+        st = path.stat()
+
+        def verdict() -> str | None:
+            meta = _npz_meta(path)
+            return None if meta is None else _recording_verdict(meta)
+
+        key = ("recording", str(path), version(st))
+        return self.guard.kept.get(key, verdict, settled(st))
+
+    def _linked(self, doc: dict) -> tuple[str | None, str | None]:
         folder = self._run_folder(doc.get("run_dir"))
         rec = _dict(doc.get("recording"))
         want, name = rec.get("sha256"), rec.get("path")
@@ -831,53 +906,67 @@ class _Folders:
             return None, None
         try:
             got = self.cache.digest(cand, cand.stat(), "sha256")
+            verdict = self._recording(cand) if got == want.lower() else None
         except OSError:
             return None, None
-        meta = _npz_meta(cand) if got == want.lower() else None
-        if meta is None:
+        if verdict is None:
             return None, None
-        return folder.relative_to(self.root.path).as_posix(), meta
+        return folder.relative_to(self.root.path).as_posix(), verdict
 
-    def recordings(self, rel_dir: str) -> dict[str, dict]:
-        """{stem: metadata} of the trabec recordings (.npz) in one folder."""
+    def recordings(self, rel_dir: str) -> dict[str, str]:
+        """{stem: what it says} of the trabec recordings (.npz) in one folder."""
         if rel_dir in self._npz:
             return self._npz[rel_dir]
-        out = {}
-        folder = self._own_dir(self.root.path / rel_dir)  # a linked folder's recordings: none
-        try:
-            cands = sorted((self.root.path / rel_dir).glob("*.npz"))[:50] if folder else []
-        except OSError:
-            cands = []
-        for c in cands:
-            p = self._own_file(folder, c)  # a recording linked in from elsewhere is not this run's
-            if p is not None and (meta := _npz_meta(p)) is not None:
-                out[c.stem] = meta
+        out, names = {}, self._files(rel_dir, ".npz")[:50]
+        # a linked folder's recordings: none; nor is one linked in from elsewhere this run's
+        folder = self._own_dir(self.root.path / rel_dir) if names else None
+        for n in names if folder is not None else ():
+            p = self._own_file(folder, folder / n)
+            try:
+                verdict = self._recording(p) if p is not None else None
+            except OSError:
+                continue
+            if verdict is not None:
+                out[n[: -len(".npz")]] = verdict
         self._npz[rel_dir] = out
         return out
 
+    def holds_records(self, rel_dir: str) -> bool:
+        return any(n in self._entries(rel_dir) for n in RECORDS)
 
-def _token_example(rel: str, known: list[str]) -> str | None:
+
+@lru_cache(maxsize=8)
+def _name_patterns(names: frozenset[str]) -> tuple[tuple[str, re.Pattern], ...]:
+    """(name, where it stands as a word of its own in lower case), the longest names first."""
+    return tuple(
+        (n, re.compile(rf"(?<![a-z0-9]){re.escape(n.lower())}(?![a-z0-9])"))
+        for n in sorted(names, key=lambda n: (-len(n), n))
+    )
+
+
+@lru_cache(maxsize=MEMO)
+def _token_example(rel: str, known: frozenset[str]) -> str | None:
     """A known example named in the file name, else in the nearest folder name."""
     path = PurePosixPath(rel)
     segs = [path.stem] + [p for p in reversed(path.parent.parts) if p != "build"]
-    by_len = sorted(known, key=len, reverse=True)
     for seg in segs:
         low = seg.lower()
-        for name in by_len:
-            if re.search(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", low):
+        for name, word in _name_patterns(known):
+            if word.search(low):
                 return name
     return None
 
 
-def _kind(rel: str, names: tuple[str, ...] = ()) -> str:
+@lru_cache(maxsize=MEMO)
+def _kind(rel: str, names: frozenset[str] = frozenset()) -> str:
     """video, still, graph or design. Project names are taken out of the stem first, so the
     `_frame` of `drone_frame.png` never makes a design picture a still."""
     path = PurePosixPath(rel)
     if path.suffix.lower() != ".png":
         return "video"
     stem = path.stem.lower()
-    for name in sorted(names, key=len, reverse=True):
-        stem = re.sub(rf"(?<![a-z0-9]){re.escape(name.lower())}(?![a-z0-9])", "", stem)
+    for _, word in _name_patterns(names):
+        stem = word.sub("", stem)
     if path.parent.name.lower() in RUN_SUBDIRS or _STILL.search(stem):
         return "still"
     if set(re.split(r"[^a-z0-9]+", stem)) & _GRAPH:
@@ -885,6 +974,7 @@ def _kind(rel: str, names: tuple[str, ...] = ()) -> str:
     return "design"
 
 
+@lru_cache(maxsize=MEMO)
 def _version_key(rel: str) -> tuple[str, str]:
     path = PurePosixPath(rel)
     stem = path.stem.lower()
@@ -906,7 +996,7 @@ def _attribute(f: _File, folders: _Folders, known: list[str]) -> tuple[str, str]
     """Rules 1 and 2 accept the problems/ names and the problems run folders declare (the
     folders' `known`); rule 3, name tokens, only the problems/ list (`known`)."""
     rd = _run_dir(f.rel)
-    file_dir = PurePosixPath(f.rel).parent.as_posix()
+    file_dir = _folder(f.rel)
     for d in dict.fromkeys([file_dir, rd]):
         ex, src = folders.records(d)[:2]
         if ex:
@@ -920,7 +1010,7 @@ def _attribute(f: _File, folders: _Folders, known: list[str]) -> tuple[str, str]
     ex, src = folders.scene(rd)
     if ex:
         return ex, f"scene:{src}"
-    if ex := _token_example(f.rel, known):
+    if ex := _token_example(f.rel, frozenset(known)):
         return ex, "name"
     return OTHER, "none"
 
@@ -946,22 +1036,22 @@ def _verify(f: _File, project: str, kind: str, folders: _Folders) -> tuple[str, 
     if "synthetic" in f.rel.lower():
         return "synthetic", "path"
     rd = _run_dir(f.rel)
-    file_dir = PurePosixPath(f.rel).parent.as_posix()
+    file_dir = _folder(f.rel)
     stem = PurePosixPath(f.rel).stem
     recs = {**folders.recordings(rd), **folders.recordings(file_dir)}
-    meta = recs.get(stem)
-    if meta is None and kind == "video":
-        meta = recs.get("recording")  # the spike layout: one recording.npz beside its video
-    own = meta is not None
+    said = recs.get(stem)
+    if said is None and kind == "video":
+        said = recs.get("recording")  # the spike layout: one recording.npz beside its video
+    own = said is not None
     rec_src, linked = "recording", None
     # a video's provenance file: its claims may lower the label of any video; a video without its
     # own recording is labelled from the run and recording the file leads to (`provenance`)
     prov = folders.provenance(f.rel) if kind == "video" else None
-    if meta is None and prov is not None and prov.run_dir is not None:
-        meta, own, rec_src, linked = prov.meta, True, "provenance", prov.run_dir
-    if meta is None and kind == "still" and project != OTHER:
+    if said is None and prov is not None and prov.run_dir is not None:
+        said, own, rec_src, linked = prov.verdict, True, "provenance", prov.run_dir
+    if said is None and kind == "still" and project != OTHER:
         mine = [m for s, m in recs.items() if project in s]
-        meta = mine[0] if len(mine) == 1 else None
+        said = mine[0] if len(mine) == 1 else None
     verdicts: list[tuple[str, str]] = []
     designs: set[str] = set()
     for d in dict.fromkeys([file_dir, rd, *([linked] if linked else [])]):
@@ -977,8 +1067,8 @@ def _verify(f: _File, project: str, kind: str, folders: _Folders) -> tuple[str, 
     if linked:
         own_label = folders.records(linked)[2]
         run_is_result = run_is_result and own_label is not None and own_label[0] == "fem"
-    if meta is not None:
-        v = _recording_verdict(meta)
+    if said is not None:
+        v = said
         if v == "fem":
             # the whole history is shown; FEM checked only its final step. Any other file (a
             # still need not show the verified step; a design picture takes the run's records)
@@ -1002,16 +1092,11 @@ def _is_given(f: _File, verification: str, folders: _Folders) -> bool:
         return False
     if any(_version_key(c.rel)[1] != "image:reference" for c in (f, *f.copies)):
         return False
-    folder = folders.root.path / _run_dir(f.rel)
-    return any((folder / n).is_file() for n in RECORDS)
+    return folders.holds_records(_run_dir(f.rel))
 
 
 def _iso(t: float) -> str:
     return datetime.fromtimestamp(t, UTC).isoformat()
-
-
-def _url(root_id: str, rel: str) -> str:
-    return f"/files/{quote(root_id)}/{quote(rel)}"
 
 
 def _item(
@@ -1022,7 +1107,7 @@ def _item(
         "id": f.digest,
         "root": f.root.id,
         "path": f.rel,
-        "url": _url(f.root.id, f.rel),
+        "url": file_url(f.root.id, f.rel, f.stat),
         "media": "image" if suffix == ".png" else "video",
         "kind": kind,
         "media_type": MEDIA_SUFFIXES[suffix],
@@ -1034,7 +1119,8 @@ def _item(
         "editor": is_editor_path(f.rel),
         "places": 1 + len(f.copies),
         "copies": [
-            {"root": c.root.id, "path": c.rel, "url": _url(c.root.id, c.rel)} for c in f.copies
+            {"root": c.root.id, "path": c.rel, "url": file_url(c.root.id, c.rel, c.stat)}
+            for c in f.copies
         ],  # fmt: skip
     }
 
@@ -1051,22 +1137,30 @@ def collect_media(
     `max_items` caps the files shown per project (newest runs first); `total` is the uncapped
     count. See the module docstring for the rules."""
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
-    cache = cache or HashCache()
+    with guard.kept.scan("media"):
+        return _collect(roots, guard, max_items, exclude_dirs, cache or HashCache())
+
+
+def _collect(
+    roots: list[Root], guard: Guard, max_items: int, exclude_dirs: list[str], cache: HashCache
+) -> dict:
     hidden = {r: 0 for r in REASONS}
-    excluded: list[str] = []
-    errors: list[str] = []
+    not_entered: dict[str, int] = {}
+    lines = Lines()
     files: list[_File] = []
     for root in roots:
-        files += _scan_root(root, guard, exclude_dirs, hidden, excluded)
+        files += _scan_root(root, guard, exclude_dirs, hidden, not_entered, lines)
 
     cache.begin()
     by_digest: dict[str, list[_File]] = defaultdict(list)
     for f in files:
         try:
             f.digest = cache.digest(f.real, f.stat)
+        except FileNotFoundError:  # gone since the folder was read
+            continue
         except OSError as err:
             hidden["unreadable"] += 1
-            errors.append(f"{f.root.id}/{f.rel}: {err}")
+            lines.add(f"{f.root.id}/{f.rel}", str(err))
             continue
         by_digest[f.digest].append(f)
 
@@ -1076,29 +1170,31 @@ def collect_media(
         group[0].copies = group[1:]
         canon.append(group[0])
 
-    known = known_examples(roots)
+    known = known_examples(roots, lines)
     names = set(known)  # problems/ names plus those the run folders' problem yamls declare
     folders = {r.id: _Folders(r, guard, names, cache) for r in roots}
     for f in canon:
         fo = folders[f.root.id]
-        for d in dict.fromkeys([PurePosixPath(f.rel).parent.as_posix(), _run_dir(f.rel)]):
+        for d in dict.fromkeys([_folder(f.rel), _run_dir(f.rel)]):
             names |= fo.declared(d)
     declared = sorted(names - set(known) - {OTHER})  # `problem: other` is still "other"
-    all_names = tuple(names)
+    all_names = frozenset(names)
     cards: dict[tuple, list[dict]] = defaultdict(list)
     for f in canon:
         fo = folders[f.root.id]
-        kind = _kind(f.rel, all_names)
-        project, pfrom = (EDITOR, "path") if is_editor_path(f.rel) else _attribute(f, fo, known)
-        verification, vfrom = _verify(f, project, kind, fo)
-        cards[(project, f.root.id, _run_dir(f.rel))].append(
-            _item(f, kind, pfrom, verification, vfrom)
-            | {
+        try:
+            kind = _kind(f.rel, all_names)
+            project, pfrom = (EDITOR, "path") if is_editor_path(f.rel) else _attribute(f, fo, known)
+            verification, vfrom = _verify(f, project, kind, fo)
+            item = _item(f, kind, pfrom, verification, vfrom) | {
                 "given": _is_given(f, verification, fo),
                 "gap": fo.gap(f.rel) if verification == "unknown" else None,
                 "_mtime": f.mtime,
             }
-        )
+        except Exception as err:  # one bad file or record beside it is one line
+            lines.add(f"{f.root.id}/{f.rel}", reason_of(err))
+            continue
+        cards[(project, f.root.id, _run_dir(f.rel))].append(item)
     cache.end()  # after the provenance files' recordings are hashed too
 
     projects: dict[str, list[dict]] = defaultdict(list)
@@ -1164,22 +1260,20 @@ def collect_media(
     out.sort(key=lambda p: (p["id"] == OTHER, p["id"] == EDITOR, -p["_mtime"], p["id"]))
     for p in out:
         del p["_mtime"]
-    excluded_names: dict[str, int] = defaultdict(int)
-    for d in excluded:
-        excluded_names[d] += 1
-    return {
+    body = {
         "shape": SHAPE,
         "projects": out,
         "hidden": {
             "count": sum(hidden.values()),
             "reasons": {k: v for k, v in hidden.items() if v},
-            "excluded_dirs": len(excluded),
-            "excluded_names": dict(sorted(excluded_names.items(), key=lambda kv: -kv[1])[:10]),
+            "excluded_dirs": sum(not_entered.values()),
+            "excluded_names": dict(sorted(not_entered.items(), key=lambda kv: -kv[1])[:10]),
         },
         "total_found": len(files),
         "unique": len(canon),
-        "errors": errors,
+        "errors": lines.out,
     }
+    return fit(body, {"projects": lambda p: str(p.get("id"))})
 
 
 def _strip(item: dict) -> dict:

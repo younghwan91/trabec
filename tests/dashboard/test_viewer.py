@@ -14,6 +14,8 @@ from dashboard.files import MAX_STL_BYTES, Refused, resolve_served
 from dashboard.runs import collect_runs, provenance
 from dashboard.scene import SCHEMA, SceneError, validate_scene
 
+from .lab_files import address
+
 PKG = Path(__file__).resolve().parents[2] / "dashboard"
 LOCAL = "build/local/run1"  # the fixture's local CLI run (history_cli.json)
 MODAL = "build/modal/t10-drone-h6-20261220T140636Z/case-00/drone_h6"  # wt-b's CLI case
@@ -67,9 +69,9 @@ def test_runs_name_design_and_scene_beside_the_history(roots, guard):
     rows, out = by_id(roots, guard)
     assert out["errors"] == []
     local = rows[f"wt-a/{LOCAL}/history.json"]
-    assert local["design"]["url"] == f"/files/wt-a/{LOCAL}/design.stl"
+    assert local["design"]["url"] == address(roots[0], f"{LOCAL}/design.stl")
     assert local["design"]["too_large"] is False and local["design"]["bytes"] > 0
-    assert local["scene"]["url"] == f"/files/wt-a/{LOCAL}/scene.json"
+    assert local["scene"]["url"] == address(roots[0], f"{LOCAL}/scene.json")
     modal = rows["wt-b/t10-drone-h6-20261220T140636Z/case-00"]
     assert modal["design"]["path"] == f"{MODAL}/design.stl" and modal["scene"] is None
     pytest_run = rows["wt-a/t8-slow-20261220T140836Z/case-00"]
