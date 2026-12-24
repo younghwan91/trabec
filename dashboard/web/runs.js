@@ -87,10 +87,14 @@ const RUN_ST = {  // [ink, icon class, icon, word]
 };
 // The folder's own label as a chip state when it says more than 미상 and is no "fem".
 const ownLabel = r => typeof r.verification === "string" && r.verification !== "fem" ? r.verification : "unknown";
-// The gallery's chip beside a row's title, or null: the folder's own label (미상 without one) for a
-// design without FEM evidence (a flagged run carries its own badge; the state mark of a failed, refused
-// or unconverged run says so already).
-const runChip = r => runVerdict(r) === "ended" && r.design && !flagged(r) ? ownLabel(r) : null;
+// The gallery's chip beside a row's title, or null: 미수렴, or the folder's own label (미상
+// without one) for a design without FEM evidence (a flagged run carries its own badge; failed and
+// refused rows say so already).
+function runChip(r) {
+  const v = runVerdict(r);
+  if (v === "unconverged") return "unconverged";
+  return v === "ended" && r.design && !flagged(r) ? ownLabel(r) : null;
+}
 // The gallery's chip in the 3D view (which always shows a design), or null for a result or a
 // flagged run (its badge says it).
 function notResult(r) {
@@ -153,13 +157,18 @@ function fmtSecs(s) {
   const t = Math.round(s), m = Math.floor(t / 60);
   return t < 60 ? `${t}초` : t < 3600 ? `${m}분${t % 60 ? ` ${t % 60}초` : ""}` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
 }
-// The state's mark, with the longer words as its tooltip. An unconverged run's is the full one, the only
-// mark its row needs; the short word is for the filters and the counts.
+// The state's mark, with the longer words as its tooltip.
 const RUN_TONE = { ok: "good", warn: "warn", bad: "bad", unk: "" };
 function runState(r, small = false) {
   const v = runVerdict(r), [, ico, , word] = RUN_ST[v];
-  return mark(v === "unconverged" ? word + " — 결과 아님" : word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
+  return mark(word, RUN_TONE[ico], { small, title: v === "unknown" ? "종료 기록이 없는 로컬 실행" : v === "ended" ? "실행이 끝났습니다. 설계가 결과인지는 이 기록만으로 알 수 없습니다."
       : v === "result" ? verTip("fem") : v === "unconverged" ? verTip("unconverged") : null });
+}
+// The marks of a run in this view, [state, chip beside the name or null]: an unconverged run's chip,
+// which says 결과 아님 too, stands in the state's place, so that one fact has one mark.
+function runMarkPair(r, small = false) {
+  const chip = runChip(r), one = chip === "unconverged";
+  return [one ? verChip(chip, small) : runState(r, small), one || !chip ? null : verChip(chip, small)];
 }
 function run3dButton(r) {
   if (!r.design || !mediaUrl(r.design.url)) return null;
@@ -168,7 +177,7 @@ function run3dButton(r) {
     title: r.scene ? "설계 형상과 하중·지지 조건" : "설계 형상 (조건 기록 없음)" }, "3D");
 }
 function runRow(r) {
-  const v = runVerdict(r), chip = runChip(r), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id);
+  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id);
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${title} ${runName(r)} 비교에 담기`,
@@ -176,11 +185,11 @@ function runRow(r) {
   return h("tr", { class: "runs-row" + (at >= 0 ? " picked" : ""), role: "row", "data-id": r.id,
     onclick: e => { if (!e.target.closest("button, input, label, svg.runs-curve")) openRun(r); } },
     cell("pick", h("label", null, box)),
-    cell("state", runState(r, true)),
+    cell("state", state),
     cell("what",
       h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", onclick: () => openRun(r) }, runLabel(r)),
         RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
-        r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip ? verChip(chip, true) : null),
+        r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
       h("div", { class: "l2", title: ids }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null)),
     cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : spark(runCurve(r), { result: v === "result" }),
       j == null ? null : h("span", { class: "v num", title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
@@ -224,7 +233,7 @@ function runsGroup({ runs }) {
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return [h("tr", { class: "runs-row fold", role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
-    cell("pick", h("span", { class: "chev" }, glyph(open ? "down" : "right"))), cell("state", runState(r, true)),
+    cell("pick", h("span", { class: "chev" }, glyph(open ? "down" : "right"))), cell("state", runMarkPair(r, true)[0]),
     cell("what", h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": id, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", when(r.started_at)), cell("r num secs"),
@@ -284,15 +293,41 @@ function runsBest(rs) {
     return { title, runs, results: same, low, best: same.filter(r => runJ(r).toFixed(3) === low.toFixed(3)), otherJ0: done.length - same.length };
   });
 }
-function savedChoice() {  // what the browser remembers, checked: storage may hold anything
-  const f = pref("runs.filter", {}), s = pref("runs.sort", {});
+// What the browser remembers, checked: storage may hold anything.
+function savedChoice(f = pref("runs.filter", {}), s = pref("runs.sort", {})) {
   const list = (v, ok = () => true) => Array.isArray(v) ? v.filter(x => typeof x === "string" && ok(x)) : [];
   return { q: "", state: list(f.state, v => Object.hasOwn(RUN_ST, v)), problem: list(f.problem), place: list(f.place, v => Object.hasOwn(RUN_PLACES, v)),
     sort: Object.hasOwn(RUN_KEYS, s.key) && (s.dir === 1 || s.dir === -1) ? { key: s.key, dir: s.dir } : { key: "at", dir: -1 } };
 }
-const RUNS_UI = { ...savedChoice(), picked: [], choosing: false, open: new Set(), best: new Set(), all: false, parts: null, drawn: null };
+const RUNS_UI = { ...savedChoice(), picked: [], choosing: false, lost: null, open: new Set(), best: new Set(), all: false, parts: null, drawn: null };
+// The search, the filters, the order and the picks live in the view's history entry: reload and Back bring
+// them back, and the address stays short.
+function runsKeep() {
+  if (VIEW !== "runs") return;
+  const { q, state, problem, place, sort, picked, choosing, all } = RUNS_UI, now = { q, state, problem, place, sort, picked, choosing, all };
+  // an untouched list keeps nothing: an entry without choices is the plain list (viewentry below)
+  if (JSON.stringify(now) !== JSON.stringify(viewKept("runs") || runsKept(null))) viewKeep("runs", now);
+}
+// The kept choices, checked like the stored ones: an entry may come from an older page.
+function runsKept(keep) {
+  const k = keep || {}, text = v => typeof v === "string" ? v : "", ok = p => p && typeof p.id === "string" && [0, 1, 2, 3].includes(p.slot);
+  const picked = (Array.isArray(k.picked) ? k.picked.filter(ok) : []).filter((p, i, all) => all.findIndex(x => x.slot === p.slot || x.id === p.id) === i);
+  const { state, problem, place, sort } = savedChoice(k, k.sort || {});
+  return { q: text(k.q), state, problem, place, sort, picked: picked.map(({ id, slot }) => ({ id, slot })), choosing: k.choosing === true, all: k.all === true };
+}
+let runsFirst = true;  // the page's first entry, when it keeps nothing, starts with what the browser remembers
+addEventListener("viewentry", ({ detail: { view, keep } }) => {
+  const first = runsFirst;
+  runsFirst = false;
+  if (view !== "runs" || (first && !keep.runs)) return;
+  Object.assign(RUNS_UI, runsKept(keep.runs));
+  const box = document.querySelector("#runs .search input");
+  if (box) box.value = RUNS_UI.q;
+  if (D.runs) renderRuns();
+});
+new MutationObserver(runsKeep).observe(document.body, { attributeFilter: ["data-tab"] });  // a new entry of this view starts with what it shows
 function runsChoose(change) {
-  Object.assign(RUNS_UI, change, { all: false });
+  Object.assign(RUNS_UI, change, { all: false, lost: null });
   setPref("runs.filter", { state: RUNS_UI.state, problem: RUNS_UI.problem, place: RUNS_UI.place });
   setPref("runs.sort", RUNS_UI.sort);
   renderRuns();
@@ -403,7 +438,7 @@ function drawRunsBar(p) {
     h("div", { class: "who" }, picked.map(({ id, slot }) => { const r = all.find(x => x.id === id); return h("button", { type: "button", class: "runs-token runs-k" + slot, "aria-label": `${runTitle(r)} ${runName(r)} 비교에서 빼기`, title: runTitle(r), onclick: () => runsPick(id) }, runKey(slot), h("span", null, runName(r)), glyph("close")); })),
     h("span", { class: "hint muted" }, need === 2 ? "비교할 실행을 두 건 고르세요." : need === 1 ? "한 건 더 고르면 비교할 수 있습니다." : picked.length === RUNS_PICK_MAX ? "네 건까지 비교합니다." : null),
     btn(picked.length ? "비우기" : "그만두기", () => { RUNS_UI.picked = []; runsChoosing(false); }, { quiet: true, "data-f": "bar|clear" }),
-    btn("비교", openCompare, { primary: true, disabled: picked.length < 2, "data-f": "bar|go" })));
+    btn("비교", () => openCompare(), { primary: true, disabled: picked.length < 2, "data-f": "bar|go" })));
 }
 const runKey = slot => h("i", { class: "runs-key runs-k" + slot, "aria-hidden": "true" }, "ABCD"[slot]);
 function renderRuns() {
@@ -421,7 +456,8 @@ function renderRuns() {
     RUNS_UI.drawn = null;
     p.title = section("runs", "최근 실행", dayCounts(rs), p.root).childNodes[0];
   } else fill(p.title, "최근 실행", h("span", { class: "muted num" }, dayCounts(rs)));
-  fill(p.quiet, quiet("runs"));
+  fill(p.quiet, quiet("runs"), RUNS_UI.lost ? h("p", { class: "quiet", role: "status" }, RUNS_UI.lost) : null);
+  runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
   const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
   if (now === RUNS_UI.drawn) return;

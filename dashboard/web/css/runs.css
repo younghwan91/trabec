@@ -110,6 +110,8 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
 .runs-detail .say pre.out { color: var(--fg); }
 .runs-detail .brief { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--fs-2); }
 .runs-detail .brief .muted { min-width: 0; }
+.runs-detail .brief .hand { flex: 1 1 100%; min-width: 0; }
+.runs-detail .brief .hand:empty { display: none; }
 .runs-detail .acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .runs-detail .fig { display: flex; align-items: baseline; gap: var(--s-2); }
 .runs-detail .fig b { flex: none; white-space: nowrap; font-size: var(--fs-7); line-height: 1; font-weight: 650; letter-spacing: -.03em; }
@@ -139,6 +141,10 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
 .runs-legend, .runs-diff { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
 .runs-legend th { font-size: var(--fs-1); font-weight: 400; text-align: right; }
 .runs-legend td { padding: 6px var(--s-2) 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.runs-open { display: flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.runs-open:hover .run-id { color: var(--accent); }
+.runs-open .chev { flex: none; }
+@media (pointer: coarse) { .runs-open { min-height: var(--control); } }
 .runs-legend .val { text-align: right; white-space: nowrap; padding-right: 0; }
 .runs-legend td.val { font-size: var(--fs-5); font-weight: 650; }
 .runs-legend .val .of { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }

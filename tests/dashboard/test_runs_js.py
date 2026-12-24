@@ -165,6 +165,28 @@ def test_a_stored_choice_is_checked():
                    "sort": {"key": "at", "dir": -1}}  # fmt: skip
 
 
+def test_a_kept_entry_is_checked_and_an_empty_one_is_the_plain_list():
+    """Two picks never share a letter or a run; what an older page kept cannot break this one."""
+    keep = {"q": 3, "state": ["failed", "gone"], "sort": {"key": "j", "dir": 1}, "choosing": 1,
+            "picked": [{"id": "a", "slot": 1}, {"id": "b", "slot": 1}, {"id": "a", "slot": 2},
+                       {"id": "c", "slot": 9}, None, {"id": "d", "slot": 0}]}  # fmt: skip
+    plain, got = _js(
+        (*LIST, "savedChoice", "runsKept"), f"[null, {json.dumps(keep)}].map(runsKept)"
+    )
+    assert plain == {"q": "", "state": [], "problem": [], "place": [], "picked": [], "all": False,
+                     "sort": {"key": "at", "dir": -1}, "choosing": False}  # fmt: skip
+    assert (got["q"], got["state"], got["sort"]["key"]) == ("", ["failed"], "j")
+    assert got["picked"] == [{"id": "a", "slot": 1}, {"id": "d", "slot": 0}]
+
+
+def test_an_address_finds_a_run_by_the_id_of_any_copy():
+    runs = [_run("x/a", copies=["y/a"]), _run("x/b,c")]
+    names = ("runIds", "runsHash", "runsOfHash")
+    ask = "['#compare=y%2Fa,x%2Fa,x%2Fb%2Cc,gone', '#run=%', runsHash('compare', ['x/a', 'x/b,c'])]"
+    got = _js(names, f"{ask}.map(a => runsOfHash(a, {json.dumps(runs)}).map(r => r && r.id))")
+    assert got == [["x/a", "x/b,c", None], [None], ["x/a", "x/b,c"]]
+
+
 def test_the_verdict_in_words_never_softens():
     """The sentence of every run that is no result says so; only a result reads as one."""
     split = (
@@ -271,6 +293,21 @@ def test_neighbours_with_nothing_to_compare_take_one_row():
     assert got == ["abc", "d", "e", "f", "g", "h"]
     assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_an_unconverged_run_has_one_mark_and_it_is_the_full_one():
+    """Never two marks for one fact, and never the short one alone; other chips stay beside."""
+    runs = [
+        _run("a", 0.05, converged=False),
+        _run("b", 0.05, verification="unknown"),
+        _run("c", 0.05),
+    ]
+    stub = "globalThis.verChip = k => 'chip ' + k; globalThis.runState = r => 'state';"
+    got = _js(
+        (*WORDS, "runMarkPair"),
+        f"(() => {{ {stub} return {json.dumps(runs)}.map(r => runMarkPair(r)); }})()",
+    )
+    assert got == [["chip unconverged", None], ["state", "chip unknown"], ["state", None]]
 
 
 def test_a_fold_says_why_its_runs_ended():

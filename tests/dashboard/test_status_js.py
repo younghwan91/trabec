@@ -81,11 +81,10 @@ def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
     assert got[0][1] == ["good-ink", "ok", "✓", "FEM 확인"]
     assert got[1][1] == [None, "unk", "–", "실행 끝"]
     assert got[8][1] == ["warn-ink", "warn", "!", "미수렴"]
-    # the chips: the gallery's words; a flagged run carries its own badge instead, and the
-    # state mark of an unconverged one says 결과 아님 itself (runState), so its row has one mark
+    # the chips: the gallery's words; a flagged run carries its own badge instead
     u = "unconverged"
     assert [g[2] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
-                                   None, None, None, None, None, None, None, None]  # fmt: skip
+                                   None, u, u, u, None, None, None, None]  # fmt: skip
     assert [g[3] for g in got] == [None, None, None, None, "unknown", "unknown", "check_failed",
                                    None, u, u, u, "not_a_result", "not_a_result", "unknown",
                                    "unknown"]  # fmt: skip
@@ -171,7 +170,8 @@ def test_page_wiring():
     src = page_js()
     row = _decl(src, "runRow")
     assert "runVerdict(r)" in row and "FEM 확인" not in row
-    assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
+    assert "runMarkPair(r, true)" in row and "runChip(r)" in _decl(src, "runMarkPair")
+    assert "notResult(r)" in _decl(src, "open3d")
     tick = _decl(src, "liveTick")
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)

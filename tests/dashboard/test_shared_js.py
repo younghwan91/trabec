@@ -178,7 +178,7 @@ def test_a_verified_run_is_the_only_green_mark():
     assert got == [
         ["st-mark good sm", "FEM 확인"],
         ["st-mark sm", "실행 끝"],
-        ["st-mark warn sm", "미수렴 — 결과 아님"],
+        ["st-mark warn sm", "미수렴"],
         ["st-mark bad sm", "실패"],
         ["st-mark sm", "기록만"],
         ["st-mark sm", "실행 끝"],
@@ -193,3 +193,36 @@ def test_every_dialog_closes_with_the_same_button():
         console.log(JSON.stringify([b.attrs["aria-label"], b.className, b.text, n]))""",
     )
     assert got == ["닫기", "btn quiet-btn icon", "", 1]
+
+
+def test_a_failure_reads_the_same_wherever_it_is_shown():
+    """failureWords: what happened, what to do next and the record's own words, for the reasons the
+    job queue writes and for the end of a run's own output. An unknown reason is its own text."""
+    known = [
+        "편집기 상한 0.50 USD를 넘습니다: 사용 0.46", "총 정지선 10.00 USD를 넘습니다: 지출 9.98",
+        "예산을 확인할 수 없어 실행하지 않습니다: x", "실행기가 거절했습니다: x; not started",
+        "얼린 장면 파일(scene.yaml)이 없습니다", "실행기를 띄우지 못했습니다: x",
+        "src/·cloud/에 커밋하지 않은 변경이 있어 실행하지 않습니다: src/a.py",
+        "editor.repo의 커밋을 읽지 못했습니다(git rev-parse HEAD)", "git을 실행하지 못했습니다: x",
+        "끝을 기록하지 못했습니다: x", "시간 초과로 멈췄습니다(제한 201 초 + 300 초)",
+        "step 12: J 0.4\ntimed out after 220.0 s",
+        "대시보드 재시작 뒤 실행기가 없고 summary.json도 없습니다",
+        "케이스별 종료 코드 [3]: 실행은 끝났지만 0/1 형상이 거부되었습니다(연결되지 않음 등)",
+        "evaluate_binary: design is not connected: loads lie in 2 different components",
+        "케이스별 종료 코드 [1] · ValueError: x",
+        "실행기가 종료 코드(1)로 끝났습니다(summary.json 없음)",
+    ]  # fmt: skip
+    asked = [*known, "처음 보는 이유", None]
+    got = _js(
+        ("FAILURES", "failureWords"),
+        f"console.log(JSON.stringify({json.dumps(asked)}.map(failureWords)))",
+    )
+    for raw, g in zip(known, got, strict=False):
+        assert g["raw"] == raw and g["text"].endswith(".") and g["next"].endswith("."), raw
+    limit = [g for r, g in zip(known, got, strict=False) if "시간 초과" in r or "timed out" in r]
+    assert [(g["text"], g["next"]) for g in limit] == [
+        ("제한 시간을 넘겨 멈췄습니다.", "최대 반복을 줄이거나 h를 키워 다시 실행하세요.")
+    ] * 2
+    assert "거부" in got[13]["text"] and "오류" in got[15]["text"]  # refused is not crashed
+    assert got[-2:] == [{"text": "처음 보는 이유", "next": "", "raw": None},
+                        {"text": "", "next": "", "raw": None}]  # fmt: skip
