@@ -13,8 +13,11 @@
 #verdicts:not([style*="min-height"]):has(> [data-wait], .rs-body > [data-wait]) { min-height: 100vh; animation: rs-place 1ms 4s forwards; }
 @keyframes rs-place { to { min-height: 0; } }
 
+/* One set of column edges for both panels: the marks, what it is about, and at --rs-half of the rest what is said of it. */
+.rs-body { --rs-mark: 112px; --rs-half: calc((100% - var(--s-5)) * 6 / 13); }
+
 /* ---- the questions: verdict, question and criterion, evidence ---- */
-.rs-q { display: grid; grid-template-columns: 112px minmax(0, 6fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.rs-q { display: grid; grid-template-columns: var(--rs-mark) minmax(0, 6fr) minmax(0, 7fr); gap: var(--s-2) var(--s-5); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .rs-q:last-child { padding-bottom: 0; }
 .rs-verdict { display: grid; gap: var(--s-1); justify-items: start; align-content: start; }
 .rs-id { font-size: var(--fs-4); font-weight: var(--fw-title); line-height: 1.75; }
@@ -24,8 +27,13 @@
 .rs-proof { display: grid; gap: var(--s-3); align-content: start; min-width: 0; padding-top: var(--s-1); }
 /* one body per example: its answer, and under it what the other grids gave */
 .rs-ev { grid-column: 2 / -1; table-layout: fixed; }
-.rs-ev > thead th:first-child { width: 24%; }
-.rs-ev > thead th:last-child { width: 78px; }
+.rs-ev .a { width: 59px; }
+.rs-ev .b { width: 19.23%; }
+.rs-ev .y { width: 78px; }
+.rs-ev .z { width: 24px; }
+.rs-body .rs-go { width: 24px; padding-inline: 0 var(--s-2); text-align: right; }
+.rs-go .chev { vertical-align: middle; }
+.rs-body :is(.rs-ev, .rs-past) th button { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .rs-ev > tbody > tr > * { height: auto; padding-block: var(--s-2); vertical-align: top; }
 .rs-ev > tbody > .under > * { padding-top: 0; }
 .rs-ev > tbody > tr:not(:last-child) > * { border-bottom: 0; }
@@ -45,10 +53,11 @@
 .rs-past tbody th { width: auto; font-weight: var(--fw-text); }
 
 /* ---- which phase the work is in ---- */
-.rs-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s-4) var(--s-5); padding-bottom: var(--s-4); }
+.rs-map { display: grid; grid-template-columns: var(--rs-mark) repeat(2, calc(((100% - var(--rs-mark) - 2 * var(--s-5)) * 6 / 13 - var(--s-5)) / 2)) repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-5); padding-bottom: var(--s-4); }
+.rs-map > :nth-child(4n + 6) { grid-column-start: 2; }  /* the next row, under the first phase */
 .rs-phase { display: flex; gap: var(--s-2); font-size: var(--fs-2); white-space: nowrap; }
 .rs-phase span { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); font-size: var(--fs-1); }
+.rs-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) 6px; margin-top: var(--s-2); font-size: var(--fs-1); }
 .rs-cells button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-1); background: none; cursor: pointer; }
 @media (hover: hover) { .rs-cells button:hover { background: var(--hover); } }
 /* a cell of the meter: open while the lane waits, blue while somebody works on it, full grey once done. Only what is stuck has a colour. */
@@ -60,13 +69,13 @@
 .rs-cells .is-blocked { --c: var(--bad); }
 
 /* ---- the lanes ---- */
-.rs-group { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0 var(--s-4); border-top: 1px solid var(--line); }
+.rs-group { display: grid; grid-template-columns: var(--rs-mark) minmax(0, 1fr); gap: 0 var(--s-5); border-top: 1px solid var(--line); }
 .rs-group > h3 { display: flex; flex-wrap: wrap; align-items: baseline; align-content: start; gap: 2px var(--s-2); margin: 0; padding: var(--s-3) 0; font-size: var(--fs-2); font-weight: var(--fw-text); }
 .rs-group > h3 > b { flex-basis: 100%; }
 .rs-group > div > p { padding: var(--s-3) 0; }
 .rs-group details.more { margin: 0; padding: var(--s-2) 0; }
 .rs-lanes { margin: 0; padding: 0; list-style: none; }
-.rs-lane { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) 96px; gap: var(--s-1) var(--s-5); padding: var(--s-3) 0; }
+.rs-lane { display: grid; grid-template-columns: var(--rs-half) minmax(0, 1fr) 96px; gap: var(--s-1) var(--s-5); padding: var(--s-3) 0; }
 .rs-lane + .rs-lane { border-top: 1px solid var(--line); }
 .rs-lane:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rs-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-2); }
@@ -77,13 +86,17 @@
 .rs-meta a { color: var(--accent); }
 
 @media (pointer: coarse) {
+  .rs-body :is(.rs-ev, .rs-past) th button { position: relative; }
+  .rs-body :is(.rs-ev, .rs-past) th button::after { content: ""; position: absolute; inset: -12px 0; }  /* 44 px to the finger; the rest of the row opens it too */
   .rs-cells button { min-height: 44px; min-width: 44px; }
   .rs-body summary { display: flex; align-items: center; gap: 6px; min-height: 44px; }
   .rs-meta a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; }
 }
 @media (max-width: 1100px) {
-  .rs-q { grid-template-columns: 112px minmax(0, 1fr); }
+  .rs-q { grid-template-columns: var(--rs-mark) minmax(0, 1fr); }
   .rs-proof { grid-column: 2; }
+  .rs-map { grid-template-columns: var(--rs-mark) minmax(0, 6fr) minmax(0, 7fr); }
+  .rs-map > :nth-child(2n + 4) { grid-column-start: 2; }
 }
 @media (max-width: 700px) {
   .rs-q { grid-template-columns: minmax(0, 1fr); }
@@ -94,23 +107,28 @@
   .rs-ev, .rs-ev tbody { display: block; }
   .rs-val { padding: 0; }
   .rs-ev thead { display: none; }
-  .rs-ev tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
+  .rs-ev colgroup { display: none; }
+  .rs-ev tr { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
   .rs-ev tbody { border-top: 1px solid var(--line); }
   .rs-ev.rs-ev > tbody > tr > * { padding: 0; border: 0; }
   .rs-ev th { grid-column: 1 / 3; }
-  .rs-ev td:last-child { order: -1; }
+  .rs-body .rs-ev.rs-ev > tbody > tr > .r { order: -1; padding-right: 24px; }
   .rs-ev th { order: -2; }
   .rs-ev .rs-none { grid-column: 1 / -1; }
   /* a record becomes two lines: the problem and its result, then the numbers under their sigma */
   .rs-body details.rs-old { grid-column: 1; }
+  .rs-body :is(.rs-ev, .rs-past) { width: 100%; margin-inline: 0; }
   .rs-past, .rs-past tbody { display: block; }
   .rs-past thead { display: none; }
-  .rs-past tr { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) minmax(0, 4fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+  .rs-past tr { position: relative; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) minmax(0, 4fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
   .rs-body .rs-past tbody :is(th, td) { height: auto; padding: 0; border: 0; text-align: left; }
   .rs-body [data-s]::before { content: attr(data-s); display: block; font-size: var(--fs-1); color: var(--muted); }
-  .rs-past td:last-child { order: -1; }
+  .rs-past .rs-at { order: -1; }
+  .rs-body td.rs-go { position: absolute; right: 0; top: var(--s-2); width: auto; }
   .rs-past :is(th, td:nth-child(2)) { order: -2; }
   .rs-map { grid-template-columns: minmax(0, 1fr); }
+  .rs-map > .rs-lab { display: none; }
+  .rs-map > :nth-child(n) { grid-column-start: 1; }
   .rs-group { grid-template-columns: minmax(0, 1fr); }
   .rs-group > h3 { padding-bottom: 0; }
   .rs-group > h3 > b { flex-basis: auto; }

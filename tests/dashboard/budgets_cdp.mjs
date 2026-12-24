@@ -84,7 +84,8 @@ function COUNTERS() {
 // Everything asked for is here and drawn. Bare names on purpose: one that is renamed ends the test with an error.
 const DONE = `document.readyState === "complete" && loadRound > 0 && ENDPOINTS.every(k => LOADED[k] === loadRound) && !drawTimer
   && document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy")
-  && ![...document.querySelectorAll("[data-wait],.skel")].some(e => e.checkVisibility())`;
+  && ![...document.querySelectorAll("[data-wait],.skel")].some(e => e.checkVisibility())
+  && ![...PART_CUTS.values()].some(c => c instanceof Promise)`;
 
 const WHY = `JSON.stringify({ at: location.hash, round: loadRound, answered: LOADED, drawing: !!drawTimer, fonts: document.fonts.status,
   waits: [...document.querySelectorAll("[data-wait],.skel")].filter(e => e.checkVisibility()).map(e => e.outerHTML.slice(0, 160)),
@@ -121,6 +122,8 @@ async function open(browser, browserContextId, { width, height, source }) {
   browser.listeners.set(sessionId, (method, p) => {
     if (method === "Network.requestWillBeSent" && /^http/.test(p.request.url)) flying.add(p.requestId);
     if (method === "Network.loadingFinished" || method === "Network.loadingFailed") flying.delete(p.requestId);
+    // the script of a worker (cut.js) ends in the worker's own session: its request has the worker's id
+    if (method === "Target.attachedToTarget") flying.delete(p.targetInfo.targetId);
     if (method === "Runtime.exceptionThrown") broken.push((p.exceptionDetails.exception || {}).description || p.exceptionDetails.text);
   });
   const ev = async expression => {
@@ -129,6 +132,7 @@ async function open(browser, browserContextId, { width, height, source }) {
     return r.result.value;
   };
   for (const m of ["Page.enable", "Runtime.enable", "Network.enable", "Performance.enable", "HeapProfiler.enable"]) await send(m);
+  await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });

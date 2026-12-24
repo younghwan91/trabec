@@ -557,6 +557,34 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.querySelector('.ov-figures').getBoundingClientRect().top) < 60"],
         ["", "D.media = m0; render()", "!document.querySelector('.ov-coming')"],
     ]  # fmt: skip
+    # R10-27: the record of a listed run opens it, found by its place alone; any other does not
+    ev, past = (f"document.querySelector('.rs-{t} tbody tr')" for t in ("ev", "past"))
+    record = ("{ status: 'pass', root: 'r', example: 'e', h_mm: 2, at: '2026-12-20T10:00:00Z', "
+              "at_from: 'stamp', supplementary: false, sigmas: {} }")  # fmt: skip
+    out["연구: a record opens its run"] = [
+        ["one known, one not", "goTo('research'); window.v0 = D.verdicts; "
+         "window.r0 = D.runs.runs.find(r => r.source === 'modal'); "
+         f"window.rec = path => ({{ ...{record}, root: r0.root, path }}); "
+         "D.verdicts = { errors: [], verdicts: [{ question: 'Q4', status: 'pass', results: "
+         "[rec(`build/modal/${r0.out_dir}/${r0.case}/q4/q4.json`), rec('build/other/q4.json'), "
+         "rec(`build/modal/${r0.out_dir}/${r0.case}/q4b/q4.json`)], "
+         "examples: [{ example: 'e', status: 'pass', record: 1, records: [0, 1, 2] }] }] }; "
+         "renderVerdicts(); document.querySelector('.rs-old').open = true",
+         f"!{ev}.matches('.opens') && !{ev}.querySelector('button, .chev') && "
+         "document.querySelectorAll('.rs-past tr.opens .chev').length === 2"],
+        ["by the pointer, anywhere in the row", f"{past}.querySelector('td').click()",
+         "$('drawer').open && location.hash.startsWith('#run=')"],
+        ["Back returns to the row", "history.back()", "!$('drawer').open && VIEW === 'research' "
+         f"&& document.activeElement === {past}.querySelector('button')"],
+        ["by its button", f"window.b0 = {past}.querySelector('button'); b0.focus(); b0.click()",
+         "$('drawer').open"],
+        ["and Back to the row", "history.back()",
+         "!$('drawer').open && document.activeElement === b0"],
+        ["a run the list lost opens nothing", "window.runs1 = D.runs; "
+         "D.runs = { ...runs1, runs: [] }; renderVerdicts()",
+         "!document.querySelector('.rs-past .opens, .rs-past button')"],
+        ["", "D.runs = runs1; D.verdicts = v0; renderVerdicts()", "!$('drawer').open"],
+    ]  # fmt: skip
     note, band = "$('lanes').querySelector('.quiet')", "$('offline')"
     out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too
         ["the PR list is a caution", "goTo('research'); D.prs = { ...D.prs, error: 'x' }; render()",
