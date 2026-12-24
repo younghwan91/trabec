@@ -5,6 +5,8 @@
 //     {status, body}}, fail: ["part of a path answered 500"]}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
 //     wait (a dialog id whose data-state must settle),
+//     open (js that opens a layer over the view before the checks),
+//     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
 //     the first that does not is a finding "step", and the rest are not tried),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -188,6 +190,36 @@ function install() {
     }
   }
 
+  // iOS zooms the page in when a field under 16 px takes the focus, and leaves it zoomed.
+  function fields(g) {
+    const text = 'input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="range"],[type="button"],[type="submit"],[type="file"],[type="color"]),select,textarea';
+    for (const el of root().querySelectorAll(text)) {
+      if (!seen(el) || off(el) || hiddenBox(el, el.getBoundingClientRect())) continue;
+      const px = parseFloat(getComputedStyle(el).fontSize);
+      if (px < 16) g.add("field", el, `${px} px`, px);
+    }
+  }
+
+  // What lies under the notch or the home bar. What scrolls up and down can be moved clear of the
+  // bar, so only what is fixed must stay above it; nothing may stand under the sides.
+  function insets(g, { top, right, bottom, left }) {
+    const w = innerWidth, ht = innerHeight;
+    for (const el of root().querySelectorAll(CONTROL + ",h1,h2,h3,p,output,.toast")) {
+      const r = el.getBoundingClientRect();
+      if (!seen(el) || hiddenBox(el, r)) continue;
+      let fixed = false, up = false, side = false;
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (p !== el && /auto|scroll/.test(s.overflowY)) up = true;
+        if (p !== el && /auto|scroll|hidden|clip/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) side = true;
+        if (s.position === "fixed") { fixed = true; break; }
+      }
+      const by = [side ? 0 : left - r.left, side ? 0 : r.right - (w - right), fixed && !up ? top - r.top : 0, fixed && !up ? r.bottom - (ht - bottom) : 0];
+      const worst = Math.max(...by);
+      if (worst > 1) g.add("inset", el, `${Math.round(worst)} px of it lie under the ${["left edge", "right edge", "notch", "home bar"][by.indexOf(worst)]}`, -worst);
+    }
+  }
+
   function cut(g) {
     const done = new Set();
     for (const [el, n, r] of texts()) {
@@ -289,7 +321,8 @@ function install() {
             sides = Math.min(sides, [r.left - o >= b.left - 1, r.right + o <= b.right + 1, r.top - o >= b.top - 1, r.bottom + o <= b.bottom + 1].filter(Boolean).length);
           }
         }
-        v.push((sides ? "ring" : "") + PROPS.slice(3).map(k => s[k]).join("|"));
+        const a = getComputedStyle(e, "::after");  // a ring laid over a picture
+        v.push((sides ? "ring" + PROPS.slice(0, 3).map(k => s[k]).join("|") : "") + (a.content === "none" ? "" : a.borderTopWidth + a.borderTopColor) + PROPS.slice(3).map(k => s[k]).join("|"));
       }
       return v.join("\n");
     };
@@ -338,7 +371,9 @@ function install() {
 
   window.__t = {
     describe: el => ({ element: name(el), text: words(el) }),
-    fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); if (phone) targets(g); return g.all(); },
+    fixed: (width, phone) => { const g = group(); sideways(g, width); ids(g); contrast(g); cut(g); overlap(g); if (phone) { targets(g); fields(g); } return g.all(); },
+    touch: () => { const g = group(); targets(g); fields(g); return g.all(); },
+    insets: box => { const g = group(); insets(g, box); return g.all(); },
     focus: async () => { const g = group(); await focus(g); return g.all(); },
     mark: () => { window.__places = places(); },
     refresh: () => { for (const f of window.__slow) f(); return window.__slow.length; },
@@ -428,11 +463,12 @@ async function visit(browser, job) {
     }
   });
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
+  let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async what => {
     const until = Date.now() + SETTLE_MS;
     for (;;) {
       if (!flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
-        && (!job.wait || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`))) break;
+        && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`))) break;
       if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || "the view"}`); break; }
       await sleep(40);
     }
@@ -451,10 +487,18 @@ async function visit(browser, job) {
       send("Emulation.setFocusEmulationEnabled", { enabled: true }),
       send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }] }),
       send("Page.addScriptToEvaluateOnNewDocument", { source: `(${hookTimers})();(${install})();` })]);
+    if (job.insets) await send("Emulation.setSafeAreaInsetsOverride", { insets: job.insets });
     if (SLOWER > 1) await send("Emulation.setCPUThrottlingRate", { rate: SLOWER });
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
+    if (job.open) {
+      await evaluate(`(async () => { ${job.open} })()`);
+      opened = true;
+      busy = Date.now();
+      await settle("open");
+      if (!await evaluate("!!document.querySelector('dialog[open],details[open]')")) throw new Error(`nothing opened: ${job.open}`);
+    }
     if (job.probe) {
       page.findings.push(...await evaluate(job.probe));
       return page;
@@ -472,7 +516,7 @@ async function visit(browser, job) {
       return page;
     }
     if (plan.out) await shoot("", {});
-    if (!job.wait) {  // a dialog fills the screen: it has no longer page
+    if (!job.wait && !job.open) {  // a dialog fills the screen: it has no longer page
       await evaluate("__t.eager()");  // answers once they are decoded
       if (plan.out) {
         const { cssContentSize: size } = await send("Page.getLayoutMetrics");

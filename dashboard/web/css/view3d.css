@@ -166,7 +166,8 @@ dialog.v3d:focus { outline: none; }
   .v3d-views { gap: 6px; }
   .v3d-views .seg button { min-width: 44px; padding: 0 var(--s-2); }
   .v3d-cut { gap: var(--s-2); }
-  .v3d-cut input { width: 100px; }
+  .v3d-cut { max-width: 100%; }
+  .v3d-cut input { flex: 1 1 60px; width: 60px; min-width: 0; }  /* gives way to the axes' 44 px */
   .v3d-hud { left: var(--s-3); bottom: 72px; }
   .v3d-axes { width: 44px; height: 44px; }
   .v3d .v3d-credits { display: none; }
