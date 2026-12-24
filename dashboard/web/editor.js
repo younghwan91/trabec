@@ -123,7 +123,7 @@ function retryLater(ms, res = {}) {
 }
 // The button of a failed step: what waits for its retry goes now. It says that it is at it, long
 // enough to be seen, also where the answer comes at once.
-const retryButton = (run = retryNow) => h("button", { type: "button", class: "undo", "data-again": "", "data-f": "again", onclick: async e => {
+const retryButton = (run = retryNow) => h("button", { type: "button", class: "undo", "data-f": "again", onclick: async e => {
   const b = e.currentTarget;
   if (b.getAttribute("aria-disabled") === "true") return;
   b.setAttribute("aria-disabled", "true");
@@ -1270,6 +1270,7 @@ function takeRevision(d) {
   S.unsure = [];
   S.adopted = true;
   S.clash = keys.length ? { form: clone(theirs), keys } : null;
+  if (!S.clash) { S.tries = null; setState("updating"); }  // the server is there, and saving goes on
   if (moved.length) {
     const at = document.activeElement, typed = at && at.type === "number" ? at.value : null;
     S.form = got.form;
