@@ -27,8 +27,6 @@
 .inbox-scenes { container-type: inline-size; scroll-margin-top: var(--s-4); }
 .inbox-scenes.bare > :is(.inbox-lead, .toolbar, .inbox-split) { display: none; }
 .inbox-head { display: flex; align-items: flex-start; }
-.inbox-scenes .search { flex: 1 1 150px; max-width: 320px; }
-.inbox-folder { min-height: var(--control); flex: 0 1 160px; min-width: 0; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); }
 .inbox-sum { display: flex; align-items: center; gap: var(--s-1); height: 24px; margin-left: auto; color: var(--muted); font-size: var(--fs-2); }
 .inbox-split { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); overflow: clip; }
 .inbox-list, .inbox-list ul { list-style: none; margin: 0; padding: 0; }
@@ -95,9 +93,7 @@
 @media (max-width: 560px) {
   .inbox-qs h3 { font-size: var(--fs-5); }
   .inbox-qs .d { font-size: var(--fs-3); }
-  .inbox-scenes .search { flex: 1 1 52%; max-width: none; }
-  .inbox-folder { flex: 1 1 36%; }
-  .inbox-states { order: 1; width: 100%; }
+  .inbox-folder, .inbox-states { flex: 1 1 100%; }
   .inbox-states .seg { display: flex; }
   .inbox-states .seg button { flex: 1 1 auto; padding: 0 var(--s-1); }
   .inbox-states .num { display: none; }

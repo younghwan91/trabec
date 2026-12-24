@@ -69,7 +69,6 @@
 .offline > .glyph { color: var(--bad-ink); }
 .offline[data-state="back"] { border-color: var(--good); }
 .offline[data-state="back"] > .glyph { color: var(--good-ink); }
-.view { display: grid; gap: var(--s-4); }
 /* the address #editor is also the view's id: the browser's jump to it ends at the top of the page */
 #editor { scroll-margin-top: 100vh; }
 
