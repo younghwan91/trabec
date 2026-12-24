@@ -337,6 +337,21 @@ def last_exception(tail: list[str]) -> str | None:
     return None
 
 
+# The runner's own line for a case it stopped at its limit (cloud/modal_p0.py)
+LIMIT_LINE = re.compile(r"timed out after [\d.]+ s")
+
+
+def stopped_by_limit(codes, tail: list[str]) -> bool:
+    """Whether the time limit ended the job: the runner gives a case it stopped the code None and
+    no other case one. Without codes (no summary) its log line says so. A case that crashed, or an
+    exception in the log, is an error to read and comes first."""
+    if last_exception(tail):
+        return False
+    if isinstance(codes, list) and codes:
+        return None in codes and all(c in (None, 0, CUT_REFUSED_RC) for c in codes)
+    return any(LIMIT_LINE.fullmatch(ln.strip()) for ln in tail)
+
+
 class Jobs:
     """The job queue (a `budget.JobsView`): see the module docstring. `start()` once the event
     loop runs; `enqueue` from the confirmation (Task 12); `cancel`, `list`, `get` for the routes."""
@@ -853,6 +868,8 @@ class Jobs:
                     "failed",
                     f"실행기가 종료 코드({rc})로 끝났습니다(summary.json 없음)",
                 )
+            if state == "failed" and stopped_by_limit(codes, tail):
+                reason = f"제한 시간 {rec.get('timeout_s')}초를 넘겨 멈췄습니다"
             cause = last_exception(tail) if state == "failed" else None
             if cause:
                 reason = f"{reason} · {cause}"
