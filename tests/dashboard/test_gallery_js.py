@@ -174,3 +174,60 @@ def test_letters_are_read_by_key_in_the_lightbox():
     assert re.findall(r"e\.key === (\S+)", box) == ['"="']
     for k in ('"c"', '"i"', '["ArrowLeft", "ArrowRight"]', '["Home", "End"]'):
         assert re.search(r'\bkey\("\w+", "[^"]+", ' + re.escape(k), box), k
+
+
+# ---- which pictures the dark theme turns over ----------------------------------------------------
+
+
+def _picture(paint: str, ground: str = "[255, 255, 255, 255]") -> str:
+    """JS: the RGBA bytes of a 60 x 40 picture on `ground`; `paint(x, y)` gives a pixel or null."""
+    return (
+        f"(() => {{ const px = [], paint = {paint}; for (let y = 0; y < 40; y++) "
+        f"for (let x = 0; x < 60; x++) px.push(...(paint(x, y) || {ground})); return px; }})()"
+    )
+
+
+def _paper(paint: str, ground: str = "[255, 255, 255, 255]") -> bool:
+    return _js(f"galleryPaper({_picture(paint, ground)}, 60, 40)")
+
+
+INSIDE = "x > 5 && x < 55 && y > 5 && y < 35"
+
+
+def test_a_line_plot_on_white_paper_is_turned_in_the_dark():
+    part = "x > 20 && x < 30 && y > 10 && y < 20"
+    assert _paper(f"(x, y) => {part} ? [56, 120, 184, 255] : null")  # the engine's part
+    assert _paper(
+        "(x, y) => x === 8 && y > 5 && y < 35 ? [0, 0, 0, 255] : null"
+    )  # black axes alone
+    curves = "y === 20 && x > 5 && x < 50 ? [31, 119, 180, 255] : y === 25 && x > 5 && x < 50 ? "
+    assert _paper(f"(x, y) => {curves}[255, 127, 14, 255] : null")  # two plain curves
+
+
+def test_a_picture_whose_colours_mean_something_is_never_turned():
+    """A colour scale turned over reads as another value; a render has no paper. What is not surely
+    a line plot stays as it is."""
+    small = "x > 20 && x < 40 && y > 10 && y < 26"
+    rainbow = f"(x, y) => {small} ? [[68,1,84,255],[59,82,139,255],[33,145,140,255],[94,201,98,255],[253,231,37,255]][Math.floor((x - 21) / 4)] : null"  # noqa: E501
+    assert not _paper(rainbow), "viridis"
+    warm = f"(x, y) => {small} ? [255, Math.round(255 * (x - 21) / 19), 0, 255] : null"
+    assert not _paper(warm), "red to yellow"
+    blues = f"(x, y) => {small} ? [200 - 9 * (x - 21), 220 - 6 * (x - 21), 250, 255] : null"
+    assert not _paper(blues), "one hue that fades into the paper"
+    greys = f"(x, y) => {INSIDE} ? [90, 90, 90, 255] : null"
+    assert not _paper(greys), "a grey map"
+    assert not _paper("(x, y) => null", "[228, 233, 240, 255]"), "a render's grey ground"
+    assert not _paper("(x, y) => null", "[245, 244, 241, 255]"), "a page's screenshot"
+    assert not _paper("(x, y) => null", "[0, 0, 0, 0]"), "no paper of its own"
+
+
+def test_every_view_gives_a_library_picture_its_look():
+    """Only a picture in a .pic frame with a data-look follows the theme (css/parts.css)."""
+    media, lightbox = (WEB / "media.js").read_text(), (WEB / "lightbox.js").read_text()
+    for cls, src in (("g-pic pic", media), ("g-cover pic", media), ("lb-view pic full", lightbox)):
+        assert f'"{cls}"' in src, cls
+    assert "galleryLook(img" in media and "galleryLook(img" in lightbox
+    parts = (WEB / "css" / "parts.css").read_text()
+    night = parts[parts.index("@container style(--night: black)") :]
+    assert parts.count("invert(1)") == night.count("invert(1)") == 1, "turned in the dark alone"
+    assert re.search(r"--night:\s*light-dark\(white, black\)", parts)

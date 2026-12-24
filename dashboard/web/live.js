@@ -93,7 +93,7 @@ function renderLive() {
   if (!LIVE_HEAD || !box.contains(LIVE_HEAD.ul)) {  // the first time, or after guarded() wrote its message
     LIVE_ROWS.clear();
     LIVE_HEAD = { n: h("span", { class: "muted num" }), ul: h("ul") };
-    fill(box, h("h2", null, "실시간 ", LIVE_HEAD.n), LIVE_HEAD.ul);
+    fill(box, secTitle("실시간", LIVE_HEAD.n), LIVE_HEAD.ul);
   }
   shellText(LIVE_HEAD.n, `${list.length}건 · 결과 아님`);
   for (const id of LIVE_ROWS.keys()) if (!list.some(r => r.id === id)) { LIVE_ROWS.get(id).el.remove(); LIVE_ROWS.delete(id); }

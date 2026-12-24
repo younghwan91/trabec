@@ -71,3 +71,20 @@ button.way3d { justify-content: center; min-height: 28px; padding: 0 6px; border
 @media (hover: hover) { button.way3d:hover { background: var(--hover); color: var(--fg); } }
 @media (hover: none) { button.way3d:active { background: var(--press); color: var(--fg); } }
 @media (pointer: coarse) { button.way3d { min-width: var(--control); min-height: var(--control); } }
+
+/* ---- a picture of the library in either theme ----
+   Its frame is .pic; galleryLook (media.js) gives the <img> or <video> in it a data-look:
+   "paper": a line plot on white. In the light it lies on white paper. In the dark it is turned over (lightness
+     inverted, hue kept) and laid as light upon --plot, a ground between page and panel, which becomes its paper.
+   "own": films, load and stress colours, a colour scale and whatever is not surely a plot. It keeps its colours,
+     a little dimmed in the dark; .pic.full (the full-size view) shows it undimmed.
+   "": not known yet; the dark theme waits with showing it, so nothing flashes. */
+@property --night { syntax: "<color>"; inherits: true; initial-value: white; }  /* the theme as a colour, for a style query: a filter has no light-dark() */
+:root { --night: light-dark(white, black); --plot: light-dark(white, color-mix(in srgb, var(--bg) 50%, var(--card))); }
+.pic { isolation: isolate; background: var(--sunken); }
+.pic:has(> [data-look="paper"]) { background: var(--plot); }
+@container style(--night: black) {
+  .pic > [data-look="paper"] { filter: invert(1) hue-rotate(180deg) brightness(.92); mix-blend-mode: screen; }
+  .pic > [data-look=""] { opacity: 0; }
+  .pic:not(.full) > [data-look="own"] { filter: brightness(.78); }
+}
