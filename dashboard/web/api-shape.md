@@ -165,8 +165,9 @@ constants. They are not part of the API.
 
 ## `GET /api/media`
 
-The front end is `dashboard/web/media.js` (project tabs, filters for 종류, 확인 상태 and 워크트리,
-run cards). Rules are in the docstring of `dashboard/media.py`.
+The front end is `dashboard/web/media.js` (project covers, search, filters by kind, state and
+folder, tiles by run) and `lightbox.js` (the full-size view, `#/gallery/<id>`, and two pictures
+side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/media.py`.
 
 ```jsonc
 {

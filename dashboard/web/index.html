@@ -74,7 +74,9 @@
         <section class="card" id="runs" aria-label="최근 실행"></section>
       </section>
       <section class="view" id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
-        <section class="card" id="media" aria-label="그림·영상"></section>
+        <section id="media" aria-label="그림·영상">
+          <div class="g-wait" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+        </section>
       </section>
       <section class="view" id="view-spend" role="tabpanel" aria-labelledby="tab-spend" hidden>
         <section class="card" id="spend" aria-label="Modal 지출"></section>
@@ -113,16 +115,17 @@
 </dialog>
 <!-- phones: the rest of the views and the theme (shell.js) -->
 <dialog id="more" class="sheet" tabindex="-1" aria-label="더보기"><div id="more-body"></div></dialog>
-<dialog id="lb" aria-label="그림 크게 보기">
-  <div class="media" id="lb-media"></div>
-  <div class="bar2">
-    <div id="lb-cap"></div>
-    <div style="display:flex;gap:6px;flex:none">
-      <button type="button" id="lb-prev" aria-label="이전">←</button>
-      <button type="button" id="lb-next" aria-label="다음">→</button>
-      <button type="button" id="lb-close">닫기</button>
-    </div>
+<dialog id="lb" class="lb" aria-label="그림 크게 보기">
+  <div class="lb-top">
+    <div class="lb-cap" id="lb-cap" aria-live="polite"></div>
+    <div class="lb-tools" id="lb-tools"></div>
   </div>
+  <div class="lb-mid">
+    <div class="lb-stage" id="lb-media" tabindex="0" role="group" aria-label="그림"></div>
+    <aside class="lb-info" id="lb-info" aria-label="자세히"></aside>
+  </div>
+  <div class="lb-ctl" id="lb-ctl"></div>
+  <div class="lb-strip" id="lb-strip" role="group" aria-label="그림 목록"></div>
 </dialog>
 <dialog id="v3d" class="v3d" aria-label="3D 보기">
   <div class="v3d-head">

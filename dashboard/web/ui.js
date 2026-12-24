@@ -17,6 +17,7 @@ const GLYPHS = {
   spend: "M4 20V10M10 20V4M16 20v-7M21 20H3", research: "M9 4h6M10 4v6l-5 9h14l-5-9V4M8 15h8",
   editor: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
   search: "M10.5 5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM15 15l5 5", filter: "M4 6h16M7 12h10M10 18h4",
+  compare: "M4 5h7v14H4zM13 5h7v14h-7z", info: "M4 5h16v14H4zM15 5v14",
   close: "M6 6l12 12M18 6L6 18", check: "M5 12.5l4.5 4.5L19 7.5", alert: "M12 4l9 16H3zM12 10v4M12 17h.01",
   left: "M14 6l-6 6 6 6", right: "M10 6l6 6-6 6", down: "M6 10l6 6 6-6", up: "M6 14l6-6 6 6", more: "M6 12h.01M12 12h.01M18 12h.01",
   copy: "M9 9h11v11H9zM15 9V4H4v11h5", download: "M12 4v11M7 11l5 5 5-5M5 20h14", expand: "M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5",
