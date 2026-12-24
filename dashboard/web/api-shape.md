@@ -114,7 +114,12 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
 {
   "generated_at": "…",
   "total": {"spent_usd": 0.5665, "cap_usd": 10.0, "remaining_usd": 9.4335, "estimate": true, "runs": 13, "duplicates_dropped": 2},
-  "phases": [{"phase": "P0 | P1 | P2 | reserve", "spent_usd": 0.5665, "cap_usd": 1.25, "remaining_usd": 0.6835, "estimate": true, "runs": 13}],
+  // ledger_usd, ledger_cap_usd: the ledger header's own figures for the phase (null: not there)
+  "phases": [{"phase": "P0 | P1 | P2 | reserve | editor", "spent_usd": 0.5665, "cap_usd": 1.25, "remaining_usd": 0.6835, "estimate": true, "runs": 13,
+              "ledger_usd": 0.78, "ledger_cap_usd": 1.25}],
+  // the spend so far by the rule the editor's budget uses: the larger of the ledger (plus editor
+  // runs it does not list yet) and the run records
+  "floor": {"usd": 0.78, "from": "ledger | records | null", "ledger_usd": 0.78, "unrecorded": [{"out_dir": "…", "usd": 0.0044}], "error": null},
   "unassigned": {"spent_usd": 0.0, "estimate": false, "runs": 0},
   "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "source": "…/ledger.md", "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,

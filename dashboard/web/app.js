@@ -123,11 +123,13 @@ function section(id, title, sub, body) {
   add(el, [body]);
   return el;
 }
+// What each endpoint holds, in the reader's words; its address and the raw error are in the tooltip.
+const SOURCE_KO = { state: "진행 기록을", runs: "실행 기록을", spend: "지출 기록을", verdicts: "판정 기록을", media: "그림 목록을", prs: "PR 목록을", scenes: "조건 목록을" };
 function quiet(k) {
   if (!FAILED[k]) return null;
-  return h("p", { class: "quiet" }, D[k]
-    ? `지금 /api/${k} 를 불러오지 못해 마지막 응답을 보여 줍니다 (${FAILED[k]}).`
-    : `/api/${k} 를 불러오지 못했습니다 (${FAILED[k]}).`);
+  return h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` }, D[k]
+    ? `지금 ${SOURCE_KO[k]} 불러오지 못해 마지막으로 받은 내용을 보여 줍니다.`
+    : `${SOURCE_KO[k]} 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.`);
 }
 function guarded(id, title, fn) {
   try { fn(); } catch (err) {
