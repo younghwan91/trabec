@@ -643,8 +643,38 @@ def test_every_page_names_its_icon():
         assert re.search(r'<link rel="icon" href="/?icon\.svg"', (WEB / page).read_text()), page
 
 
+def test_the_browsers_bar_has_the_ground_of_the_page():
+    """theme-color cannot read a token: each page names --bg of both themes, and the theme picked by
+    hand (index.html's headTheme) leaves one of the two in force."""
+    app = (WEB / "app.css").read_text()
+    grounds = re.findall(r"--bg:\s*(#[0-9a-f]{6})", app)
+    for page in ("index.html", "enroll.html"):
+        src = (WEB / page).read_text()
+        said = dict(
+            re.findall(r'<meta name="theme-color" content="(#\w{6})"[^>]* data-t="(\w+)">', src)
+        )
+        light, dark = (next(c for c, t in said.items() if t == x) for x in ("light", "dark"))
+        assert light == grounds[0] and set(grounds[1:]) <= {dark}, (page, said, grounds)
+        assert 'name="color-scheme" content="light dark"' in src and "headTheme(t)" in src
+    assert "headTheme(t);" in (WEB / "shell.js").read_text()
+
+
+def test_the_native_parts_and_signs_are_drawn_once():
+    """css/parts.css has the check box, the slider, the select, the scroll bar and the chevrons:
+    the enrolment page loads it too, and with forced colours the native look stays."""
+    css = (WEB / "css" / "parts.css").read_text()
+    assert '<link rel="stylesheet" href="/css/parts.css">' in (WEB / "enroll.html").read_text()
+    native, rest = css.split("/* ---- icons", 1)
+    assert native.count("@media (forced-colors: none)") == 1
+    assert "appearance: none" in native and "appearance: none" not in rest
+    for sign in ("\u25b8", "\u25be"):  # the text triangles
+        assert sign not in css, sign
+
+
 # ---- a view's stylesheet stays in its view -------------------------------------------------------
 
+# The stylesheets of the parts every view shares, first in the page.
+SHARED = ("app.css", "css/parts.css")
 # css/<name>.css -> [the scripts that draw what it styles, the parts of index.html it styles, the
 # prefixes of its class names]. live.js draws the overview's strip as well as its own dialog.
 STYLED = {
@@ -766,14 +796,15 @@ def test_a_views_stylesheet_stays_in_its_view():
     """All stylesheets are loaded at once, so a bare `.key` of the run list's squeezed the key of
     the spend chart into an 18 px box, and the inbox's `.opts` broke the run list's menus. A view's
     css names its own things: a class with its prefix, one that no other view draws, or what is in
-    one; a part that two views share belongs in app.css."""
+    one; a part that two views share belongs in app.css or css/parts.css."""
     ids = {i for _, parts, _ in STYLED.values() for i in parts if i}
     page = _classes_in(INDEX.read_text(), ids)
     page["enroll"] = set().union(*_classes_in((WEB / "enroll.html").read_text(), set()).values())
     scripts_of = {n: _drawn_by((WEB / n).read_text()) for n in {p.name for p in WEB.glob("*.js")}}
-    app = " ".join(_selectors((WEB / "app.css").read_text()))
+    app = " ".join(s for n in SHARED for s in _selectors((WEB / n).read_text()))
     shared = set(re.findall(r"\.([A-Za-z][\w-]*)", app))
-    assert {f"css/{n}.css" for n in STYLED} == {s for s in styles() if s != "app.css"}
+    assert styles()[: len(SHARED)] == list(SHARED)
+    assert {f"css/{n}.css" for n in STYLED} == set(styles()) - set(SHARED)
     leaks = {}
     for name, (js, parts, _) in STYLED.items():
         others = [c for n, c in scripts_of.items() if n not in js]

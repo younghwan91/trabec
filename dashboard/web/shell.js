@@ -253,6 +253,7 @@ const themeNow = () => document.documentElement.dataset.theme || "auto";
 function setTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   try { t === "auto" ? localStorage.removeItem("trabec-theme") : localStorage.setItem("trabec-theme", t); } catch (e) { /* private mode */ }
+  headTheme(t);  // the browser's own bar (index.html)
   showTheme();
   $("theme").dispatchEvent(new Event("click"));  // the 3D views read the new colours (view3d.js, editor.js)
 }
