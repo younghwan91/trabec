@@ -6,20 +6,18 @@
 // ---- drawing: a part is redrawn only when what it shows changed ------------------------------------
 // ovDraw(id, model, build): `model` is plain data, everything the part shows; build(model) returns
 // its nodes. The 30 s refresh with the same data touches nothing, so focus, open details and loaded
-// pictures stay. When it does redraw, the control with the same data-f gets the focus back.
+// pictures stay. When it does redraw, the control with the same data-f gets the focus back; when that is
+// gone (a question answered elsewhere), the one that stands in its place.
 const OV_DRAWN = {};  // id -> {sig, first}: `first` is gone once guarded() wrote its own message
 function ovDraw(id, model, build) {
   const el = $(id), sig = JSON.stringify(model), was = OV_DRAWN[id];
   if (was && was.sig === sig && was.first && was.first === el.firstChild) return;
-  const at = document.activeElement, key = at && el.contains(at) ? at.dataset.f : null;
-  fill(el, build(model));
+  keepFocus(el, () => fill(el, build(model)), near => near || $("view-title"));
   OV_DRAWN[id] = { sig, first: el.firstChild };
-  const again = key ? [...el.querySelectorAll("[data-f]")].find(x => x.dataset.f === key) : null;
-  if (again) again.focus();
 }
 // A part's title is the way to its view.
 function ovTitle(text, view) {
-  return h("h3", { class: "ov-h" }, h("button", { type: "button", "data-f": "h:" + view + ":" + text, onclick: () => goTo(view) }, text, glyph("right")));
+  return h("h2", { class: "ov-h" }, h("button", { type: "button", "data-f": "h:" + view + ":" + text, onclick: () => goTo(view) }, text, glyph("right")));
 }
 
 // ---- 이상 여부: 고장 (bad) and 주의 (warn), judged on the page ----------------------------------
@@ -123,15 +121,15 @@ function ovOpen(r) {
   goTo(r.view || "inbox");
   if (r.line) ovLine(r.line); else if (r.scenes) inboxScenes(); else if (r.ask) inboxAsk(r.ask);
 }
-function ovRow(r, i, kind) {
-  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${i}`, title: r.raw || null, onclick: () => ovOpen(r) },
-    h("span", { class: "ov-tag " + (r.level || "wait") }, r.tag || (r.level === "bad" ? "고장" : "주의")),
+function ovRow(r, kind) {
+  return h("li", null, h("button", { type: "button", class: "ov-row", "data-f": `${kind}:${r.scenes ? "scenes" : r.ask ?? [r.title, r.sub]}`, title: r.raw || null, onclick: () => ovOpen(r) },
+    h("span", { class: "ov-tag " + (r.level || "wait"), "aria-hidden": r.scenes ? "true" : null }, r.tag || (r.level === "bad" ? "고장" : "주의")),
     h("span", { class: "ov-what" }, h("b", null, unparted(r.title)), r.sub ? h("span", { class: "sub", title: r.sub }, unparted(r.sub)) : null),
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
 function ovFold(key, rows, kind) {
   const d = h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `${rows.length - OV_ROWS}건 더 보기`),
-    h("ul", { class: "plist" }, rows.slice(OV_ROWS).map((r, i) => ovRow(r, i + OV_ROWS, kind))));
+    h("ul", { class: "plist" }, rows.slice(OV_ROWS).map(r => ovRow(r, kind))));
   d.open = OPEN.has(key);
   return d;
 }
@@ -155,8 +153,8 @@ function renderHealth() {
       : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),
     m.down ? h("p", { class: "ov-lead" }, m.down.sub, m.down.at ? [" 마지막 응답은 ", when(m.down.at), "이고, 아래는 그때 받은 내용입니다."] : null) : null,
     m.waits.rows.length || m.ps.length ? h("div", { class: "ov-lists" },
-      m.waits.rows.length ? h("ul", { class: "ov-waits", "aria-label": "정할 것" }, m.waits.rows.map((r, i) => ovRow(r, i, "wait"))) : null,
-      m.ps.length ? h("div", null, h("ul", { class: "plist", "aria-label": "고장과 주의" }, m.ps.slice(0, OV_ROWS).map((r, i) => ovRow(r, i, "health"))),
+      m.waits.rows.length ? h("ul", { class: "ov-waits", "aria-label": "정할 것" }, m.waits.rows.map(r => ovRow(r, "wait"))) : null,
+      m.ps.length ? h("div", null, h("ul", { class: "plist", "aria-label": "고장과 주의" }, m.ps.slice(0, OV_ROWS).map(r => ovRow(r, "health"))),
         m.ps.length > OV_ROWS ? ovFold("health", m.ps, "health") : null, ovLegend()) : null) : null]);
 }
 
@@ -271,18 +269,18 @@ function ovShow(m, run, d3) {
   goTo("gallery");
   if (found) openLb(found.entry, found.list);
 }
-function ovTile({ m, run }, i) {
+function ovTile({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
-  return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + i, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
+  return h("li", null, h("button", { type: "button", class: "ov-tile", "data-f": "tile:" + m.id, title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
     h("span", { class: "ov-pic" }, url ? ovPicture(url, m.file_mtime) : null),
     h("span", { class: "ov-chips" }, window.trabecVer.chip(m.verification, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, glyph(d3 ? "cube" : run ? "runs" : "gallery"), d3 ? "3D" : run ? "실행" : "그림")),
     run ? runLabel(run) : h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
-function ovRunRow({ r, n }, i) {
+function ovRunRow({ r, n }) {
   const [state, chip] = runMarkPair(r, true);
-  return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + i, onclick: () => openRun(r) },
+  return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
     h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `같은 실행 ${n}회`) : null, flagBadges(r), chip),
     h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
@@ -316,6 +314,7 @@ function renderProgress() {
   });
 }
 // problems()'s limits
+const OV_OVER = { bad: "상한 초과", warn: "상한의 80% 이상" };  // the bar's colour in words
 const ovLevel = r => r == null ? null : r > 100 ? "bad" : r >= 80 ? "warn" : null;
 function renderFigures() {
   const t = D.spend && D.spend.total ? spendTotal() : null, vs = D.verdicts && Array.isArray(D.verdicts.verdicts) ? D.verdicts.verdicts : null;
@@ -329,7 +328,7 @@ function renderFigures() {
       bar(r, ovLevel(r)),
       h("ul", { class: "ov-caps" }, m.phases.map(p => {
         const q = ratio(p.used, p.cap);
-        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, est(p.estimate)));
+        return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(p.estimate)));
       }))];
   });
   ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : null, m => {

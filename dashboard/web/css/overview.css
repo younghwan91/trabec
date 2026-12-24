@@ -45,7 +45,7 @@
 #live h2 .muted { display: block; font-size: var(--fs-1); font-weight: 400; }
 .liverun { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; min-height: 52px; }
 .liverun + .liverun { border-top: 1px solid var(--line); }
-.liverun b { margin-right: var(--s-2); font-weight: 600; }
+.liverun b { margin-right: var(--s-1); font-weight: 600; }
 .liverun .what > .muted { font-size: var(--fs-1); }
 .liverun .meta { font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
 

@@ -295,6 +295,82 @@ def flows() -> dict[str, list[list[str]]]:
     return out
 
 
+def focus_flows() -> dict[str, list[list[str]]]:
+    """Like flows(): where the keyboard's focus stands after an act, and after a refresh took away
+    what it was on. Never on the page's body, from which the next Tab starts at the top."""
+    draw = "render()"  # the refresh, with other data
+    ask = "D.state.data.decisions_pending"
+    asks = "[1, 2].map(i => ({ id: 'q' + i, title: 'Q' + i, options: ['a', 'b'] }))"
+    scenes = (
+        "D.scenes = { scenes: ['a', 'b'].map(n => ({ name: n, root: 'lab', path: n + '.yaml', "
+        "state: 'unconfirmed', needs_confirmation: true, command: 'confirm ' + n })) }"
+    )
+    on = "document.activeElement"
+    silent = "!document.querySelector(':is([role=status], [aria-live=polite]) .ago')"
+    title = f"{on} === $('view-title')"
+    press = (
+        "window.press = (...keys) => { for (const key of keys) document.activeElement"
+        ".dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) }; "
+        "window.shown = () => [...document.querySelectorAll('nav [aria-current=page]')]"
+        ".map(b => b.id.slice(4)).join(); window.stops = () => stopsIn($('tabs').parentElement)"
+        ".map(b => b.id.slice(4)).join()"
+    )
+    return {
+        "the views as a nav": [
+            ["one stop, the shown view", f"{press}; goTo('runs'); goTo('overview')",
+             "shown() === 'overview' && stops() === 'overview'"],
+            ["three arrows open nothing and add no history entry",
+             "window.n = history.length; $('tab-overview').focus(); "
+             "press('ArrowDown', 'ArrowDown', 'ArrowDown')",
+             f"{on} === $('tab-gallery') && stops() === 'gallery' && VIEW === 'overview' && "
+             "shown() === 'overview' && history.length === n && !HIST.moving"],
+            ["the stop is the shown view again once the focus has left", "$('refresh').focus()",
+             "stops() === 'overview'"],
+            ["Home and End", "$('tab-runs').focus(); press('Home'); window.first = "
+             "document.activeElement.id; press('End')",
+             f"first === 'tab-overview' && {on} === $('tab-research') && VIEW === 'overview'"],
+            ["a press opens it, one entry", f"{on}.click()",
+             "VIEW === 'research' && shown() === 'research' && history.length === n + 1"],
+            ["one Back undoes it", "history.back()",
+             f"VIEW === 'overview' && shown() === 'overview' && stops() === {on}.id.slice(4)"],
+        ],
+        "the focus in the shell and the overview": [
+            ["two questions wait", f"goTo('overview'); {ask} = {asks}; {draw}",
+             f"document.querySelectorAll('[data-f^=\"wait:q\"]').length === 2 && {silent}"],
+            ["the counts say what they count", "",
+             "$('say-inbox').textContent.startsWith('질문 2건') && !$('tab-inbox').title"],
+            ["the skip link leads into the view", "document.querySelector('.skip').click()",
+             f"$('view-overview').contains({on}) && {on}.tabIndex === 0"],
+            ["a question answered elsewhere: its neighbour",
+             "document.querySelector('[data-f=\"wait:q2\"]').focus(); "
+             f"{ask} = {asks}.slice(0, 1); {draw}",
+             f"$('health').contains({on})"],
+            ["a title leads to its view", "const b = document.querySelector('.ov-h button'); "
+             "b.focus(); b.click()", f"VIEW !== 'overview' && {title}"],
+        ],
+        "the focus in the inbox": [
+            ["two questions wait", f"goTo('inbox'); {ask} = {asks}; {scenes}; {draw}",
+             "document.querySelectorAll('[data-ask]').length === 2"],
+            ["a copied answer keeps no age where it is said",
+             f"inboxMark({ask}[1], 'a'); INBOX.drawn.asks = null; {draw}",
+             f"!!document.querySelector('.inbox-copied .ago') && {silent}"],
+            ["a question answered elsewhere: the one in its place",
+             "document.querySelector('[data-ask=q2] button').focus(); "
+             f"{ask} = {asks}.slice(0, 1); {draw}", f"{on}.dataset.ask === 'q1'"],
+            ["the last one: the words that none is left",
+             f"document.querySelector('[data-ask=q1] button').focus(); {ask} = []; {draw}",
+             f"{on}.matches('.inbox-noask')"],
+            ["a scene confirmed while its drawer is open",
+             "const b = document.querySelector('.inbox-row'); b.focus(); b.click(); "
+             "D.scenes.scenes = D.scenes.scenes.filter(s => inboxKey(s) !== INBOX.key); "
+             f"{ask} = {asks}; {draw}; closeDrawer()",
+             f"{SHUT} && $('decide').contains({on})"],
+            ["no scene left", "INBOX.el.search.querySelector('input').focus(); "
+             f"D.scenes.scenes = []; {draw}", f"{on}.dataset.ask === 'q1'"],
+        ],
+    }  # fmt: skip
+
+
 # The names of the runs that are cut, whatever columns the width leaves.
 NAMES_WHOLE = (
     "document.querySelectorAll('.runs-row .ttl').length > 3 && "
@@ -462,6 +538,7 @@ def walk(base: str) -> dict[str, dict]:
              for w, h in STOP_SIZES for v in STOP_VIEWS]  # fmt: skip
     jobs += [{**page, "key": f"stops of {v}, no server", "stops": 80, "width": 720, "height": 500,
               "hash": f"#/{v}", "before": SILENT} for v in ("inbox", "runs")]  # fmt: skip
+    jobs += [{"key": name, "steps": steps, **page} for name, steps in focus_flows().items()]
     small = {**page, "width": 390, "height": 844, "phone": True}
     jobs += [{"key": name, "steps": steps, **small} for name, steps in phone_flows().items()]
     names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
@@ -525,6 +602,11 @@ def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
     page = report["flows"][name]
     wrong = [f"{f['element']}: {f['detail']} ({f['text']})" for f in page["findings"]]
     assert page["steps"] and not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("name", list(focus_flows()))
+def test_the_keyboard_never_loses_its_place(report, name):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
 @pytest.fixture(scope="module")
