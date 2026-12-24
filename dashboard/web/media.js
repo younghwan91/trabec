@@ -3,7 +3,8 @@
 // galleryThumb(m) (used by lightbox.js, which owns the full-size view) and trabecVer (the label
 // words, for the run list and the editor's job list). At call time it uses the helpers and state of
 // app.js and ui.js. Every API value reaches the page as a text node or a checked attribute.
-// An "entry" is {m, r, v}: one file of GET /api/media, the run it belongs to and its state (a key of VER).
+// An "entry" is {m, r, v, k, run}: one file of GET /api/media, the folder it lies in, its state (a key
+// of VER), what it shows (a key of CLASS) and the run of GET /api/runs that wrote it, or null.
 "use strict";
 
 // ---- pure helpers (tests/dashboard/test_gallery_js.py runs them under node) ----------------------
@@ -37,12 +38,30 @@ function galleryPlace(r) {
   const parts = String(r.folder || "").split("/").filter(Boolean);
   return r.worktree + "|" + (parts[parts[0] === "build" ? 1 : 0] || "build");
 }
-// Does an entry pass the filters {kind, ver, place, q}? Every word of q is in its path or project run.
+// What a file shows: the API's kind, except that a picture of conditions is no design, and neither is a
+// picture that no run wrote. `ofRun`: the run list or a record beside the file knows its folder.
+// "cond": the files of `scene edit` and `scene draft` (x.edit.png, outline.png), previews, and what lies
+// in the folders that hold only conditions.
+const GALLERY_COND = /(\.edit|(^|[_\-.])(preview|outline))\.png$/i, GALLERY_COND_DIR = /(^|\/)(edits|scene-confirm|previews|agent-drafts)\//;
+function galleryClass(m, ofRun) {
+  if (m.media === "video") return "video";
+  const file = String(m.path || "");
+  if (GALLERY_COND.test(file) || GALLERY_COND_DIR.test(file)) return "cond";
+  if (m.kind !== "design") return m.kind;
+  return ofRun || (m.project_from && m.project_from !== "none") || /(^|\/)(design|design_final|final|final_design)\.png$/i.test(file) ? "design" : "other";
+}
+// The part of the list a folder stands in: its best file decides. A design with FEM evidence comes first.
+const GALLERY_PARTS = ["fem", "design", "video", "cond", "other"];
+function galleryPart(list) {
+  const of = e => e.v === "fem" ? 0 : { video: 2, cond: 3, other: 4 }[e.k] ?? 1;
+  return GALLERY_PARTS[Math.min(...list.map(of))];
+}
+// Does an entry pass the filters {kind, ver, place, q}? Every word of q is in its path or its run's name.
 function galleryPass(e, f) {
-  if (f.kind !== "all" && e.m.kind !== f.kind) return false;
+  if (f.kind !== "all" && e.k !== f.kind) return false;
   if (f.ver !== "all" && e.v !== f.ver) return false;
   if (f.place !== "all" && galleryPlace(e.r) !== f.place) return false;
-  const text = `${e.m.root}/${e.m.path}`.toLowerCase();
+  const text = `${e.m.root}/${e.m.path} ${e.t || ""}`.toLowerCase();
   return String(f.q || "").toLowerCase().split(/\s+/).every(w => text.includes(w));
 }
 // What a picture is best compared with: its older version, else the same figure of the next run
@@ -56,7 +75,13 @@ function galleryPartner(list, i, older) {
 }
 
 (() => {
-  const KIND = { design: "설계 그림", video: "영상", still: "장면 스틸", graph: "그래프" };
+  const CLASS = { design: "설계", video: "영상", still: "장면 스틸", graph: "그래프", cond: "조건", other: "그 밖" };
+  const PART = {  // the heads of the list's parts, and what a reader must know about one
+    fem: ["FEM으로 확인한 설계"], design: ["그 밖의 실행"], video: ["영상"],
+    cond: ["조건 그림", "하중과 지지를 그린 그림이며 설계가 아닙니다."], other: ["그 밖의 그림", "실행이 만든 그림이 아닙니다."],
+  };
+  // the CLI's own file names, in the reader's words
+  const FIGURE = { design: "설계", reference: "참조 설계", comparison: "참조와 비교" };
   // The labels of dashboard/media.py's states (run_label); tests/dashboard/test_media_run_state.py
   // keeps VER, VER_TIP and RANK in step with media.RANK.
   const VER = {
@@ -71,7 +96,7 @@ function galleryPartner(list, i, older) {
     synthetic: "합성 데이터입니다. 결과가 아닙니다.",
     aborted: "실행이 끝나지 않은 채 한 시간 넘게 아무것도 기록하지 않았습니다 (중단·시간 초과). 결과가 아닙니다.",
     running: "실행이 아직 끝나지 않았습니다 (0/1 설계의 FEM 평가 전). 결과가 아닙니다.",
-    unconverged: "최적화가 수렴하지 않고 멈췄습니다 (단계 상한 또는 시간 상한). 결과가 아닙니다.",
+    unconverged: "최적화가 수렴하지 않고 멈췄습니다 (반복 상한 또는 시간 상한). 결과가 아닙니다.",
     refused: "FEM이 0/1 설계를 거부했습니다 (하중과 지지가 이어지지 않는 등). 결과가 아닙니다.",
     check_failed: "0/1 설계가 검사(연결·출력 가능)를 통과하지 못했습니다. 결과가 아닙니다.",
     reference_refused: "FEM이 참조 설계를 거부해 같은 질량 비교가 없습니다. 결과가 아닙니다.",
@@ -93,17 +118,26 @@ function galleryPartner(list, i, older) {
   };
   const rank = v => RANK[v] ?? RANK.unknown;  // a state this page does not know counts as 미상
   const least = items => items.reduce((a, m) => (rank(m.verification) < rank(a) ? m.verification : a), "fem");
-  const STEP = 5;  // run groups added each time the reader nears the end of the list
+  const STEP = 24;  // pictures added each time the reader nears the end of the list
   let F = null;    // the reader's choices {project, kind, ver, place, size, q}; all but q are remembered
   let P = null;    // the parts of the view that are built once
   let shown = STEP, pick = null;  // pick: the first picture of a comparison
-  const groups = new Map();       // run key -> {sig, el}: a run that did not change keeps its nodes
+  const groups = new Map();  // folder key -> its nodes: what did not change stays, a playing video too
+  const heads = new Map();   // part -> its head
 
   function verChip(v, small) {
     const k = VER[v] ? v : "unknown";
     return h("span", { class: "ver " + k + (small ? " sm" : ""), title: VER_TIP[k] }, VER[k]);
   }
-  const stem = m => galleryBase(m.path).replace(/\.\w+$/, "");
+  const stem = m => galleryBase(m.path).replace(/(\.edit)?\.\w+$/, "");
+  const figure = e => (e.k === "design" && FIGURE[stem(e.m).toLowerCase()]) || stem(e.m);
+  // A run by its problem and h, else the folder: {name: [what may be cut short, what may not], rest}.
+  function title(e) {
+    if (!e.run) return { name: [figure(e), ""], rest: galleryRunName(e.r.folder).name };
+    const t = runTitle(e.run), i = t.lastIndexOf(" · ");
+    return { name: i > 0 ? [t.slice(0, i), t.slice(i)] : [t, ""], rest: galleryRunName(e.r.folder).name };
+  }
+  const nameEl = ([a, b]) => [h("span", { class: "g-cut" }, a), b ? h("span", { class: "g-keep" }, b) : null];
 
   // ---- pictures ------------------------------------------------------------------------------------
   // A video loads nothing until it scrolls into view; then the frame at 0.5 s is its poster.
@@ -129,16 +163,16 @@ function galleryPartner(list, i, older) {
     return [v, h("span", { class: "g-play" }, glyph("play"))];
   }
   function tile(e) {
-    const m = e.m, vid = m.media === "video", name = stem(m);
-    const quietly = m.kind !== "design" && !vid ? KIND[m.kind] || m.kind : null;
+    const m = e.m, vid = m.media === "video", name = figure(e), full = (e.run ? runTitle(e.run) + " " : "") + name;
+    const quietly = e.k !== "design" && !vid ? CLASS[e.k] || e.k : null;
     return h("div", { class: "g-tile" },
       h("button", { type: "button", class: "g-pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
-        "aria-label": `${name} ${vid ? "재생" : "크게 보기"}, ${VER[m.verification] || VER.unknown}` }, thumb(m)),
+        "aria-label": `${full} ${vid ? "재생" : "크게 보기"}, ${VER[m.verification] || VER.unknown}` }, thumb(m)),
       h("div", { class: "g-cap" },
         h("b", { title: `${m.root}/${m.path}` }, name),
         h("span", { class: "g-meta" }, verChip(m.verification), quietly ? h("span", null, quietly) : null,
           m.places > 1 ? h("span", { title: "같은 파일이 있는 곳:\n" + (m.copies || []).map(c => `${c.root}/${c.path}`).join("\n") }, `${m.places}곳에 있음`) : null),
-        vid ? null : btn("비교", () => choose(e), { quiet: true, class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": name + " 비교에 담기" })));
+        vid ? null : btn("비교", () => choose(e), { icon: "compare", class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": full + " 비교에 담기" })));
   }
 
   // ---- comparing: the first [비교] waits for a second one ---------------------------------------------
@@ -153,66 +187,140 @@ function galleryPartner(list, i, older) {
     pick = e;
     for (const b of P.list.querySelectorAll("[data-cmp]")) b.setAttribute("aria-pressed", String(!!e && b.dataset.cmp === e.m.id));
     P.tray.hidden = !e;
-    fill(P.tray, e ? [h("span", null, h("b", null, stem(e.m)), " ", h("span", { class: "muted" }, galleryRunName(e.r.folder).name)),
+    fill(P.tray, e ? [h("span", null, h("b", null, title(e).name.join("")), " ", h("span", { class: "muted" }, title(e).rest)),
       h("span", null, "함께 볼 그림의 [비교]를 누르세요"), btn("취소", () => setPick(null))] : null);
   }
 
   // ---- the list --------------------------------------------------------------------------------------
   const project = () => D.media.projects.find(p => p.id === F.project);
-  const entry = (m, r) => ({ m, r, v: VER[m.verification] ? m.verification : "unknown" });
-  const entries = r => (r.items || []).map(m => entry(m, r));
-  const visible = r => entries(r).filter(e => galleryPass(e, F));
+  // The run that wrote a folder's files. runs.py names a run's folder through its design.stl, else its history.
+  let runAt = null, runsSeen = null;
+  function runOfFolder(root, folder) {
+    const all = (D.runs && D.runs.runs) || [];
+    if (runsSeen !== all) {
+      runsSeen = all;
+      runAt = new Map();
+      for (const r of all) {
+        const file = (r.design && r.design.path) || r.history;
+        if (file) runAt.set(r.root + "|" + file.split("/").slice(0, -1).join("/"), r);
+      }
+    }
+    return runAt.get(root + "|" + folder) || null;
+  }
+  function entry(m, r) {
+    const run = runOfFolder(r.worktree, r.folder), known = (r.items || []).some(x => x.verification !== "unknown");
+    return { m, r, run, v: VER[m.verification] ? m.verification : "unknown", k: galleryClass(m, !!run || known), t: run ? runTitle(run) : "" };
+  }
+  // the verified picture first, then the design before what it is compared with
+  const first = e => e.v === "fem" ? 0 : e.k === "design" && figure(e) === FIGURE.design ? 1 : 2;
+  const entries = r => (r.items || []).map(m => entry(m, r)).sort((a, b) => first(a) - first(b));
   const olderOf = r => (r.older_items || []).map(m => entry(m, r));
+  // The filtered folders in the order of the list: [{r, part, list, old}], newest first in each part.
+  function ordered(p, f = F) {
+    const out = [];
+    for (const r of p.runs) {
+      const list = entries(r).filter(e => galleryPass(e, f)), old = olderOf(r).filter(e => galleryPass(e, f));
+      if (list.length || old.length) out.push({ r, list, old, part: galleryPart(list.length ? list : old) });
+    }
+    return out.sort((a, b) => GALLERY_PARTS.indexOf(a.part) - GALLERY_PARTS.indexOf(b.part));
+  }
   // The pictures the full-size view walks through: the filtered list, or everything in the project
   // when the entry is not in it (an older version, a link to a picture the filters hide).
   function entriesFor(e) {
     const has = list => list.some(x => x.m.id === e.m.id);
     const p = D.media.projects.find(x => x.runs.some(r => r.run_id === e.r.run_id && [...entries(r), ...olderOf(r)].some(o => o.m.id === e.m.id)));
     if (!p) return [e];  // gone from the library since it was drawn
-    const now = p.id === F.project ? p.runs.flatMap(visible) : [];
+    const now = p.id === F.project ? ordered(p).flatMap(g => g.list) : [];
     if (has(now)) return now;
-    const all = p.runs.flatMap(entries);
+    const all = ordered(p, { kind: "all", ver: "all", place: "all", q: "" }).flatMap(g => g.list);
     return has(all) ? all : p.runs.flatMap(r => [...entries(r), ...olderOf(r)]);
   }
-  function group(r, many) {
-    const list = visible(r), old = olderOf(r).filter(e => galleryPass(e, F));
-    if (!list.length && !old.length) return null;
-    const key = F.project + "|" + r.run_id, sig = JSON.stringify([r.time, r.worktree, many, list.map(e => e.m), old.map(e => e.m)]);
-    const had = groups.get(key);
-    if (had && had.sig === sig) return had.el;
-    const n = galleryRunName(r.folder), k = "mold:" + key;
-    let prev = null;
-    if (old.length) {
-      prev = h("details", { class: "more", "data-k": k }, h("summary", null, `이전 판 ${old.length}개`));
-      const draw = () => { if (prev.open && prev.children.length < 2) prev.append(h("div", { class: "g-grid" }, old.map(tile))); };
-      prev.addEventListener("toggle", draw);
-      if (OPEN.has(k)) { prev.open = true; draw(); }
+  // The children of `box` become `want`, moving only what differs: the rest keeps focus, pictures and playback.
+  function sync(box, want) {
+    want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    while (box.children.length > want.length) box.lastElementChild.remove();
+  }
+  // The tiles of `list` in `grid`; `had` (picture id -> {sig, el}) keeps the ones that did not change.
+  function drawTiles(grid, had, list) {
+    sync(grid, list.map(e => {
+      const sig = JSON.stringify([e.m, e.k, e.t]), old = had.get(e.m.id);
+      if (old && old.sig === sig) return old.el;
+      const el = tile(e);
+      had.set(e.m.id, { sig, el });
+      return el;
+    }));
+  }
+  function groupHead(g, many) {
+    const { r } = g, e = (g.list[0] || g.old[0]), run = e.run, n = galleryRunName(r.folder), path = `${r.worktree}/${r.folder}`;
+    const rest = [many ? r.worktree : null, n.rest].filter(Boolean).join(" · ");
+    if (!run) return [h("h3", { title: path }, nameEl([n.name, ""])), h("span", { class: "g-rest" }, rest), h("span", { class: "g-when num" }, when(r.time))];
+    const t = title(e), no = notResult(run), j = runVerdict(run) === "result" ? jWords(run) : null;
+    return [h("h3", { title: path }, nameEl(t.name)), h("span", { class: "g-rest" }, [many ? r.worktree : null, t.rest].filter(Boolean).join(" · ")),
+      // the run's own state, in the run list's words; each picture under it carries its own
+      h("span", { class: "g-marks" }, flagBadges(run).length ? flagBadges(run) : verChip(no || "fem", true)),
+      j ? h("span", { class: "num" }, "J/J0 " + j) : null,
+      h("span", { class: "g-when num" }, when(r.time)),
+      h("span", { class: "g-go" },
+        run.design && mediaUrl(run.design.url) && !run.design.too_large ? btn("3D", () => open3d(run), { icon: "cube", quiet: true, "aria-label": `${runTitle(run)} ${n.name} 3D 보기` }) : null,
+        btn("실행", () => openRun(run), { icon: "runs", quiet: true, "aria-label": `${runTitle(run)} ${n.name} 실행 기록`, title: "이 실행의 수치와 기록" }))];
+  }
+  function group(g, many, room) {  // room: how many of its pictures are drawn by now
+    const { r } = g, key = F.project + "|" + r.run_id, k = "mold:" + key, run = (g.list[0] || g.old[0]).run;
+    let had = groups.get(key);
+    if (!had) {
+      had = { head: h("div", { class: "g-head" }), grid: h("div", { class: "g-grid" }), tiles: new Map(), sig: null, oldSig: null, prev: null };
+      had.el = h("section", { class: "g-run", "aria-label": galleryRunName(r.folder).name }, had.head, had.grid);
+      groups.set(key, had);
     }
-    const el = h("section", { class: "g-run", "aria-label": n.name },
-      h("div", { class: "g-head" },
-        h("h3", { title: `${r.worktree}/${r.folder}` }, n.name),
-        h("span", { class: "g-rest" }, [many ? r.worktree : null, n.rest].filter(Boolean).join(" · ")),
-        // the chip speaks for the files shown under the active filters: the least verified of them
-        verChip(least((list.length ? list : old).map(e => e.m)), true),
-        h("span", { class: "g-when num" }, when(r.time))),
-      list.length ? h("div", { class: "g-grid" }, list.map(tile)) : null, prev);
-    groups.set(key, { sig, el });
+    const sig = JSON.stringify([r.time, many, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design, NOT_RESULT_FLAGS.map(f => run[f])]]);
+    if (had.sig !== sig) { had.sig = sig; fill(had.head, groupHead(g, many)); }
+    had.grid.hidden = !g.list.length;
+    drawTiles(had.grid, had.tiles, g.list.slice(0, room));
+    const oldSig = JSON.stringify(g.old.map(e => e.m));
+    if (had.oldSig !== oldSig) {
+      had.oldSig = oldSig;
+      if (had.prev) had.prev.remove();
+      had.prev = null;
+      if (g.old.length) {
+        const prev = had.prev = h("details", { class: "more", "data-k": k }, h("summary", null, `이전 판 ${g.old.length}개`));
+        const draw = () => { if (prev.open && prev.children.length < 2) prev.append(h("div", { class: "g-grid" }, g.old.map(tile))); };
+        prev.addEventListener("toggle", draw);
+        if (OPEN.has(k)) { prev.open = true; draw(); }
+        had.el.append(prev);
+      }
+    }
+    return had.el;
+  }
+  function partHead(part, n) {
+    let el = heads.get(part);
+    if (!el) heads.set(part, el = h("div", { class: "g-part" }));
+    if (el.dataset.n !== String(n)) {
+      el.dataset.n = String(n);
+      fill(el, h("h2", null, PART[part][0], " ", h("span", { class: "num" }, String(n))), PART[part][1] ? h("p", null, PART[part][1]) : null);
+    }
     return el;
   }
   function drawList() {
-    const p = project(), all = p ? p.runs.filter(r => [...entries(r), ...olderOf(r)].some(e => galleryPass(e, F))) : [];
-    const many = p ? new Set(p.runs.map(r => r.worktree)).size > 1 : false;
-    let want = all.slice(0, shown).map(r => group(r, many)).filter(Boolean);
-    if (!all.length) want = [!p
+    const p = project(), all = p ? ordered(p) : [], many = p ? new Set(p.runs.map(r => r.worktree)).size > 1 : false;
+    const parts = new Set(all.map(g => g.part)), want = [];
+    let room = shown, last = null;
+    for (const g of all) {
+      if (room <= 0) break;
+      if (g.part !== last && (parts.size > 1 || PART[g.part][1]))
+        want.push(partHead(g.part, all.reduce((n, x) => n + (x.part === g.part ? x.list.length : 0), 0)));
+      last = g.part;
+      want.push(group(g, many, room));
+      room -= Math.max(1, g.list.length);
+    }
+    if (!all.length) want.push(!p
       ? emptyState("아직 그림이 없습니다", "실행이 build 폴더에 그림이나 영상을 남기면 여기에 나타납니다.")
       : !p.count ? emptyState("아직 그림이 없습니다", "이 프로젝트의 실행이 그림이나 영상을 남기면 여기에 나타납니다.")
-      : emptyState("조건에 맞는 그림이 없습니다", null, btn("조건 지우기", clear))];
-    // only what differs moves: an unchanged run keeps its place, its focus and its loaded pictures
-    want.forEach((el, i) => { if (P.list.children[i] !== el) P.list.insertBefore(el, P.list.children[i] || null); });
-    while (P.list.children.length > want.length) P.list.lastElementChild.remove();
-    P.end.hidden = all.length <= shown;
-    P.capped.hidden = !(p && p.capped && all.length <= shown);
-    P.capped.textContent = p && p.capped ? `최근 ${p.shown}개까지만 보여 줍니다. 이 프로젝트에는 모두 ${p.count}개가 있습니다.` : "";
+      : emptyState("찾는 그림이 없습니다", null, btn("모두 보기", clear)));
+    sync(P.list, want);
+    P.end.hidden = room > 0;
+    const left = p ? p.count - p.runs.reduce((n, r) => n + (r.items || []).length, 0) : 0;
+    P.capped.hidden = left <= 0;
+    P.capped.textContent = left > 0 ? `오래된 그림 ${left}개는 목록에 없습니다. 모두 ${p.count}개 중 최근 ${p.count - left}개를 받았습니다.` : "";
     if (!P.end.hidden && P.near) { P.near.unobserve(P.end); P.near.observe(P.end); }  // still in sight: fires again
   }
 
@@ -240,13 +348,13 @@ function galleryPartner(list, i, older) {
   // The cover: the most trusted picture, designs first, newest first among equals.
   function cover(p) {
     let best = null;
-    const score = m => rank(m.verification) * 2 + (m.kind === "design" ? 1 : 0);
-    for (const r of p.runs) for (const m of r.items || []) if (m.media === "image" && (!best || score(m) > score(best))) best = m;
-    return best;
+    const score = e => (e.v === "fem" ? 200 : e.k === "design" ? 100 : 0) + rank(e.v);
+    for (const r of p.runs) for (const e of entries(r)) if (e.m.media === "image" && (!best || score(e) > score(best))) best = e;
+    return best && best.m;
   }
   function drawTabs() {
     const ps = [...D.media.projects].sort((a, b) => !a.count - !b.count);  // empty projects last
-    P.tabs.hidden = !ps.length;
+    P.tabs.hidden = ps.length < 2;  // a choice of one is no choice
     const faces = ps.map(p => [p, cover(p)]);
     redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.id, c && c.verification]), () => faces.map(([p, c]) =>
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
@@ -264,9 +372,10 @@ function galleryPartner(list, i, older) {
   function drawFilters() {
     const p = project(), all = p ? p.runs.flatMap(entries) : [];
     P.controls.hidden = !all.length;
-    const kinds = Object.keys(KIND).filter(k => k === F.kind || all.some(e => e.m.kind === k));
+    if (F.kind !== "all" && !CLASS[F.kind]) F.kind = "all";  // remembered from an older page
+    const kinds = Object.keys(CLASS).filter(k => k === F.kind || all.some(e => e.k === k));
     P.kind.hidden = kinds.length < 2 && F.kind === "all";
-    redraw(P.kind, [kinds, F.kind], () => segmented("종류", [["all", "전체"], ...kinds.map(k => [k, KIND[k]])], F.kind, kind => change({ kind })));
+    redraw(P.kind, [kinds, F.kind], () => segmented("종류", [["all", "전체"], ...kinds.map(k => [k, CLASS[k]])], F.kind, kind => change({ kind })));
     const n = {};
     for (const e of all) n[galleryPlace(e.r)] = (n[galleryPlace(e.r)] || 0) + 1;
     const places = Object.keys(n).sort(), trees = [...new Set(places.map(x => x.split("|")[0]))];
@@ -279,13 +388,18 @@ function galleryPartner(list, i, older) {
       s.value = F.place;
       return s;
     });
-    // the states in sight with their counts: a legend and a filter in one, most trusted first
+    // the states in sight with their counts, most trusted first
     const c = {};
     for (const e of all) if (galleryPass(e, { ...F, ver: "all" })) { c[e.v] = (c[e.v] || 0) + 1; }
     if (F.ver !== "all" && !c[F.ver]) c[F.ver] = 0;
     const states = Object.keys(c).sort((a, b) => rank(b) - rank(a));
-    redraw(P.states, [states, c, F.ver], () => states.map(v => h("button", { type: "button", class: "g-state", "data-v": v, "aria-pressed": String(F.ver === v),
-      onclick: () => change({ ver: F.ver === v ? "all" : v }) }, verChip(v), h("span", { class: "num" }, String(c[v])))));
+    P.states.hidden = states.length < 2 && F.ver === "all";
+    redraw(P.states, [c, F.ver], () => {
+      const s = h("select", { class: "g-select", "data-v": "ver", "aria-label": "확인 상태", onchange: e => change({ ver: e.target.value }) }, h("option", { value: "all" }, "모든 상태"),
+        states.map(v => h("option", { value: v }, `${VER[v]} (${c[v]})`)));
+      s.value = F.ver;
+      return s;
+    });
   }
   function hiddenLine(hd) {
     if (!hd) return null;
@@ -300,19 +414,19 @@ function galleryPartner(list, i, older) {
   function build() {
     const search = searchBox("이름으로 찾기", F.q, q => change({ q }));
     P = { note: h("div"), tabs: h("div", { class: "ptabs", role: "tablist", "aria-label": "프로젝트" }), kind: h("div"), place: h("div"),
-      states: h("div", { class: "g-states", role: "group", "aria-label": "확인 상태" }), search: search.querySelector("input"),
+      states: h("div"), search: search.querySelector("input"),
       list: h("div", { class: "g-list" }), end: h("div", { class: "g-end", "aria-hidden": "true" }), capped: h("p", { class: "foot" }), hidden: h("p", { class: "foot" }),
       tray: h("div", { class: "g-tray", role: "status", hidden: true }) };
     P.controls = h("div", { class: "g-controls" },
-      h("div", { class: "toolbar" }, search, P.kind, P.place,
-        h("div", { class: "push" }, segmented("그림 크기", [["big", "크게"], ["small", "작게"]], F.size, size => change({ size })))),
-      P.states);
+      h("div", { class: "toolbar" }, search, P.kind, P.states, P.place,
+        h("div", { class: "push" }, segmented("그림 크기", [["big", "크게"], ["small", "작게"]], F.size, size => change({ size })))));
     P.panel = h("div", { id: "media-panel", role: "tabpanel" }, P.controls, P.list, P.end, P.capped);
-    P.root = h("div", { class: "g" }, P.note, P.tabs, P.panel, P.hidden, P.tray);
+    P.root = h("div", { class: "g-root" }, P.note, P.tabs, P.panel, P.hidden, P.tray);
     if ("IntersectionObserver" in window) {
       P.near = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !P.end.hidden) { shown += STEP; drawList(); } }, { rootMargin: "900px" });
     } else shown = Infinity;
     groups.clear();
+    heads.clear();
     fill($("media"), P.root);
   }
   function draw() {
@@ -355,7 +469,7 @@ function galleryPartner(list, i, older) {
     && o.m.path.split("/").slice(0, -1).join("/") === e.m.path.split("/").slice(0, -1).join("/"));
   window.galleryThumb = thumb;
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };
-  window.galleryKind = k => KIND[k] || k;
+  window.galleryWhat = e => ({ ...title(e), figure: figure(e), nameEl: nameEl(title(e).name), kind: CLASS[e.k] || e.k });
   // The run list and the problem editor's job list show a label in these same words (they hold
   // none of their own): the word, its tooltip, and the chip as the gallery draws it.
   window.trabecVer = Object.freeze({

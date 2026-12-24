@@ -102,7 +102,7 @@ class Config:
     budget_total_usd: float | None = 10.0
     budget_phases: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_PHASES))
     phase_rules: list[PhaseRule] = field(default_factory=lambda: list(DEFAULT_PHASE_RULES))
-    media_max_items: int = 60
+    media_max_items: int = 500
     exclude_dirs: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDE_DIRS))
     verdict_files: list[str] = field(default_factory=lambda: list(DEFAULT_VERDICT_FILES))
     curve_max_points: int = 200
@@ -251,7 +251,7 @@ def parse(data: dict, path: Path | None = None) -> Config:
             for k, v in budget.get("phases", DEFAULT_PHASES).items()
         },
         phase_rules=rules,
-        media_max_items=int(media.get("max_items", 60)),
+        media_max_items=int(media.get("max_items", 500)),
         exclude_dirs=list(media.get("exclude_dirs", DEFAULT_EXCLUDE_DIRS)),
         verdict_files=list(verdicts.get("files", DEFAULT_VERDICT_FILES)),
         curve_max_points=int(runs.get("curve_max_points", 200)),

@@ -20,19 +20,28 @@
 .g-controls { margin-bottom: var(--s-5); }
 .g-controls .search { width: 220px; }
 .g-select { min-height: var(--control); max-width: 100%; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); }
-.g-states { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.g-state { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); cursor: pointer; }
-.g-state:hover { background: var(--sunken); }
-.g-state[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.g-controls .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
 /* ---- runs and their pictures ---- */
-.g-list { display: grid; gap: var(--s-6); }
+.g-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+/* a part of the list: verified designs, other runs, videos, pictures of conditions, the rest */
+.g-part { margin-bottom: calc(-1 * var(--s-4)); }
+.g-part:not(:first-child) { padding-top: var(--s-5); border-top: 1px solid var(--line-strong); }
+.g-part h2 { margin: 0; font-size: var(--fs-5); font-weight: 650; letter-spacing: -.01em; }
+.g-part h2 .num { margin-left: var(--s-1); font-weight: 400; color: var(--muted); }
+.g-part p { margin: 2px 0 0; font-size: var(--fs-2); color: var(--muted); }
 .g-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin-bottom: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
-.g-head h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; color: var(--fg); }
+.g-head h3 { display: flex; flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--fs-4); font-weight: 650; letter-spacing: -.01em; color: var(--fg); }
+/* where space is short the problem's name gives way; h stays */
+.g-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-keep { flex: none; white-space: pre; }
+.g-marks { display: inline-flex; flex: none; gap: var(--s-1); }
+.g-go { display: flex; flex: none; margin-right: calc(-1 * var(--s-3)); }
+.g-head > .num { flex: none; }
 .g-rest { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-when { margin-left: auto; white-space: nowrap; }
 .g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: var(--s-4); }
-.g[data-size="small"] .g-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--s-3); }
+.g-root[data-size="small"] .g-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--s-3); }
 .g-tile { min-width: 0; }
 /* the stage: one shape for every picture, close to the renders' own (1500 x 810), never cropping */
 .g-pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 50 / 27; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-2); background: var(--sunken); cursor: zoom-in; }
@@ -43,7 +52,7 @@
 .g-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s-2); padding: var(--s-2) 0 0; font-size: var(--fs-2); }
 .g-cap b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .g-meta { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--fs-1); color: var(--muted); }
-.g-cmp { grid-column: 2; grid-row: 1 / 3; margin-right: calc(-1 * var(--s-3)); }
+.g-cmp { grid-column: 2; grid-row: 1 / 3; }
 .g-end { height: 1px; }
 .g-tray { position: sticky; bottom: var(--s-4); z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); width: fit-content; max-width: 100%; margin: var(--s-4) auto 0; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
   border: 1px solid var(--accent); border-radius: var(--r-3); background: var(--card); font-size: var(--fs-2); }
@@ -58,8 +67,10 @@ dialog.lb { width: 100%; height: 100dvh; max-height: none; border: 0; border-rad
 dialog.lb[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .lb-top { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--s-2) 0 var(--s-4); background: var(--card); border-bottom: 1px solid var(--line); }
 .lb-cap { display: flex; flex: 1; align-items: center; gap: var(--s-3); min-width: 0; font-size: var(--fs-2); }
-.lb-cap b { font-size: var(--fs-4); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-run { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-cap b { font-size: var(--fs-4); }
+.lb-cap b, .lb-who b { display: flex; min-width: 0; font-weight: 650; }
+.lb-fig { flex: none; }
+.lb-run { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb .ver, .lb-cap .num { flex: none; }
 .lb-tools { display: flex; flex: none; }
 .lb-mid { display: flex; min-height: 0; }
@@ -126,10 +137,12 @@ dialog.lb[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto au
   .ptab { flex: none; }
   .g-controls .search { flex: 1 1 calc(100% - 140px); width: 0; }
   .g-controls .push { order: 1; margin-left: 0; }
-  .g-controls .search ~ :not(.push) { order: 2; }
-  .g[data-size="small"] .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .g[data-size="small"] .g-cap { grid-template-columns: minmax(0, 1fr); }
-  .g[data-size="small"] .g-cmp { grid-column: 1; grid-row: 3; justify-self: start; margin: 0 0 0 calc(-1 * var(--s-3)); }
+  .g-controls .search ~ :not(.push) { order: 2; max-width: 100%; }
+  .g-head { flex-wrap: wrap; gap: 0 var(--s-2); }
+  .g-head h3 { max-width: 100%; }
+  .g-root[data-size="small"] .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g-root[data-size="small"] .g-cap { grid-template-columns: minmax(0, 1fr); }
+  .g-root[data-size="small"] .g-cmp { grid-column: 1; grid-row: 3; justify-self: start; }
   .g-rest { display: none; }
   .lb-top { flex-wrap: wrap; gap: 0 var(--s-3); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); }
   .lb-cap { flex: 1 0 100%; order: 2; min-height: 32px; }

@@ -193,7 +193,7 @@ side by side, `#/gallery/<id>~<id>`). Rules are in the docstring of `dashboard/m
     "id": "drone_frame", "name": "drone_frame",   // "other" → name "기타" (only when non-empty)
                                      // "editor" → name "편집기": the problem editor's runs (only when non-empty)
     "count": 7,                      // files shown (newest version of each, deduplicated)
-    "older": 0, "shown": 7, "capped": false,      // [media] max_items caps the files per project
+    "older": 0, "shown": 7, "capped": false,      // [media] max_items (500) caps the files per project
     "newest": "…",                   // null for an example with no media yet
     // projects also include names a run folder's own problem yaml declares (`problem: scan_part`)
     "runs": [{                       // one run folder in one worktree, newest first

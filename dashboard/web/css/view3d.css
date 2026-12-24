@@ -13,6 +13,7 @@
 .v3d-canvas:active { cursor: grabbing; }
 .v3d-canvas:focus-visible { outline-offset: -2px; }
 
+.v3d-legend:empty, .v3d-msg:empty { display: none; }
 .v3d-legend { position: absolute; top: var(--s-3); right: var(--s-3); width: max-content; max-width: min(46%, 264px); max-height: calc(100% - 24px); overflow: auto;
   padding: var(--s-1); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-1); }
 .v3d-legend-tog { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: calc(var(--control) - 6px); padding: 0 var(--s-2); border: 0;
@@ -69,6 +70,12 @@ dialog.v3d:focus { outline: none; }
 .v3d-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
 .v3d-title b { font-size: var(--fs-5); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
 .v3d-title #v3d-badges { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
+.v3d-run { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; min-height: 28px; margin-top: var(--s-1); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.v3d-run:hover .v3d-run-name { text-decoration: underline; text-underline-offset: 3px; }
+.v3d-run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3d-run .num { flex: none; color: var(--fg); }
+.v3d-run .glyph { width: 14px; height: 14px; }
+@media (pointer: coarse) { .v3d-run { min-height: var(--control); } }
 .v3d-more { margin-top: var(--s-1); font-size: var(--fs-2); }
 .v3d-more summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); min-height: 28px; color: var(--muted); cursor: pointer; list-style: none; }
 @media (pointer: coarse) { .v3d-more summary { min-height: var(--control); } }
