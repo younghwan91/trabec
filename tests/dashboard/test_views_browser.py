@@ -52,7 +52,7 @@ def test_view_is_sound(report, view):
 
 
 # ---- the checks themselves -----------------------------------------------------------------------
-STYLE = """<!doctype html><html lang="en"><meta charset="utf-8">
+STYLE = """<!doctype html><html lang="en"><meta charset="utf-8"><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><style>
 body { margin: 0; font: 16px/20px sans-serif; background: #fff; color: #111; }
 button { min-width: 44px; min-height: 44px; background: #fff; color: #111; }
