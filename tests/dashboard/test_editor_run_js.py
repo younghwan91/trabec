@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from dashboard.editor import jobs
+
 WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
 RUN_JS = WEB / "editor-run.js"
 NODE = shutil.which("node")
@@ -85,6 +87,18 @@ def test_the_cost_meter_tells_reserved_from_spent():
 
 
 @needs_node
+def test_only_a_verified_design_is_green_and_no_non_result_is_neutral():
+    states = jobs.STATE_KO
+    tones = dict(zip(states, _js(*[("jobTone", [{"state": s}]) for s in states]), strict=True))
+    assert "good" not in tones.values()
+    assert all(tones[s] for s, text in states.items() if "결과 아님" in text), tones
+    labels = ["fem", "fem_final", "unconverged", "supplementary", "synthetic", "unknown", None]
+    got = _js(*[("jobTone", [{"state": "done", "label": x}]) for x in labels])
+    assert got == ["good", "good", "warn", "warn", "warn", "", ""]
+    assert _js(("jobTone", [{"state": "refused", "label": "fem"}])) == ["warn"]
+
+
+@needs_node
 def test_every_reason_the_queue_writes_has_plain_words_and_keeps_the_raw_one():
     """The reasons of dashboard/editor/jobs.py and budget.py; an unknown one is shown as it is."""
     known = [
@@ -108,7 +122,7 @@ def test_every_reason_the_queue_writes_has_plain_words_and_keeps_the_raw_one():
 
 @needs_node
 def test_the_slots_joined_are_the_status_line():
-    parts = ["진행 중 — 결과 아님", "단계 41", "J/J0 0.620", "예약 0.043 USD"]
+    parts = ["진행 중 — 결과 아님", "반복 41", "J/J0 0.620", "예약 0.043 USD"]
     slots = _js(("statusSlots", [parts]))[0]
     assert [s for s, _ in slots] == ["state", "facts", "cost"]
     assert " · ".join(" · ".join(texts) for _, texts in slots) == " · ".join(parts)

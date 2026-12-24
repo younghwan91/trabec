@@ -367,7 +367,9 @@ export function credentialToJSON(cred) {
 
 // ---- enrolment ---------------------------------------------------------------------------------
 // When a device was enrolled, in the reader's local time ("—" when the server's time is not one).
-export const localTime = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString("ko-KR") : "—"; };
+// "12월 22일 10:55", as the other views say a full time.
+const TIME = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const localTime = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? TIME.format(t) : "—"; };
 // The band the editor and the enrolment page show for BANNER_DAYS after a new enrolment.
 export function newDeviceBand(devices, banner) {
   if (!banner || !Array.isArray(devices) || !devices.length) return null;
@@ -434,7 +436,7 @@ export function jobStatus(job, word, curve, nowMs) {
   };
   if (active) {
     parts.push(job.state_text || job.state);
-    if (curve && Number.isInteger(curve.last_step)) parts.push(`단계 ${curve.last_step}`);
+    if (curve && Number.isInteger(curve.last_step)) parts.push(`반복 ${curve.last_step}`);
     const last = curve && curve.steps && curve.steps.length ? curve.steps[curve.steps.length - 1][1] : null;
     if (finite(last) && finite(curve.j0) && curve.j0 !== 0) parts.push(`J/J0 ${(last / curve.j0).toFixed(3)}`);
     const t0 = Date.parse(job.created_at);

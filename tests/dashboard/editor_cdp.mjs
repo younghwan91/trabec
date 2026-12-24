@@ -278,7 +278,7 @@ try {
   })()`);
   const rows = () => evaluate(`[...document.querySelectorAll("#ed-job-list .job")].map(r => ({ id: r.dataset.job,
     state: r.dataset.state, label: r.dataset.label, text: r.querySelector(".job-status").textContent,
-    title: r.querySelector(".job-title").textContent, buttons: [...r.querySelectorAll(".job-actions button")].map(b => b.textContent) }))`);
+    title: r.querySelector(".job-when").textContent + r.querySelector(".job-title").textContent, buttons: [...r.querySelectorAll(".job-actions button")].map(b => b.textContent) }))`);
   const untilRows = async (pred, ms = 40000) => {
     ms = cap(ms);
     const t0 = Date.now();
