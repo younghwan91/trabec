@@ -1,0 +1,176 @@
+"""The 실행 view's own logic (dashboard/web/runs.js and run-detail.js, run under node): what counts
+as a problem's best run, the filters and their counts, the order, a verdict in words, and the
+chart's axis. Skipped without node."""
+
+import json
+import re
+import shutil
+
+import pytest
+
+from tests.dashboard.page_src import page_js
+from tests.dashboard.test_status_js import RUN, _js
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+
+WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runWhy",
+         "runName", "runEnd")  # fmt: skip
+LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
+        "sortRuns")  # fmt: skip
+
+
+def _run(rid: str, end: float | None = None, **over) -> dict:
+    """A converged drone_frame run with FEM evidence whose curve ends at `end`."""
+    curve = [{"iteration": 0, "j_ratio": 1.0}, {"iteration": 9, "j_ratio": end}] if end else []
+    return {"id": rid, "source": "modal", "example": "drone_frame", "h_mm": 3, "J0": 7.666,
+            "status": "ok", "returncode": 0, "converged": True, "verification": "fem",
+            "design": {}, "curve": curve, "started_at": "2026-12-20T10:00:00Z", **over}  # fmt: skip
+
+
+def _best(runs: list[dict]) -> list[dict]:
+    expr = (f"runsBest({json.dumps(runs)}).map(g => ({{title: g.title, low: g.low, "
+            "best: g.best.map(r => r.id), otherJ0: g.otherJ0}))")  # fmt: skip
+    return _js((*LIST, "runsBest"), expr)
+
+
+def test_only_a_result_can_be_the_best_run():
+    """A lower J/J0 of a failed, refused, unconverged, synthetic, unverified, supplementary or
+    linked run, or of one without FEM evidence, never becomes its problem's best."""
+    lower = [
+        _run("unconverged", 0.01, converged=False, stopped_by="max_seconds"),
+        _run("failed", 0.01, status="failed", returncode=3),
+        _run("refused", 0.01, refused="evaluate_binary: x"),
+        _run("no-fem", 0.01, verification="unknown"),
+        *(_run(k, 0.01, **{k: True})
+          for k in ("synthetic", "unverified", "supplementary", "linked")),
+    ]  # fmt: skip
+    (group,) = _best([*lower, _run("a", 0.05), _run("b", 0.06)])
+    assert group["best"] == ["a"] and group["low"] == 0.05
+    (group,) = _best(lower)
+    assert group["best"] == [] and group["low"] is None
+
+
+def test_the_best_compares_one_problem_one_h_one_j0():
+    runs = [_run("a", 0.05), _run("tie", 0.0502), _run("h6", 0.01, h_mm=6),
+            _run("other-j0", 0.01, J0=5.8, started_at="2026-12-19T10:00:00Z")]  # fmt: skip
+    drone3, drone6 = _best(runs)
+    assert drone3 == {"title": "drone_frame · h 3 mm", "low": 0.05, "best": ["a", "tie"],
+                      "otherJ0": 1}  # fmt: skip
+    assert drone6["best"] == ["h6"]
+
+
+def test_filters_count_under_the_other_filters():
+    """Each filter's counts follow the search and the other filters, never its own choice; a
+    chosen value stays listed at 0."""
+    runs = [_run("a", 0.05), _run("b", status="failed", returncode=1),
+            _run("c", source="local", example="cantilever"),
+            _run("t", example=None, kind="tests", args=["-m", "pytest"])]  # fmt: skip
+    f = {"q": "", "state": ["failed"], "problem": ["drone_frame"], "place": []}
+    expr = (f"((rs, f) => [rs.filter(r => runMatches(r, f)).map(r => r.id), "
+            "runCounts(rs, f, 'state'), runCounts(rs, {...f, state: ['refused']}, 'state'), "
+            "runCounts(rs, {...f, problem: [], state: []}, 'problem'), "
+            "rs.filter(r => runMatches(r, {...f, state: [], problem: [], q: 'CANT 완료'}))"
+            f".map(r => r.id)])({json.dumps(runs)}, {json.dumps(f)})")  # fmt: skip
+    hits, state, zero, problem, found = _js(LIST, expr)
+    assert hits == ["b"]
+    assert dict(state) == {"result": 1, "failed": 1}
+    assert dict(zero)["refused"] == 0
+    assert dict(problem) == {"drone_frame": 2, "cantilever": 1, "테스트": 1}
+    assert found == ["c"]
+
+
+def test_runs_without_a_value_sort_last_either_way():
+    runs = [_run("none"), _run("hi", 0.4), _run("lo", 0.1)]
+    expr = (f"[1, -1].map(dir => sortRuns({json.dumps(runs)}, {{key: 'j', dir}})"
+            ".map(r => r.id))")  # fmt: skip
+    assert _js(LIST, expr) == [["lo", "hi", "none"], ["hi", "lo", "none"]]
+
+
+def test_a_stored_choice_is_checked():
+    """What the browser stored may be stale or damaged: unknown states, places and orders go."""
+    stored = {"runs.filter": {"state": ["failed", "gone", 3], "place": "modal", "problem": ["x"]},
+              "runs.sort": {"key": "constructor", "dir": 1}}  # fmt: skip
+    code = "((s) => { globalThis.pref = (k, d) => s[k] ?? d; return savedChoice(); })"
+    code += f"({json.dumps(stored)})"
+    got = _js((*LIST, "savedChoice"), code)
+    assert got == {"q": "", "state": ["failed"], "problem": ["x"], "place": [],
+                   "sort": {"key": "at", "dir": -1}}  # fmt: skip
+
+
+def test_the_verdict_in_words_never_softens():
+    """The sentence of every run that is no result says so; only a result reads as one."""
+    split = (
+        "evaluate_binary: design is not connected: loads and supports lie in 2 different components"
+    )
+    runs = [
+        _run("ok", 0.05),
+        _run("limit", 0.05, converged=False, stopped_by="max_seconds"),
+        _run("killed", status="failed", returncode=None),
+        _run("code", status="failed", returncode=2),
+        _run("split", 0.2, status="failed", returncode=3, refused=split, converged=False,
+             stopped_by="max_iter"),
+        _run("refused", 0.2, refused="other words"),
+        _run("sup", 0.05, supplementary=True),
+        _run("syn", 0.05, synthetic=True),
+        _run("unv", 0.05, unverified=True),
+        _run("nofem", 0.05, verification="unknown"),
+        _run("nodesign", design=None, verification=None),
+    ]  # fmt: skip
+    ok, *rest = _js((*WORDS, "runSay"), f"{json.dumps(runs)}.map(runSay)")
+    assert "통과했습니다" in ok and "아닙니다" not in ok
+    for text in rest[:-1]:
+        assert re.search("결과가 아닙니다|결과로 보지 않습니다", text), text
+        assert "통과했습니다" not in text
+    assert "시간 상한" in rest[0] and "종료 코드는 2" in rest[2]
+    assert "2개 덩어리로 끊어져 있습니다" in rest[3] and "반복 상한" in rest[3]
+    assert "남긴 설계는 없습니다" in rest[-1]
+
+
+def test_run_numbers_in_words():
+    got = _js(("isNum", "fmtSecs"), "[8.2, 59.7, 688, 780, 3600, 3725, null].map(fmtSecs)")
+    assert got == ["8초", "1분", "11분 28초", "13분", "1시간", "1시간 2분", "—"]
+    curve = [{"iteration": i, "j_ratio": 1 - i / 100} for i in range(51)]
+    tail = _js(("isNum", "runTail"), f"[runTail({json.dumps(curve)}), runTail([])]")
+    assert tail[0] == pytest.approx((0.5 / 0.55 - 1) * 100) and tail[1] is None
+
+
+def test_command_flags_are_read_for_the_comparison():
+    args = ["-m", "x", "--h", "3", "--live", "--tol", "-1e-5", "--a=b=c", "--p", "1", "--p", "2"]
+    got = _js(("runFlags",), f"runFlags({json.dumps(args)})")
+    assert got == {"--h": "3", "--live": "켬", "--tol": "-1e-5", "--a": "b=c", "--p": "1, 2"}
+
+
+def test_a_comparison_says_when_j_over_j0_cannot_rank():
+    runs = [_run("a", 0.05), _run("b", 0.06)]
+    pairs = [runs, [runs[0], _run("h", 0.1, h_mm=6)], [runs[0], _run("j", 0.1, J0=5.8)],
+             [runs[0], _run("n", 0.1, J0=None)]]  # fmt: skip
+    got = _js(("isNum", "runTitle", "compareCaveat"), f"{json.dumps(pairs)}.map(compareCaveat)")
+    assert got[0] is None and all("우열을 가릴 수 없습니다" in t for t in got[1:])
+
+
+def test_the_chart_axis_holds_the_data_and_reads_round():
+    expr = "[[0.029, 0.83, true], [0.216, 1, true], [0.3, 0.3, true], [1e-6, 1, true], "
+    expr += "[0.05, 0.83, false]]"
+    got = _js(("curveAxis",), f"{expr}.map(a => curveAxis(...a))")
+    assert got[0] == {"lo": 0.02, "hi": 1, "ticks": [0.02, 0.05, 0.1, 0.2, 0.5, 1]}
+    assert got[1]["ticks"] == [0.2, 0.5, 1]
+    assert got[2]["lo"] < 0.3 < got[2]["hi"]  # a flat curve still has an axis
+    assert len(got[3]["ticks"]) <= 8
+    assert got[4]["lo"] == 0 and got[4]["hi"] >= 0.83
+
+
+def test_end_letters_keep_apart_inside_the_plot():
+    got = _js(("spreadLabels",), "spreadLabels([100, 101, 99, 240], 16, 10, 240)")
+    ys = sorted(got)
+    assert all(b - a >= 16 for a, b in zip(ys, ys[1:], strict=False)) and ys[-1] <= 240
+    pts = [{"iteration": 0, "j_ratio": 1}, {"iteration": 5, "j_ratio": 0.5}]
+    read = _js(("curvePoint",), f"[0, 3, 5, 6].map(i => curvePoint({json.dumps(pts)}, i))")
+    assert [p and p["iteration"] for p in read] == [0, 0, 5, None]  # nothing past a curve's end
+
+
+def test_a_run_that_is_no_result_is_drawn_as_none():
+    """The list's curve, the chart's line, the legend and the comparison all ask runVerdict."""
+    src = page_js()
+    assert 'spark(r.curve, { result: v === "result" })' in src
+    assert 'runVerdict(l.r) === "result" ? "" : " no"' in src
+    assert src.count('"결과 아님"') >= 2
