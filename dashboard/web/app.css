@@ -92,6 +92,7 @@ html { scroll-padding: calc(var(--over-head) + var(--s-2)) 0 calc(max(var(--view
 @media (max-width: 900px) and (min-height: 561px) { .ed-stage :is(a, button, input, canvas) { scroll-margin-top: calc(-1 * (var(--over-head) + var(--s-2))); } }  /* where it sticks (editor.css) */
 /* under an open layer the page stands still at its width: the scroll bar's place turns into padding, so that
    the scrim and what fills the window reach its edge */
+html { transition-property: none; }  /* else reduced motion (above: every change takes .01 ms) lets the page jump for one frame */
 html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: auto; padding-right: var(--bar-w); }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg);
@@ -120,7 +121,7 @@ input, select, textarea { font-size: var(--fs-field); }
 .toolbar > * { min-width: 0; max-width: 100%; }
 .toolbar .push { margin-left: auto; }
 .toolbar .search { flex: 0 1 300px; }
-.toolbar select { min-height: var(--control); max-width: min(100%, 260px); padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-field); text-overflow: ellipsis; }
+.toolbar select { max-width: min(100%, 260px); }
 .view > .toolbar { margin-bottom: calc(var(--s-3) - var(--sec)); }  /* nearer to its card than two cards are */
 @media (max-width: 560px) { .toolbar .search { flex: 1 1 100%; } }
 .foot { font-size: var(--fs-1); color: var(--muted); margin-top: var(--s-3); }
@@ -155,9 +156,8 @@ input, select, textarea { font-size: var(--fs-field); }
 .btn.icon { flex: none; width: var(--control); padding: 0; }  /* never squeezed by what stands beside it */
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 /* one look for what cannot be pressed now: its words stay readable, its ground and colour go */
-:is(.btn, .seg button, .search input, .toolbar select):disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); cursor: not-allowed; }
+:is(.btn, .seg button, .search input):disabled { background: transparent; border-color: var(--line-strong); color: var(--muted); cursor: not-allowed; }
 .btn.quiet-btn:disabled { border-color: transparent; color: var(--line-control); }
-.glyph { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
 /* its edge is an outline, drawn over the choices: they fill the height, and it is as high as a button */
 .seg { display: inline-flex; outline: 1px solid var(--line-control); outline-offset: -1px; border-radius: var(--r-2); overflow: hidden; background: var(--card); }
 .seg button { min-width: var(--control); min-height: var(--control); padding: 0 var(--s-3); border: 0; border-left: 1px solid var(--line); background: transparent;
@@ -264,15 +264,9 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id b:has(+ .dir) { margin-right: var(--s-2); }
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id .dir { display: inline-block; max-width: 100%; margin-left: 0; vertical-align: bottom; }
 }
-/* the end of a row that opens something */
-.chev { display: inline-grid; flex: none; place-items: center; color: var(--muted); }
-.chev .glyph { width: 16px; height: 16px; }
 /* collapse */
 details.more { margin-top: var(--s-2); }
-details.more > summary { display: flex; align-items: center; min-height: var(--control); cursor: pointer; color: var(--muted); font-size: var(--fs-2); list-style: none; }
-details.more > summary::before { content: "▸"; content: "▸" / ""; margin-right: 6px; }  /* / "": an ornament, not read */
-details.more[open] > summary::before { content: "▾"; content: "▾" / ""; }
-details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary { display: flex; align-items: center; min-height: var(--control); color: var(--muted); font-size: var(--fs-2); }
 .chip { border-color: transparent; background: color-mix(in srgb, var(--c, var(--muted)) 16%, transparent); color: var(--fg); }
 .spark { display: flex; align-items: center; gap: 8px; }
 .spark svg { display: block; overflow: visible; }
