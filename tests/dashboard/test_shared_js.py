@@ -135,7 +135,7 @@ def test_a_runs_name_is_its_problem_h_and_folder():
 def test_lost_data_says_what_since_when_and_what_next():
     """Without data: a message of its own with the fault's start and the raw error. With older data:
     one line that dates it. Without a fault: nothing."""
-    names = ("SOURCE_KO", "RETRY_KO", "clockOf", "quiet", "lostData")
+    names = ("SOURCE_KO", "RETRY_KO", "clockOf", "quietNote", "quiet", "lostData")
     got = _js(
         names,
         """const at = Date.parse("2026-12-22T01:55:00Z"), out = [quiet("runs")];
@@ -155,7 +155,7 @@ def test_lost_data_says_what_since_when_and_what_next():
         ],
     ]
     assert got[2] == [
-        "quiet",
+        "quiet lost",
         "실행 기록을 새로 불러오지 못해 12월 22일 09:55에 받은 내용을 보여 줍니다. "
         "30초마다 다시 시도합니다.",
     ]

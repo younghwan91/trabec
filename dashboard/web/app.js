@@ -141,7 +141,7 @@ async function load() {
 // A section shows its own quiet error; one broken section never stops the others.
 function section(id, title, sub, body) {
   const el = $(id);
-  el.replaceChildren(h("h2", null, title, sub ? " " : null, sub ? h("span", { class: "muted num" }, sub) : null));
+  el.replaceChildren(secTitle(title, sub));
   add(el, [body]);
   return el;
 }
@@ -159,13 +159,16 @@ function serverLost() {
   return { silent: false, code, text: `서버가 오류로 답했습니다(HTTP ${code}).` };
 }
 const clockOf = ms => ms ? KST.format(new Date(ms)) : null;
+// One line inside a section, behind a "!": amber for a caution, red ({ lost: true }) for whatever could not be
+// loaded or read. A lost load is red wherever it is named.
+const quietNote = (text, { lost = false, ...attrs } = {}) => h("p", { ...attrs, class: lost ? "quiet lost" : "quiet" }, text);
 // What a view shows above its data when `k` failed, or null: one line that dates the older data still
 // on the page, or lostData(k) when there is none.
 function quiet(k) {
   if (!FAILED[k]) return null;
   if (!D[k]) return lostData(k);
-  return h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` },
-    `${SOURCE_KO[k]} 새로 불러오지 못해 ${GOT_AT[k] ? clockOf(GOT_AT[k]) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${RETRY_KO}`);
+  return quietNote(`${SOURCE_KO[k]} 새로 불러오지 못해 ${GOT_AT[k] ? clockOf(GOT_AT[k]) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${RETRY_KO}`,
+    { lost: true, title: `/api/${k}: ${FAILED[k]}` });
 }
 // A view whose main data never came, at the size of an empty state: what failed, since when, what
 // happens next, and the raw error. No live region: every refresh draws it again. load() says a new failure once.
@@ -178,7 +181,7 @@ function lostData(k) {
 function guarded(id, title, fn) {
   try { fn(); } catch (err) {
     console.error(id, err);
-    const msg = h("p", { class: "quiet" }, "이 부분을 그리지 못했습니다 (" + (err && err.message || err) + ").");
+    const msg = quietNote("이 부분을 그리지 못했습니다 (" + (err && err.message || err) + ").", { lost: true });
     if (title) section(id, title, null, msg); else $(id).replaceChildren(msg);
   }
 }
