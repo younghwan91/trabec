@@ -9,6 +9,8 @@
 // Directions, z up: the azimuth is the angle in the x-y plane from +x towards +y, the elevation
 // the angle from the x-y plane towards +z.
 
+import "./ask.js";  // the request helper: askServer(), the page's own when it is there
+
 export const H_CHOICES = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];  // form.H_CHOICES
 // form.FACE_REGIONS: the grid's six faces as regions a load or support may pick
 export const FACE_REGIONS = ["face_-x", "face_+x", "face_-y", "face_+y", "face_-z", "face_+z"];
@@ -655,24 +657,14 @@ export function enrollCode(text) {
 }
 
 // ---- requests ----------------------------------------------------------------------------------
-// Never rejects: a request that does not reach the dashboard (a restart, the tailnet dropping)
+// askServer() (ask.js) for the editor and the enrolment page: never rejects, always ends ({limit: ms} in
+// `init`, 20 s by default); a request that does not reach the dashboard (a restart, the tailnet dropping)
 // answers {status: 0, offline: true}, which every caller shows as an error.
 export const OFFLINE = "서버가 응답하지 않습니다.";
 export const RETRY_MS = 3000;  // the editor and the enrolment page ask again after this long
 export const everyText = ms => `${ms / 1000}초마다 다시 시도합니다.`;
-export const LIMIT_MS = 20000;  // no answer by then: as a server that does not answer
 export const PREVIEW_LIMIT_MS = 90000;  // preview.py stops a preview after 60 s; it may have waited for another's
-export async function request(url, { limit = LIMIT_MS, ...init } = {}) {
-  const lost = late => ({ status: 0, ok: false, body: null, offline: true, ...(late ? { late } : {}) });
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit);
-  try {
-    const r = await fetch(url, { cache: "no-store", ...init, signal: stop.signal });
-    let body = null;
-    try { body = await r.json(); } catch (e) { if (stop.signal.aborted) return lost(true); }  // else not JSON
-    return { status: r.status, ok: r.ok, body };
-  } catch (e) { return lost(stop.signal.aborted); }
-  finally { clearTimeout(timer); }
-}
+export const request = (url, init) => globalThis.askServer(url, init);
 export const getJson = url => request(url);
 export const postJson = (url, data, init = {}) => request(url, { method: "POST", credentials: "same-origin",
   headers: { "content-type": "application/json" }, body: JSON.stringify(data), ...init });
@@ -680,7 +672,7 @@ export const postJson = (url, data, init = {}) => request(url, { method: "POST",
 // did not reach the dashboard says what follows: `next`, the caller's interval when it asks again by
 // itself (everyText), else the reader's own turn.
 export const refusal = (res, next = "연결을 확인하고 다시 눌러 주세요.") => res.offline ? `${OFFLINE} ${next}`
-  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
+  : (res.body && typeof res.body.error === "string" ? res.body.error : null) || res.text || `서버가 오류로 답했습니다(HTTP ${res.status}).`;
 
 // Whether the same request may succeed later as it is: anything but the server's judgement of what was
 // sent (400, 422).

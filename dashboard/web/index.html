@@ -69,7 +69,7 @@
         <div class="menu layer" id="theme-menu" role="menu" aria-label="테마" hidden></div>
       </div>
     </header>
-    <div role="status"><div class="offline" id="offline" hidden></div></div>
+    <div role="status"><div class="shell-band" id="offline" hidden></div></div>
     <main id="research" aria-labelledby="view-title">
       <section class="view" id="view-overview">
         <section id="health" aria-label="지금 상황">
@@ -85,24 +85,25 @@
         </div>
       </section>
       <section class="view" id="view-inbox" hidden>
-        <div class="decide" id="decide"><p class="muted">불러오는 중입니다.</p></div>
+        <div class="decide" id="decide"><p class="empty small" data-wait="state">진행 기록을 불러오는 중입니다.</p></div>
       </section>
       <section class="view" id="view-runs" hidden>
         <div id="runs-best" role="group" aria-label="문제별 최저 J/J0" hidden></div>
-        <section id="runs" aria-label="최근 실행"><p class="muted">실행 기록을 불러오는 중입니다.</p></section>
+        <section id="runs" aria-label="최근 실행"><p class="empty small" data-wait="runs">실행 기록을 불러오는 중입니다.</p></section>
       </section>
       <section class="view" id="view-gallery" hidden>
         <section id="media" aria-label="그림·영상">
+          <p class="empty small" data-wait="media">그림 목록을 불러오는 중입니다.</p>
           <div class="g-wait" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
         </section>
       </section>
       <section class="view" id="view-spend" hidden>
-        <section id="spend" aria-label="Modal 지출"></section>
+        <section id="spend" aria-label="Modal 지출"><p class="empty small" data-wait="spend">지출 기록을 불러오는 중입니다.</p></section>
         <section class="spend-detail" id="spend-detail" aria-label="실행별 지출" hidden></section>
       </section>
       <section class="view" id="view-research" hidden>
-        <section id="verdicts" aria-label="연구 질문"><span class="skel"></span></section>
-        <section id="lanes" aria-label="작업 갈래"><span class="skel"></span></section>
+        <section id="verdicts" aria-label="연구 질문"><p class="empty small" data-wait="verdicts">판정 기록을 불러오는 중입니다.</p></section>
+        <section id="lanes" aria-label="작업 갈래"><p class="empty small" data-wait="state">진행 기록을 불러오는 중입니다.</p></section>
       </section>
     </main>
     <section id="editor" class="editor" role="main" aria-labelledby="view-title" data-state="idle" hidden></section>
@@ -268,6 +269,7 @@
 </dialog>
 <noscript><p class="wrap err">이 화면을 보려면 JavaScript가 필요합니다. API: <a href="/api/all">/api/all</a></p></noscript>
 <script src="media.js" defer></script>
+<script src="ask.js" defer></script>
 <script src="app.js" defer></script>
 <script src="ui.js" defer></script>
 <script src="shell.js" defer></script>

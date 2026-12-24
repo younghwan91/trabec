@@ -370,10 +370,10 @@ function buildInboxScenes() {
 }
 function sceneBlock(scenes) {
   if (!INBOX.el) buildInboxScenes();
-  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, FAILED.scenes]);
+  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, quietKey("scenes")]);
   if (sig === INBOX.drawn.scenes) return box;
   INBOX.drawn.scenes = sig;
-  box.hidden = !scenes.length && !FAILED.scenes;
+  box.hidden = !scenes.length && !!D.scenes;
   box.classList.toggle("bare", !scenes.length);
   const waits = scenes.filter(s => !s.of_ended_run).length;
   fill(n, waits ? `${waits}건` : null);
@@ -404,7 +404,7 @@ function askItem(d) {
 }
 function drawAsks(el, scenes) {
   const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null;
-  const sig = JSON.stringify([items, st && st.errors, FAILED.state, !scenes.length, !!FAILED.scenes]);
+  const sig = JSON.stringify([items, st && st.errors, quietKey("state"), !scenes.length, quietKey("scenes")]);
   if (sig === INBOX.drawn.asks) return;
   INBOX.drawn.asks = sig;
   if (!items) {
@@ -412,10 +412,10 @@ function drawAsks(el, scenes) {
       h("div", { class: "empty lost" }, h("b", null, "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
         st && st.errors && st.errors.length ? h("p", { class: "why" }, "받은 오류: " + st.errors.join("; ")) : null));
   } else if (!items.length) {
-    fill(el, quiet("state"), scenes.length || FAILED.scenes ? h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null)
+    fill(el, scenes.length || !D.scenes ? h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null)
       : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "headline big" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
   } else {
-    fill(el, secTitle("질문", `${items.length}건`), quiet("state"),
+    fill(el, secTitle("질문", `${items.length}건`),
       h("p", { class: "inbox-lead" }, "답은 작업을 맡긴 에이전트에게 알려 주세요. [답 복사]를 누르면 질문과 답이 함께 복사됩니다."),
       h("ol", { class: "inbox-qs" }, items.map(askItem)));
   }

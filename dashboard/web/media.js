@@ -515,13 +515,13 @@ function galleryPartner(list, i, older) {
     const M = D.media;
     if (!M || !Array.isArray(M.projects)) {
       P = null;
-      fill($("media"), lostData("media"));
+      if (FAILED.media) fill($("media"), quiet("media"));
+      else if (!$("media").querySelector("[data-wait]")) fill($("media"), waitLine("media"));  // else index.html's own line and plates
       return;
     }
     if (!F) F = { project: null, kind: "all", ver: "all", place: "all", size: "big", ...pref("gallery.view", {}), q: "" };
     if (!M.projects.some(p => p.id === F.project)) F.project = (M.projects.find(p => p.count > 0) || M.projects[0] || {}).id || null;
     if (!P || !P.root.isConnected) build();
-    fill(P.note, quiet("media"));
     fill(P.hidden, hiddenLine(M.hidden));
     draw();
   };

@@ -1007,7 +1007,8 @@ def test_a_request_never_rejects_and_a_refusal_is_korean():
                          text=True, timeout=60)  # fmt: skip
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout)
-    assert got["off"] == {"status": 0, "ok": False, "body": None, "offline": True}
+    off = {"status": 0, "ok": False, "body": None, "offline": True, "why": "silent"}
+    assert {k: got["off"][k] for k in off} == off
     # who asks again, and when: the page after its interval, or the reader
     assert got["offText"] == "서버가 응답하지 않습니다. 연결을 확인하고 다시 눌러 주세요."
     assert got["again"] == "서버가 응답하지 않습니다. 3초마다 다시 시도합니다."
