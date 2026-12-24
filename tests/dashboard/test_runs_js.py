@@ -296,6 +296,20 @@ def test_neighbours_with_nothing_to_compare_take_one_row():
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
 
 
+def test_a_sum_says_for_how_many_runs_it_stands():
+    """R7-21: a batch of three costs what it costs, whichever of its cases the row holds."""
+
+    def words(*runs):
+        rs = [{"out_dir": d, "batch_usd": usd, "batch_cases": n} for d, usd, n in runs]
+        return _js(("isNum", "runsCostOf"), f"runsCostOf({json.dumps(rs)})")
+
+    a, b = ("a", 0.058, 3), ("b", 0.1, 1)
+    assert words(a, a, a) == words(b, ("c", 0.1, 1)) == words(a, a, a, b) == "합계"
+    assert words(a, a) == "3건 합계" and words(a, a, b) == "4건 합계"
+    assert words(b, ("c", 0.2, None), ("d", None, 1)) == "2건 합계"  # one has no cost on record
+    assert words(("d", None, 1), ("e", None, 1)) is None
+
+
 def test_an_unconverged_run_has_one_mark_and_it_is_the_full_one():
     """Never two marks for one fact, and never the short one alone; other chips stay beside."""
     runs = [

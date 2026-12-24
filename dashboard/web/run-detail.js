@@ -44,7 +44,7 @@ function runFlags(args) {
   return out;
 }
 // What an agent needs to look into a run that is no result: where its record lies, its state, the reason.
-const runRecord = r => { const p = r.source === "modal" && r.out_dir && r.case ? `build/modal/${r.out_dir}/${r.case}.json` : r.history; return p ? `${r.root}/${p}` : null; };
+const runRecord = r => { const p = r.source === "modal" && r.out_dir ? `build/modal/${r.out_dir}/${r.case || "summary"}.json` : r.history; return p ? `${r.root}/${p}` : null; };
 function runBrief(r) {
   const v = runVerdict(r), code = v === "failed" ? (r.returncode == null ? ", 종료 코드 없음" : `, 종료 코드 ${r.returncode}`) : "";
   return [`실행: ${runTitle(r).replaceAll("\u00a0", " ")} (${r.id})`, runRecord(r) ? `기록: ${runRecord(r)}` : null, `상태: ${RUN_ST[v][3]}${code}, 결과 아님`,

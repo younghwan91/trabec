@@ -58,8 +58,20 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "converged_by": "objective | change | null",                         // NEW, see below
     "refused": "evaluate_binary: design is not connected: … | null",
     "returncode": 0,                 // int | null (null = no exit code, e.g. killed)
-    "status": "ok | failed | unknown", // Modal: ok only with exit code 0; local: never failed
-                                     // unless its record says so (no exit code exists)
+    "status": "ok | failed | unknown", // the process. Modal: ok with exit code 0, or 3 (the CLI's
+                                     // "refused") with a refusal on record; local: never failed
+                                     // unless its record says so, unknown while it writes
+    "task": "optimisation | study | tests | measurement | null", // from the arguments, see below
+    "refused": null, "components": 1, // why the FEM check refused the 0/1 design; pieces it is in
+    "sigmas": null, "refused_sigmas": null, // a Q4 study: every sigma, those with a refused design
+    "solver_converged": null,        // a measurement's linear solver (`converged` is an optimisation's)
+    "volume_fraction": 0.0873,       // what the run was allowed | null
+    "gain": 4.88,                    // J of the reference / J of the design at equal mass; null unless
+                                     // the design is confirmed ("fem") and plain (no flag below)
+    "fem_record": "read | missing | unreadable | null", // the folder's final.json; null: no folder
+    "unreadable": [],                // records of the folder that could not be read (also in `errors`)
+    "resumed_from": null,            // the session it was continued from (--resume)
+    "resumes": null, "chain": null,  // see "Continued runs"
     "error_tail": null,              // a failed Modal case: the last lines it printed, see below
     "seconds": 226.58,
     "J0": 5.4567, "J_final": 2.3135, "j_ratio": 0.424,
@@ -77,7 +89,9 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "linked": null,                  // true: design.stl is reached through a link; verification is then "unknown"
     "curve": [{"iteration": 0, "j_ratio": 1.0}],                          // at most 200 points; [] if none
     "args": ["tools/opt_run.py", "problems/drone_frame.yaml", "--h", "6"],
-    "started_at": "2026-12-20T15:01:26Z",
+    "started_at": "2026-12-20T15:01:26Z", // a stamp in a folder name, else null
+    "ended_at": null, "written_at": null, // a local run: file time of its last record (ended_at null
+                                     // while it is unfinished)
     "batch_cases": 1, "batch_usd": 0.0504, "batch_usd_estimate": true, "batch_worst_case_usd": 0.1954
   }],
   "errors": [],                      // a case that could not be read or processed
@@ -93,6 +107,24 @@ none). `"step"`: no such value exists, so it is J of the last optimisation step,
 shows a "design" value as the run's J/J0 and marks a "step" value "마지막 반복"; it never ranks one
 against the other (best per problem, order, comparison). `curve` always holds the steps' own values,
 so its end differs from a "design" value.
+
+`task`: `p0 run` and tools/opt_run.py are an optimisation (a local history.json is one, too), `p0 q4`
+a study, pytest tests; tools/bench_*, tools/stagnation_ab.py and `p0 profile` a measurement; anything
+else null. Only an optimisation's design is unconverged, refused or the best of its problem.
+
+**The state of a run.** `verification` "running" (its history says so, or final.json is still to
+come) turns to "aborted" once no record was written for `media.ABORTED_AFTER_S`; a Modal case on
+record is over, so it is never "running". Several problems hold together: `refused` (said first),
+`status: "failed"` (the process broke) and `converged: false`. Until a local run ends, the other
+records of its folder are an earlier run's: `refused`, `stopped_by`, `seconds`… are null.
+
+**Continued runs.** `seconds`, `batch_usd` and `iterations` of a row: the first two are those of its
+own part, so sums over rows stay right; the iterations count from the first part on. `chain`
+{`parts`, `iterations`, `seconds`, `usd`} gives all of them for the whole. A part that is not in the
+list makes `parts` and both sums null; a part without a time or a price of its own that sum.
+
+**Copies.** `copies` holds the ids of a Modal case's copies in other worktrees and of every local
+folder whose history has the very same rows, their times included. A copy has no row of its own.
 
 `error_tail` is the end of `stderr_tail`, else of `stdout`, of a Modal case that failed: at most 6
 lines and 600 characters, null for any other run. Programs wrote it, so a line that looks like it
@@ -124,7 +156,14 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`. A folded row
+says "합계" only when its sum covers exactly its rows, else for how many runs it stands.
+
+`batch_usd` is `usd_estimate` of the batch's summary.json, else its `usd` (`batch_usd_estimate` false
+only when the summary says `estimate: false`): `spend.batch_cost`, which `/api/spend` uses too. A batch
+with a summary and no case files is one row, its id `<root>/<out_dir>/summary` and its `case` null:
+`final` (or `returncodes`) gives the exit code and `pytest_summary` the reason. `status` is "unknown"
+when neither says how it ended.
 
 ## `GET /api/spend`
 
@@ -139,22 +178,31 @@ The page builds the run title from `example` and `h_mm`. If those are null, it u
   // runs it does not list yet) and the run records
   "floor": {"usd": 0.78, "from": "ledger | records | null", "ledger_usd": 0.78, "unrecorded": [{"out_dir": "…", "usd": 0.0044}], "error": null},
   "unassigned": {"spent_usd": 0.0, "estimate": false, "runs": 0},
-  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "source": "…/ledger.md", "error": null},
+  // as_of: the header's "as of <date> ~<time> KST" (ISO, or a bare day), estimate: true when its
+  // "source: …" names estimates; each null when the header does not say
+  "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "as_of": "2026-12-23T03:02:00+09:00",
+             "estimate": true, "source": "…/ledger.md", "file_mtime": "…", "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
-               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "rule *"}],
+               "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "line | batch | rule *",
+               "phase_assumed": true}],  // true: from a rule that fits everything; the page shows 미지정
   // Modal batches with a cost in their summary.json and no spend line: once per out_dir, the fields of
-  // `entries`, always an estimate. In no total, phase or `floor` above.
+  // `entries`, `phase` the batch's own when it names one. In no total, phase or `floor` above.
   "unlisted": [{"out_dir": "…", "usd": 0.0805, "estimate": true, "phase": "P0", "…": "…"}],
   "unlisted_errors": [],             // a summary.json that could not be read
+  "unpriced": [],                    // out_dirs of batches that ran and whose files hold no cost
   "errors": []
 }
 ```
 
 The headline is the larger of `ledger.usd` and `total.spent_usd`, which is the same rule the
 runner's budget guard uses. The page names which one it used. For P0 it takes the larger of
-`ledger.p0_usd` and the P0 row. The difference between the ledger and the records is shown as
-"원장에만 있는 N USD". The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
-of them only), says how many come from `unlisted`, and never adds them to the headline.
+`ledger.p0_usd` and the P0 row. The headline says as of when the ledger holds (`as_of`, else its file
+time, called "원장 파일 시각") and 추정 when it is made of estimates. The line over time draws dated runs
+only, from 0; what the ledger holds beyond the listed runs stands beside it as an amount. When the
+ledger cannot be read, the headline and the phases are the sum of everything listed (`entries`,
+`unlisted` and the editor's logged runs, once each) and the money left is an upper limit ("많아야"); the
+editor's budget is not concerned, it refuses to run without the ledger. The list of runs shows `entries` and `unlisted` together (an `out_dir` is in one
+of them only), says how many come from `unlisted`, and adds them to the headline only in that case.
 
 ## `GET /api/verdicts`
 
@@ -265,17 +313,17 @@ A run that is not a result (or only a supplementary one) marks every file of its
 
 | state | 표시 | when |
 |---|---|---|
-| `aborted` | 중단됨 — 결과 아님 | as `running`, but no record of the folder written for an hour (crashed, killed, timed out) |
-| `running` | 진행 중 | history.json `stopped_by: "running"` (a checkpoint), or a history without final.json |
+| `aborted` | 중단됨 — 결과 아님 | as `running`, but no record of the folder written for an hour, or its Modal case is on record with an exit code other than 0 and 3 (crashed, killed, timed out) |
+| `running` | 진행 중 | history.json `stopped_by: "running"` (a checkpoint), or a history without final.json while no record says that the process ended |
+| `refused` | 0/1 거부 — 결과 아님 | final.json or check.json `refused`, or a status "0/1 cut refused"; said before 미수렴 when both hold |
 | `unconverged` | 미수렴 — 결과 아님 | history `converged: false` or `stopped_by` max_iter / max_seconds, or a status "not converged" |
-| `refused` | 0/1 거부 — 결과 아님 | final.json or check.json `refused` |
 | `check_failed` | 검사 실패 — 결과 아님 | check.json `ok: false`, or the 0/1 design not connected |
 | `reference_refused` | 참조 거부 — 결과 아님 | reference.json `refused` (reference.png included) |
 | `mass_refused` | 질량 불일치 — 결과 아님 | comparison.json `refused` or `equal_mass: false` |
 | `not_a_result` | 결과 아님 | runtime.json `status` says "not a result" for another reason |
 | `supplementary` | 보조 결과(연결 보정) | `verdicts.is_supplementary`, the rule the run list and 3D viewer use: a record with `supplementary: true`, or `options.cut` / top-level `cut` other than "plain" (`--cut connect`, the earlier "connected"), or `--cut <not plain>` in its `args`, at its top level or in its nested `result` / `options` |
 
-Rank, least first: synthetic, aborted, running, unconverged, refused, check_failed,
+Rank, least first: synthetic, aborted, running, refused, unconverged, check_failed,
 reference_refused, mass_refused, not_a_result, supplementary, unverified, unknown, fem_final,
 fem. The card chip on the page is
 recomputed from the files the filters show.
