@@ -1,6 +1,6 @@
 """The research page's status words (dashboard/web/app.js, its pure helpers run under node): an
-unconverged run is never 완료 and is no result, a live view's badge follows its frame (a run that
-ended or stopped is never 진행 중) and stops reading frames after the last one, and 이상 여부's
+unconverged run is never FEM 확인 and is no result, a live view's badge follows its frame (a run
+that ended or stopped is never 진행 중) and stops reading frames after the last one, and 이상 여부's
 headline is amber while it lists 주의 lines. Skipped without node."""
 
 import json
@@ -48,8 +48,8 @@ def _verdicts(runs: list[dict]) -> list[list]:
 
 def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
     """Only a run whose own folder's records media.py's rule calls "fem" (`verification`, set by
-    runs.py per folder; that rule needs a converged run) reads green "완료". A run that stopped on
-    its time or step limit reads amber "미수렴" with the gallery's chip; a supplementary,
+    runs.py per folder; that rule needs a converged run) reads green "FEM 확인". A run that stopped
+    on its time or step limit reads amber "미수렴" with the gallery's chip; a supplementary,
     synthetic or unverified run, or one without FEM evidence, reads the neutral process state
     "실행 끝" (its flag badge, or the folder's own label, 미상 without one, says the rest)."""
     ok = {"status": "ok", "returncode": 0, "converged": True, "stopped_by": "rule",
@@ -77,9 +77,9 @@ def test_a_run_is_green_only_when_its_own_folder_has_fem_evidence():
                                    "refused", "ended", "unknown"]  # fmt: skip
     for (v, st, _, _), r in zip(got, runs, strict=True):
         if v != "result":
-            assert "완료" not in st and st[0] != "good-ink", r
-    assert got[0][1] == ["good-ink", "ok", "✓", "완료"]
-    assert got[1][1] == [None, "unk", "✓", "실행 끝"]
+            assert "FEM 확인" not in st and st[0] != "good-ink", r
+    assert got[0][1] == ["good-ink", "ok", "✓", "FEM 확인"]
+    assert got[1][1] == [None, "unk", "–", "실행 끝"]
     assert got[8][1] == ["warn-ink", "warn", "!", "미수렴"]
     # the chips: the gallery's words; a flagged run carries its own badge instead
     u = "unconverged"
@@ -169,7 +169,7 @@ def test_page_wiring():
     headline and the freshness box (which names the age of state.json itself)."""
     src = page_js()
     row = _decl(src, "runRow")
-    assert "runVerdict(r)" in row and '"완료"' not in row
+    assert "runVerdict(r)" in row and "FEM 확인" not in row
     assert "runChip(r)" in row and "notResult(r)" in _decl(src, "open3d")
     tick = _decl(src, "liveTick")
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does

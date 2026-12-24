@@ -73,7 +73,7 @@ def test_filters_count_under_the_other_filters():
     expr = (f"((rs, f) => [rs.filter(r => runMatches(r, f)).map(r => r.id), "
             "runCounts(rs, f, 'state'), runCounts(rs, {...f, state: ['refused']}, 'state'), "
             "runCounts(rs, {...f, problem: [], state: []}, 'problem'), "
-            "rs.filter(r => runMatches(r, {...f, state: [], problem: [], q: 'CANT 완료'}))"
+            "rs.filter(r => runMatches(r, {...f, state: [], problem: [], q: 'CANT 확인'}))"
             f".map(r => r.id)])({json.dumps(runs)}, {json.dumps(f)})")  # fmt: skip
     hits, state, zero, problem, found = _js(LIST, expr)
     assert hits == ["b"]
