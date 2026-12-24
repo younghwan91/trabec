@@ -46,6 +46,7 @@
 
 /* 새 설계: the pictures, beside the other runs */
 #home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
+#home:empty { min-height: 100vh; }  /* not drawn yet: what stands under it stays out of sight, so it cannot jump */
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }

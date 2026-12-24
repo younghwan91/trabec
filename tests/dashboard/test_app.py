@@ -1,6 +1,7 @@
 """The web app (needs the `dashboard` extra; skipped without it)."""
 
 import json
+import re
 
 import pytest
 
@@ -10,7 +11,7 @@ pytest.importorskip("starlette")
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from dashboard.app import build  # noqa: E402
+from dashboard.app import build, page_id  # noqa: E402
 from dashboard.config import PhaseRule, parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import SECTIONS, Service  # noqa: E402
@@ -54,6 +55,22 @@ def test_every_section_answers(client):
     assert {v["question"]: v["status"] for v in body["verdicts"]["verdicts"]}["Q1"] == "none"
     assert body["prs"]["ok"] is True and body["prs"]["prs"] == []
     assert [r["id"] for r in client.get("/api/roots").json()["roots"]] == ["wt-a", "wt-b"]
+
+
+def test_an_open_page_can_tell_that_the_server_has_another_one(client, tmp_path):
+    """Every /api answer, a refusal too, names the page the server started with; the page's own
+    files are asked for again at each load, so a reload after an update mixes no old script in."""
+    ids = {client.get(p).headers["x-trabec-page"] for p in ("/api/state", "/api/editor/whoami")}
+    assert len(ids) == 1 and re.fullmatch(r"[0-9a-f]{16}", ids.pop())
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache" and "x-trabec-page" not in page.headers
+    web = tmp_path / "page"
+    web.mkdir()
+    (web / "a.js").write_text("1")
+    first = page_id(web)
+    assert page_id(web) == first
+    (web / "a.js").write_text("2")
+    assert page_id(web) != first and page_id(tmp_path / "none")
 
 
 def test_static_index(client):

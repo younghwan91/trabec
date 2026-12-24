@@ -54,11 +54,65 @@ def test_the_page_says_when_the_server_is_silent():
         ("ok", False),
         ("lost", False),
         ("lost", True),
-        ("ok", False),
+        ("wait", False),  # just woke: its content is old, so it is connecting and not connected
         ("wait", False),
         ("lost", True),
         ("lost", True),
     ]
+
+
+BAND_NAMES = ("ENDPOINTS", "NO_ANSWER", "SOURCE_KO", "STALE_S", "VIEW_SOURCES",
+              "serverLost", "AGAIN", "againWords", "bandNow")  # fmt: skip
+BAND_STUBS = """(() => {
+  globalThis.bandWide = t => t; globalThis.btn = label => label; globalThis.lostText = l => l.text;
+  globalThis.serverAdvice = () => "advice"; globalThis.shellTime = () => "09:55";
+  globalThis.D = {}; globalThis.FAILED = {}; globalThis.GOT_AT = {}; globalThis.lastOk = Date.now();
+  globalThis.old = false; globalThis.pageOld = () => old;
+  const calm = { band: false }, flat = x => [x].flat(9).join(""), lose = why => { for (const k of ENDPOINTS) FAILED[k] = why; };
+  const band = (view, s = calm) => { const b = bandNow(s, view); return b && [flat(b.title), flat(b.rest()), b.again || b.act()]; };
+"""  # noqa: E501
+
+
+def test_one_loss_is_said_once_in_the_view_that_shows_it():
+    """The band: the whole server, then an old page, then the shown view's own older data. A source
+    of another view, or one with no data here (its part says it), is not the band's."""
+    got = _js(
+        BAND_NAMES,
+        BAND_STUBS
+        + """const out = [band("runs")];
+  FAILED.runs = "HTTP 500"; out.push(band("runs")); D.runs = {}; out.push(band("runs"), band("spend"));
+  old = true; out.push(band("runs")); lose(NO_ANSWER); out.push(band("runs", { band: true }));
+  lastOk = null; out.push(band("runs"));
+  return out; })()""",  # noqa: E501
+    )
+    lost = "서버가 응답하지 않습니다."
+    assert got == [
+        None,
+        None,
+        ["실행 기록을 새로 불러오지 못했습니다.", "화면은 09:55에 받은 내용입니다.", "다시 시도"],
+        None,
+        ["대시보드가 새로 바뀌었습니다.", "저장하지 않은 편집은 새로 고쳐도 남습니다.", "새로고침"],
+        [lost, "화면은 09:55에 받은 내용입니다.", "다시 연결"],
+        [lost, "advice", "다시 연결"],
+    ]
+
+
+def test_a_press_of_again_says_what_came_of_it():
+    """Nothing before a press, while it runs, or once the source is back; then when it was tried
+    and whether nothing answered or the answer was an error."""
+    got = _js(
+        BAND_NAMES,
+        BAND_STUBS
+        + """const out = []; FAILED.runs = "HTTP 500"; out.push(againWords("runs"));
+  AGAIN.busy = true; AGAIN.at = 1; out.push(againWords("runs"));
+  AGAIN.busy = false; out.push(againWords("runs"), againWords("all"), againWords("spend"));
+  lose(NO_ANSWER); out.push(againWords("all")); for (const k of ENDPOINTS) delete FAILED[k]; out.push(againWords("all"));
+  return out; })()""",  # noqa: E501
+    )
+    assert got == [
+        "", "", "09:55에 다시 시도했지만 받지 못했습니다.", "", "",
+        "09:55에 다시 시도했지만 응답이 없습니다.", "",
+    ]  # fmt: skip
 
 
 def test_the_title_counts_what_waits_or_is_broken():

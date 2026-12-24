@@ -15,8 +15,6 @@ function researchDraw(id, body, data, draw) {
   RESEARCH_SIG[id] = sig;
   if (at) for (const el of body.querySelectorAll("[data-f]")) if (el.dataset.f === at) { el.focus({ preventScroll: true }); break; }
 }
-// When the data that is still shown came: a failed request says so, and says it again only when it changes.
-const researchSince = k => FAILED[k] ? GOT_AT[k] || FAILED_AT[k] : null;
 // The panel's heading, its quiet count and its body, built once (again if app.js put an error there).
 function researchPanel(id, title, tool) {
   const el = $(id);
@@ -174,11 +172,10 @@ function renderVerdicts() {
   const p = researchPanel("verdicts", "연구 질문"), data = D.verdicts, vs = data && Array.isArray(data.verdicts) ? data.verdicts : null;
   p.count(vs ? `${vs.length}개 중 ${vs.filter(questionJudged).length}개 판정` : "");
   const errors = (data && data.errors) || [];
-  researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts, researchSince("verdicts")], () => [
+  researchDraw("verdicts", p.body, [vs, errors, quietKey("verdicts")], () => [
     quiet("verdicts"),
     errors.length ? quietNote(`판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.`, { lost: true }) : null,
-    vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다."))
-      : FAILED.verdicts ? null : quietNote("판정 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true })]);
+    vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다.")) : null]);
 }
 
 // ---- 작업 갈래 ----------------------------------------------------------------------------------
@@ -249,11 +246,11 @@ function renderLanes() {
   const by = pref("research.group", "status") === "phase" ? "phase" : "status";
   const dropped = ((D.state && D.state.warnings) || []).filter(w => /^lanes\[/.test(w)).length;
   const noPrs = !!(FAILED.prs || (D.prs && D.prs.error)), left = lanes.filter(l => l.status !== "done").length;
-  p.count(lanes.length ? `${left}개 남음` : "");
+  p.count(lanes.length ? `${left}개 남음${D.prs || FAILED.prs ? "" : " · PR 상태를 불러오는 중"}` : "");
   $("lanes").querySelector(".seg").hidden = !lanes.length;
-  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state, researchSince("state")], () => [
+  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, quietKey("state")], () => [
     quiet("state"),
-    !st ? (FAILED.state ? null : quietNote("진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.", { lost: true })) : [
+    !st ? (!D.state ? null : quietNote("진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.", { lost: true })) : [
       dropped ? quietNote(`형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 주의 목록에 있습니다.`, { lost: true }) : null,
       noPrs && lanes.length ? quietNote("PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.", { id: "rs-noprs" }) : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
