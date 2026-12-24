@@ -5,7 +5,7 @@
 // ---- the words ---------------------------------------------------------------------------------------
 // The verdict in a sentence or two: what happened, and whether the design counts as a result.
 function runSay(r) {
-  if (q4Refused(r.error_tail, r)) return failureWords(r.error_tail, r).text;  // the study ran to its end; that is its answer
+  if (q4Refused(r)) return failureWords(r.refused, r).text;  // the study ran to its end; that is its answer
   const v = runVerdict(r), split = r.refused ? refusedText(r.refused) : null;
   const refused = split && "FEM 확인에서 0/1 설계가 거부되었습니다." + (split === r.refused ? "" : ` ${split.replace(/있음$/, "있습니다")}.`);
   const limit = { max_iter: "반복 상한", max_seconds: "시간 상한", time: "시간 상한" }[r.stopped_by];
@@ -250,7 +250,7 @@ function openRun(r, { over = false } = {}) {
     { disabled: !pick()[0] && RUNS_UI.picked.length >= RUNS_PICK_MAX });
   picked();
   // the next step is the job list's own sentence for the same cause; a test run has no h to raise
-  const words = r.kind === "tests" ? null : failureWords(r.refused || r.error_tail, r), todo = ["failed", "refused"].includes(runVerdict(r)) && words && words.raw != null ? words.next : "";
+  const words = r.kind === "tests" ? null : failureWords(r.refused || r.error_tail, r), todo = (["failed", "refused"].includes(runVerdict(r)) || q4Refused(r)) && words && words.raw != null ? words.next : "";
   runDrawer(runLabel(r), h("div", { class: "runs-detail" },
     h("div", { class: "say" }, h("div", { class: "marks" }, state, r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
       h("p", null, runSay(r), todo ? " " + todo : null),

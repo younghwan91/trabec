@@ -212,7 +212,7 @@ def test_every_dialog_closes_with_the_same_button():
     assert got == ["닫기", "btn quiet-btn icon", "", 1]
 
 
-FAILURE_JS = ("limitAdvice", "refusedAdvice", "Q4_REFUSED", "q4Refused", "q4Words",
+FAILURE_JS = ("limitAdvice", "refusedAdvice", "q4Refused", "q4Where", "q4Words",
               "FAILURE_REFUSED", "FAILURES", "failureWords")  # fmt: skip
 
 
@@ -287,13 +287,11 @@ def test_exit_code_3_says_what_was_refused_and_never_sells_the_same_run_again():
     """The CLI ends with 3 when the FEM check refuses a 0/1 design (cli.py): a Q4 study says for
     which direction errors nothing was measured, all or some of them as its record says, and is
     not told to run again. A refusal named only in the log of a run that crashed is not its end."""
-    end = "q4 a: refused by evaluate_binary: design is not connected: x\nregrow: q4 sigmas {} are "
-    end += "invalid (a design was refused); see q4.json"
-    three, one = end.format("['15', '30', '45']"), end.format("['15']")
-    q4 = {"returncode": 3, "q4": {"sigmas": ["15", "30", "45"], "invalid": ["15"]}}
+    q4 = {"returncode": 3, "sigmas": ["15", "30", "45"]}
     split = "evaluate_binary: design is not connected: loads and supports lie in 2 components"
     asked = [
-        [three, q4], [one, q4], [one, {"returncode": 3, "q4": None}],
+        ["split", {**q4, "refused": "split", "refused_sigmas": ["15", "30", "45"]}],
+        [None, {**q4, "refused": None, "refused_sigmas": ["15"]}],
         [split, {"returncode": 3, "refused": split, "converged": False}],
         ["solid cells float", {"returncode": None, "refused": "solid cells float"}],
         [f"{split}\nValueError: x", {"returncode": 1, "refused": None}],
@@ -301,13 +299,12 @@ def test_exit_code_3_says_what_was_refused_and_never_sells_the_same_run_again():
     got = _js(
         FAILURE_JS, f"console.log(JSON.stringify({json.dumps(asked)}.map(a => failureWords(...a))))"
     )
-    assert [g["text"] for g in got[:5]] == [
+    assert [g["text"] for g in got[:4]] == [
         "모든 방향 오차에서 0/1 설계가 거부되어 답을 재지 못했습니다.",
         "방향 오차 15°에서 0/1 설계가 거부되어 답을 재지 못했습니다. 30°, 45°에서는 쟀습니다.",
-        "방향 오차 15°에서 0/1 설계가 거부되어 답을 재지 못했습니다.",
         "FEM 확인에서 0/1 설계가 거부되었습니다.",
         "FEM 확인에서 0/1 설계가 거부되었습니다.",
     ]
     assert not any("다시 실행" in g["next"] for g in got)
-    assert "더 오래" in got[3]["next"] and "더 오래" not in got[4]["next"]  # it had not converged
-    assert got[5]["raw"] is None  # crashed: its own text, no refusal
+    assert "더 오래" in got[2]["next"] and "더 오래" not in got[3]["next"]  # it had not converged
+    assert got[4]["raw"] is None  # crashed: its own text, no refusal

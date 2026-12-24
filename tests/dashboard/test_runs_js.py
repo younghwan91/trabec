@@ -14,7 +14,7 @@ from tests.dashboard.test_status_js import RUN, _js
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
-         "runTimeout", "Q4_REFUSED", "q4Refused", "runReason", "runWhy", "runName",
+         "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName",
          "runJ", "ofDesign", "jWords")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
         "sortRuns")  # fmt: skip
@@ -257,11 +257,9 @@ def test_the_verdict_in_words_never_softens():
 def test_a_q4_study_without_an_answer_is_no_crash():
     """Exit code 3 of a study: the row's reason and the drawer's sentence say what was not
     measured, never an error, an exit code or the engine's own line."""
-    tail = "x\nregrow: q4 sigmas ['15', '30'] are invalid (a design was refused); see q4.json"
-    study = _run("q4", status="failed", returncode=3, converged=None, design=None,
-                 error_tail=tail, verification=None,
-                 q4={"sigmas": ["15", "30"], "invalid": ["15", "30"]})  # fmt: skip
-    some = {**study, "q4": {"sigmas": ["15", "30", "45"], "invalid": ["15", "30"]}}
+    study = _run("q4", returncode=3, converged=None, design=None, verification=None, refused="x",
+                 sigmas=["15", "30"], refused_sigmas=["15", "30"])  # fmt: skip
+    some = {**study, "refused": None, "sigmas": ["15", "30", "45"]}
     failure = ("limitAdvice", "refusedAdvice", "q4Words", "FAILURE_REFUSED", "FAILURES",
                "failureWords")  # fmt: skip
     got = _js((*WORDS, *failure, "runSay"),

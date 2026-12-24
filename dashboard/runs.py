@@ -2,9 +2,11 @@
 `history.json` each run writes, plus local runs (a `history.json` elsewhere under `build/`),
 across every configured root.
 
-One row per case. `status` is "ok", "failed" or "unknown": a Modal case is ok only with exit
-code 0; a local run has no exit code, so it is never "failed" unless its record says so (see
-`local_status`). Fields come only from the files; a field no file records is null. `seconds`
+One row per case. `status` is about the process: "ok", "failed" or "unknown". A Modal case is ok
+with exit code 0, or with 3, the CLI's word for a refusal, when a refusal is on record; a local run
+has no exit code, so it is never "failed" unless its record says so (see `local_status`), and
+"unknown" while it is still going or was cut short. Fields come only from the files; a field no
+file records is null. `seconds`
 is the time the run itself reports when it does (`seconds_from: "run"`), else the case's wall time
 in the container, setup included (`"wall"`); `wall_seconds` is always the latter. The
 convergence curve is J / J0 per history row (J0 from the row itself), thinned to at most
@@ -24,7 +26,32 @@ copy the 3D view can open (a design, else a history, else any), among those the 
 (a root whose `.git` is a folder; a worktree's is a file), so its id outlives the temporary
 worktrees, else the first in root order; `copies` lists the ids of the others (empty for every
 other row). A local run's path names no
-run (two worktrees may each have build/local/run1), so local runs are never merged.
+run (two worktrees may each have build/local/run1), so local runs are never merged with each
+other. A local folder whose history holds the very same rows as a Modal run's, their times
+included, is a copy of that run (`_merge_local`): it has no row, its id is in that row's `copies`.
+
+What a run did stands in its own folder's records (`media.folder_records`, one read for the label
+and for these fields; a Modal case's own line comes first): `refused` (why the FEM check refused
+the 0/1 design) and `components`, `stopped_by`, `device`, `seconds`, `volume_fraction` (what the
+run was allowed), `gain` (over the reference at equal mass, only for a confirmed plain design).
+While a run writes (`verification` "running", or "aborted" once it is silent for
+`media.ABORTED_AFTER_S`), the other records in its folder are an earlier run's and are not read.
+`unreadable` names the records that are there and could not be read (each an `errors` line, too);
+`fem_record` says whether final.json, the FEM check of the 0/1 design, was "read", is "missing" or
+"unreadable" (null: no folder came back).
+
+`started_at` only from a time stamp in a folder name. A local run without one has `ended_at`, the
+file time of its last record; `written_at` is that time also while it is still going.
+
+`task` is what the arguments ran: "optimisation", "study" (Q4), "tests", "measurement"
+(tools/bench_*, stagnation_ab, `p0 profile`) or null. `converged` is an optimisation's; a
+measurement's linear solver has `solver_converged`. A study has `sigmas` and `refused_sigmas`,
+and is `refused` only when every one of its sigmas was.
+
+`resumed_from` is the session a run was continued from (`--resume`), `resumes` the id of the run
+that wrote it (null when it is not in the list) and `chain` {parts, iterations, seconds, usd} what
+the whole took, over all of its parts; a sum with a part unknown is null. The row's own `seconds`
+and `batch_usd` stay those of its own part, so sums over rows stay right.
 
 `j_ratio` is J_final / J0, and `j_ratio_of` says which J that is: "design", the FEM evaluation of
 the finished 0/1 design (the CLI's `J_final`, else `overall.J` of the run folder's own
@@ -53,11 +80,13 @@ import yaml
 from . import media
 from .config import DEFAULT_EXCLUDE_DIRS
 from .files import MAX_STL_BYTES, Guard, Refused, Root, inside
-from .state import mtime_iso
+from .media import FolderRecords
 from .verdicts import is_supplementary
 from .walk import EDITOR_DIR, build_files, is_editor_path
 
 STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
+STAMPED = re.compile(r"-(\d{8}T\d{6}Z)(?=/|$)")  # in any folder of a path
+MODAL_CASE = re.compile(r"(?:^|/)build/modal/([^/]+)/(case-\d+)/")
 EDITOR_BATCH = re.compile(r"^editor-(\d+)-\d{8}T\d{6}Z$")
 MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 PROBLEM_ARG = re.compile(r"(?:^|/)problems/([\w.-]+)\.ya?ml$")
@@ -69,6 +98,12 @@ def stamp_iso(out_dir: str) -> str | None:
     if not m:
         return None
     return datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
+
+
+def folder_stamp(rel: str) -> str | None:
+    """The time stamp of the innermost stamped folder of `rel`, as `stamp_iso`; else None."""
+    found = STAMPED.findall(rel)
+    return stamp_iso("-" + found[-1]) if found else None
 
 
 def _arg(args: list[str], flag: str) -> str | None:
@@ -113,17 +148,11 @@ def _last_step(rows: list[dict]) -> float | None:
     return next((j for r in reversed(rows) if (j := _finite(r.get("J"))) is not None), None)
 
 
-def _design_j(run_dir: Path | None, root: Path, guard: Guard) -> float | None:
+def _design_j(rec: FolderRecords) -> float | None:
     """`overall.J` of the 0/1 design in the run folder's own final.json, or None: no such file, one
     reached through a link (another run's), a refused or disconnected design, or no FEM numbers."""
-    path = run_dir / "final.json" if run_dir is not None else None
-    if path is None or not _unlinked(path, root):
-        return None
-    try:
-        doc = guard.read_json(path, within=root)
-    except (OSError, ValueError, Refused):
-        return None
-    if not isinstance(doc, dict) or not isinstance(doc.get("overall"), dict) or doc.get("refused"):
+    doc = rec.get("final.json")
+    if not isinstance(doc.get("overall"), dict) or doc.get("refused"):
         return None
     if doc.get("evaluator") not in (None, "fem") or not media._fem_numbers(doc):
         return None
@@ -189,6 +218,26 @@ def _kind(args: list[str]) -> str:
     return "script" if args else "unknown"
 
 
+_BENCH = re.compile(r"(?:^|/)(?:bench_\w+|stagnation_ab)\.py$")
+_CLI_TASK = {"run": "optimisation", "q4": "study", "profile": "measurement"}
+
+
+def _is_cli(args: list[str]) -> bool:
+    """`python -m trabec.cli ...` (or the package's name before it was trabec)."""
+    return len(args) > 1 and args[0] == "-m" and args[1].endswith(".cli")
+
+
+def _task(args: list[str]) -> str | None:
+    """What a command does (module docstring), from its arguments alone."""
+    if _kind(args) == "tests":
+        return "tests"
+    if _is_cli(args):
+        return _CLI_TASK.get(args[3]) if args[2:3] == ["p0"] and len(args) > 3 else None
+    if any(_BENCH.search(a) for a in args[:1]):
+        return "measurement"
+    return "optimisation" if args and args[0].endswith("opt_run.py") else None
+
+
 def _example(args: list[str], j: dict) -> str | None:
     opts = j.get("options") if isinstance(j.get("options"), dict) else {}
     for v in (j.get("problem"), opts.get("name")):
@@ -235,20 +284,70 @@ def _run_seconds(j: dict) -> float | None:
     return None
 
 
-def q4_sigmas(j: dict) -> dict | None:
-    """{"sigmas", "invalid"} of a Q4 study's own JSON line, in degrees as it names them: the
-    direction errors it asked about and those it could not judge (the FEM check refused one of
-    their designs: exit code 3); None for any other run or a study that left no line."""
-    sigmas, invalid = j.get("sigmas"), j.get("invalid_sigmas")
-    if j.get("command") != "q4" or not isinstance(sigmas, dict) or not isinstance(invalid, list):
-        return None
-    return {"sigmas": [str(s) for s in sigmas], "invalid": [str(s) for s in invalid]}
-
-
 def _seconds(run: float | None, wall: float | None) -> dict:
     source = "run" if run is not None else "wall" if wall is not None else None
     return {"seconds": run if run is not None else wall, "seconds_from": source,
             "wall_seconds": wall}  # fmt: skip
+
+
+def _dicts(*docs) -> list[dict]:
+    return [d for d in docs if isinstance(d, dict)]
+
+
+def _refusal(rec: FolderRecords) -> str | None:
+    """Why the FEM check refused the 0/1 design, from the run folder's records, or None."""
+    for doc in _dicts(rec.get("check.json").get("refused"), rec.get("final.json")):
+        if doc.get("refused") is True:
+            return _text(doc.get("reason")) or "0/1 cut refused"
+    m = media.CUT_REFUSED.search(_text(rec.get("runtime.json").get("status")) or "")
+    return (m[1] or m[0]) if m else None
+
+
+def _sigmas(j: dict) -> dict:
+    """{"sigmas", "refused_sigmas"} of a Q4 study's own line, None each for any other run, and
+    the reason of the first refusal under "why"."""
+    all_, bad = j.get("sigmas"), j.get("invalid_sigmas")
+    if not isinstance(all_, dict) or not isinstance(bad, list):
+        return {"sigmas": None, "refused_sigmas": None}
+    bad = [str(s) for s in bad]
+    first = all_.get(bad[0]) if bad else None
+    invalid = first.get("invalid") if isinstance(first, dict) else None
+    why = _text(invalid.get("reason")) if isinstance(invalid, dict) else None
+    return {"sigmas": [str(s) for s in all_], "refused_sigmas": bad, "why": why}
+
+
+def _volume(rec: FolderRecords, hist: dict, *options) -> float | None:
+    """The volume fraction a run was allowed: its options', else the problem's own settings."""
+    places = [hist.get("options"), rec.get("runtime.json").get("options"), *options,
+              hist.get("settings")]  # fmt: skip
+    found = (_finite(d.get("volume_fraction")) for d in _dicts(*places))
+    return next((v for v in found if v is not None), None)
+
+
+def _gain(rec: FolderRecords, row: dict) -> float | None:
+    """J of the reference over J of the design at equal mass, for a confirmed plain design."""
+    doc = rec.get("comparison.json")
+    if (
+        row["verification"] != "fem"
+        or any(row[k] for k in FLAGS)
+        or doc.get("equal_mass") is not True
+    ):
+        return None
+    overall = doc.get("overall")
+    return _finite(overall.get("gain")) if isinstance(overall, dict) else None
+
+
+def _records_say(rec: FolderRecords, folder: bool) -> dict:
+    """{"unreadable", "fem_record"} (module docstring)."""
+    fem = None
+    if folder:
+        fem = "unreadable" if "final.json" in rec.errors else "missing"
+        if rec.get("final.json") or rec.label[0] == "fem":
+            fem = "read"
+    return {"unreadable": sorted(rec.errors), "fem_record": fem}
+
+
+FLAGS = ("synthetic", "unverified", "supplementary", "linked")
 
 
 def _int(v) -> int | None:
@@ -317,26 +416,36 @@ def _find_output(
     return None
 
 
-def viewer_files(run_dir: Path | None, root: Root, guard: Guard) -> dict:
+def run_records(
+    run_dir: Path | None, root: Root, guard: Guard, ended: str | None = None
+) -> FolderRecords:
+    """`media.folder_records` of a run's own folder as it is named; empty without one."""
+    folder = _lexical(run_dir, root.path) if run_dir is not None else None
+    try:
+        if folder is None:
+            if run_dir is None:
+                return FolderRecords()
+            rel = run_dir.resolve().relative_to(root.path.resolve())
+        else:
+            rel = folder.relative_to(os.path.normpath(root.path))
+    except (OSError, ValueError):
+        return FolderRecords()
+    return media.folder_records(root, guard, rel.as_posix(), ended)
+
+
+def viewer_files(run_dir: Path | None, root: Root, guard: Guard, rec: FolderRecords) -> dict:
     """{"design", "scene", "verification", "verification_from"}: the run's design.stl and the
     scene.json beside it, each {path, url, bytes} (the design also `too_large`, over the viewer's
     cap) or None when it is missing, a secret or resolves outside the root; paths are the run
     folder's own (a linked file is not followed to its target's folder). `verification` is that
-    folder's own `media.folder_label` (its records alone, never a copy's elsewhere), None
+    folder's own label (`rec`: its records alone, never a copy's elsewhere), None
     without a folder. A design reached through a link (the file, or a folder on its way) is not
     the shape those records checked: `linked` is True and `verification` "unknown"."""
     out: dict = {"design": None, "scene": None, "verification": None, "verification_from": None,
                  "linked": None}  # fmt: skip
     if run_dir is None:
         return out
-    folder = _lexical(run_dir, root.path)
-    try:
-        rel_dir = (folder.relative_to(os.path.normpath(root.path)) if folder is not None
-                   else run_dir.resolve().relative_to(root.path.resolve())).as_posix()  # fmt: skip
-    except (OSError, ValueError):
-        rel_dir = None
-    if rel_dir is not None:
-        out["verification"], out["verification_from"] = media.folder_label(root, guard, rel_dir)
+    out["verification"], out["verification_from"] = rec.label
     for key, name in (("design", "design.stl"), ("scene", "scene.json")):
         try:
             real = guard.check(run_dir / name, within=root.path)
@@ -395,50 +504,70 @@ def provenance(docs: list, where: str = "", rows: list | None = None) -> dict:
     }
 
 
+def _history(path: Path | None, run_dir: Path | None, rec: FolderRecords, root: Path,
+             guard: Guard) -> object:  # fmt: skip
+    """The parsed history at `path`, from the folder's records when they hold it; {} when it is
+    unreadable, or reached through a link: that is another run's, so neither its curve nor its
+    flags count (as its folder's label does not count it either)."""
+    if path is None or not _unlinked(path, root):
+        return {}
+    if path.parent == run_dir and path.name in rec.docs and path.name not in rec.errors:
+        return rec.docs[path.name]
+    try:
+        return guard.read_json(path, within=root)
+    except (OSError, ValueError, Refused):
+        return {}
+
+
 def run_from_case(
     case: dict,
     case_path: Path,
     guard: Guard,
     max_points: int,
-    root: Path | None = None,
+    root: Root,
     warnings: list[str] | None = None,
 ) -> dict:
-    """One run row from a Modal case JSON (and its history.json when it came back). Outputs are
-    read only inside `root` (default: the batch's own directory)."""
+    """One run row from a Modal case JSON and the records of its run folder when that came back.
+    Outputs are read only inside `root`."""
     args = [str(a) for a in case.get("args", [])] if isinstance(case.get("args"), list) else []
     j = case.get("json") if isinstance(case.get("json"), dict) else {}
     runtime = case.get("runtime") if isinstance(case.get("runtime"), dict) else {}
     outputs = case.get("outputs") if isinstance(case.get("outputs"), dict) else {}
     case_dir = case_path.with_suffix("")  # case-00.json -> case-00/
-    root = root if root is not None else case_path.parent
     warnings = warnings if warnings is not None else []
-    hist_path = _find_output(case_dir, outputs, root, warnings, lexical=True)
-    design_path = _find_output(case_dir, outputs, root, [], "design.stl", lexical=True)
-    rows: list[dict] = []
-    hist: dict = {}
-    # a history reached through a link is another run's: neither its curve nor its flags (as
-    # its folder's label, media.folder_label, does not count it either)
-    if hist_path is not None and _unlinked(hist_path, root):
-        try:
-            doc = guard.read_json(hist_path, within=root)
-            rows, hist = history_rows(doc), doc if isinstance(doc, dict) else {}
-        except (OSError, ValueError, Refused):
-            rows = []
+    hist_path = _find_output(case_dir, outputs, root.path, warnings, lexical=True)
+    design_path = _find_output(case_dir, outputs, root.path, [], "design.stl", lexical=True)
     run_dir = (design_path or hist_path).parent if (design_path or hist_path) else None
+    code = case.get("returncode")
+    rec = run_records(run_dir, root, guard, media.ended_by(code))
+    doc = _history(hist_path, run_dir, rec, root.path, guard)
+    rows, hist = history_rows(doc), doc if isinstance(doc, dict) else {}
     iterations = _int(j.get("steps", j.get("iterations")))
     if iterations is None and rows:
         iterations = len(rows)
     j0 = _finite(j.get("J0"))
     if j0 is None and rows:
         j0 = _finite(rows[-1].get("J0"))
+    task, sigmas = _task(args), _sigmas(j)
+    every = bool(sigmas["refused_sigmas"]) and sigmas["refused_sigmas"] == sigmas["sigmas"]
+    why = sigmas.pop("why", None)
+    refused = _text(j.get("refused")) or _refusal(rec) or ((why or "refused") if every else None)
     # a refused cut is no design: its run has the last step's value only
-    design = None if j.get("refused") else _finite(j.get("J_final"))
-    if design is None and not j.get("refused"):
-        design = _design_j(run_dir, root, guard)
+    design = None if refused else _finite(j.get("J_final"))
+    if design is None and not refused:
+        design = _design_j(rec)
     step = next((v for k in ("J_run_last", "J_opt_last") if (v := _finite(j.get(k))) is not None),
                 _last_step(rows))  # fmt: skip
-    return {
+    # exit code 3 is the CLI's word for "refused", when a refusal is on record; else a failure (a
+    # Modal case with no exit code was killed: the page says "종료 코드 없음")
+    on_record = refused or sigmas["refused_sigmas"] or _text(j.get("comparison_refused")) or (
+        rec.label[0] in ("reference_refused", "mass_refused"))  # fmt: skip
+    ok = code == 0 or (code == 3 and _is_cli(args) and bool(on_record))
+    converged = j.get("converged") if isinstance(j.get("converged"), bool) else None
+    options = _dicts(j.get("options"))
+    row = {
         "kind": _kind(args),
+        "task": task,
         "example": _example(args, j),
         "h_mm": _h_mm(args, j),
         "device": _text(runtime.get("device")) or _text(case.get("gpu_name")),
@@ -446,24 +575,32 @@ def run_from_case(
         "threads": _int(case.get("threads")),
         "iterations": iterations,
         "stopped_by": _text(j.get("stopped_by")),
-        "converged": j.get("converged") if isinstance(j.get("converged"), bool) else None,
+        "converged": converged if task in ("optimisation", None) else None,
         "converged_by": _text(j.get("converged_by")),
-        "refused": _text(j.get("refused")),
-        "q4": q4_sigmas(j),
-        "returncode": _int(case.get("returncode")),
-        # a Modal case with no exit code was killed: failed (the page says "종료 코드 없음")
-        "status": "ok" if case.get("returncode") == 0 else "failed",
+        "solver_converged": converged if task == "measurement" else None,
+        "refused": refused,
+        **sigmas,
+        "components": _int(rec.get("check.json").get("components")),
+        "returncode": _int(code),
+        "status": "ok" if ok else "failed",
         "error_tail": None
-        if case.get("returncode") == 0
+        if ok
         else error_text(case.get("stderr_tail")) or error_text(case.get("stdout")),
         **_seconds(_run_seconds(j), _float(case.get("wall_seconds"))),
         **_ratio(design, step, j0),
-        "history_path": hist_path,
-        "run_dir": run_dir,
+        "volume_fraction": _volume(rec, hist, *options),
+        "history": _rel(hist_path, root.path) if hist_path else None,
+        **viewer_files(run_dir, root, guard, rec),
+        **_records_say(rec, run_dir is not None),
         **provenance([case, j, hist], f"{case_path.parent.name}/{case_path.name}", rows),
         "curve": curve(rows, max_points),
         "args": args,
-    }
+        "resumed_from": _arg(args, "--resume") or next(
+            (v for d in options if (v := _text(d.get("resumed_from")))), None),
+        "_rows": rows,
+        "_errors": rec.errors,
+    }  # fmt: skip
+    return {**row, "gain": _gain(rec, row)}
 
 
 def collect_runs(
@@ -510,11 +647,9 @@ def collect_runs(
                 where = f"{root.id}/{batch.name}/{case_path.name}"
                 try:
                     found: list[str] = []
-                    row = run_from_case(case, case_path, guard, max_points, root.path, found)
+                    row = run_from_case(case, case_path, guard, max_points, root, found)
                     warnings += [f"{root.id}/{batch.name}/{w}" for w in found]
-                    hist = row.pop("history_path")
-                    hist_rel = _rel(hist, root.path) if hist else None
-                    row.update(viewer_files(row.pop("run_dir"), root, guard))
+                    errors += [f"{where}, {n}: {why}" for n, why in row.pop("_errors").items()]
                 except Exception as err:  # one bad record must not take down /api/runs
                     errors.append(f"{where}: {type(err).__name__}: {err}")
                     continue
@@ -529,8 +664,9 @@ def collect_runs(
                     out_dir=batch.name,
                     case=case_path.stem,
                     editor=is_editor_path(batch.relative_to(root.path)),
-                    history=hist_rel,
                     started_at=stamp_iso(batch.name),
+                    ended_at=None,  # its files were written by the download
+                    written_at=None,
                     batch_cases=summary.get("cases"),
                     batch_usd=usd,
                     batch_usd_estimate=usd is not None,
@@ -539,7 +675,13 @@ def collect_runs(
                 runs.append(row)
         runs += _local_runs(root, guard, max_points, exclude_dirs, errors, warnings)
     runs, dropped = _merge_copies(runs, {r.id for r in roots if _is_main_checkout(r.path)})
-    runs.sort(key=lambda r: (r["started_at"] or "", r["id"]), reverse=True)
+    runs, local = _merge_local(runs)
+    dropped += local
+    _link_parts(runs)
+    for r in runs:
+        del r["_rows"]
+    at = lambda r: r["started_at"] or r["ended_at"] or r["written_at"] or ""  # noqa: E731
+    runs.sort(key=lambda r: (at(r), r["id"]), reverse=True)
     return {"runs": runs, "duplicates_dropped": dropped, "errors": errors, "warnings": warnings}
 
 
@@ -567,15 +709,77 @@ def _merge_copies(runs: list[dict], main: set[str]) -> tuple[list[dict], int]:
     return [r for r in runs if id(r) not in drop], len(drop)
 
 
+def _timed(rows: list[dict]) -> bool:
+    """Whether every row says how long its step took: equal values may be a repeat, equal times
+    are not."""
+    return bool(rows) and all(_finite(r.get("seconds_total")) is not None for r in rows)
+
+
+def _merge_local(runs: list[dict]) -> tuple[list[dict], int]:
+    """A local folder whose history has the very same rows as a Modal run's is a copy of it: its id
+    goes to that run's `copies` (module docstring)."""
+
+    def key(rows):
+        return len(rows), rows[-1].get("J"), rows[-1]["seconds_total"]
+
+    modal = {key(r["_rows"]): r for r in runs if r["source"] == "modal" and _timed(r["_rows"])}
+    out = []
+    for r in runs:
+        same = modal.get(key(r["_rows"])) if r["source"] == "local" and _timed(r["_rows"]) else None
+        if same is not None and same["_rows"] == r["_rows"]:
+            same["copies"].append(r["id"])
+        else:
+            out.append(r)
+    return out, len(runs) - len(out)
+
+
+def _link_parts(runs: list[dict]) -> None:
+    """`resumes` and `chain` of every run continued from another (module docstring)."""
+    by_id = {i: r for r in runs for i in (r["id"], *r["copies"])}
+    modal = {(r["out_dir"], r["case"]): r for r in runs if r["source"] == "modal"}
+
+    def before(r: dict) -> dict | None:
+        source = r["resumed_from"]
+        if source is None:
+            return None
+        if m := MODAL_CASE.search(source):
+            return modal.get((m[1], m[2]))
+        folder = source.rsplit("/", 1)[0] if source.endswith(".pt") else source.rstrip("/")
+        at = folder.find("build/")
+        return by_id.get(f"{r['root']}/{folder[at:]}/history.json") if at >= 0 else None
+
+    for r in runs:
+        r["resumes"] = r["chain"] = None
+        if r["resumed_from"] is None:
+            continue
+        parts = [r]
+        while (prev := before(parts[-1])) is not None and prev not in parts:
+            parts.append(prev)
+        if len(parts) > 1:
+            r["resumes"] = parts[1]["id"]
+        whole = parts[-1]["resumed_from"] is None  # else a part is not in the list
+        secs = [p["seconds"] if p["seconds_from"] == "run" else None for p in parts]
+        # a batch of several cases has one price, which is not this case's
+        usd = [p["batch_usd"] if p["batch_cases"] in (None, 1) else None for p in parts]
+        r["chain"] = {
+            "parts": len(parts) if whole else None,
+            "iterations": r["iterations"],
+            "seconds": sum(secs) if whole and None not in secs else None,
+            "usd": sum(usd) if whole and None not in usd else None,
+        }
+
+
 _STATUS = {"ok": "ok", "completed": "ok", "done": "ok", "success": "ok", "failed": "failed",
            "error": "failed", "refused": "failed"}  # fmt: skip
 
 
 def local_status(meta: dict) -> str:
     """A local run has no exit code. Its own `status` (top level or in `result`) decides when it
-    has one; else a written `result` means the run finished ("ok"); else "unknown". Never
-    "failed" without a record saying so."""
+    has one; else a written `result` means the run finished ("ok"), unless it says "running";
+    else "unknown". Never "failed" without a record saying so."""
     res = meta.get("result") if isinstance(meta.get("result"), dict) else {}
+    if res.get("stopped_by") == "running":
+        return "unknown"
     for v in (meta.get("status"), res.get("status")):
         if isinstance(v, str):
             return _STATUS.get(v.lower(), "unknown")
@@ -592,69 +796,100 @@ def _local_runs(
 ) -> list[dict]:
     """Rows for history.json files under build/ outside build/modal (local runs).
 
-    The CLI's history ({"options", "result", "rows"}) names the example, grid and device; a bare
-    list of rows names none of them, so those fields stay null. Time: the file's mtime.
+    The CLI's history ({"options", "result", "rows"}) names the example and grid; a bare list of
+    rows names none of them, so those fields stay null. What the run's end left beside it
+    (runtime.json, final.json, check.json, comparison.json) counts unless the run is still writing.
+    A history that cannot be read keeps its row, which says so.
     """
     out = []
     for path in build_files(
         root.path, lambda n: n == "history.json", exclude_dirs, ("modal", EDITOR_DIR)
     ):
-        rel = str(path.relative_to(root.path))
+        rel = path.relative_to(root.path).as_posix()
         try:
             inside(path, root.path)  # build_files never enters a symlinked dir; a file may be one
         except Refused as err:
             warnings.append(f"{root.id}/{rel}: {err}; skipped")
             continue
         try:
-            # a history reached through a link is another run's: nothing is read from it (no
-            # curve, flags, convergence or steps), as on the Modal path
-            doc = guard.read_json(path, within=root.path) if _unlinked(path, root.path) else {}
-        except (OSError, ValueError, Refused) as err:
-            errors.append(f"{root.id}/{rel}: {err}")
-            continue
-        rows = history_rows(doc)
-        meta = doc if isinstance(doc, dict) else {}
-        opts = meta.get("options") if isinstance(meta.get("options"), dict) else {}
-        res = meta.get("result") if isinstance(meta.get("result"), dict) else {}
-        last = rows[-1] if rows else {}
-        # while a run writes, a final.json beside it is an earlier run's
-        design = None if res.get("stopped_by") == "running" else _design_j(
-            path.parent, root.path, guard)  # fmt: skip
-        out.append(
-            {
-                "id": f"{root.id}/{rel}",
-                "source": "local",
-                "root": root.id,
-                "out_dir": str(path.parent.relative_to(root.path)),
-                "case": None,
-                "editor": is_editor_path(rel),
-                "kind": "cli" if meta.get("command") else "unknown",
-                "example": opts.get("name") if isinstance(opts.get("name"), str) else None,
-                "h_mm": _float(opts.get("h_mm")),
-                "device": _text(opts.get("device")),
-                "gpu": None,
-                "threads": _int(opts.get("threads")),
-                "iterations": _int(res.get("iterations", len(rows) if rows else None)),
-                "stopped_by": None,
-                "converged": c if isinstance(c := res.get("converged"), bool) else None,
-                "converged_by": _text(res.get("converged_by")),
-                "refused": None,
-                "q4": None,
-                "returncode": None,
-                "status": local_status(meta),
-                **_seconds(None, None),
-                "error_tail": None,
-                **_ratio(design, _last_step(rows), _finite(last.get("J0"))),
-                "history": rel,
-                **viewer_files(path.parent, root, guard),
-                **provenance([meta], rel, rows),
-                "curve": curve(rows, max_points),
-                "args": [],
-                "started_at": mtime_iso(path),
-                "batch_cases": None,
-                "batch_usd": None,
-                "batch_usd_estimate": False,
-                "batch_worst_case_usd": None,
-            }
-        )
+            out.append(_local_row(path, rel, root, guard, max_points, errors))
+        except Exception as err:  # as for a Modal case: one bad record, one error line
+            errors.append(f"{root.id}/{rel}: {type(err).__name__}: {err}")
     return out
+
+
+def _local_row(
+    path: Path, rel: str, root: Root, guard: Guard, max_points: int, errors: list[str]
+) -> dict:
+    folder = path.parent.relative_to(root.path).as_posix()
+    rec = run_records(path.parent, root, guard)
+    errors += [f"{root.id}/{folder}/{n}: {why}" for n, why in rec.errors.items()]
+    # a history reached through a link is another run's: nothing is read from it (no curve,
+    # flags, convergence or steps), as on the Modal path
+    doc = _history(path, path.parent, rec, root.path, guard)
+    rows, meta = history_rows(doc), doc if isinstance(doc, dict) else {}
+    res = meta.get("result") if isinstance(meta.get("result"), dict) else {}
+    writing = res.get("stopped_by") == "running"  # the optimiser has not stopped
+    going = rec.label[0] in ("running", "aborted")  # nor, perhaps, has the run: no final.json yet
+    # until a run ends, the records beside its history are an earlier run's
+    own = FolderRecords(label=rec.label) if going else rec
+    runtime = own.get("runtime.json")
+    options = _dicts(meta.get("options"), runtime.get("options"))
+    machine = _dicts(runtime.get("runtime"), meta.get("runtime"))
+
+    def first(docs: list[dict], key: str, kind):
+        return next((v for d in docs if (v := kind(d.get(key))) is not None), None)
+
+    times = [rec.mtimes[n] for n in ("history.json", "final.json", "runtime.json")
+             if n in rec.mtimes]  # fmt: skip
+    written = (datetime.fromtimestamp(max(times), UTC).isoformat() if times and _unlinked(
+        path, root.path) else None)  # fmt: skip
+    refused = _refusal(own)
+    design = None if refused else _design_j(own)
+    converged = res.get("converged") if isinstance(res.get("converged"), bool) else None
+    row = {
+        "id": f"{root.id}/{rel}",
+        "source": "local",
+        "root": root.id,
+        "out_dir": folder,
+        "case": None,
+        "editor": is_editor_path(rel),
+        "kind": "cli" if meta.get("command") else "unknown",
+        "task": "optimisation" if meta.get("command") == "run" or _last_step(rows) else None,
+        "example": first(options, "name", _text),
+        "h_mm": first(options, "h_mm", _float),
+        "device": first(machine, "device", _text) or first(options, "device", _text),
+        "gpu": None,
+        "threads": first(machine, "threads", _int) or first(options, "threads", _int),
+        "iterations": _int(res.get("iterations", len(rows) if rows else None)),
+        "stopped_by": None if writing else _text(res.get("stopped_by")),
+        "converged": None if writing else converged,
+        "converged_by": None if writing else _text(res.get("converged_by")),
+        "solver_converged": None,
+        "refused": refused,
+        "sigmas": None,
+        "refused_sigmas": None,
+        "components": _int(own.get("check.json").get("components")),
+        "returncode": None,
+        "status": local_status(meta),
+        **_seconds(_run_seconds(runtime), None),
+        "error_tail": None,
+        **_ratio(design, _last_step(rows), _finite(rows[-1].get("J0")) if rows else None),
+        "volume_fraction": _volume(own, meta),
+        "history": rel,
+        **viewer_files(path.parent, root, guard, rec),
+        **_records_say(rec, not going),
+        **provenance([meta], rel, rows),
+        "curve": curve(rows, max_points),
+        "args": [],
+        "resumed_from": first(options, "resumed_from", _text),
+        "started_at": folder_stamp(folder),
+        "ended_at": None if going else written,
+        "written_at": written,
+        "batch_cases": None,
+        "batch_usd": None,
+        "batch_usd_estimate": False,
+        "batch_worst_case_usd": None,
+        "_rows": rows,
+    }
+    return {**row, "gain": _gain(own, row)}

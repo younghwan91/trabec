@@ -260,20 +260,19 @@ const limitAdvice = run => !run || (run.editor && (run.args || []).some(a => /^-
   ? "최대 반복을 줄이거나 h를 키워 다시 실행하세요." : "제한 시간을 늘리거나 계산을 줄여 다시 실행하세요.";
 // What to do about a refused 0/1 design: the same conditions give the same answer, unless the run had not converged.
 const refusedAdvice = run => run && run.converged === false ? "수렴하기 전의 설계라, 더 오래 계산하면 달라질 수 있습니다." : "설계를 보고 조건을 고치세요.";
-// The last line of a Q4 study that ended with exit code 3 (cli.py): the direction errors whose designs were refused.
-const Q4_REFUSED = /^\w+: q4 sigmas \[(.+?)\] are invalid/m;
-// {bad, good} in degrees, or null for any other end; `good` is null when the record does not list what was asked.
-function q4Refused(raw, run) {
-  const m = Q4_REFUSED.exec(raw || ""), bad = m && m[1].match(/[\d.]+/g);
-  return bad ? { bad, good: run && run.q4 ? run.q4.sigmas.filter(s => !bad.includes(s)) : null } : null;
+// A Q4 study that could not judge some of its direction errors, as the FEM check refused a design (exit code 3):
+// {bad, good} in degrees, or null for any other run.
+function q4Refused(run) {
+  const bad = (run && run.refused_sigmas) || [];
+  return bad.length ? { bad, good: (run.sigmas || []).filter(s => !bad.includes(s)) } : null;
 }
-function q4Words(run, raw) {
-  const { bad, good } = q4Refused(raw, run), deg = list => list.map(s => s + "°").join(", ");
-  return `${good && !good.length ? "모든 방향 오차" : `방향 오차 ${deg(bad)}`}에서 0/1 설계가 거부되어 답을 재지 못했습니다.` + (good && good.length ? ` ${deg(good)}에서는 쟀습니다.` : "");
+const q4Where = ({ bad, good }) => good.length ? `방향 오차 ${bad.map(s => s + "°").join(", ")}` : "모든 방향 오차";
+function q4Words(q4) {
+  return `${q4Where(q4)}에서 0/1 설계가 거부되어 답을 재지 못했습니다.` + (q4.good.length ? ` ${q4.good.map(s => s + "°").join(", ")}에서는 쟀습니다.` : "");
 }
 const FAILURE_REFUSED = /* old words */ /0\/1 (?:형상이|설계가) 거부|design is not connected/;
 // The reasons the records hold, in plain words: [pattern, what happened, what to do next]. The first
-// match wins; a text or an advice may depend on the run, and "다시 실행하세요" stands only where another run can
+// match wins; an advice may depend on the run, and "다시 실행하세요" stands only where another run can
 // help. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the rest. One table for the job list and the run drawer: the same failure reads the same in both. A record on
 // disk keeps the sentence of its day, so a pattern knows the old words, too (test_words.py: "old words").
 const FAILURES = [
@@ -288,7 +287,6 @@ const FAILURES = [
   [/^끝을 기록하지 못했습니다/, "작업이 어떻게 끝났는지 기록하지 못했습니다.", "결과로 쓰지 말고 디스크에 남은 공간을 확인하세요."],
   [/^시간 초과|^제한 시간 .*멈췄습니다|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", limitAdvice],  // old words
   [/^대시보드 재시작/, "대시보드가 다시 시작되는 사이 실행이 끊겨 어떻게 끝났는지 알 수 없습니다.", "필요하면 다시 실행하세요."],
-  [Q4_REFUSED, q4Words, "h를 줄이거나 조건을 고쳐 보세요."],
   [FAILURE_REFUSED, "FEM 확인에서 0/1 설계가 거부되었습니다.", refusedAdvice],
   [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다.", "[원문]의 오류를 확인하세요."],
   [/^실행기가 종료 코드/, "결과를 남기지 못하고 끝났습니다.", "[원문]의 오류를 확인하세요."],
@@ -298,9 +296,10 @@ const FAILURES = [
 // /api/runs whose record says so; without it, a job of the editor's queue.
 function failureWords(raw, run = null) {
   // a refusal in the log of a run that ended otherwise is of a design on its way, not its end
-  const said = String(raw ?? ""), other = run && !run.refused && run.returncode !== 3, of = v => typeof v === "function" ? v(run, said) : v;
+  const said = String(raw ?? ""), q4 = q4Refused(run), other = run && !run.refused && run.returncode !== 3, of = v => typeof v === "function" ? v(run) : v;
+  if (q4) return { text: q4Words(q4), next: "h를 줄이거나 조건을 고쳐 보세요.", raw: said };
   const hit = FAILURES.find(([re]) => run && run.refused && raw === run.refused ? re === FAILURE_REFUSED : re.test(said) && !(other && re === FAILURE_REFUSED));
-  return hit ? { text: of(hit[1]), next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
+  return hit ? { text: hit[1], next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
 }
 
 // ---- what is said ------------------------------------------------------------------------------------------
