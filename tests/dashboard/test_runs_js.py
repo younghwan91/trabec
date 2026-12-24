@@ -145,14 +145,14 @@ def test_a_failure_gives_its_reason_in_a_few_words():
     runs = [_run("f", **{**fail, "returncode": code, "error_tail": t}) for t, code in tails]
     got = _js(WORDS, f"{json.dumps(runs)}.map(runWhy)")
     assert got[:7] == [
-        "시간 초과 520초", "19 failed, 1054 passed", "1 failed, 2 passed",
+        "제한 시간 520초 초과", "19 failed, 1054 passed", "1 failed, 2 passed",
         "ModuleNotFoundError: No module named 'dashboard'",
         "ValueError: problem: missing keys ['a']",
         "OutOfMemoryError: CUDA out of memory", "trabec: it broke"]  # fmt: skip
     assert got[7].endswith("…") and len(got[7]) <= 80
     assert got[8:] == ["종료 코드 1", "종료 코드 없음"]
     ok = _run("ok", 0.05, error_tail="timed out after 1 s", converged_by="objective")
-    assert _js(WORDS, f"runWhy({json.dumps(ok)})") == "수렴: 목적함수"
+    assert _js(WORDS, f"runWhy({json.dumps(ok)})") == "목적함수 수렴"
 
 
 def test_a_stored_choice_is_checked():
@@ -212,8 +212,8 @@ def test_the_verdict_in_words_never_softens():
     for text in rest[:-1]:
         assert re.search("결과가 아닙니다|결과로 보지 않습니다", text), text
         assert "통과했습니다" not in text
-    assert "시간 상한" in rest[0] and "종료 코드는 2" in rest[2]
-    assert "2개 덩어리로 끊어져 있습니다" in rest[3] and "반복 상한" in rest[3]
+    assert "시간 상한" in rest[0] and "종료 코드 2" in rest[2]
+    assert "2조각에 나뉘어 있습니다" in rest[3] and "반복 상한" in rest[3]
     assert "남긴 설계는 없습니다" in rest[-1]
 
 
@@ -320,8 +320,8 @@ def test_a_fold_says_why_its_runs_ended():
         return _js((*WORDS, "runsWhy"), f"runsWhy({json.dumps(rs)})")
 
     slow, other = "timed out after 130.0 s", "ValueError: x"
-    assert why(slow, slow) == "시간 초과 130초"
-    assert why(slow, other, slow) == "시간 초과 130초 2회 외 1가지"
+    assert why(slow, slow) == "제한 시간 130초 초과"
+    assert why(slow, other, slow) == "제한 시간 130초 초과 2회, 다른 이유 1가지"
     assert why("19 failed, 5 passed in 5.0s", "9 failed, 7 passed in 5.0s") == "테스트 9~19개 실패"
     ok = _run("ok", converged_by=None)
     assert _js((*WORDS, "runsWhy"), f"runsWhy([{json.dumps(ok)}])") is None
@@ -338,8 +338,8 @@ def test_what_an_agent_needs_is_copied_in_one_go():
         "실행: drone_frame · h 3 mm (lab/x/case-00)",
         "기록: lab/build/modal/x/case-00.json",
         "상태: 실패, 종료 코드 없음, 결과 아님",
-        "이유: 시간 초과 220초",
-        "마지막 출력:",
+        "이유: 제한 시간 220초 초과",
+        "로그 끝부분:",
         "timed out after 220.0 s",
     ]
     assert "기록: lab/build/a/history.json" in b and "상태: 미수렴, 결과 아님" in b

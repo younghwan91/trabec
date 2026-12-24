@@ -30,13 +30,13 @@ function researchPanel(id, title, tool) {
 
 // ---- 연구 질문 Q1–Q4 --------------------------------------------------------------------------------
 const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data: question, criterion, what answers it
-  Q1: ["FEM만 쓸 때보다 빠릅니까?", "확인 시간 중앙값이 가장 강한 FEM 기준선보다 2배 이상 빠름",
-    "같은 문제를 혼합 루프와 가장 강한 FEM 기준선으로 풀어 확인 시간을 비교해야 합니다."],
-  Q2: ["빨라져도 품질을 지킵니까?", "평가 변형의 80% 이상에서 컴플라이언스 차이 2% 이하",
+  Q1: ["FEM만 쓸 때보다 빠릅니까?", "확인된 설계를 가장 빠른 FEM 기준선보다 2배 이상 빨리 얻음(중앙값)",
+    "같은 문제를 혼합 루프와 가장 빠른 FEM 기준선으로 풀어, 확인된 설계를 얻기까지 걸린 시간을 비교해야 합니다."],
+  Q2: ["빨라져도 품질을 지킵니까?", "평가 변형 가운데 80% 이상에서 컴플라이언스 차이가 2% 이하",
     "평가 변형마다 혼합 루프와 FEM 기준선의 컴플라이언스를 비교해야 합니다."],
-  Q3: ["불확실성 신호를 믿을 수 있습니까?", "순위 상관 0.5 이상, 나쁜 반복 80% 이상 포착, 고정 주기보다 나음",
+  Q3: ["불확실성 신호를 믿을 수 있습니까?", "순위 상관 0.5 이상, 나쁜 반복을 80% 이상 잡고, 고정 주기보다 나음",
     "반복마다 불확실성 신호와 실제 오차를 함께 재고, 고정 주기로 확인한 결과와 비교해야 합니다."],
-  Q4: ["하중 불확실성을 넣으면 설계가 나아집니까?", "겹침 0.9 미만이고 이득이 산포의 2배 초과. σ 하나라도 만족하면 통과",
+  Q4: ["하중 불확실성을 넣으면 설계가 나아집니까?", "σ 하나에서라도 겹침이 0.9 미만이고 이득이 산포의 2배를 넘으면 통과",
     "하중 방향을 고정한 설계와 방향의 불확실성(σ)을 넣은 설계를 같은 하중 표본으로 비교해야 합니다."],
 };
 const VLAB = { pass: "통과", fail: "실패", none: "아직 없음", incomplete: "진행 중", unknown: "판독 불가" };
@@ -138,9 +138,9 @@ function renderVerdicts() {
   const errors = (data && data.errors) || [];
   researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts, researchSince("verdicts")], () => [
     quiet("verdicts"),
-    errors.length ? h("p", { class: "quiet" }, `판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
+    errors.length ? h("p", { class: "quiet" }, `판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.`) : null,
     vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다."))
-      : FAILED.verdicts ? null : h("p", { class: "quiet" }, "판정 기록의 형식이 맞지 않습니다. 대시보드를 최신 버전으로 다시 시작하세요.")]);
+      : FAILED.verdicts ? null : h("p", { class: "quiet" }, "판정 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.")]);
 }
 
 // ---- 작업 갈래 ----------------------------------------------------------------------------------
@@ -219,13 +219,13 @@ function renderLanes() {
   $("lanes").querySelector(".seg").hidden = !lanes.length;
   researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state, researchSince("state")], () => [
     quiet("state"),
-    !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.")) : [
-      dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
+    !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.")) : [
+      dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 주의 목록에 있습니다.`) : null,
       noPrs && lanes.length ? h("p", { class: "quiet", id: "rs-noprs" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
         : emptyState("작업 갈래가 없습니다", "에이전트가 일을 시작하면 갈래마다 상태와 다음 할 일을 보여 줍니다.")]]);
 }
-command({ id: "research.group", label: "작업 갈래 묶음 바꾸기", view: "research", run: () => {
+command({ id: "research.group", label: "작업 갈래 묶는 기준 바꾸기", view: "research", run: () => {
   const b = $("lanes").querySelector('.seg [aria-checked="false"]');
   if (b) b.click();
 } });
