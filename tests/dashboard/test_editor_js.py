@@ -85,6 +85,7 @@ def test_cells_round_half_to_even_like_python():
     assert _js("FACE_REGIONS") == list(form.FACE_REGIONS)
     assert _js("PLANES") == list(form.PLANES) and _js("MAX_ITER") == form.MAX_ITER
     assert _js("VF_RANGE") == list(form.VF_RANGE) and _js("MAX_SIGMA_DEG") == form.MAX_SIGMA_DEG
+    assert _js("MAX_USD") == form.MAX_USD
 
 
 @needs_node
@@ -162,7 +163,7 @@ def test_field_errors_land_on_form_fields():
         "regions.tip": "f-role-tip",
         "sigma_deg": "f-sigma",
         "cases.swing.direction.sigma_deg": "f-sigma",
-        "cases.swing.direction.plane": "f-loads",
+        "cases.swing.direction.plane": "f-uncertainty",
         "cases": "f-loads",
         "constraint": "f-constraint",
         "constraint.volume_fraction": "f-vf",
@@ -202,6 +203,99 @@ def test_debounce_waits_and_calls_once_with_the_last_value():
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"early": 0, "seen": [3]}
+
+
+def _all(calls: list[tuple[str, list, object]]) -> None:
+    """Each `fn(*args)` gives its expected value, all in one node run."""
+    got = _many([(fn, args) for fn, args, _ in calls])
+    for (fn, args, want), out in zip(calls, got, strict=True):
+        assert out == {"ok": want}, (fn, args)
+
+
+@needs_node
+def test_the_direction_picker_reads_and_writes_the_servers_angles():
+    """The six axis buttons are exactly those axes for the server; the dials snap to a step and
+    keep the azimuth in (-180, 180] and the elevation in [-90, 90]."""
+    dirs = _js("AXIS_DIRS")
+    assert set(dirs) == {"+x", "-x", "+y", "-y", "+z", "-z"}
+    for axis, (az, el) in dirs.items():
+        want = [0.0, 0.0, 0.0]
+        want["xyz".index(axis[1])] = 1.0 if axis[0] == "+" else -1.0
+        assert form.force_from_angles(1.0, az, el) == want, axis
+    _all([
+        *(("axisOf", angles, axis) for axis, angles in dirs.items()),
+        ("axisOf", [270, 0], "-y"), ("axisOf", [37, -90], "-z"),
+        ("axisOf", [45, 0], None), ("axisOf", [None, 0], None),
+        ("dirText", [0, -90], "\u2212z 방향"),
+        ("dirText", [45, -30], "방위 45° 고도 \u221230°"),
+        ("dialAzimuth", [10, 0.4, 5], 0), ("dialAzimuth", [-10, -0.01, 5], 180),
+        ("dialAzimuth", [0, -10, 5], -90), ("dialAzimuth", [10, 9, 1], 42),
+        ("dialElevation", [10, 10, 5], 45), ("dialElevation", [-10, 10, 5], 45),
+        ("dialElevation", [0, -10, 5], -90),
+    ])  # fmt: skip
+
+
+@needs_node
+def test_every_change_the_server_names_has_words():
+    """A change's field in the reader's words; a field this file does not know stays as sent."""
+    words = {"physics": "물리", "constraint.volume_fraction": "부피 분율", "roles.tip": "tip 역할",
+             "supports[0]": "지지 1", "supports[1].fix": "지지 2 고정 축", "loads.tip": "하중 tip",
+             "loads.tip.force_N": "하중 tip 힘", "cases.swing.direction.plane": "swing 흔들림 평면",
+             "cases.swing": "하중 경우 swing", "other": "other"}  # fmt: skip
+    _all([("changeName", [field], want) for field, want in words.items()])
+
+
+@needs_node
+def test_undo_and_redo_walk_the_drafts_forms():
+    """Undo steps through what was written, an edit after an undo drops the undone forms, and a
+    form not written yet can be undone too."""
+    script = """
+    (async () => {
+      const F = await import(process.argv[process.argv.length - 1]);
+      const H = F.formHistory({ v: 1 }), out = [];
+      out.push([H.canUndo({ v: 1 }), H.canUndo({ v: 2 }), H.undo(), H.redo()]);
+      H.record({ v: 1 }); H.record({ v: 2 }); H.record({ v: 2 }); H.record({ v: 3 });
+      out.push([H.undo(), H.undo(), H.undo(), H.canRedo({ v: 1 }), H.redo()]);
+      H.record({ v: 9 });
+      out.push([H.redo(), H.canRedo({ v: 9 }), H.undo()]);
+      for (let i = 0; i < 300; i++) H.record({ v: 100 + i });
+      let n = 0; while (H.undo()) n++;
+      out.push(n === F.HISTORY_MAX - 1);
+      console.log(JSON.stringify(out));
+    })();
+    """
+    out = subprocess.run([NODE, "-e", script, "--", FORM_JS.as_uri()],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    v = lambda n: {"v": n}  # noqa: E731
+    assert json.loads(out.stdout) == [
+        [False, True, None, None],
+        [v(2), v(1), None, True, v(2)],
+        [None, False, v(2)],
+        True,
+    ]
+
+
+@needs_node
+def test_a_form_row_finds_its_place_in_the_view():
+    """A row's place comes from the preview's node count and the force's direction; equal places
+    all come back (the screen says there are several), and nothing is guessed."""
+    tip = {"force": {"magnitude_N": 100, "azimuth_deg": 0, "elevation_deg": -90}}
+    at = lambda c, f, n: {"centroid": c, "force": f, "nodes": n}  # noqa: E731
+    down, swing = at([60, 10, 10], [0, 0, -100], 25), at([60, 10, 10], [0, 1e-15, -100], 25)
+    doc = {"loads": [down, swing, at([0, 0, 0], [0, 9, 0], 25), at([1, 1, 1], [0, 0, -9], 81)]}
+    four = {"loads": [at([i, 0, 0], [0, 0, -1], 7) for i in range(4)]}
+    heat = {"loads": [], "heat": [{"centroid": [1, 2, 3], "nodes": 9}]}
+    pads = [{"centroid": [0, 0, 0], "nodes": 84}, {"centroid": [9, 0, 0], "nodes": 84}]
+    _all([
+        ("loadPlaces", [tip, {"nodes": 25}, doc], [swing]),
+        ("loadPlaces", [tip, {"nodes": 7}, four], four["loads"]),
+        ("loadPlaces", [tip, None, doc], []), ("loadPlaces", [tip, {"nodes": 3}, doc], []),
+        ("loadPlaces", [{"force": None}, {"nodes": 9}, heat], heat["heat"]),
+        ("supportPlaces", [{"nodes": 168}, 1, {"supports": [], "cooled": pads}], pads),
+        ("supportPlaces", [{"nodes": 168}, 2, {"supports": pads}], []),
+        ("supportPlaces", [{"nodes": 84}, 2, {"supports": pads[:1]}], pads[:1]),
+    ])  # fmt: skip
 
 
 def _imports(path: Path) -> list[str]:
