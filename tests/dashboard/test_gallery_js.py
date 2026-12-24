@@ -63,6 +63,31 @@ def test_a_picture_of_conditions_or_without_a_run_is_no_design():
     assert _js(f"galleryClass({named}, false)") == "design"
 
 
+def test_only_the_runs_own_figures_are_cut_to_the_part():
+    """R10-01: design.png and reference.png show one shape from two sides, comparison.png the
+    reference and the design. Films, conditions, graphs and pictures of unknown make stay whole."""
+    files = [("run/design.png", "design"), ("run/reference.png", "design"),
+             ("run/comparison.png", "design"), ("run/design.png", "cond"),
+             ("a/stress.png", "design"),
+             ("print/my_comparison.png", "other"), ("run/comparison.png", "graph")]  # fmt: skip
+    ask = "([p, k]) => galleryPlots({ path: p, media: 'image' }, k)"
+    got = _js(f"{json.dumps(files)}.map({ask})")
+    assert got == ["part", "part", "pair", None, None, None, None]
+    film = "galleryPlots({ path: 'run/design.png', media: 'video' }, 'design')"
+    assert _js(film) is None
+
+
+def test_the_words_on_the_halves_stand_only_on_a_cut_pair():
+    """Where the cut found nothing the figure's own titles are there; a lost picture has no halves.
+    The full-size view and the comparison never cut (they take galleryPlate, not partPicture)."""
+    css = (WEB / "css" / "gallery.css").read_text()
+    rule = next(r for r in css.splitlines() if ".g-halves { display: none; }" in r)
+    assert ":not(:has(> .part-pic.cut > .part-two))" in rule and "[data-lost]" in rule
+    assert "partPicture" not in (WEB / "lightbox.js").read_text()
+    cut = (WEB / "media.js").read_text()
+    assert cut.count("partPicture(") == 1 and "verChipFor(m, saidAbove(e))" in cut  # never dropped
+
+
 def test_verified_designs_come_first_and_conditions_after_every_run():
     groups = [
         [entry("a.png", kind="design"), entry("design.png", state="fem", kind="design")],

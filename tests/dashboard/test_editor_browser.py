@@ -362,6 +362,7 @@ def test_editor_usability_and_access(repo, tmp_path):
     shown, total = map(int, s["droneLabels"]["data"].split("/"))
     assert shown < total, s["droneLabels"]  # some labels were left out rather than stacked
     note = s["droneLabels"]["note"]  # and the legend says so
+    assert "하중마다" not in note, note  # every load is to be checked here, not one number of each
     assert note and "숨겼습니다" in note and int(re.search(r"(\d+)개", note).group(1)) > 0, note
     folded, opened = s["phoneLegend"], s["phoneLegendOpen"]
     assert folded["tog"] and not folded["body"] and folded["expanded"] == "false", folded

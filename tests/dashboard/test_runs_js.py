@@ -9,15 +9,18 @@ import shutil
 import pytest
 
 from tests.dashboard.page_src import page_js
+from tests.dashboard.test_shared_js import FAILURE_JS
 from tests.dashboard.test_status_js import RUN, _js
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
-WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
-         "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName", "runJ", "ofDesign",
+WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText",
+         *FAILURE_JS, "isTest", "runTimeout", "testCounts", "runFailure", "runWhy",
+         "runName", "runJ", "ofDesign",
          "jWhat", "jWords", "runAt", "runOthers")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits",
-        "RUN_TEXTS", "runText", "runMatches", "runCounts", "sortRuns")  # fmt: skip
+        "RUN_TEXTS", "FLAG_WORD", "runStateWords", "runText", "runSays",
+        "runMatches", "runCounts", "sortRuns")  # fmt: skip
 BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 
 
@@ -225,7 +228,7 @@ def test_every_view_says_what_a_ratio_measures():
     got = _js(WORDS, f"{json.dumps(runs)}.map(jWords)")
     assert got == ["0.041", "0.054 (마지막 반복, 설계 값 아님)", None]
     src = page_js()
-    for view in ("runRow", "openRun", "ovTileMade"):
+    for view in ("runRow", "openRun", "ovFacts"):
         body = re.search(rf"^function {view}\(.*?^\}}", src, re.M | re.S).group(0)
         assert "ofDesign(" in body, view
     assert "runEnd" not in src  # the curve's end is no run's figure
@@ -256,13 +259,43 @@ def test_a_failure_gives_its_reason_in_a_few_words():
     assert got[:7] == [
         "제한 시간 520초 초과", "테스트 19개 실패, 1054개 통과",
         "테스트 1개 실패, 2개 통과",
-        "ModuleNotFoundError: No module named 'dashboard'",
-        "ValueError: problem: missing keys ['a']",
-        "OutOfMemoryError: CUDA out of memory", "trabec: it broke"]  # fmt: skip
-    assert got[7].endswith("…") and len(got[7]) <= 80
-    assert got[8:] == ["종료 코드 1", "종료 코드 없음"]
+        "테스트 1개 오류", "계산이 오류로 멈췄습니다", "GPU 메모리 부족",
+        "종료 코드 1"]  # fmt: skip
+    assert got[7:] == ["계산이 오류로 멈췄습니다", "종료 코드 1", "종료 코드 없음"]
+    # without an exit code the last words of the output are not known to have ended the run
+    cut = _run("cut", **{**fail, "returncode": None, "error_tail": "MemoryError: x"})
+    assert _js(WORDS, f"runWhy({json.dumps(cut)})") == "종료 코드 없음"
     ok = _run("ok", 0.05, error_tail="timed out after 1 s", converged_by="objective")
     assert _js(WORDS, f"runWhy({json.dumps(ok)})") == "목적함수 수렴"
+
+
+def test_the_drawer_gives_the_reason_of_the_row_in_a_sentence():
+    """R10-23. A test run says how many failed, never the exit code; only a run without any cause
+    on record opens its raw output by itself (`known`)."""
+    fail = {"status": "failed", "returncode": 1, "converged": None, "design": None,
+            "verification": None}  # fmt: skip
+    tests = {**fail, "example": None, "kind": "tests"}
+    runs = [
+        _run("oom", **{**fail, "error_tail": "torch.OutOfMemoryError: CUDA out of memory"}),
+        _run("bug", **{**fail, "error_tail": "ValueError: x"}),
+        _run("mute", **fail),
+        _run("t", **{**tests, "error_tail": "2 failed, 9 passed in 5.0s"}),
+        _run("e", **{**tests, "error_tail": "1 failed, 2 errors in 5.0s"}),
+        _run("i", **{**tests, "error_tail": "ImportError: x"}),
+        _run("p", **{**tests, "error_tail": "9 passed in 5.0s"}),
+    ]
+    got = _js((*WORDS, "runSay"),
+              f"{json.dumps(runs)}.map(r => [runSay(r), runFailure(r).known])")  # fmt: skip
+    end = " 결과가 아닙니다."
+    assert got == [
+        ["GPU 메모리가 모자라 멈췄습니다." + end, True],
+        ["계산이 오류로 멈췄습니다." + end, True],
+        ["오류로 끝났습니다(종료 코드 1)." + end, False],
+        ["테스트 2개가 실패했습니다(9개 통과)." + end, True],
+        ["테스트 1개가 실패하고 2개가 오류로 중단되었습니다." + end, True],
+        ["테스트가 오류로 멈췄습니다." + end, True],
+        ["오류로 끝났습니다(종료 코드 1)." + end, False],
+    ]
 
 
 def test_a_stored_choice_is_checked():
@@ -333,9 +366,7 @@ def test_a_q4_study_without_an_answer_is_no_crash():
     study = _run("q4", returncode=3, converged=None, design=None, verification=None, refused="x",
                  sigmas=["15", "30"], refused_sigmas=["15", "30"])  # fmt: skip
     some = {**study, "refused": None, "sigmas": ["15", "30", "45"]}
-    failure = ("limitAdvice", "refusedAdvice", "q4Words", "FAILURE_REFUSED", "FAILURES",
-               "failureWords")  # fmt: skip
-    got = _js((*WORDS, *failure, "runSay"),
+    got = _js((*WORDS, "runSay"),
               f"{json.dumps([study, some])}.map(r => [runWhy(r), runSay(r)])")  # fmt: skip
     assert [why for why, _ in got] == [
         "모든 방향 오차에서 0/1 거부",
@@ -402,29 +433,57 @@ def test_a_run_that_is_no_result_is_drawn_as_none():
 
 
 def test_neighbours_with_nothing_to_compare_take_one_row():
-    """Failed test runs side by side fold; a run with a J/J0, another outcome or another run between
-    them does not. A batch is billed once, however many of its cases are in the fold."""
+    """Test runs side by side are one row whatever their names and outcomes, others only with the
+    same of both; a run with a J/J0, a flag or another run between them ends the row. A batch is
+    billed once, however many of its cases are in the fold."""
 
-    def bare(rid, batch, **over):
-        over = {"status": "failed", **over}
-        return _run(rid, example=None, kind="tests", args=["pytest"], design=None,
-                    out_dir=batch, batch_usd=0.1, **over)  # fmt: skip
+    def bare(rid, batch, kind="tests", **over):
+        over = {"status": "failed", "kind": kind, "task": kind, "args": [rid], **over}
+        return _run(rid, example=None, design=None, out_dir=batch, batch_usd=0.1, **over)
+
+    def slow(rid, **over):
+        return bare(rid, "m", "measurement", args=["bench.py"], **over)
 
     runs = [
         bare("a", "x"),
-        bare("b", "x"),
+        bare("b", "x", status="ok"),
         bare("c", "y"),
         _run("d", 0.05),
         _run("e", 0.05),
         bare("f", "z"),
-        bare("g", "z", status="ok"),
-        bare("h", "z", synthetic=True),
+        bare("g", "z", synthetic=True),
+        slow("h"),
+        slow("i"),
+        slow("j", status="ok"),
     ]
     names = (*LIST, "runsFold", "runsCost")
-    got = _js(names, f"runsFold({json.dumps(runs)}).map(g => g.runs.map(r => r.id).join(''))")
-    assert got == ["abc", "d", "e", "f", "g", "h"]
+    got = _js(names, f"runsFold({json.dumps(runs)})")
+    assert ["".join(r["id"] for r in g["runs"]) for g in got] == [
+        "abc", "d", "e", "f", "g", "hi", "j"]  # fmt: skip
+    assert [g["key"] for g in got] == ["fold|c", "d", "e", "f", "g", "fold|i", "j"]
+    assert [g["tests"] for g in got] == [True, False, False, True, True, False, False]
+    # a newer run that joins leaves the fold its key, so an open one stays open
+    newer = _js(names, f"runsFold({json.dumps([bare('n', 'w'), *runs])})")
+    assert newer[0]["key"] == "fold|c" and len(newer[0]["runs"]) == 4
     assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_a_fold_is_told_by_its_count_its_failures_and_its_worst_state():
+    def told(*runs):
+        names = (*WORDS, "runsWhy", "FOLD_WORST", "foldTold")
+        return _js(names, f"(t => [t.title, t.note, t.worst.id])(foldTold({json.dumps(runs)}))")
+
+    def test(rid, status, **over):
+        return _run(rid, example=None, kind="tests", design=None, status=status, **over)
+
+    ok, bad, silent = test("ok", "ok"), test("bad", "failed"), test("silent", "unknown")
+    assert told(ok, bad, silent, {**bad, "id": "older"}) == ["테스트 4회", "실패 2", "bad"]
+    assert told(ok, ok) == ["테스트 2회", "실패 없음", "ok"]
+    assert told(ok, silent) == ["테스트 2회", None, "silent"]  # nothing says how it ended
+    slow = _run("m", example=None, task="measurement", args=["bench.py"], design=None,
+                status="failed", returncode=None, error_tail="timed out after 130.0 s")  # fmt: skip
+    assert told(slow, slow) == ["측정 bench.py 2회", "제한 시간 130초 초과", "m"]
 
 
 def test_a_sum_says_for_how_many_runs_it_stands():
@@ -504,7 +563,7 @@ def test_a_curve_counts_iterations_as_the_record_does():
 def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger():
     """A finger that goes up or down, or only taps, never changes a figure. One that moves
     sideways or rests reads, until it is lifted or the browser takes it for a scroll. A mouse
-    reads on hover."""
+    reads on hover, and its click opens the run (R10-30); what was dragged opens nothing."""
     code = """(() => {
       const run = (type, ...events) => {
         const on = {}, seen = []; let timer = null;
@@ -513,7 +572,9 @@ def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger(
         readCurve({ addEventListener: (t, f) => { on[t] = f; } }, x => seen.push(x), () => seen.push("end"));
         for (const [t, x, y] of events) {
           if (t === "rest") { if (timer) timer(); }
-          else on["pointer" + t]({ pointerType: type, clientX: x, clientY: y });
+          else if (t === "click") { let opens = true;
+            on.click({ stopPropagation: () => { opens = false; } }); seen.push(opens ? "opens" : "stays"); }
+          else on["pointer" + t]({ pointerType: type, clientX: x, clientY: y, buttons: t === "move" && events.some(e => e[0] === "down") ? 1 : 0 });
         }
         return seen;
       };
@@ -522,11 +583,17 @@ def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger(
         tap: run("touch", ["down", 50, 50], ["up", 50, 50], ["rest"]),
         side: run("touch", ["down", 50, 50], ["move", 60, 51], ["move", 80, 90], ["up", 80, 90], ["leave", 80, 90]),
         rest: run("touch", ["down", 50, 50], ["rest"], ["cancel", 50, 50]),
+        click: run("mouse", ["move", 5, 5], ["down", 6, 5], ["up", 6, 5], ["click"]),
+        drag: run("mouse", ["down", 5, 5], ["move", 60, 5], ["up", 60, 5], ["click"]),
+        finger: run("touch", ["down", 50, 50], ["move", 60, 51], ["up", 60, 51], ["click"]),
+        tapped: run("touch", ["down", 50, 50], ["up", 50, 50], ["click"]),
         mouse: run("mouse", ["move", 5, 5], ["down", 6, 5], ["up", 6, 5], ["move", 7, 5], ["leave", 9, 5]),
       };
     })()"""  # noqa: E501
     got = _js(("READ_REST_MS", "readCurve"), code)
     assert got == {"scroll": [], "tap": [], "side": [60, 80, "end"], "rest": [50, "end"],
+                   "click": [5, 6, "opens"], "drag": [5, 60, "stays"],
+                   "finger": [60, "end", "stays"], "tapped": ["opens"],
                    "mouse": [5, 6, 7, "end"]}  # fmt: skip
     src = page_js()
     for chart in ("readCurve(s, ", "readCurve(box, ", "readCurve(plot, "):

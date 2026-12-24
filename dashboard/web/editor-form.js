@@ -264,6 +264,26 @@ function sameForce(a, b) {
   const u = forceFromAngles(a.magnitude_N, a.azimuth_deg, a.elevation_deg), v = forceFromAngles(b.magnitude_N, b.azimuth_deg, b.elevation_deg);
   return Math.hypot(...u.map((c, i) => c - v[i])) <= 1e-5 * Math.max(Math.hypot(...u), Math.hypot(...v));
 }
+// form._plain: a number's digits written out: no exponent, no minus zero, a real minus sign.
+function plain(v) {
+  const s = String(v), [m, e] = s.split("e-"), out = e ? v.toFixed(Number(e) + (m.split(".")[1] || "").length) : s;
+  return out === "-0" ? "0" : signText(out);
+}
+// form._force_words: `100 N, −z`; on no axis `150 N, x 106.1 y 0 z −106.1`, which always shows two parts.
+function forceWords(v, more) {
+  const size = Math.hypot(...v), text = `${plain(Number(size.toPrecision(6 + more)))} N`, on = [0, 1, 2].filter(i => v[i] !== 0);
+  if (on.length < 2) return text + on.map(i => `, ${v[i] > 0 ? "+" : "\u2212"}${"xyz"[i]}`).join("");
+  let places = Math.max(0, 3 - Math.floor(Math.log10(size)) + more), said;
+  do said = v.map(c => plain(Number(c.toFixed(Math.min(100, places))))); while (said.filter(c => c !== "0").length < 2 && ++places <= 100);
+  return `${text}, ${said.map((c, i) => `${"xyz"[i]} ${c}`).join(" ")}`;
+}
+// form._force_change: [was, now] of two force vectors, with as many digits as it takes to tell them apart.
+export function forceChange(a, b) {
+  let said;
+  for (let more = 0; more < 13; more++) if ((said = [a, b].map(v => forceWords(v, more)))[0] !== said[1]) break;
+  return said;
+}
+const vectorOf = f => forceFromAngles(f.magnitude_N, f.azimuth_deg, f.elevation_deg);
 // The conditions of a form as [key, name, value, words, same?], only those its physics has: the
 // server leaves the others out of the revision (form.py `_Apply`).
 function conditions(f) {
@@ -275,7 +295,7 @@ function conditions(f) {
   for (const [n, l] of loads) {
     put(`loads.${n}.region`, `하중 ${n} 영역`, l.region, regionLabel(l.region));
     if (l.force) {
-      put(`loads.${n}.force_N`, `하중 ${n} 힘`, l.force, `${short(l.force.magnitude_N)} N, ${dirText(l.force.azimuth_deg, l.force.elevation_deg)}`, sameForce);
+      put(`loads.${n}.force_N`, `하중 ${n} 힘`, l.force, forceWords(vectorOf(l.force), 0), sameForce);
       put(`loads.${n}.plane`, `하중 ${n} 흔들림 평면`, l.plane || null, l.plane || "고정 방향");
     } else put(`loads.${n}.power_W`, `하중 ${n} 열량`, l.power_W, `${short(l.power_W)} W`);
   }
@@ -297,7 +317,11 @@ export function formDiff(now, form) {
   const row = k => /^(?:loads\.[^.]+|supports\[\d+\])/.exec(k);
   for (const [k, x] of new Map([...a, ...b])) {
     const was = a.get(k), to = b.get(k), part = row(k), id = part && part[0];
-    if (was && to) { if (!x[4](was[2], to[2])) out.push({ name: x[1], from: was[3], to: to[3] }); continue; }
+    if (was && to) {
+      const [from, now] = x[4] === sameForce ? forceChange(vectorOf(was[2]), vectorOf(to[2])) : [was[3], to[3]];
+      if (!x[4](was[2], to[2])) out.push({ name: x[1], from, to: now });
+      continue;
+    }
     // a load or a support only one of them has is one change, not one per field
     const one = id && ![...(was ? b : a).keys()].some(q => q.startsWith(id + "."));
     if (one && whole.has(id)) continue;

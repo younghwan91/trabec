@@ -762,7 +762,7 @@ function drawHead() {
   const box = $("ed-change-box"), list = $("ed-change-list");
   list.replaceChildren(...S.changes.map(c => h("li", null,
     h("button", { type: "button", "data-f": "to-" + c.field, onclick: () => goField(F.fieldErrorTarget(c.field)) }, F.changeName(c.field)),
-    h("span", { class: "num" }, c.what), h("span", { class: "mono" }, c.field))));
+    h("span", { class: "num" }, changeWords(String(c.what))), h("span", { class: "mono" }, c.field))));
   if (!n) box.hidden = true;
   $("ed-show-changes").setAttribute("aria-expanded", String(!box.hidden));
   renderUndo();
@@ -1399,7 +1399,9 @@ function outdateKept() {
   S.kept.ok = false;
   renderKept();
 }
-const changeList = changes => h("ul", { class: "changes" }, changes.map(c => h("li", null, h("span", null, c.name), h("span", { class: "num" }, `${c.from} → ${c.to}`))));
+// A value as a list of changes shows it: a number stays with its unit (shell.js unparted) and with its axis.
+const changeWords = text => unparted(text).replace(/\b([xyz]) (?=[\u2212\d])/g, "$1\u00a0");
+const changeList = changes => h("ul", { class: "changes" }, changes.map(c => h("li", null, h("span", null, c.name), h("span", { class: "num" }, changeWords(`${c.from} → ${c.to}`)))));
 function renderKept() {
   S.asked = null;
   const box = $("ed-kept"), k = S.kept;
@@ -1880,7 +1882,7 @@ function renderConfirm(c) {
   $("cf-run").replaceChildren(...[row("셀 크기 h", `${g(run.h_mm)} mm`), row("최대 반복", String(run.max_iter))].flat());
   const changes = Array.isArray(b.changes) ? b.changes : [];
   $("cf-changes").replaceChildren(...(changes.length
-    ? changes.map(x => h("li", null, h("span", { class: "name" }, F.changeName(x.field)), " ", h("span", { class: "what num" }, changeText(String(x.what))), " ", h("span", { class: "mono" }, String(x.field))))
+    ? changes.map(x => h("li", null, h("span", { class: "name" }, F.changeName(x.field)), " ", h("span", { class: "what num" }, changeText(changeWords(String(x.what)))), " ", h("span", { class: "mono" }, String(x.field))))
     : [h("li", { class: "muted" }, "없습니다. 출발점 그대로 실행합니다.")]));
   // both to the same decimals: the worst this run can cost, then the limit the owner set for it
   const usd = v => isNum(v) ? [v.toFixed(3), h("small", null, " USD")] : "—";

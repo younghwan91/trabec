@@ -49,40 +49,40 @@
 .liverun .meta { font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
 
 /* 새 설계: the pictures, beside the other runs */
-#home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
+/* one set of columns for the lower half of the view: 그 밖의 실행 stands on the edge of 판정 below it */
+#home, .ov-figures { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(342px, 1fr); }
+.ov-designs { grid-column: span 2; }
+#home { display: grid; gap: var(--s-5) var(--s-6); }
 #home:empty + .ov-figures { display: none; }  /* they come with it, in their place */
 /* on their way: the plates of the designs (their height follows from the width), and the room of the runs' rows */
 .ov-coming + .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
-.ov-coming .ov-pic { height: auto; }
+.ov-coming .part-pic { height: auto; }
 .ov-runs:has([data-wait]) { min-height: 260px; }
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); margin-bottom: 6px; }
-/* the whole picture, until overview.js has found the part in it: then the part fills the plate, whose
-   ground is the render's own (.pic, parts.css) */
-.ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
-.ov-pic img.in { opacity: 1; }
-.ov-pic.cut img { inset: auto; height: auto; }
-.ov-pic .g-none { position: absolute; inset: 0; align-content: center; }
+.ov-tile > .part-pic, .ov-coming .part-pic { margin-bottom: 6px; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
 @media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }
-.ov-meta { font-size: var(--fs-1); color: var(--muted); }
+/* the dot belongs to the fact after it; where that begins a line, the dot falls outside and is cut away */
+.ov-meta { display: flex; flex-wrap: wrap; overflow: hidden; font-size: var(--fs-1); color: var(--muted); }
+.ov-meta > span { margin: 0 var(--s-3) 0 calc(-1 * var(--s-3)); }
+.ov-meta > span::before { content: "·"; display: inline-block; width: var(--s-3); text-align: center; }
 /* a run's name on two lines: the problem gives way, h and the folder are always whole */
 #view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
-#view-overview .run-id b.h { white-space: pre-wrap; }  /* the volume goes under the h before it is cut */
 #view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .ov-runs li { border-top: 1px solid var(--line); }
-.ov-runrow { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+/* the marks' column holds the longest mark, 0/1 거부 — 결과 아님, so that the names keep one left edge */
+.ov-runrow { display: grid; grid-template-columns: 117px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
   border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
-.ov-runrow > .st-mark { justify-self: start; }
-.ov-runrow > .ver { justify-self: start; padding-block: 1px; white-space: normal; }  /* 미수렴 — / 결과 아님, whole in the marks' column */
+.ov-runrow > :is(.st-mark, .ver) { justify-self: start; }
+.ov-runrow > .ov-at { margin: 0 calc(-1 * var(--s-2)) 0 calc(-1 * var(--s-1)); }  /* the sign to its right has room of its own */
 .ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
 .ov-run > .muted { font-size: var(--fs-1); }
 
 /* 진행, 지출, 판정 */
-.ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
+.ov-figures { display: grid; gap: var(--s-5) var(--s-6); }
 .ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
 .ov-figures > section:empty { border: 0; }
 .ov-figures:not(:has(> section:not(:empty))) { display: none; }  /* nothing in it yet: no box that could jump into sight */
@@ -110,7 +110,8 @@
 }
 @media (max-width: 1180px) {
   #home { grid-template-columns: minmax(0, 1fr); }
-  .ov-figures { gap: var(--s-5); }
+  .ov-designs { grid-column: auto; }
+  .ov-figures { grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5); }
 }
 @media (max-width: 760px) {
   #live { grid-template-columns: minmax(0, 1fr); }

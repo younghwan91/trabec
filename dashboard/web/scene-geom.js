@@ -449,6 +449,51 @@ export function clearLabels(boxes, covers, w, h, reach = 90, gap = 4) {
   });
 }
 
+// Labels that all want to be seen (one per load case, or all of a chosen case): each takes the free place nearest to
+// its arrow, no farther than `reach` px: clear of the covers, of the stage's edge and of the labels placed before it.
+// null: there is none.
+export function spread(boxes, covers, w, h, reach = 90, gap = 4, kept = []) {
+  return boxes.map(b => {
+    if (!b) return null;
+    const at = nearestFree(b, covers, kept, w, h, reach, gap);
+    if (at) kept.push(at);
+    return at;
+  });
+}
+function nearestFree(b, covers, kept, w, h, reach, gap) {
+  const hw = b.w / 2 + gap, hh = b.h / 2 + gap;
+  const walls = [...covers, ...kept.map(k => ({ left: k.x - k.w / 2, right: k.x + k.w / 2, top: k.y - k.h / 2, bottom: k.y + k.h / 2 }))];
+  const free = (x, y) => x >= b.w / 2 && x <= w - b.w / 2 && y >= b.h / 2 && y <= h - b.h / 2
+    && !walls.some(c => x + hw > c.left + 1e-6 && x - hw < c.right - 1e-6 && y + hh > c.top + 1e-6 && y - hh < c.bottom - 1e-6);
+  if (free(b.x, b.y)) return b;
+  // the nearest place touches a wall or the edge: its x and y are among these
+  const near = (v, all) => [v, ...all].filter(u => Math.abs(u - v) <= reach);
+  const xs = near(b.x, [b.w / 2, w - b.w / 2, ...walls.flatMap(c => [c.left - hw, c.right + hw])]), ys = near(b.y, [b.h / 2, h - b.h / 2, ...walls.flatMap(c => [c.top - hh, c.bottom + hh])]);
+  let best = null, least = reach;
+  for (const x of xs) for (const y of ys) {
+    const d = Math.hypot(x - b.x, y - b.y);
+    if (d <= least && free(x, y)) { best = { ...b, x, y }; least = d; }
+  }
+  return best;
+}
+// One label per load case: its largest force (`labels` {case, force, text}; for a case of couples alone, its largest one).
+// Where several say the same number, the one that has room at its arrow, and the one of the frame before (`last`: case ->
+// index) while it has, so that numbers do not jump as the part is turned. A smaller one never stands in for it.
+export function onePerCase(labels, boxes, covers, w, h, last = {}) {
+  const out = boxes.map(() => null), kept = [], late = [];
+  const worth = l => [l.force > 0 ? 1 : 0, l.force || l.moment || 0], more = (a, b) => a[0] - b[0] || a[1] - b[1];
+  const byCase = new Map();
+  labels.forEach((l, i) => { if (!byCase.has(l.case)) byCase.set(l.case, []); byCase.get(l.case).push(i); });
+  for (const [name, all] of byCase) {
+    const top = labels[all.reduce((a, i) => more(worth(labels[i]), worth(labels[a])) > 0 ? i : a)].text;
+    const same = all.filter(i => labels[i].text === top && boxes[i]).sort((a, b) => (b === last[name]) - (a === last[name]));
+    const i = same.find(k => nearestFree(boxes[k], covers, kept, w, h, 0, 4));
+    if (i != null) { out[i] = boxes[i]; kept.push(boxes[i]); } else if (same.length) late.push(same);
+  }
+  for (const same of late) for (const i of same) if ((out[i] = nearestFree(boxes[i], covers, kept, w, h, 90, 4))) { kept.push(out[i]); break; }
+  return out;
+}
+
 // Which layers the scene has at all (a toggle without anything to show is disabled).
 export function hasLayers(scene) {
   return { loads: scene.loads.length > 0, supports: scene.supports.length > 0,

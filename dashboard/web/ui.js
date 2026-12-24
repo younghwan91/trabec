@@ -221,10 +221,10 @@ function way3d(r, { main = false, onclick = () => open3d(r), ...attrs } = {}) {
 // ---- a run's name and the run of a file --------------------------------------------------------------
 // The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
 // cut, not the h or the folder (.run-id in app.css). runTitle and runName (runs.js) are its words.
-// What tells two runs of one problem apart and is never cut: h, and the volume where the runs differ in it.
-function runHeight(r, vol = runVolumeTold(r)) {
+// Its volume is no part of the name: a view says it beside the J/J0 it belongs to, where runVolumeTold (runs.js) has one.
+function runHeight(r) {
   const h_mm = runTitle(r).slice(r.example.length);
-  return h_mm || vol ? h("b", { class: "h" }, h_mm, vol ? [" ", h("span", { class: "vol num" }, vol)] : null) : null;
+  return h_mm ? h("b", { class: "h" }, h_mm) : null;
 }
 function runLabel(r) {
   const dir = runName(r);
@@ -278,7 +278,18 @@ function q4Words(q4) {
   return `${q4Where(q4)}에서 0/1 설계가 거부되어 답을 재지 못했습니다.` + (q4.good.length ? ` ${q4.good.map(s => s + "°").join(", ")}에서는 쟀습니다.` : "");
 }
 const FAILURE_REFUSED = /* old words */ /0\/1 (?:형상이|설계가) 거부|design is not connected/;
-// The reasons the records hold, in plain words: [pattern, what happened, what to do next]. The first
+// The exception a program ended with: the last line of `text` that names one, or null. Not one quoted within a line.
+const failureError = text => [...text.matchAll(/(?:^|· )([\w.]*(?:Error|Exception))(?:: (.*))?$/gm)].pop() || null;
+// Where that line says that memory ran out: [the line, "GPU " when it names the GPU]; null anywhere else.
+function failureMemory(text) {
+  const e = failureError(text);
+  return e && (/MemoryError$/.test(e[1]) || /out of memory|(?:can't|cannot|unable to) allocate/i.test(e[2] || "")) ? [e[0], /CUDA|GPU/i.test(e[0]) ? "GPU " : ""] : null;
+}
+// Both as patterns of the table below.
+const FAILURE_ERROR = { exec: failureError, test: text => !!failureError(text) };
+const FAILURE_MEMORY = { exec: failureMemory, test: text => !!failureMemory(text) };
+const memoryAdvice = run => `${!run || isNum(run.h_mm) ? "h를 키우거나" : "계산을 줄이거나"} 메모리가 더 큰 장치에서 다시 실행하세요.`;
+// The reasons the records hold, in plain words: [pattern, what happened, what to do next, the same in a few words]. The first
 // match wins; the words may use what it matched, an advice may depend on the run, and "다시 실행하세요" stands only
 // where another run can help. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the rest. One table for the job list and the run drawer: the same failure reads the same in both. A record on
 // disk keeps the sentence of its day, so a pattern knows the old words, too (test_words.py: "old words").
@@ -295,19 +306,22 @@ const FAILURES = [
   [/^제한 시간 (\d+)초를 넘겨 멈췄습니다/, m => `제한 시간 ${m[1]}초를 넘겨 멈췄습니다.`, limitAdvice],
   [/^시간 초과|^제한 시간 .*멈췄습니다|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", limitAdvice],  // old words
   [/^대시보드 재시작/, "대시보드가 다시 시작되는 사이 실행이 끊겨 어떻게 끝났는지 알 수 없습니다.", "필요하면 다시 실행하세요."],
+  [FAILURE_MEMORY, m => `${m[1]}메모리가 모자라 멈췄습니다.`, memoryAdvice, m => `${m[1]}메모리 부족`],
   [FAILURE_REFUSED, "FEM 확인에서 0/1 설계가 거부되었습니다.", refusedAdvice],
   [/^케이스별 종료 코드/, "계산이 오류로 멈췄습니다.", "[원문]의 오류를 확인하세요."],
   [/^실행기가 종료 코드/, "결과를 남기지 못하고 끝났습니다.", "[원문]의 오류를 확인하세요."],
+  [FAILURE_ERROR, "계산이 오류로 멈췄습니다.", "[원문]의 오류를 확인하세요."],
 ];
-// {text, next, raw}: what happened, what to do, and the record's own words, which the view keeps within
-// reach. A reason the table does not know is its own text, with next "" and raw null. `run`: the run of
+// {text, short, next, raw}: what happened, the same for a row of a list, what to do, and the record's own words, which
+// the view keeps within reach. A reason the table does not know is its own text, with next "" and raw null. `run`: the run of
 // /api/runs whose record says so; without it, a job of the editor's queue.
 function failureWords(raw, run = null) {
   // a refusal in the log of a run that ended otherwise is of a design on its way, not its end
   const said = String(raw ?? ""), q4 = q4Refused(run), other = run && !run.refused && run.returncode !== 3, of = v => typeof v === "function" ? v(run) : v;
   if (q4) return { text: q4Words(q4), next: "h를 줄이거나 조건을 고쳐 보세요.", raw: said };
   const hit = FAILURES.find(([re]) => run && run.refused && raw === run.refused ? re === FAILURE_REFUSED : re.test(said) && !(other && re === FAILURE_REFUSED));
-  return hit ? { text: typeof hit[1] === "function" ? hit[1](hit[0].exec(said)) : hit[1], next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
+  const word = v => typeof v === "function" ? v(hit[0].exec(said)) : v;
+  return hit ? { text: word(hit[1]), short: word(hit[3]) || word(hit[1]).replace(/\.$/, ""), next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
 }
 
 // ---- what is said ------------------------------------------------------------------------------------------

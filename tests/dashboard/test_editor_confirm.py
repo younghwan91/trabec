@@ -236,6 +236,25 @@ def test_a_real_preview_through_the_routes_opens_the_window(tmp_path, monkeypatc
     assert r.status_code == 201, r.text
 
 
+def test_the_words_of_the_changes_are_shown_and_never_signed(ctx, soft, monkeypatch):
+    """The window shows the changes; what is signed, asked for and queued is the same whatever they
+    say, and a draft with the words of an older page opens with them as they were."""
+    t = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(cf, "utcnow", lambda: t)
+    monkeypatch.setattr(cf, "_nonce", lambda: b"\x07" * 32)
+    before = ctx.challenge().json()
+    old = [{"field": "loads.tip.force_N", "what": "[0.0, 0.0, -100.0] → [0.0, 0.0, -150.0]"}]
+    side = ctx.rev_path.with_suffix(".json")
+    kept = json.loads(side.read_text())
+    side.chmod(0o644)
+    side.write_text(json.dumps({**kept, "changes": old}))
+    after = ctx.challenge().json()
+    assert before.pop("changes") == [] and after.pop("changes") == old
+    assert after == before  # the request, the digest, the file, the run and the costs
+    assert set(cf.SUBMIT_KEYS) == {"draft", "rev", "file_sha256", "digest", "typed", "run",
+                                   "assertion"}  # fmt: skip
+
+
 def test_the_challenge_binds_file_digest_run_nonce_and_expiry(ctx, soft, monkeypatch):
     t = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
     monkeypatch.setattr(cf, "utcnow", lambda: t)

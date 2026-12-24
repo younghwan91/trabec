@@ -12,7 +12,7 @@ const PARTS = [
   ["decide", "내가 정할 것", renderDecisions, ["state", "scenes", "runs"]],
   ["lanes", "작업 갈래", renderLanes, ["state", "prs", "runs"]],
   ["spend", "Modal 지출", renderSpend, ["spend", "runs"]],
-  ["runs", "최근 실행", renderRuns, ["runs", "spend"]],
+  ["runs", "최근 실행", renderRuns, ["runs", "spend", "media"]],
   ["verdicts", "판정 Q1–Q4", renderVerdicts, ["verdicts", "runs"]],
   ["media", "그림·영상", renderMedia, ["media", "runs"]],
 ];

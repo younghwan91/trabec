@@ -243,7 +243,7 @@ def test_the_editor_row_and_the_chip_colours():
 PROBLEMS = (
     *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "NO_ANSWER", "serverLost", "lostText", "serverAdvice"),
     *("OV_SOURCE", "OV_LACK", "ovFiles", "ovFileName", "ovUnread", "OV_STATE_PARTS"),
-    *("ovStateParts", "stateMissing", "problems", "ovRunAt", "runProblems"),
+    *("ovStateParts", "stateMissing", "problems", "laneProblems", "ovRunAt", "runProblems"),
 )
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
@@ -448,9 +448,9 @@ def test_the_part_is_cut_out_of_its_plot():
       rect(71, 45, 74, 50, [20, 20, 20, 255]);      // a number beside the part
       if (PART) rect(30, 40, 70, 60, [60, 120, 190, 255]);
       rect(130, 40, 170, 60, [60, 120, 190, 255]);  // the second view
-      return ovCrop(px, w, h, 0.5, 4 / 3);
+      return partCrop(px, w, h, 0.5, 4 / 3);
     })()"""
-    names = ("ovNumbers", "ovCrop")
+    names = ("partNumbers", "partCrop")
     got = _js(names, draw.replace("PART", "true"))
     box, clip = got["box"], got["clip"]
     assert abs(box["w"] / box["h"] - 4 / 3) < 1e-9 and 40 < box["w"] < 50
@@ -459,6 +459,41 @@ def test_the_part_is_cut_out_of_its_plot():
     assert clip["l"] <= box["x"] and clip["t"] <= box["y"]  # nothing else is
     assert 100 - clip["b"] >= box["y"] + box["h"]
     assert _js(names, draw.replace("PART", "false")) is None
+
+
+def test_both_plots_of_a_wide_figure_fill_their_half():
+    """partCuts (cut.js) on a picture 200 x 100 with a part in each half: "both" gives two cuts,
+    each ending where the other half of the plate begins; "right" shows the second plot; a figure of
+    another shape is one plot; a half without a part leaves the picture whole."""
+    stub = """
+      globalThis.OffscreenCanvas = class {
+        constructor(w, h) { Object.assign(this, { w, h }); }
+        getContext() {
+          const px = new Uint8ClampedArray(4 * this.w * this.h).fill(255);
+          return { drawImage: (pic, off) => {
+            for (const [x0, y0, x1, y1] of pic.parts) for (let y = y0; y < y1; y++)
+              for (let x = Math.max(0, x0 + off); x < Math.min(this.w, x1 + off); x++)
+                px.set([60, 120, 190, 255], 4 * (y * this.w + x));
+          }, getImageData: () => ({ data: px }) };
+        }
+      }"""
+    left, right = [20, 40, 60, 60], [130, 30, 170, 70]
+    ask = f"""(() => {{ {stub}
+      const pic = (parts, height = 100) => ({{ width: 200, height, parts }});
+      const two = pic([{left}, {right}]), square = pic([{left}, {right}], 150);
+      return [partCuts(two, 2, "both"), partCuts(two, 1, "right"), partCuts(two, 1, "left"),
+        partCuts(square, 2, "both"), partCuts(pic([{left}]), 2, "both")]; }})()"""
+    names = ("partNumbers", "partCrop", "PART_WIDE", "partStyles", "partCut", "partCuts")
+    both, second, first, tall, bare = _js(names, ask)
+    share = lambda c, k: float(c[k].rstrip("%")) / 100  # noqa: E731
+    # where the middle of the part (as a share of the picture's width) comes to stand on the plate
+    at = lambda c, x: share(c, "left") + x * share(c, "width")  # noqa: E731
+    assert [round(at(both[0], 0.2), 2), round(at(both[1], 0.75), 2)] == [0.25, 0.75]
+    assert round(at(second[0], 0.75), 2) == round(at(first[0], 0.2), 2) == 0.5
+    sides = [[float(v) / 100 for v in re.findall(r"([\d.]+)%", c["clipPath"])] for c in both]
+    assert abs(at(both[0], 1 - sides[0][1]) - 0.5) < 0.01  # the first ends at the middle
+    assert abs(at(both[1], sides[1][3]) - 0.5) < 0.01  # and the second begins there
+    assert [len(both), len(second), len(first), len(tall), bare] == [2, 1, 1, 1, None]
 
 
 def test_the_live_strip_keeps_its_rows():
@@ -491,11 +526,79 @@ def test_a_local_refused_run_is_a_warning_and_the_refusal_comes_first():
     ]
 
 
-def test_a_running_run_and_a_dead_one_are_two_rows():
-    stubs = """const runTitle = r => r.t, runName = () => 'd', OV_RUNS = 5;"""
-    runs = [{"t": "a", "verification": v} for v in ("running", "aborted", "aborted")]
+def test_failed_tests_are_one_row_after_the_design_runs():
+    """A day of testing hides no failed design: the tests of the period are one row with their count
+    and the newest time. A single one keeps its own row and leads to its run."""
+    stubs = """const DAY = 864e5, runGroups = rs => ({ research: rs }), runTitle = r => r.id,
+      runWhy = () => null, runsWhy = rs => rs.length + " reasons";"""
+    now = "Date.parse('2026-12-25T00:00:00Z')"
+    test = {"kind": "tests", "status": "failed"}
+    runs = [
+        {**test, "id": "t1", "started_at": "2026-12-24T20:00:00Z"},
+        {**test, "id": "t2", "started_at": "2026-12-24T23:00:00Z"},
+        {"id": "design", "status": "failed", "started_at": "2026-12-24T12:00:00Z"},
+        {**test, "id": "old", "started_at": "2026-12-21T12:00:00Z"},
+    ]
     src = page_js()
-    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunRows"))])
-    code += f"\nconsole.log(JSON.stringify(ovRunRows({json.dumps(runs)}).map(x => x.n)))"
+    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunAt", "runProblems"))])
+    code += f"\nconst rs = {json.dumps(runs)};"
+    code += f"\nconsole.log(JSON.stringify([rs, rs.slice(1)].map(x => runProblems(x, {now}))))"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0 and json.loads(out.stdout) == [1, 2], out.stderr
+    assert out.returncode == 0, out.stderr
+    (design, tests), alone = json.loads(out.stdout)
+    assert design["run"] == "design" and "run" not in tests
+    assert (tests["title"], tests["at"]) == (
+        "테스트 실행이 2회 실패했습니다",
+        "2026-12-24T23:00:00Z",
+    )
+    assert tests["sub"] == "지난 24시간 · 2 reasons" and tests["find"] == "테스트 실패"
+    assert [p["run"] for p in alone] == ["design", "t2"]
+
+
+def test_a_blocked_lane_is_one_caution_and_an_unread_record_never_none():
+    """개요 names what is stuck in 연구 and leads to its row; several are one row with their names.
+    A record that cannot be read says that blocked lanes are unknown, too (rule 49)."""
+    lane = "({ id, name: 'n' + id, status, next: 'x', updated_at: `2026-12-24T0${id}:00:00Z` })"
+    say = f"""const isStale = () => false, isFuture = () => false, L = (id, status) => {lane};
+    D.state = {{ ok: true, data: {{ lanes: [%s] }}, warnings: [] }};"""
+    [one] = _problems(say % "L(1, 'blocked'), L(2, 'review'), L(3, 'done')")
+    assert (one["level"], one["title"], one["lane"]) == ("warn", "작업 갈래가 막혔습니다", 1)
+    assert one["sub"] == "1 n1 · 다음: x"
+    [two] = _problems(say % "L(1, 'blocked'), L(4, 'blocked')")
+    assert (two["title"], two["sub"]) == ("작업 갈래 2개가 막혔습니다", "4 n4, 1 n1")
+    assert two["lane"] == 4  # the first of them in 연구
+    assert _problems(say % "L(2, 'review')") == []
+    [lost] = _problems("FAILED.state = 'HTTP 500';")
+    assert lost["level"] == "bad" and "막힌 갈래" in lost["sub"]
+    assert "막힌 작업 갈래" in _decl(page_js(), "ovLegend")
+
+
+def test_a_running_run_and_a_dead_one_are_two_rows():
+    runs = [{"id": f"r{i}", "t": "a", "verification": v}
+            for i, v in enumerate(("running", "aborted", "aborted"))]  # fmt: skip
+    assert [x["n"] for x in _ov_rows(runs)] == [1, 2]
+
+
+def _ov_rows(runs: list[dict]) -> list[dict]:
+    stubs = """const runTitle = r => r.t, runName = () => 'd', OV_RUNS = 5, runsWhy = () => null,
+      runJ = () => null;"""
+    src, need = page_js(), ("failed", "isTest", "runsFold", "FOLD_WORST", "foldTold", "ovRunRows")
+    code = "\n".join([stubs, *(_decl(src, n) for n in dict.fromkeys((*RUN, *need)))])
+    code += f"\nconsole.log(JSON.stringify(ovRunRows({json.dumps(runs)})))"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_neighbouring_tests_are_one_row_of_the_other_runs():
+    """They take one of the five places, whatever their names and outcomes, with the worst mark and
+    the newest time; a design between them parts them, as in the run list."""
+    test = {"kind": "tests", "task": "tests"}
+    runs = [{**test, "id": "a", "t": "x", "status": "ok"},
+            {**test, "id": "b", "t": "y", "status": "failed"},
+            {"id": "d", "t": "design", "status": "ok"},
+            {**test, "id": "c", "t": "x", "status": "failed"}]  # fmt: skip
+    fold, design, one = _ov_rows(runs)
+    assert (fold["n"], fold["r"]["id"], fold["tests"]["newest"]["id"]) == (2, "b", "a")
+    assert (fold["tests"]["title"], fold["tests"]["note"]) == ("테스트 2회", "실패 1")
+    assert (design["r"]["id"], one["r"]["id"], one["n"]) == ("d", "c", 1)

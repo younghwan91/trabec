@@ -13,8 +13,9 @@
 .spend-left.over b { color: var(--bad-ink); }
 .spend-src { margin: var(--s-1) 0 0; font-size: var(--fs-2); color: var(--muted); }
 
-/* one USD scale for the total and every phase; a cell is worth the same everywhere */
-.spend-phase { display: grid; grid-template-columns: 112px minmax(0, 1fr) 104px 64px 84px; gap: 0 var(--s-3); align-items: center; min-height: 36px; }
+/* one USD scale for the total and every phase; a cell is worth the same everywhere. In a wide window the cells
+   keep their size and the figures their place behind them */
+.spend-phase { display: grid; grid-template-columns: 112px minmax(0, 700px) minmax(104px, 1fr) minmax(64px, 1fr) minmax(84px, 1fr); gap: 0 var(--s-3); align-items: center; min-height: 36px; }
 .spend-phase.head { min-height: 24px; font-size: var(--fs-1); color: var(--muted); }
 .spend-phase.all { min-height: 44px; border-bottom: 1px solid var(--line); margin-bottom: var(--s-2); }
 .spend-phase .name small { display: block; font-size: var(--fs-1); line-height: 1.2; color: var(--muted); }
@@ -22,6 +23,7 @@
 .spend-phase .v { text-align: right; white-space: nowrap; }
 .spend-phase .v small { display: none; }
 .spend-phase .over { color: var(--bad-ink); font-weight: var(--fw-strong); }
+.spend-phase .over .glyph { margin-right: 4px; vertical-align: -3px; }
 .spend-phase .plot { position: relative; height: 12px; }
 .spend-phase.all .plot { height: 20px; }
 .spend-phase .cells { position: absolute; inset: 0; --w: calc(100% / var(--n));

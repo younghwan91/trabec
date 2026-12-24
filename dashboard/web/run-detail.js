@@ -13,11 +13,7 @@ function runSay(r) {
   if (v === "aborted") return `끝까지 가지 못하고 멈췄습니다.${unconverged(r) ? " 수렴하지도 못했습니다." : ""} ${last()} 결과가 아닙니다.`;
   const say = {
     refused: () => "FEM 확인에서 0/1 설계가 거부되었습니다." + (!split || split === r.refused ? "" : ` ${split.replace(/있음$/, "있습니다")}.`),
-    failed: first => {
-      const cap = runTimeout(r), it = first ? "" : "실행도 ";
-      if (cap != null) return `${it}제한 시간 ${cap}초를 넘겨 멈췄습니다.`;
-      return r.returncode == null ? `${it}종료 코드 없이 끝났습니다. 제한 시간을 넘겼거나 강제로 종료되었을 수 있습니다.` : `${it}오류로 끝났습니다(종료 코드 ${r.returncode}).`;
-    },
+    failed: first => first ? runFailure(r).text : `실행도 ${runTimeout(r) != null || r.returncode == null ? runFailure(r).text : `오류로 끝났습니다(종료 코드 ${r.returncode}).`}`,
     unconverged: first => first ? limit ? `수렴하기 전에 ${limit}에 걸려 멈췄습니다.` : "수렴하지 않은 채 끝났습니다." : `${limit ? limit + "에 걸려 " : ""}수렴하지도 못했습니다.`,
   };
   if (say[v]) return [...all.map((k, i) => say[k](!i)), "결과가 아닙니다."].join(" ");
@@ -248,7 +244,7 @@ function runBriefCopy(r) {
   }, { icon: "copy", title: "경로, 상태, 이유를 한 번에 복사합니다" }), said, hand);
 }
 function runFacts(rows) {
-  return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))));
+  return h("dl", { class: "runs-facts" }, rows.filter(([, v]) => v != null && v !== "—").map(([k, v, wide]) => h("div", { class: wide ? "wide" : null }, h("dt", null, k), h("dd", { class: "num" }, v))));
 }
 // A confirmed design beside its reference, or null. `gain` is reference / design - 1 of the mean compliance, not of J.
 function runGain(r) {
@@ -267,8 +263,9 @@ function openRun(r, { over = false } = {}) {
   const args = (r.args || []).map(String).map(shellWord).join(" "), cmd = h("code", { class: "mono" }, args);
   const record = r.source === "modal" ? runRecord(r) : null;
   const path = (k, v) => { if (!v) return null; const el = h("code", { class: "mono" }, v); return h("div", null, h("dt", null, k), h("dd", null, el, btn(`${k} 경로 복사`, () => copyRunText(v, el), { icon: "copy", iconOnly: true, quiet: true }))); };
-  // the sentence above already says a time limit, and the refusal is the reason when there is one
+  // the record's own words stand behind [원문]; open where they are all there is, absent where the sentence says them all
   const output = r.error_tail && runTimeout(r) == null && !(r.refused && r.error_tail.includes(r.refused)) ? r.error_tail : null;
+  const raw = [r.refused, output].filter(Boolean);
   const pick = () => { const on = RUNS_UI.picked.some(p => p.id === r.id); return [on, on ? "비교에서 빼기" : "비교에 담기"]; };
   const next = h("span", { class: "acts", role: "status" });
   const picked = () => {  // what comes after the pick stands beside it
@@ -279,22 +276,20 @@ function openRun(r, { over = false } = {}) {
     { disabled: !pick()[0] && RUNS_UI.picked.length >= RUNS_PICK_MAX });
   picked();
   // the next step is the job list's own sentence for the same cause; a test run has no h to raise
-  const words = r.kind === "tests" ? null : failureWords(r.refused || r.error_tail, r), todo = (["failed", "refused"].includes(runVerdict(r)) || q4Refused(r)) && words && words.raw != null ? words.next : "";
+  const v = runVerdict(r), words = v === "failed" ? runFailure(r) : v === "refused" || q4Refused(r) ? failureWords(r.refused || r.error_tail, r) : null;
+  const vol = runVolumeTold(r), foot = t => t ? h("p", { class: "foot" }, t) : null;
   runDrawer(runLabel(r), h("div", { class: "runs-detail" },
     h("div", { class: "say" }, h("div", { class: "marks" }, state, r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
-      h("p", null, runSay(r), todo ? " " + todo : null),
-      ["failed", "refused", "unconverged", "aborted"].includes(runVerdict(r)) ? runBriefCopy(r) : null,
-      r.refused ? h("pre", { class: "mono" }, r.refused) : null,
-      output ? [h("h3", null, "로그 끝부분"), h("pre", { class: "sunken mono out" }, output)] : null,
-      h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 && (over || !RUNS_UI.tools || RUNS_UI.tools.pick) ? [picker, next] : null)),
-    own != null ? h("div", { class: "fig" }, fig, where) : null,
-    own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3)
-      ? h("p", { class: "foot" }, `곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null,
-    runGain(r) ? h("p", { class: "foot" }, runGain(r)) : null,
+      h("p", null, runSay(r), words && words.next ? " " + words.next : null),
+      own != null ? h("div", { class: "fig" }, fig, where, vol ? h("span", { class: "muted num" }, vol) : null) : null,
+      own != null && end && ofDesign(r) && end.j_ratio.toFixed(3) !== own.toFixed(3) ? foot(`곡선은 0/1로 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.`) : null, foot(runGain(r))),
+    h("div", { class: "acts" }, way3d(r, { main: true }), curve.length > 1 && (over || !RUNS_UI.tools || RUNS_UI.tools.pick) ? [picker, next] : null,
+      ["failed", "refused", "unconverged", "aborted"].includes(v) ? runBriefCopy(r) : null),
+    raw.length ? h("details", { class: "raw", open: v === "failed" && !words.known }, h("summary", { "data-f": "raw" }, "원문"), raw.map(t => h("pre", { class: "sunken mono" }, t))) : null,
     curve.length > 1 ? host : null,
     runFacts([["멈춘 이유", runStop(r)], ["반복", r.iterations == null ? null : r.iterations + "회"],
       ["마지막 10% 구간의 변화", tail == null ? null : fmtPercent(tail, { digits: 1, signed: true })],
-      ["부피", runVolume(r)], ["J0", isNum(r.J0) ? [r.J0.toPrecision(4), h("small", { class: "muted" }, ` ${J0_BLOCK}`)] : null], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
+      ["부피", runVolume(r)], ["J0", isNum(r.J0) ? [r.J0.toPrecision(4), h("small", { class: "muted" }, ` ${J0_BLOCK}`)] : null, true], ["장치", `${RUN_PLACES[runTrait(r, "place")]}, ${device(r)}`],
       ["시간", runTook(r)], ["비용", runCost(r)], ["앞 실행", runBefore(r, over)], runAt(r) ? [(r.chain ? "마지막 부분 " : "") + runAt(r).word, fullTime(runAt(r).at)] : ["시작", null]]),
     args ? [h("div", { class: "runs-sub" }, h("h3", null, "인자"), btn("복사", () => copyRunText(args, cmd), { icon: "copy", quiet: true, "aria-label": "인자 복사" })), h("div", { class: "sunken cmd" }, cmd)] : null,
     h("div", { class: "runs-sub" }, h("h3", null, "파일")),
@@ -340,11 +335,12 @@ function openCompare(picks = RUNS_UI.picked, missing = 0) {
   const lines = picks.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
   const drawn = lines.filter(l => (l.r.curve || []).length > 1), host = h("div"), at = h("span", { class: "muted num" });
   const vals = lines.map(l => h("td", { class: "r num val" + (runVerdict(l.r) === "result" ? "" : " no") }));
+  const vols = lines.map(l => runJ(l.r) == null ? null : runVolumeTold(l.r));
   const read = it => {
     fill(at, it == null ? "J/J0" : `J/J0, 반복 ${it}회`);
     lines.forEach((l, i) => {
       const c = runCurve(l.r), p = it != null && c.length > 1 ? curvePoint(c, it) : null, j = it == null ? runJ(l.r) : p && p.j_ratio;
-      fill(vals[i], isNum(j) ? j.toFixed(3) : "—", it == null && j != null ? h("span", { class: "of" }, ofDesign(l.r) ? "0/1 설계" : "마지막 반복") : null);
+      fill(vals[i], isNum(j) ? j.toFixed(3) : "—", h("span", { class: "of" }, [it == null && j != null ? ofDesign(l.r) ? "0/1 설계" : "마지막 반복" : null, vols[i]].filter(Boolean).join(", ")));
     });
   };
   const rows = compareRows(rs), differs = rows.filter(([, v]) => new Set(v).size > 1), same = rows.filter(([, v]) => new Set(v).size === 1 && v[0] !== "—");

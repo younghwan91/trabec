@@ -1,6 +1,6 @@
 // trabec research dashboard: the picture library (그림·영상), by project and run.
 // Loaded before app.js. It defines renderMedia() (called by main.js's render), galleryFind(id) and
-// galleryThumb(m) (used by lightbox.js, which owns the full-size view) and trabecVer (the label
+// galleryThumb(e) (used by lightbox.js, which owns the full-size view) and trabecVer (the label
 // words, for the run list and the editor's job list). At call time it uses the helpers and state of
 // app.js and ui.js. Every API value reaches the page as a text node or a checked attribute.
 // An "entry" is {m, r, v, k, run}: one file of GET /api/media, the folder it lies in, its state (a key
@@ -67,6 +67,12 @@ function galleryClass(m, ofRun) {
   if (GALLERY_COND.test(file) || GALLERY_COND_DIR.test(file)) return "cond";
   if (m.kind !== "design") return m.kind;
   return ofRun || (m.project_from && m.project_from !== "none") || /(^|\/)(design|design_final|final|final_design)\.png$/i.test(file) ? "design" : "other";
+}
+// The CLI's own figures of a run hold two plots of a shape: "part" (design.png, reference.png: one shape from two
+// sides) or "pair" (comparison.png: the reference at the left, the design at the right, cli.py). null: any other file.
+function galleryPlots(m, k) {
+  const at = k === "design" && m.media === "image" && /(^|\/)(design|reference|comparison)\.png$/i.exec(String(m.path || ""));
+  return at ? at[2].toLowerCase() === "comparison" ? "pair" : "part" : null;
 }
 // The part of the list a folder stands in: its best file decides. A design with FEM evidence comes first.
 const GALLERY_PARTS = ["fem", "design", "video", "cond", "other"];
@@ -405,17 +411,26 @@ function galleryPartner(list, i, older) {
     if (posters) posters.observe(v); else v.src = v.dataset.src;
     return [v, h("span", { class: "g-play" }, glyph("play"))];
   }
+  // Where a figure stands small, it is cut to the part in it (cut.js); the full-size view shows the file. Every other
+  // file is shown whole: films, pictures of conditions, graphs, whatever is not surely such a figure.
+  // `half`: which plot stands for the file where there is room for one; a comparison is always both of its shapes.
+  const plots = e => mediaUrl(e.m.url) ? galleryPlots(e.m, e.k) : null;
+  const small = (e, aspect, half = "left") => plots(e) ? partPicture(mediaUrl(e.m.url), e.m, { aspect, half: plots(e) === "pair" ? "both" : half, eager: false }) : thumb(e.m);
+  // what the cut takes away and the reader needs: which half is which
+  const halves = e => plots(e) === "pair" ? h("span", { class: "g-halves" }, h("span", null, "참조"), h("span", null, "설계")) : null;
+  // Whether the head above the tiles has just said this picture's mark; one that says something else is as large as ever.
+  const saidAbove = e => !!e.run && (flagBadges(e.run).length ? flagBadges(e.run).some(b => b.textContent === VER[e.v]) : e.v === (notResult(e.run) || "fem"));
   function tile(e) {
     const m = e.m, vid = m.media === "video", name = figure(e);
     const quietly = e.k !== "design" && !vid ? CLASS[e.k] || e.k : null;
-    return h("div", { class: "g-tile" },
-      h("button", { type: "button", class: "g-pic pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
-        "aria-label": galleryName(e, vid ? "재생" : "크게 보기") }, thumb(m)),
+    const pic = h("button", { type: "button", class: "g-pic pic", "data-id": m.id, onclick: () => openLb(e, entriesFor(e), { play: vid }),
+      "aria-label": galleryName(e, vid ? "재생" : "크게 보기") }, small(e, 50 / 27, "both"), halves(e));
+    // the words under a picture open it, too, with the focus on the picture
+    return h("div", { class: "g-tile", title: `${m.root}/${m.path}`, onclick: ev => { if (!ev.target.closest("button")) { pic.focus({ preventScroll: true }); pic.click(); } } }, pic,
       h("div", { class: "g-cap" },
-        h("b", { title: `${m.root}/${m.path}` }, name),
-        h("span", { class: "g-meta" }, verChipFor(m), quietly ? h("span", null, quietly) : null,
+        h("span", { class: "g-meta" }, h("b", null, name), verChipFor(m, saidAbove(e)), quietly ? h("span", null, quietly) : null,
           m.places > 1 ? h("span", { title: "같은 파일이 있는 곳:\n" + (m.copies || []).map(c => `${c.root}/${c.path}`).join("\n") }, `${m.places}곳에 있음`) : null),
-        vid ? null : btn("비교", () => choose(e), { icon: "compare", class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": galleryName(e, "비교에 담기") })));
+        vid ? null : btn("비교", () => choose(e), { icon: "compare", quiet: true, class: "g-cmp", "data-cmp": m.id, "aria-pressed": String(!!pick && pick.m.id === m.id), "aria-label": galleryName(e, "비교에 담기") })));
   }
 
   // ---- comparing: the first [비교] waits for a second one ---------------------------------------------
@@ -484,7 +499,7 @@ function galleryPartner(list, i, older) {
   // The tiles of `list` in `grid`; `had` (a file's place -> {sig, el}) keeps the ones that did not change.
   function drawTiles(grid, had, list) {
     sync(grid, list.map(e => {
-      const sig = JSON.stringify([e.m, e.k, e.t]), key = galleryKey(e.m), old = had.get(key);
+      const sig = JSON.stringify([e.m, e.k, e.t, saidAbove(e)]), key = galleryKey(e.m), old = had.get(key);
       if (old && old.sig === sig) return old.el;
       const now = { sig, el: tile(e) };
       had.set(key, now);
@@ -502,7 +517,7 @@ function galleryPartner(list, i, older) {
     return [h("h3", null, runLabel(run)), many ? h("span", { class: "g-rest", title: r.worktree }, r.worktree) : null,
       // the run's own state, in the run list's words; each picture under it carries its own
       h("span", { class: "g-marks" }, flagBadges(run).length ? flagBadges(run) : verChipOf(run, no || "fem", true)),
-      j ? h("span", { class: "num" }, "J/J0 " + j) : null,
+      j ? h("span", { class: "num" }, ["J/J0\u00a0" + j, runVolumeTold(run)].filter(Boolean).join(" · ")) : null,
       h("span", { class: "g-when num" }, when(r.time)),
       h("span", { class: "g-go" },
         run.design ? way3d(run) : null,
@@ -516,7 +531,7 @@ function galleryPartner(list, i, older) {
       had.el = h("section", { class: "g-run", "aria-label": run ? `${runTitle(run)} ${runName(run)}` : galleryRunName(r.folder).name }, had.head, had.grid);
       groups.set(key, had);
     }
-    const sig = JSON.stringify([r.time, many, !D.runs, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, run.design && [fileOf(run.design.url), run.design.too_large], NOT_RESULT_FLAGS.map(f => run[f])]]);
+    const sig = JSON.stringify([r.time, many, !D.runs, run && [runTitle(run), runVerdict(run), notResult(run), run.j_ratio, runVolumeTold(run), run.design && [fileOf(run.design.url), run.design.too_large], NOT_RESULT_FLAGS.map(f => run[f])]]);
     if (had.sig !== sig) { had.sig = sig; fill(had.head, groupHead(g, many)); }
     had.grid.hidden = !g.list.length;
     drawTiles(had.grid, had.tiles, g.list.slice(0, room));
@@ -598,13 +613,13 @@ function galleryPartner(list, i, older) {
     let best = null;
     const score = e => (e.v === "fem" ? 200 : e.k === "design" ? 100 : 0) + rank(e.v);
     for (const r of p.runs) for (const e of entries(r)) if (e.m.media === "image" && (!best || score(e) > score(best))) best = e;
-    return best && best.m;
+    return best;
   }
   const COVERS = new Map();  // project -> {sig, el}: its cover stays while the file and its mark do
-  function coverOf(p, c) {
-    const sig = JSON.stringify(c && [c.url, verOf(c), c.gap]), old = COVERS.get(p.id);
+  function coverOf(p, e) {
+    const c = e && e.m, sig = JSON.stringify(c && [c.url, verOf(c), c.gap]), old = COVERS.get(p.id);
     if (old && old.sig === sig) return old.el;
-    const now = { sig, el: h("span", { class: "g-cover pic" }, c ? [thumb(c), verChipFor(c, true)] : glyph("play")) };
+    const now = { sig, el: h("span", { class: "g-cover pic" }, c ? [small(e, 13 / 7), verChipFor(c, true)] : glyph("play")) };
     COVERS.set(p.id, now);
     if (!old || !old.el.isConnected) return now.el;
     const { el } = now, was = now.el = old.el;
@@ -614,12 +629,12 @@ function galleryPartner(list, i, older) {
   function drawTabs() {
     const ps = [...D.media.projects].sort((a, b) => !a.count - !b.count);  // empty projects last
     P.tabs.hidden = ps.length < 2;  // a choice of one is no choice
-    const faces = ps.map(p => [p, cover(p)]);
-    redraw(P.tabs, faces.map(([p, c]) => [p.id, p.name, p.count, c && c.url, c && verOf(c), c && c.gap]), () => faces.map(([p, c]) =>
+    const faces = ps.map(p => [p, cover(p)]), files = faces.map(([p, e]) => [p, e && e.m]);
+    redraw(P.tabs, files.map(([p, c]) => [p.id, p.name, p.count, c && c.url, c && verOf(c), c && c.gap]), () => files.map(([p, c], i) =>
       h("button", { type: "button", role: "tab", class: "ptab" + (p.count ? "" : " zero"), id: tabId(p.id), "data-v": p.id, "aria-controls": "media-panel",
         "aria-label": [p.name, `그림·영상 ${p.count}개`, c ? `대표 그림 ${VER[verOf(c)]}` : null].filter(Boolean).join(", "),
         onclick: () => change({ project: p.id, place: "all" }) },
-        p.count ? coverOf(p, c) : null,
+        p.count ? coverOf(p, faces[i][1]) : null,
         h("span", { class: "g-name" }, p.name), h("span", { class: "n num" }, String(p.count)))));
     for (const t of P.tabs.children) {
       const on = t.dataset.v === F.project;
@@ -774,7 +789,7 @@ function galleryPartner(list, i, older) {
       if (e.run && e.run.id === run.id && e.k === "design" && e.m.media === "image" && figure(e) === FIGURE.design) return e;
     return null;
   };
-  window.galleryThumb = thumb;
+  window.galleryThumb = e => small(e, 50 / 27);
   window.gallerySearch = () => { if (P && !P.controls.hidden) P.search.focus(); };
   window.galleryWhat = e => ({ label: label(e), figure: figure(e), rest: e.run ? runName(e.run) : galleryRunName(e.r.folder).name, kind: CLASS[e.k] || e.k });
   // The run list and the problem editor's job list show a label in these same words (they hold

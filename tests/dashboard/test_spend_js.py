@@ -21,7 +21,7 @@ NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio", "KST", 
          "spendAlerts", "spendRoom",
          "spendStep", "spendDate", "spendTimeline", "phaseRows", "SPEND_NONE",
          "spendParts", "spendIn", "spendRun", "spendDevice", "spendPhase", "SPEND_SORT",
-         "spendRows", "spendGaps", "spendFind")  # fmt: skip
+         "spendRows", "spendCost", "spendFrom", "spendGap", "spendFind")  # fmt: skip
 
 
 def _js(expr: str):
@@ -43,8 +43,9 @@ def _alerts(total: dict, rows: list[dict]) -> list[dict]:
 
 
 def test_a_cap_gets_a_sentence_from_80_percent():
-    """79.9 % says nothing; just under the cap never reads as 100 %; over comes before nearly; at
-    the cap is not over; an estimate says so; a ledger that names another cap is quoted."""
+    """79.9 % says nothing; just under the cap never reads as 100 %; at the cap is not over; a
+    ledger that names another cap is quoted. R10-08: by how much a cap is passed stands in the row
+    (or is the headline), so the sentence does not say it again."""
     total = {"used": 7.99, "cap": 10.0, "estimate": False}
     rows = [
         {"key": "P1", "phase": "P1", "used": 4.97, "cap": 5.0, "estimate": True, "ledgerCap": 5.0},
@@ -54,18 +55,21 @@ def test_a_cap_gets_a_sentence_from_80_percent():
         {"phase": "예비", "used": None, "cap": 0.75, "estimate": False},
     ]
     assert _alerts(total, rows) == [
-        {"key": "P0", "level": "bad", "text": "P0 지출이 상한 3.30 USD를 2.28 USD 넘었습니다. "
-                                 "원장에는 상한이 5.60 USD로 적혀 있습니다."},
-        {"key": "P1", "level": "warn", "text": "P1 지출이 상한의 99%입니다. "
-                                                "상한까지 0.03 USD 남았습니다 (추정)."},
-        {"key": "P2", "level": "warn", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
+        {"key": "P1", "level": "warn", "text": "상한의 99%를 썼습니다."},
+        {"key": "P0", "level": "bad", "text": "원장에는 상한이 5.60 USD로 적혀 있습니다."},
+        {"key": "P2", "level": "warn", "text": "상한에 닿았습니다."},
     ]  # fmt: skip
-    assert _alerts({**total, "used": 8.0}, [])[0]["text"].startswith("전체 지출이 상한의 80%")
+    assert _alerts({**total, "used": 8.0}, []) == [
+        {"key": "", "level": "warn", "text": "상한의 80%를 썼습니다."}
+    ]
+    least = _alerts({**total, "used": 8.0, "least": True}, [])
+    assert least[0]["text"] == "적어도 상한의 80%를 썼습니다."
+    assert _alerts({**total, "used": 12.0}, []) == []  # the headline is what is over
 
 
 def test_the_rooms_under_the_caps_are_not_money_to_spend():
-    """P1 alone has more room under its cap than the total leaves: the page says once what is left.
-    A phase over its cap takes nothing off the others' room; rooms that fit the total say
+    """P1 alone has more room under its cap than the total leaves: the page says that the headline
+    holds. A phase over its cap takes nothing off the others' room; rooms that fit the total say
     nothing."""
     rows = [{"used": 5.58, "cap": 3.3}, {"used": 2.23, "cap": 5.0}, {"used": 0.03, "cap": 3.0}]
 
@@ -73,7 +77,7 @@ def test_the_rooms_under_the_caps_are_not_money_to_spend():
         total = {"used": used, "cap": cap}
         return _js(f"spendRoom({json.dumps(total)}, {json.dumps(phases)})")
 
-    assert "모든 단계를 합해 2.15 USD" in said(7.85, 10.0)
+    assert "모든 단계를 합해 [남은 돈]까지만" in said(7.85, 10.0)
     assert "더 쓸 수 없습니다" in said(10.4, 10.0)
     assert said(7.85, 20.0) is None and said(7.85, None) is None
     assert said(7.85, 10.0, [{"used": 0, "cap": None}]) is None
@@ -108,7 +112,7 @@ LED = {"usd": 7.0, "as_of": "2026-12-23T03:02:00+09:00", "estimate": True, "erro
 RUN = {"out_dir": "a", "date": "20261222T082504Z", "usd": 0.5, "estimate": True, "phase": "P0"}
 
 
-def test_the_undated_money_says_until_when_the_ledger_is_written():
+def test_the_undated_money_says_that_later_spending_is_in_it():
     """The reader learns that spending after the last listed run is in the ledger alone. Without
     the ledger's own time, or with a run after it, the page does not say so."""
 
@@ -120,9 +124,9 @@ def test_the_undated_money_says_until_when_the_ledger_is_written():
 
     (all_,) = rest(LED)
     assert (all_["usd"], all_["estimate"], all_["name"]) == (6.5, True, "날짜를 모르는 지출")
-    assert "12월 23일 03:02까지" in all_["text"] and "12월 22일 17:25" in all_["text"]
-    assert "까지" not in rest({**LED, "as_of": None})[0]["text"]
-    assert "까지" not in rest(LED, [{**RUN, "date": "20261223T082504Z"}])[0]["text"]
+    assert "마지막 실행 뒤에 쓴 돈" in all_["text"]
+    assert "뒤에 쓴" not in rest({**LED, "as_of": None})[0]["text"]
+    assert "뒤에 쓴" not in rest(LED, [{**RUN, "date": "20261223T082504Z"}])[0]["text"]
     (p1,) = rest(LED, phase="P1")
     assert "P1" in p1["name"] and "미지정" not in p1["text"]
     guess = {**RUN, "phase_assumed": True}
@@ -178,8 +182,10 @@ def test_without_the_ledger_every_sum_is_what_the_page_lists():
     assert _js(f"spendTotal({json.dumps(listed)}).used") == 3.25
     nothing = {**LOST, "floor": {"usd": None, "from": None}, "entries": [], "unlisted": []}
     assert _js(f"spendTotal({json.dumps(nothing)}).used") is None
-    said = _alerts({"used": 8.5, "cap": 10.0, "least": True}, [])[0]["text"]
-    assert "적어도 상한의 85%" in said and "많아야 1.50 USD" in said
+    part = {"used": 8.5, "cap": 10.0, "least": True}
+    total, phase = _alerts(part, [{**part, "key": "P1"}])
+    assert total["text"] == "적어도 상한의 85%를 썼습니다."  # the headline says what is left
+    assert "적어도 상한의 85%" in phase["text"] and "많아야 1.50 USD" in phase["text"]
 
 
 def test_no_ledger_yet_is_no_loss_and_no_amount_is_not_always_nothing_spent():
@@ -260,7 +266,6 @@ def test_every_paid_batch_is_one_row_under_its_runs_name():
     title = "drone_frame ·\u00a0h\u00a03\u00a0mm 외 1가지"
     assert got == [["a-1", None, 0, False], ["b-2", title, 2, True]]
     assert _js(f"['drone', 'b-2', 'a-1'].map(q => spendFind({rows}, {{q}}).length)") == [1, 1, 1]
-    few, over = _js(f"[spendGaps({rows}, 5), spendGaps({rows}, 0.25)]")
-    assert len(few) == 1 and "1건 0.50 USD" in few[0]
-    assert len(over) == 2 and "0.25 USD보다 큽니다" in over[1]
-    assert _js("spendGaps([{usd: 1}], 1)") == []
+    few, over, tip = _js(f"[spendGap({rows}, 5), spendGap({rows}, 0.25), spendFrom({rows})]")
+    assert few is None and "0.25 USD보다 큽니다" in over and "1건 0.50 USD" in tip
+    assert _js("[spendGap([{usd: 1}], 1), spendFrom([{usd: 1}])]") == [None, None]

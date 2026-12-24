@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from decimal import Decimal
 
 import yaml
 
@@ -191,12 +192,59 @@ def _as_list(v: object) -> list:
     return [v] if isinstance(v, str) else list(v)
 
 
-def _fmt(v: object) -> str:
+MINUS = "\u2212"  # as wide as the plus
+# the units of the values a change names; the others are words
+UNIT = {"power_W": " W", "temperature_K": " K", "delta_T_K": " K", "sigma_deg": "°", "mass_g": " g"}
+
+
+def _plain(text: str) -> str:
+    """A number's digits written out: no exponent, no `.0`, no minus zero, a real minus sign."""
+    s = format(Decimal(text), "f")
+    s = s.rstrip("0").rstrip(".") if "." in s else s
+    return "0" if s in ("", "-0") else s.replace("-", MINUS)
+
+
+def _fmt(v: object, key: str = "") -> str:
+    """The value of the field `key` in the reader's words, its number to the last digit."""
     if v is None:
         return "없음"
+    if key == "region":
+        return f"격자 면 {str(v)[5:]}" if str(v).startswith("face_") else str(v)
     if isinstance(v, list | tuple):
-        return "[" + ", ".join(_fmt(x) for x in v) + "]"
+        return " ".join(_fmt(x) for x in v)
+    if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
+        return _plain(repr(v)) + UNIT.get(key, "")
     return str(v)
+
+
+def _force_words(v: list, more: int) -> str:
+    """`100 N, −z`; on no axis `150 N, x 106.1 y 0 z −106.1` (newtons), which always shows two
+    parts. The size to 6 digits, the parts to 4 of the size's; `more` adds digits to both."""
+    parts = [float(c) for c in v]
+    size = math.hypot(*parts)
+    text = f"{_plain(f'{size:.{6 + more}g}')} N"
+    on = [i for i, c in enumerate(parts) if c != 0.0]
+    if len(on) < 2:
+        return text + "".join(f", {'+' if parts[i] > 0 else MINUS}{AXES[i]}" for i in on)
+    first = 3 - math.floor(math.log10(size)) + more
+    for places in range(max(0, first), max(0, first) + 330):
+        said = [_plain(f"{c:.{places}f}") for c in parts]
+        if sum(c != "0" for c in said) > 1:
+            break
+    return f"{text}, " + " ".join(f"{a} {c}" for a, c in zip(AXES, said, strict=True))
+
+
+def _force_change(a: list | None, b: list | None) -> str:
+    """`100 N, −z → 150 N, −z`, with as many digits as it takes to tell the two apart."""
+    if a is None or b is None:
+        return " → ".join("없음" if v is None else _force_words(v, 0) for v in (a, b))
+    if not all(math.isfinite(float(c)) for c in (*a, *b)):  # a start can hold anything
+        return f"{_fmt(a)} → {_fmt(b)}"
+    for more in range(13):
+        was, now = _force_words(a, more), _force_words(b, more)
+        if was != now:
+            return f"{was} → {now}"
+    return f"{_fmt(a)} → {_fmt(b)}"  # the last bit of a number
 
 
 # reading a scene
@@ -856,7 +904,7 @@ def _changes(
                 dropped = vb is None and not allowed.get(k, True)
                 add(
                     f"{f}.{k}",
-                    f"{ko}에서 쓰지 않아 뺐습니다" if dropped else f"{_fmt(va)} → {_fmt(vb)}",
+                    f"{ko}에서 쓰지 않아 뺐습니다" if dropped else f"{_fmt(va, k)} → {_fmt(vb, k)}",
                 )
     for i in by_index:
         if i >= len(start["supports"]):
@@ -870,7 +918,9 @@ def _changes(
             continue
         for k in ("region", "force_N", "power_W", "spread", "delta_T_K"):
             if la.get(k) != lb.get(k):
-                add(f"loads.{name}.{k}", f"{_fmt(la.get(k))} → {_fmt(lb.get(k))}")
+                va, vb = la.get(k), lb.get(k)
+                words = _force_change(va, vb) if k == "force_N" else None
+                add(f"loads.{name}.{k}", words or f"{_fmt(va, k)} → {_fmt(vb, k)}")
     for name in doc["loads"]:
         if name not in start["loads"]:
             add(f"loads.{name}", "추가했습니다")
@@ -887,7 +937,7 @@ def _changes(
             for k in ("plane", "sigma_deg"):
                 va, vb = ca["direction"][k], cb["direction"][k]
                 if va != vb:
-                    add(f"cases.{name}.direction.{k}", f"{_fmt(va)} → {_fmt(vb)}")
+                    add(f"cases.{name}.direction.{k}", f"{_fmt(va, k)} → {_fmt(vb, k)}")
         else:
             for k in ("mean", "scenarios"):
                 if k in ca and ca[k] != cb[k]:
@@ -900,7 +950,7 @@ def _changes(
     if start["constraint"][key] != doc["constraint"][key]:
         add(
             f"constraint.{key}",
-            f"{_fmt(start['constraint'][key])} → {_fmt(doc['constraint'][key])}",
+            f"{_fmt(start['constraint'][key], key)} → {_fmt(doc['constraint'][key], key)}",
         )
     return out
 

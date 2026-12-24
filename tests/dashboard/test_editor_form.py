@@ -3,6 +3,7 @@ to a scene revision, plain Python. The engine's own loader checks the scenes it 
 
 import copy
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -573,6 +574,59 @@ def test_a_changed_single_value_goes_to_every_case_and_support():
     doc, _ = _edit(heat, lambda f: f["supports"].append(
         {"region": "pad", "fix": [], "cooled": True}))  # fmt: skip
     assert doc["supports"][2] == {"region": "pad", "temperature_K": 293.15}
+
+
+def _aim(**force):
+    return lambda f: f["loads"]["tip"]["force"].update(force)
+
+
+@pytest.mark.parametrize(
+    ("edit", "what"),
+    [
+        (_aim(magnitude_N=150.0), "100 N, −z → 150 N, −z"),
+        (_aim(azimuth_deg=0.0, elevation_deg=0.0), "100 N, −z → 100 N, +x"),
+        (_aim(magnitude_N=150.0, elevation_deg=-45.0),
+         "100 N, −z → 150 N, x 106.1 y 0 z −106.1"),
+        # never so rounded that the two read the same, or that a slanted force reads as an axis
+        (_aim(magnitude_N=100.00001), "100 N, −z → 100.00001 N, −z"),
+        (_aim(elevation_deg=-89.999), "100 N, −z → 100 N, x 0.002 y 0 z −100"),
+    ],
+)  # fmt: skip
+def test_a_changed_force_is_told_as_size_and_direction(edit, what):
+    _, changes = _edit(CANT, edit)
+    assert {"field": "loads.tip.force_N", "what": what} in changes
+
+
+def test_two_different_forces_never_read_the_same():
+    slanted = [70.710678119, 0.0, -70.710678119]
+    for i in (0, 2):
+        for step in (1e-3, 1e-6, 1e-9):
+            near = list(slanted)
+            near[i] += step
+            was, now = form._force_change(slanted, near).split(" → ")
+            assert was != now, (i, step)
+    assert "[" not in form._force_change([1.0, 2.0, 3.0], [1.0, 2.0, math.nextafter(3.0, 4.0)])
+    assert form._force_change([math.inf, 0.0, 0.0], [1.0, 0.0, 0.0]) == "inf 0 0 → 1 0 0"
+
+
+def test_the_other_values_of_a_change_are_words_with_their_units():
+    def what(start, edit):
+        return {c["field"]: c["what"] for c in _edit(start, edit)[1]}
+
+    def edit(f):
+        f["loads"]["tip"].update(region="face_+x")
+        f.update(sigma_deg=20.0)
+        f["supports"][0].update(fix=["x", "z"])
+
+    got = what(CANT, edit)
+    assert got["loads.tip.region"] == "tip → 격자 면 +x"
+    assert got["supports[0].fix"] == "x y z → x z"
+    assert got["cases.swing.direction.sigma_deg"] == "30° → 20°"
+    got = what(
+        HEAT, lambda f: (f["loads"]["heat"].update(power_W=2.5), f.update(temperature_K=300))
+    )
+    assert got["loads.heat.power_W"] == "2 W → 2.5 W"
+    assert got["supports[0].temperature_K"] == "293.15 K → 300 K"
 
 
 def test_a_removed_load_takes_its_cases_with_it():
