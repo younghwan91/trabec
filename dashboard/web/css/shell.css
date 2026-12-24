@@ -189,7 +189,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .find .lab, .find kbd { display: none; }
   .keys-body { columns: 1; }
 }
-@media (max-width: 700px) { .rail nav { display: grid; grid-template-columns: 5fr 1fr; } }
+@media (max-width: 559px), (max-width: 700px) and (min-height: 481px) { .rail nav { display: grid; grid-template-columns: 5fr 1fr; } }
 /* a phone, either way up: the palette takes what the screen keyboard leaves (palette.js palFit) */
 @media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 480px) {
   dialog.palette { max-height: none; margin-top: calc(var(--s-2) + max(var(--pal-top, 0px), env(safe-area-inset-top))); }
