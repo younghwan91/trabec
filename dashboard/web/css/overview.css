@@ -9,3 +9,18 @@
 .liverun .meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .home-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .home-list .btn { width: 100%; justify-content: flex-start; gap: var(--s-3); }
+/* 진행: the whole and its phases */
+.overall { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: center; }
+.overall .big { font-size: var(--fs-6); font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.overall .big small { font-size: var(--fs-4); font-weight: 600; }
+.phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.phase .lab { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-1); margin-bottom: 3px; }
+.phase .lab b { font-weight: 700; }
+.phase .lab .est, .cap .lab .est { padding: 1px 4px; font-size: 11px; }
+.phase .lab span.name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 900px) { .phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .overall { grid-template-columns: 1fr; }
+  .phase .lab span.name { display: none; }
+}

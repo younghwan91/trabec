@@ -2,6 +2,25 @@
 // A classic script of the page, loaded in index.html's order; it shares app.js's helpers and state.
 "use strict";
 
+// ---- 진행: the whole and its phases ------------------------------------------------------------------
+function renderProgress() {
+  const el = $("progress"), st = D.state && D.state.data;
+  if (!st) {
+    el.replaceChildren(h("span", { class: "quiet" }, FAILED.state ? "진행률을 불러오지 못했습니다." : "진행률 없음 (state.json)"));
+    return;
+  }
+  const o = st.overall || {};
+  el.replaceChildren(
+    h("div", { class: "big num", title: o.note || null }, fmtPct(o.percent), h("small", null, " %"), est(o.estimate && isNum(o.percent))),
+    h("div", { role: "img", "aria-label": `전체 ${fmtPct(o.percent)} %` }, bar(o.percent)),
+    h("div", { class: "phases", style: "grid-column:1/-1" }, (st.phases || []).map(p =>
+      h("div", { class: "phase", title: p.name + (p.note ? " — " + p.note : "") },
+        h("div", { class: "lab" },
+          h("span", null, h("b", null, p.id), " ", h("span", { class: "name" }, p.name)),
+          h("span", { class: "num", style: "white-space:nowrap" }, fmtPct(p.percent), " %", est(p.estimate && isNum(p.percent)))),
+        bar(p.percent, null, true)))));
+}
+
 // ---- 이상 여부: 고장 (bad) and 주의 (warn), judged on the page ----------------------------------
 function problems() {
   const out = [];  // {level, title, sub, at}
