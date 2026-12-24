@@ -743,10 +743,10 @@ try {
     await key("ArrowRight");
     out.steps.tabRight = await tabState();
   } else if (scenario === "layers") {
-    const v3d = () => evaluate(`(() => { const d = document.getElementById("v3d"), b = document.getElementById("v3d-void");
-      if (!d || !b) return { state: null };
+    const v3d = () => evaluate(`(() => { const d = document.getElementById("v3d"), b = document.getElementById("v3d-void"), st = document.getElementById("v3d-stage");
+      if (!d || !b || !st) return { state: null };  // the page is still loading
       return { state: d.dataset.state || null, scene: d.dataset.scene || null, layers: d.dataset.layers || "",
-        stage: document.getElementById("v3d-stage").dataset.layers || "", hash: location.hash,
+        stage: st.dataset.layers || "", hash: location.hash,
         legend: [...document.querySelectorAll("#v3d-stage .v3d-legend .row")].map(r => r.textContent),
         pressed: b.getAttribute("aria-pressed"), disabled: b.disabled }; })()`);
     out.steps.opened = await poll(v3d, v => v.state === "ready" && v.scene === "drawn");

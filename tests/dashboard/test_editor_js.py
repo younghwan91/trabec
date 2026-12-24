@@ -532,7 +532,7 @@ def test_a_credential_goes_to_the_server_as_base64url_json():
     """`PublicKeyCredential.toJSON()` when the browser has it, else the same shape by hand:
     every buffer as unpadded base64url (the server's `webauthn` reads exactly that); and the
     server's request options back to buffers for `navigator.credentials.get`."""
-    pytest.importorskip("cbor2")  # softauthn needs it; CI syncs without the dashboard extra
+    pytest.importorskip("cbor2")  # softauthn needs it
     from .softauthn import b64url
 
     out = subprocess.run([NODE, "-e", CREDENTIAL, "--", FORM_JS.as_uri()],
@@ -702,7 +702,7 @@ def test_a_registration_goes_to_the_server_as_base64url_json():
     buffers for navigator.credentials.create (challenge, user id, every excluded id), and a
     registration without toJSON() written by hand in the shape the server's `webauthn` verifies."""
     pytest.importorskip("webauthn")
-    pytest.importorskip("cbor2")  # softauthn; CI syncs without the dashboard extra
+    pytest.importorskip("cbor2")  # softauthn
     from dashboard.editor.passkey import registration_options, verify_registration
 
     from .softauthn import SoftAuthenticator
