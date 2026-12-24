@@ -337,7 +337,7 @@
   .ed-job-list .job:focus { outline-offset: var(--s-1); }  /* the row has no side padding here */
   .job-actions { flex-wrap: wrap; }
 }
-@media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; } .ed-form .sec { scroll-margin-top: var(--s-2); }
+@media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; top: 0; } .ed-form .sec { scroll-margin-top: var(--s-2); }
   :is(.ed-form, .ed-summary, .ed-runbar) :is(a, button, input, select, summary) { scroll-margin-top: var(--s-2); } }  /* a phone on its side */
 @media (max-width: 560px) {
   .ed-head { grid-template-columns: minmax(0, 1fr); }

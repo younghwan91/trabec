@@ -65,6 +65,7 @@
 
 /* the server is silent: one band, in sight while the page scrolls */
 .main > [role="status"] { position: sticky; top: 0; z-index: 11; }
+@media (max-height: 400px) { .main > [role="status"] { position: static; } }  /* 400 % zoom: it would take half the window */
 .offline { display: flex; align-items: center; gap: var(--s-3); min-height: 48px; margin-bottom: var(--s-4); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--card); font-size: var(--fs-2); }
 .offline p { margin: 0; flex: 1; min-width: 0; }
 .offline > .glyph { color: var(--bad-ink); }

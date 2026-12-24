@@ -167,7 +167,12 @@ function layerScroll(e) {  // on the window, so after everyone who has another u
   box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
 }
 // The band of a silent server is on top of all: what sticks to the top sticks under it (--band).
-new ResizeObserver(([e]) => document.documentElement.style.setProperty("--band", e.target.offsetHeight + "px")).observe(document.querySelector('.main > [role="status"]'));
+const overBand = () => {
+  const el = document.querySelector('.main > [role="status"]');
+  document.documentElement.style.setProperty("--band", (getComputedStyle(el).position === "sticky" ? el.offsetHeight : 0) + "px");
+};
+new ResizeObserver(overBand).observe(document.querySelector('.main > [role="status"]'));
+addEventListener("resize", overBand);
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);
 // An empty list says why it is empty and what fills it.
