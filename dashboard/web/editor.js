@@ -67,13 +67,13 @@ const sentence = t => /[.!?]$/.test(t) ? t : t + ".";
 const S = {
   root: null, who: null, viewer: null, templates: [], maxCells: 200000, budget: null, budgetError: null,
   draft: null, rev: null, form: null, startForm: null, designList: false, changes: [],
-  owed: "", names: new Map(), waitRun: false,  // tell(), field(), updateCost()
+  owed: "", lead: "", leadUntil: 0, names: new Map(), waitRun: false,  // tell(), field(), updateCost()
   live: [], open: new Map(), hist: null, startH: null,  // the form's own: redrawn parts, folds, undo, the start's h
   hover: null, point: null, spots: null,  // the row the view frames
   locked: [],  // the draft's read-only conditions (form.locked_conditions): shown, never sent
   run: { h_mm: null, max_iter: DEFAULT_ITER, max_usd: null },
   bounds: null, preview: null, previewKey: null, sentForms: {}, shown: null,
-  asking: 0, old: null, version: 0, committed: 0, cfLayer: null, writing: null, writingForm: null, kept: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
+  asking: 0, old: null, version: 0, committed: 0, cfLayer: null, writing: null, writingForm: null, kept: null, asked: null, gen: 0, offline: null, commitRetry: null, startRetry: null, startError: null, local: new Map(), busy: false, again: false, refit: true, stage: null,
   // the preview drawn last (its scene.json) and its `<draft id>:<rev>@<h>`, the request's own;
   // cleared whenever the draft is left, so the confirm window never shows another draft's
   sceneDoc: null, sceneKey: null,
@@ -152,16 +152,19 @@ const errBox = id => h("span", { class: "ferr", id: id + "-err", hidden: true })
 
 // ---- what is said ----------------------------------------------------------------------------------
 // One change, one sentence, once the preview has answered: ready, or what is wrong and where. S.owed is
-// what the reader still waits to hear about, with its lead ("" for a plain edit; what an undo brought
-// back); a change that follows meanwhile replaces it. The steps on the way are seen and not said.
+// what the reader still waits to hear about, with its lead ("" for an edit; the draft just opened); a
+// change that follows meanwhile replaces it. What an undo brought back does not wait for the preview:
+// changed() says it at once. The steps on the way are seen and not said.
 function tell() {
   if (S.owed == null || (!S.budget && !S.budgetError)) return;
   if (S.root.hidden) { S.owed = null; return; }
   const why = stopReasons();
   if (S.busy || why.some(r => r.wait)) return;
-  const lead = S.owed;
+  // the lead was said as it happened; an answer that comes before the voice does takes it along
+  const lead = performance.now() < S.leadUntil ? S.lead : "", owed = S.owed;
   S.owed = null;
-  said([lead, outcome(why)].filter(Boolean).join(" "));  // ui.js
+  S.leadUntil = 0;
+  said([lead, owed, outcome(why)].filter(Boolean).join(" "));  // ui.js
 }
 function outcome(why) {
   const wrong = [...S.root.querySelectorAll(".ed-form .ferr:not([hidden]), .ed-head .ferr:not([hidden])")];
@@ -609,8 +612,8 @@ function drawForm() {
   });
   const planes = forces.map(([n, load]) => {
     const id = `f-load-${n}-plane`, first = start.loads[n];
-    const row = field(`${n} 평면`, select(id, [["", "고정 방향"], ...F.PLANES.map(x => [x, `${x} 평면에서 흔들림`])], load.plane || "", v => { load.plane = v || null; }), id,
-      first ? was(id, `${n} 평면`, () => load.plane, () => first.plane, v => v || "고정 방향", () => put(id, first.plane || "")) : null, null, { name: `하중 ${n} 평면` });
+    const row = field(`${n} 흔들림 평면`, select(id, [["", "고정 방향"], ...F.PLANES.map(x => [x, `${x} 평면`])], load.plane || "", v => { load.plane = v || null; }), id,
+      first ? was(id, `${n} 흔들림 평면`, () => load.plane, () => first.plane, v => v || "고정 방향", () => put(id, first.plane || "")) : null, null, { name: `하중 ${n} 흔들림 평면` });
     row.dataset.load = n;
     return row;
   });
@@ -673,7 +676,7 @@ function hChoices() {
 }
 // The h list in place: the control itself stays, so a new preview never takes the reader's focus.
 function fillH(el) {
-  const label = x => S.bounds ? `${x} mm · ${F.cellCount(S.bounds, x).toLocaleString("ko-KR")} 셀` : `${x} mm`;
+  const label = x => S.bounds ? `${x} mm · ${F.cellCount(S.bounds, x).toLocaleString("ko-KR")}셀` : `${x} mm`;
   el.replaceChildren(...hChoices().map(x => h("option", { value: String(x) }, label(x))));
   el.value = String(S.run.h_mm);
   el.disabled = !S.bounds;  // the grid's bounds come with the first preview
@@ -695,7 +698,7 @@ function refreshH() {
 // Without a draft on screen (none made yet, or the start being switched) there is nothing to
 // list, undo or revert: the buttons are off.
 function renderHead() {
-  // a list that went away with its last change leaves the keyboard on [한 단계 뒤로]
+  // a list that went away with its last change leaves the keyboard on [변경 되돌리기]
   keepFocus(S.root.querySelector(".ed-head"), drawHead, near => $("ed-change-box").hidden ? $("ed-undo") : near);
 }
 function drawHead() {
@@ -762,11 +765,11 @@ function undoKeys(e) {
 // What each sample start is, by its file name; a start this list does not know shows its facts only.
 const START_KO = {
   cantilever: "한쪽 벽에 고정한 보의 끝을 누릅니다.", bridge_deck: "양 끝을 받친 다리에 차량과 바람이 걸립니다.",
-  chip_cooler: "칩의 열을 냉각면으로 보냅니다.", heat_sink: "발열 위치가 바뀌는 열을 양쪽으로 뺍니다.",
-  heated_bracket: "무게와 열을 함께 받는 받침입니다.", drone_frame: "추력과 착지 하중을 받는 드론 틀입니다.",
+  chip_cooler: "칩의 열을 냉각면으로 보냅니다.", heat_sink: "위치가 바뀌는 열원의 열을 양쪽으로 뺍니다.",
+  heated_bracket: "무게와 열을 함께 받는 받침입니다.", drone_frame: "추력과 착지 하중을 받는 드론 프레임입니다.",
   shelf_bracket: "벽에 나사로 고정한 선반 받침입니다.", wall_bracket: "벽에 붙인 고리에 물건을 겁니다.",
 };
-const startFacts = t => [PHYSICS_KO[t.physics] || t.physics, isNum(t.cells) ? `${t.cells.toLocaleString("ko-KR")} 셀` : null, t.author === "agent" ? "에이전트 작성" : null].filter(Boolean).join(" · ");
+const startFacts = t => [PHYSICS_KO[t.physics] || t.physics, isNum(t.cells) ? `${t.cells.toLocaleString("ko-KR")}셀` : null, t.author === "agent" ? "에이전트 작성" : null].filter(Boolean).join(" · ");
 function renderStart() {
   const sel = $("f-template"), t = S.templates.find(x => x.id === sel.value);
   $("ed-start-name").textContent = t ? t.name : "—";
@@ -906,7 +909,7 @@ function drawLayerButtons(info) {
     b.disabled = !info || !info.has[k] || !!refused;
     b.hidden = !info || !info.has[k];  // nothing of it to show: no dead switch
     b.setAttribute("aria-pressed", String(!!S.viewer && S.viewer.drawn(k)));
-    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}칸으로 많아 그리지 않았습니다.` : "";
+    b.title = refused ? `셀이 ${refused.toLocaleString("ko-KR")}개로 너무 많아 그리지 않았습니다.` : "";
   }
 }
 function arrowDirection() {
@@ -944,7 +947,7 @@ function renderSummary(body, sent) {
   if (grid && Array.isArray(grid.shape)) {
     const loads = Object.entries(body.loads || {}).filter(([, l]) => l && l.kind !== "uniform").map(([n, l]) => F.previewLoadText(n, l));
     const sups = (body.supports || []).map(s => `${s.region} ${s.nodes}`);
-    lines.push(h("div", { class: "facts num", id: "ed-grid" }, h("span", null, `격자 ${grid.shape.join("×")} = ${Number(grid.cells).toLocaleString("ko-KR")} 셀`),
+    lines.push(h("div", { class: "facts num", id: "ed-grid" }, h("span", null, `격자 ${grid.shape.join("×")} = ${Number(grid.cells).toLocaleString("ko-KR")}셀`),
       h("span", null, `h\u00a0${g(grid.h_mm)}\u00a0mm`), loads.length ? h("span", null, `하중 절점 ${loads.join(" · ")}`) : null, sups.length ? h("span", null, `지지 절점 ${sups.join(" · ")}`) : null));
   }
   const err = body.ok ? null : body.error || {};
@@ -986,7 +989,7 @@ function stopReasons() {
   if (cap) stop(sentence(cap), ["그 칸으로", () => goField("f-usd")]);
   else {
     const why = S.budget ? F.stopReason(S.budget, F.worstCaseUsd(F.timeoutForCap(S.run.max_usd)), S.run.max_usd)
-      : `예산을 확인할 수 없어 실행하지 않습니다: ${S.budgetError || "예산을 받지 못했습니다"}`;
+      : `예산을 확인할 수 없어 실행하지 않습니다: ${S.budgetError || "예산을 불러오지 못했습니다"}`;
     if (why) stop(sentence(why));
   }
   if (!(Number.isInteger(S.run.max_iter) && S.run.max_iter >= 1 && S.run.max_iter <= F.MAX_ITER)) stop(`최대 반복은 1–${F.MAX_ITER}이어야 합니다.`, ["그 칸으로", () => goField("f-iter")]);
@@ -1073,19 +1076,23 @@ function confirmRun() {
   if (taken) return;
   $("ed-stop").hidden = false;
   delete $("ed-stop").dataset.key;
-  $("ed-stop").textContent = "확인 창이 아직 연결되지 않았습니다.";
+  $("ed-stop").textContent = "확인 창을 열 수 없습니다. 페이지를 새로 고친 뒤 다시 눌러 주세요.";
 }
 
 // ---- revision and preview ----------------------------------------------------------------------
 const schedule = F.debounce(() => commit(), F.DEBOUNCE_MS);
 
 // kind "form": a new revision then a preview; "h": a preview at another h; "run": money only.
-// `lead`: said before the outcome (tell), what an undo brought back.
+// `lead`: what an undo brought back, said at once; the outcome follows (tell).
 function changed(kind, lead = "") {
   if (!S.draft) return;  // between starts: there is no form to save
   const late = !!(kind === "form" && S.kept && S.kept.ok);
   if (kind === "form") { S.version++; outdateKept(); keepEdit(); } else keepRun();
-  S.owed = [lead, late ? "보내지 못했던 변경은 이제 되살릴 수 없습니다." : ""].filter(Boolean).join(" ");
+  if (kind === "form" && S.asked) renderKept();  // the reader went on with this draft
+  S.owed = "";
+  S.lead = [lead, late ? "보내지 못했던 변경은 이제 되살릴 수 없습니다." : ""].filter(Boolean).join(" ");
+  S.leadUntil = S.lead ? performance.now() + SAID.ms : 0;
+  if (S.lead) said(S.lead);
   if (kind === "form" || kind === "h") {
     clearTimeout(S.commitRetry);  // the commit this schedules is the retry
     setState("updating");
@@ -1140,6 +1147,7 @@ async function sendRevision(gen) {
   S.committed = version;
   S.writingForm = null;
   keepEdit();
+  if (S.asked) { openStart(S.asked); return false; }  // nothing to lose any more: the start asked for
   renderHead();
   return true;
 }
@@ -1194,7 +1202,9 @@ function outdateKept() {
   S.kept.ok = false;
   renderKept();
 }
+const changeList = changes => h("ul", { class: "changes" }, changes.map(c => h("li", null, h("span", null, c.name), h("span", { class: "num" }, `${c.from} → ${c.to}`))));
 function renderKept() {
+  S.asked = null;
   const box = $("ed-kept"), k = S.kept;
   box.hidden = !k;
   if (!k) { box.replaceChildren(); return; }
@@ -1202,7 +1212,7 @@ function renderKept() {
   box.replaceChildren(
     h("p", null, h("b", null, `보내지 못한 변경 ${k.changes.length}개가 있습니다`), " ", k.ok ? "지난번에 저장되기 전에 화면이 닫혔거나 연결이 끊겼습니다."
       : "그 뒤에 이 초안의 조건이 바뀌어 되살릴 수 없습니다. 필요하면 아래 값을 보고 직접 고쳐 주세요."),
-    h("ul", { class: "changes" }, k.changes.map(c => h("li", null, h("span", null, c.name), h("span", { class: "num" }, `${c.from} → ${c.to}`)))),
+    changeList(k.changes),
     h("div", { class: "acts" },
       k.ok ? btn("되살리기", () => { S.form = clone(k.form); S.kept = null; renderForm(); changed("form"); done(); }) : null,
       btn("버리기", () => { if (k.ok) dropKept(S.draft.id); done(); }, { quiet: true })));
@@ -1311,11 +1321,41 @@ function useDraft(d, opened = false) {
 
 // An address of a draft, typed or followed while the editor is open (or Back to one): that draft. The one
 // on screen stays until the other is here; its unsaved edit goes out and is kept, as on leaving the page.
+// An address of a template starts from it, as its card does.
 function followAddress() {
   if (VIEW !== "editor" || !S.templates.length) return;  // begin() reads the address itself
   let id = "";
   try { id = decodeURIComponent(location.hash.replace(/^#editor=?/, "")); } catch (e) { /* no address */ }
-  if (DRAFT_ID.test(id) && !(S.draft && S.draft.id === id) && S.who.allowed !== false) openDraft(id); else showAddress();
+  const start = S.templates.find(t => t.id === id);
+  if (S.who.allowed === false) showAddress();
+  else if (start) followStart(start);
+  else if (DRAFT_ID.test(id) && !(S.draft && S.draft.id === id)) openDraft(id);
+  else showAddress();
+}
+async function followStart(start) {
+  showAddress();  // the draft on screen until the start is there: a reload asks for no second one
+  if (S.draft && S.draft.template === start.id && !S.changes.length && S.version === S.committed) return;  // it is this start
+  const ask = ++S.asking;
+  sendNow();
+  if (S.writing) await S.writing;
+  if (ask !== S.asking || VIEW !== "editor") return;
+  // what the draft on screen holds and the server still does not have
+  const lost = S.draft && S.version !== S.committed ? F.formDiff(S.sentForms[S.rev], S.form) : [];
+  if (lost.length) askStart(start, lost); else openStart(start);
+}
+function openStart(start) {
+  $("f-template").value = start.id;
+  startFrom(start.id);
+}
+// Asked in the place of the edits kept from an earlier visit, which come back when the answer is no.
+function askStart(start, changes) {
+  const box = $("ed-kept"), no = btn("취소", () => { renderKept(); $("ed-pick").focus({ preventScroll: true }); }, { quiet: true });
+  S.asked = start;
+  box.hidden = false;
+  box.replaceChildren(h("p", null, h("b", null, `보내지 못한 변경 ${changes.length}개가 있습니다`), ` ${F.withObject(start.name)} 열면 이 변경은 저장되지 않습니다.`),
+    changeList(changes), h("div", { class: "acts" }, btn("출발점 바꾸기", () => openStart(start)), no));
+  box.scrollIntoView({ block: "center" });
+  no.focus({ preventScroll: true });
 }
 async function openDraft(id) {
   const ask = ++S.asking, res = await getJson("/api/editor/drafts/" + encodeURIComponent(id));
@@ -1397,7 +1437,7 @@ async function loadPasskey() {
   const res = await getJson("/api/editor/passkey");
   const el = $("ed-passkey"), band = $("ed-banner");
   if (!res.ok || !res.body || !Array.isArray(res.body.devices)) {
-    el.textContent = "패스키 상태를 읽지 못했습니다: " + refusal(res, everyText(RETRY_MS));
+    el.textContent = "등록된 패스키를 불러오지 못했습니다: " + refusal(res, everyText(RETRY_MS));
     if (res.offline) setTimeout(loadPasskey, RETRY_MS);
     return;
   }
@@ -1448,6 +1488,13 @@ const cfRefusal = res => {
   const why = refusal(res, everyText(RETRY_MS)), then = R.adviceFor(res.body && res.body.field);
   return then ? `${why}${/[.!?]$/.test(why) ? "" : "."} ${then}` : why;
 };
+// The one button under a message: it does what the message says, asks again or closes the window.
+function cfNext(closes) {
+  const b = $("cf-again");
+  b.dataset.act = closes ? "close" : "again";
+  b.textContent = closes ? "창 닫기" : "확인 요청 다시 받기";
+  b.hidden = false;
+}
 function cfGoOk() {
   cfPaint();
   const c = S.cf;
@@ -1476,7 +1523,7 @@ function wireConfirm() {
   });
   typed.addEventListener("input", () => {
     const v = typed.value;
-    if (v && !/^[0-9a-f]*$/i.test(v)) cfMsg("16진 숫자(0–9, a–f)만 적어 주세요.", "warn");
+    if (v && !/^[0-9a-f]*$/i.test(v)) cfMsg("0–9와 a–f만 적어 주세요.", "warn");
     else if (v.length === 8 && S.cf && S.cf.body && !F.typedOk(v, S.cf.body.digest)) cfMsg(`digest와 다릅니다. ${R.firstWrong(v, S.cf.body.digest.slice(7, 15))}번째 글자부터 다시 보세요.`, "warn");
     else if (cfEl().dataset.state === "ready") cfMsg("");
     cfGoOk();
@@ -1490,7 +1537,7 @@ function wireConfirm() {
   new ResizeObserver(() => { cfUnlock(); cfPaint(); }).observe($("cf-scroll"));
   $("cf-close").addEventListener("click", cfClose);
   $("cf-go").addEventListener("click", () => signAndSubmit());
-  $("cf-again").addEventListener("click", () => { if (S.cf) requestChallenge(S.cf); });
+  $("cf-again").addEventListener("click", () => { if ($("cf-again").dataset.act === "close") cfClose(); else if (S.cf) requestChallenge(S.cf); });
 }
 // 닫기, Back and Esc all end in cfClosed. The first two at once, not with the dialog's "close" event,
 // which comes a moment later: a passkey that answers in between must find the window gone.
@@ -1546,7 +1593,7 @@ async function requestChallenge(c) {
   if (!res.ok || !res.body || !res.body.publicKey || typeof res.body.digest !== "string") {
     cfState("error");
     cfMsg(cfRefusal(res), "err");
-    $("cf-again").hidden = false;
+    cfNext(R.adviceCloses(res.body && res.body.field));
     cfGoOk();
     // asking for a challenge spends nothing: while unreachable, ask again by itself
     if (res.offline) S.cfRetry = setTimeout(() => { if (S.cf === c && gen === S.cfGen) requestChallenge(c); }, RETRY_MS);
@@ -1558,8 +1605,8 @@ async function requestChallenge(c) {
   S.cfExpiry = setTimeout(() => {
     if (S.cf !== c || gen !== S.cfGen) return;
     c.expired = true;
-    cfMsg("확인 요청의 2분이 지났습니다. 다시 받아 조건을 끝까지 읽으면 이어서 확인할 수 있습니다.", "warn");
-    $("cf-again").hidden = false;
+    cfMsg("2분이 지나 확인 요청이 만료되었습니다. 다시 받은 뒤 조건을 끝까지 읽으면 확인할 수 있습니다.", "warn");
+    cfNext(false);
     cfGoOk();
   }, Math.max(0, ttl - 3000));
 }
@@ -1587,7 +1634,7 @@ function renderConfirm(c) {
   // both to the same decimals: the worst this run can cost, then the limit the owner set for it
   const usd = v => isNum(v) ? [v.toFixed(3), h("small", null, " USD")] : "—";
   $("cf-sum").replaceChildren(...[["최대 비용 · 가장 많이 들 때", usd(b.worst_usd)], ["비용 상한 · 내가 정한 값", usd(run.max_usd)],
-    ["시간 제한", isNum(b.timeout_s) ? F.elapsedText(b.timeout_s) : "—"]].map(([k, v]) => h("div", null, h("dt", null, k), " ", h("dd", null, v))));
+    ["제한 시간", isNum(b.timeout_s) ? F.elapsedText(b.timeout_s) : "—"]].map(([k, v]) => h("div", null, h("dt", null, k), " ", h("dd", null, v))));
   $("cf-summary").textContent = typeof b.summary === "string" ? b.summary : "(엔진 요약이 없습니다)";
   drawDigest(b.digest);
   cfState("ready");
@@ -1622,14 +1669,14 @@ async function signAndSubmit() {
   if (!F.typedOk(typed, c.body.digest)) { cfGoOk(); return; }
   cfState("signing");
   cfGoOk();
-  cfMsg("패스키로 확인해 주세요(지문·PIN)…");
+  cfMsg("패스키로 확인해 주세요(지문·얼굴·PIN)…");
   let cred;
   try {
-    if (!navigator.credentials || !navigator.credentials.get) throw Object.assign(new Error("이 브라우저·주소에서는 패스키를 쓸 수 없습니다."), { name: "NotSupportedError" });
+    if (!navigator.credentials || !navigator.credentials.get) throw Object.assign(new Error("이 브라우저나 주소에서는 패스키를 쓸 수 없습니다."), { name: "NotSupportedError" });
     const pk = window.PublicKeyCredential && typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function"
       ? PublicKeyCredential.parseRequestOptionsFromJSON(c.body.publicKey) : F.requestOptions(c.body.publicKey);
     cred = await navigator.credentials.get({ publicKey: pk });
-    if (!cred) throw new Error("패스키가 답하지 않았습니다.");
+    if (!cred) throw new Error("패스키가 응답하지 않았습니다.");
   } catch (e) {
     if (gen !== S.cfGen || S.cf !== c) return;
     cfState("ready");  // the challenge is not spent: the reader may try the passkey again
@@ -1641,7 +1688,7 @@ async function signAndSubmit() {
   if (gen !== S.cfGen || S.cf !== c) return;
   let assertion;
   try { assertion = F.credentialToJSON(cred); }
-  catch (e) { cfState("ready"); cfMsg(`패스키 답을 읽지 못했습니다: ${(e && e.message) || e}`, "err"); cfGoOk(); return; }
+  catch (e) { cfState("ready"); cfMsg(`패스키의 응답을 읽지 못했습니다: ${(e && e.message) || e}`, "err"); cfGoOk(); return; }
   cfState("sending");
   c.spent = true;  // the server spends the challenge first, whatever follows
   cfMsg("작업을 보내는 중입니다…");
@@ -1665,9 +1712,9 @@ async function signAndSubmit() {
     return;
   }
   cfState("error");
-  cfMsg(res.offline ? "대시보드에 닿지 못했습니다. 작업이 들어갔는지 작업 목록에서 확인하고, 아니면 확인 요청을 다시 받으세요."
+  cfMsg(res.offline ? "서버가 응답하지 않아 작업이 들어갔는지 알 수 없습니다. 작업 목록을 확인하고, 없으면 확인 요청을 다시 받으세요."
     : cfRefusal(res), "err");
-  $("cf-again").hidden = false;
+  cfNext(R.adviceCloses(res.body && res.body.field));
   cfGoOk();
 }
 
@@ -1846,7 +1893,7 @@ function jobRow(j, st, note) {
   const row = h("div", { class: "job" + (shown ? " shown" : ""), "data-job": j.id, tabindex: "-1", role: "group", "aria-label": `${no}, ${title}, ${st.parts[0]}`, "aria-current": shown ? "true" : null },
     h("div", { class: "job-head" },
       h("button", { type: "button", class: "job-title", "data-act": "title", disabled: !run && !canShow, onclick: () => run ? openRun(run) : openJob(j.id),
-        title: run ? "실행 기록을 봅니다" : canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 아직 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
+        title: run ? "실행 기록을 봅니다" : canShow ? "3D 창에서 봅니다" : "보여 줄 프레임이나 결과가 없습니다" }, name, hmm ? [" · ", h("span", { class: "h" }, hmm)] : null),
       h("span", { class: "job-when num" }, `${no} · 판 r${j.rev ?? "—"}`, st.active ? null : " · ",  // an active job's line says how long it has run
         st.active ? null : h("time", { class: "ago", "data-iso": j.created_at, title: `${when(j.created_at)} 요청` }, window.ago ? window.ago(j.created_at) : when(j.created_at)),
         took === null ? null : h("span", { title: "요청부터 끝까지, 기다린 시간을 포함합니다" }, ` · ${F.elapsedText(took)} 걸림`))),
@@ -1916,11 +1963,11 @@ function viewHead(job, badge) {
   $("ed-back").hidden = !job;
   $("ed-thr-box").hidden = badge !== "live";  // a live view's density threshold, as 실시간 has
   $("ed-view-foot").textContent = !job ? PREVIEW_FOOT : badge === "live" ? liveFoot()
-    : `작업 #${Number(job.id)}의 design.stl과 조건. ${NOT_EVIDENCE}.`;
+    : `작업 #${Number(job.id)}의 design.stl과 조건입니다.`;
 }
 const thrValue = () => Number($("ed-thr").value);
-const liveFoot = () => `실시간 (${LIVE_FRAME_MS / 1000}초마다 확인) · 밀도 ${thrValue().toFixed(2)} 이상인 칸의 겉면만 그립니다. ` +
-  `최적화 중인 모양이며 결과가 아닙니다. ${NOT_EVIDENCE}.`;
+const liveFoot = () => `실시간 (${LIVE_FRAME_MS / 1000}초마다 확인) · 밀도 ${thrValue().toFixed(2)} 이상인 셀의 겉면만 그립니다. ` +
+  "최적화 중인 모양이며 결과가 아닙니다.";
 function setThreshold() {
   const t = thrValue();
   $("ed-thr-v").textContent = t.toFixed(2);
@@ -1956,7 +2003,7 @@ async function showJob(id) {
   renderJobs();
   updateCost();
   const curve = S.curves.get(id);
-  if (curve) drawCurve(curve); else { $("ed-curve").hidden = false; $("ed-curve").replaceChildren(h("p", { class: "muted" }, "수렴 기록을 읽는 중입니다.")); }
+  if (curve) drawCurve(curve); else { $("ed-curve").hidden = false; $("ed-curve").replaceChildren(h("p", { class: "muted" }, "수렴 기록을 불러오는 중입니다.")); }
   if (j.live) loadCurve(j);
   const mine = () => S.job && S.job.token === token;
   try {
@@ -1990,7 +2037,7 @@ async function liveTick(j, token) {
   if (!mine()) return;
   const f = res.body;
   if (!res.ok || !f || !f.grid) {
-    S.viewer.message("실시간 기록을 읽지 못했습니다: " + refusal(res, everyText(LIVE_FRAME_MS)), "note");
+    S.viewer.message("실시간 기록을 불러오지 못했습니다: " + refusal(res, everyText(LIVE_FRAME_MS)), "note");
     return next();
   }
   if (f.rho_file !== S.liveRho && typeof f.rho_url === "string" && f.rho_url.startsWith("/api/live/rho?")) {
@@ -2119,8 +2166,8 @@ function skeleton() {
         h("span", { class: "muted" }, "판 ", h("b", { id: "ed-rev", class: "num" }, "—")),
         show,
         h("span", { class: "ed-turns" },
-          turnButton("ed-undo", "한 단계 뒤로", "Ctrl+Z", "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", () => undoStep(true)),
-          turnButton("ed-redo", "한 단계 앞으로", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false)))),
+          turnButton("ed-undo", "변경 되돌리기", "Ctrl+Z", "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3", () => undoStep(true)),
+          turnButton("ed-redo", "되돌린 변경 다시 하기", "Ctrl+Shift+Z", "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3", () => undoStep(false)))),
       h("div", { class: "ed-cards", id: "ed-cards", role: "group", "aria-label": "출발점", hidden: true }),
       h("div", { class: "ed-kept", id: "ed-kept", hidden: true }), box, errBox("f-template"), errBox("f-rev"), errBox("f-general")),
     // the page's order is the order seen (the keyboard's and a screen reader's too): the form, the run
@@ -2146,7 +2193,7 @@ function skeleton() {
             h("input", { type: "range", id: "ed-thr", min: "0.05", max: "0.95", step: "0.05", value: "0.5" }),
             " ", h("output", { class: "num", id: "ed-thr-v", for: "ed-thr" }, "0.50")),
           h("div", { class: "v3d-tools", role: "toolbar", "aria-label": "표시" }, tools,
-            btn("시점 초기화", () => S.viewer && S.viewer.reset(), { icon: "reset", iconOnly: true, quiet: true, id: "ed-reset" }))),
+            btn("처음 시점으로", () => S.viewer && S.viewer.reset(), { icon: "reset", iconOnly: true, quiet: true, id: "ed-reset" }))),
         S.stage,
         h("div", { class: "ed-curve", id: "ed-curve", hidden: true }),
         h("div", { class: "ed-summary", id: "ed-summary" }),
@@ -2179,7 +2226,6 @@ export async function mount(root, who) {
   wireConfirm();
   arrange();
   matchMedia(ONE_COLUMN).addEventListener("change", arrange);
-  new ResizeObserver(() => root.style.setProperty("--ed-bar", $("ed-runbar").offsetHeight + "px")).observe($("ed-runbar"));
   root.querySelector(".ed-head").addEventListener("keydown", closeOpened);
   const sel = $("f-template");
   sel.addEventListener("change", () => startFrom(sel.value));
@@ -2191,8 +2237,8 @@ export async function mount(root, who) {
   addEventListener("viewentry", followAddress);
   addEventListener("pagehide", sendNow);
   document.addEventListener("visibilitychange", () => { if (document.hidden) sendNow(); });
-  command({ id: "editor.undo", label: "편집 한 단계 뒤로", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
-  command({ id: "editor.redo", label: "편집 한 단계 앞으로", view: "editor", key: "Ctrl+Shift+Z", run: () => undoStep(false) });
+  command({ id: "editor.undo", label: "변경 되돌리기", view: "editor", key: "Ctrl+Z", run: () => undoStep(true) });
+  command({ id: "editor.redo", label: "되돌린 변경 다시 하기", view: "editor", key: "Ctrl+Shift+Z", run: () => undoStep(false) });
   command({ id: "editor.start", label: "출발점 바꾸기", view: "editor", run: () => { if (!$("ed-pick").disabled) showCards(true); } });
   await Promise.all([begin(), loadBudget(), loadPasskey(), loadJobs()]);
 }
@@ -2204,11 +2250,10 @@ async function begin() {
   const tpl = await getJson("/api/editor/templates");
   const sel = $("f-template");
   if (!tpl.ok || !tpl.body || !Array.isArray(tpl.body.templates) || !tpl.body.templates.length) {
-    if (tpl.ok) { errorAt("template", "출발점(problems/scenes)이 없습니다."); setState("error"); }
-    else setState("error");  // the form's place says why, once
+    setState("error");  // the form's place says why, once
     $("ed-start-name").textContent = "출발점 없음";
     drawInForm(tpl.ok ? emptyState("출발점이 없습니다", "problems/scenes에 장면 파일을 두고 이 화면을 다시 열어 주세요.")
-      : lost("출발점을 불러오지 못했습니다", tpl.offline ? everyText(RETRY_MS) : "서버가 거절했습니다. 원인을 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin(), { id: "ed-begin-again" })));
+      : lost("출발점을 불러오지 못했습니다", tpl.offline ? everyText(RETRY_MS) : "아래 오류를 고친 뒤 다시 시도하세요.", tpl, tpl.offline ? null : button("다시 시도", () => begin(), { id: "ed-begin-again" })));
     said(tpl.ok ? "출발점이 없습니다." : `출발점을 불러오지 못했습니다. ${tpl.offline ? everyText(RETRY_MS) : refusal(tpl)}`);
     if (S.viewer) S.viewer.message("출발점이 있어야 조건을 그립니다.", "note");
     if (tpl.offline) retryStart(begin);
@@ -2219,7 +2264,7 @@ async function begin() {
   if (Number.isInteger(tpl.body.max_cells)) S.maxCells = tpl.body.max_cells;
   // a start an agent wrote says so: its conditions are an agent's until a person confirms a run
   sel.replaceChildren(...S.templates.map(t => h("option", { value: t.id, "data-author": t.author || null },
-    `${t.name} (${PHYSICS_KO[t.physics] || t.physics}${isNum(t.cells) ? ` · ${t.cells.toLocaleString("ko-KR")} 셀` : ""}` +
+    `${t.name} (${PHYSICS_KO[t.physics] || t.physics}${isNum(t.cells) ? ` · ${t.cells.toLocaleString("ko-KR")}셀` : ""}` +
     `${t.author === "agent" ? " · 에이전트 작성" : ""})`)));
   buildCards();
   renderStart();

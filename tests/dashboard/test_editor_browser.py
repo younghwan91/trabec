@@ -143,7 +143,7 @@ def test_editor_tab_draws_the_conditions_preview(repo, tmp_path):
     assert 'aria-current="page"' in _tag(dom, "tab-editor")
     assert "조건 미리보기 — 계산 전" in dom and 'class="v3d-canvas"' in dom
     assert (
-        "격자 24×8×8 = 1,536 셀" in dom and "하중 절점 tip 25" in dom and "지지 절점 root 81" in dom
+        "격자 24×8×8 = 1,536셀" in dom and "하중 절점 tip 25" in dom and "지지 절점 root 81" in dom
     )
     assert "검사: 통과" in dom
     assert "최대 비용 0.050 USD · 남은 예산" in dom
@@ -225,7 +225,7 @@ def _drafts(repo: Path) -> dict[str, tuple[str, list[str]]]:
     return out
 
 
-OFFLINE_KO = "대시보드에 닿지 못했습니다. 3초마다 다시 시도합니다."
+OFFLINE_KO = "서버가 응답하지 않습니다. 3초마다 다시 시도합니다."
 
 
 @needs_node
@@ -520,7 +520,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     # UX-13: the money and time limit stay in sight above the conditions, said once; the
     # title is the start's name
     assert (
-        "시간 제한" in opened["sum"]
+        "제한 시간" in opened["sum"]
         and "최대 비용" in opened["sum"]
         and "비용 상한" in opened["sum"]
     )
@@ -753,7 +753,7 @@ def test_enroll_page_registers_a_passkey(tmp_path):
     https://<host>.ts.net:8443 is on the owner's machine; no flag weakens WebAuthn's checks).
     The first device: a malformed code is refused on the page, then the code from
     make_enroll_code and a device name register a platform passkey with user verification, and
-    the device list shows it. Reopened, the page puts "기존 패스키로 먼저 확인"
+    the device list shows it. Reopened, the page puts "등록된 패스키로 먼저 확인"
     first and keeps [Windows Hello로 등록] off until it is done; the spent code then answers the
     server's 403 words beside the code field. A second device (a second run: the first passkey
     carried over to its authenticator, a fresh authenticator for the new one) registers only
@@ -801,7 +801,7 @@ def test_enroll_page_registers_a_passkey(tmp_path):
     # reopened: the confirmation comes first; the spent code is the server's 403 words
     a = first["again"]
     assert a["state"] == "confirm" and not a["confirmHidden"] and a["goDisabled"], a
-    assert "기존 패스키로 먼저 확인" in a["confirmText"], a
+    assert "등록된 패스키로 먼저 확인" in a["confirmText"], a
     c = first["confirmed"]
     assert c["state"] == "confirmed" and not c["goDisabled"], c
     r = first["reused"]

@@ -91,7 +91,7 @@ class Previewer:
 
     @property
     def timeout_message(self) -> str:
-        return f"미리보기가 {self.timeout_s:g} 초 안에 끝나지 않았습니다"
+        return f"미리보기가 {self.timeout_s:g}초 안에 끝나지 않았습니다"
 
     def root_id(self) -> str:
         return self._root_id() if callable(self._root_id) else self._root_id

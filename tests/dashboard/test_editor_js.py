@@ -242,7 +242,8 @@ def test_every_change_the_server_names_has_words():
     """A change's field in the reader's words; a field this file does not know stays as sent."""
     words = {"physics": "물리", "constraint.volume_fraction": "부피 분율", "roles.tip": "tip 역할",
              "supports[0]": "지지 1", "supports[1].fix": "지지 2 고정 축", "loads.tip": "하중 tip",
-             "loads.tip.force_N": "하중 tip 힘", "cases.swing.direction.plane": "swing 흔들림 평면",
+             "loads.tip.force_N": "하중 tip 힘",
+             "cases.swing.direction.plane": "하중 경우 swing 흔들림 평면",
              "cases.swing": "하중 경우 swing", "other": "other"}  # fmt: skip
     _all([("changeName", [field], want) for field, want in words.items()])
 
@@ -597,7 +598,7 @@ JOB_STATUS = """
 (async () => {
   const F = await import(process.argv[process.argv.length - 2]);
   const jobs = JSON.parse(process.argv[process.argv.length - 1]);
-  const word = k => `<${k}>`;
+  const word = k => k === "refused" ? "0/1 거부 — 결과 아님" : `<${k}>`;
   const curve = { steps: [[0, 2.0], [41, 1.24]], j0: 2.0, last_step: 41 };
   const now = Date.parse("2026-12-22T12:01:12Z");
   const status = j => F.jobStatus(j, word, j.state === "running" ? curve : null, now);
@@ -611,7 +612,7 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
     """Running: "진행 중 — 결과 아님 · 반복 · J/J0 · 경과 · 예약". Done: the label word (media.js's,
     passed in), then the spend. Any other end (refused, the 0/1 design refused, included): its
     state text first; a checkpoint-only folder's "running" or "unknown" label is not repeated
-    after it, and its reason comes as `why`."""
+    after it, nor a refused design's label, which is its state; its reason comes as `why`."""
     base = {"created_at": "2026-12-22T12:00:00+00:00", "reserved_usd": 0.0, "usd": None,
             "estimate": None, "label": None}  # fmt: skip
     jobs = [
@@ -625,9 +626,9 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
         {**base, "state": "done", "state_text": "끝남", "label": None, "usd": 0.01},
         {**base, "state": "stopped", "state_text": "중지됨 — 결과 아님", "label": "unknown",
          "usd": 0.0499, "complete": False, "estimate": False},
-        {**base, "state": "budget_refused", "state_text": "예산 거절", "usd": 0.0,
+        {**base, "state": "budget_refused", "state_text": "시작 안 함(예산)", "usd": 0.0,
          "complete": False, "estimate": False},
-        {**base, "state": "refused", "state_text": "완료 — 0/1 형상 거부 (결과 아님)",
+        {**base, "state": "refused", "state_text": "0/1 거부 — 결과 아님",
          "label": "refused", "usd": 0.0123, "complete": True, "estimate": False},
         {**base, "state": "failed", "state_text": "실패 — 결과 아님", "label": "unknown",
          "usd": 0.0044, "complete": True, "estimate": False,
@@ -654,13 +655,13 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
     # an ended job's state text already says it is no result: no 미상 after it
     assert cut == {
         "active": False,
-        "parts": ["중지됨 — 결과 아님", "0.050 USD (불완전 기록)"],
+        "parts": ["중지됨 — 결과 아님", "0.050 USD (일부만 기록됨)"],
     }
-    assert refused == {"active": False, "parts": ["예산 거절", "0.000 USD"]}
+    assert refused == {"active": False, "parts": ["시작 안 함(예산)", "0.000 USD"]}
     # a run whose 0/1 design was refused: its state text first, as every other non-result end
     assert cut_refused == {
         "active": False,
-        "parts": ["완료 — 0/1 형상 거부 (결과 아님)", "<refused>", "0.012 USD"],
+        "parts": ["0/1 거부 — 결과 아님", "0.012 USD"],
     }
     # a queued job's reason, too, is the one text line (no tooltip repeats it)
     assert waiting == {"active": False, "parts": ["대기"], "why": "앞선 작업이 끝나기를 기다립니다"}
@@ -674,7 +675,7 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
         {"ok": "0초"},
         {"ok": "59초"},
         {"ok": "1분 12초"},
-        {"ok": "1시간 0분"},
+        {"ok": "1시간"},
         {"ok": "1시간 2분"},
     ]
 
@@ -706,7 +707,7 @@ def test_a_stop_or_cancel_note_is_the_servers_answer():
     got = [g["ok"] for g in _many([("cancelNote", [j]) for j in jobs])]
     assert got == [
         "취소했습니다.",
-        "중지를 요청했습니다(SIGINT, 30초 뒤 SIGTERM).",
+        "중지를 요청했습니다. 30초 안에 멈추지 않으면 강제로 끝냅니다.",
         "지금 상태: 끝남",
     ]
 
@@ -813,10 +814,10 @@ def test_a_request_never_rejects_and_a_refusal_is_korean():
     got = json.loads(out.stdout)
     assert got["off"] == {"status": 0, "ok": False, "body": None, "offline": True}
     # who asks again, and when: the page after its interval, or the reader
-    assert got["offText"] == "대시보드에 닿지 못했습니다. 연결을 확인하고 다시 눌러 주세요."
-    assert got["again"] == "대시보드에 닿지 못했습니다. 3초마다 다시 시도합니다."
+    assert got["offText"] == "서버가 응답하지 않습니다. 연결을 확인하고 다시 눌러 주세요."
+    assert got["again"] == "서버가 응답하지 않습니다. 3초마다 다시 시도합니다."
     assert got["refused"] == "등록 코드가 맞지 않습니다"
-    assert got["bare"] == "요청이 실패했습니다 (HTTP 502)."
+    assert got["bare"] == "서버가 오류로 답했습니다(HTTP 502)."
 
 
 def test_the_enrolment_page_keeps_the_pages_rules():
@@ -829,7 +830,7 @@ def test_the_enrolment_page_keeps_the_pages_rules():
     for fn in ("b64url", "fromB64url", "credentialToJSON", "requestOptions", "creationOptions",
                "request", "refusal"):  # fmt: skip
         assert not re.search(rf"\bfunction {fn}\b|\b{fn} = ", js), fn
-    for words in ("기존 패스키로 먼저 확인", "Windows Hello로 등록", "등록된 기기",
+    for words in ("등록된 패스키로 먼저 확인", "Windows Hello로 등록", "등록된 기기",
                   "python -m dashboard enroll"):  # fmt: skip
         assert words in js + (WEB / "enroll.html").read_text(), words
     html = (WEB / "enroll.html").read_text()
@@ -878,7 +879,7 @@ def test_read_only_conditions_are_drawn_as_text_only():
     assert not {"input", "select", "textarea", "button"} & set(got["tags"])  # no input, only text
     for x in locked:
         assert x["text"] in got["texts"]
-    assert "읽기 전용 조건" in got["texts"]
+    assert "여기서 바꿀 수 없는 조건" in got["texts"]
     # the preview's couple is named as one; other kinds keep the summary's old wording
     assert got["lines"] == ["twist 짝힘 81", "tip 25"]
     assert got["kinds"] == ["힘", "열원", "균일 온도 차", "짝힘"]
@@ -930,14 +931,14 @@ def test_an_engine_refusal_reads_korean_then_the_engines_words():
     got = _many([
         ("previewErrorText", [{"message": "엔진이 이 조건을 받아들이지 않았습니다.",
                                "detail": "direction must lie in the swing plane"}]),
-        ("previewErrorText", [{"message": "미리보기가 60 초 안에 끝나지 않았습니다",
+        ("previewErrorText", [{"message": "미리보기가 60초 안에 끝나지 않았습니다",
                                "detail": None}]),
         ("previewErrorText", [{}]),
         ("previewErrorText", [None]),
     ])  # fmt: skip
     assert [g["ok"] for g in got] == [
         "엔진이 이 조건을 받아들이지 않았습니다.\ndirection must lie in the swing plane",
-        "미리보기가 60 초 안에 끝나지 않았습니다",
+        "미리보기가 60초 안에 끝나지 않았습니다",
         "미리보기가 실패했습니다.",
         "미리보기가 실패했습니다.",
     ]
