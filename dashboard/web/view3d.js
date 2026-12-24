@@ -82,6 +82,7 @@ function v3dClosed() {
 // whether the shape itself is missing, timer}. What the server may still give is asked for again every 30 s and when
 // it is back; the reader may ask at any time. A picture of the run stands in for its shape.
 let V3D_FAIL = null;
+onServerBack(() => { if (V3D_FAIL && V3D_FAIL.e.why === "down") V3D_FAIL.again(); });
 function v3dFine() {  // nothing is missing (any more)
   if (V3D_FAIL) clearTimeout(V3D_FAIL.timer);
   V3D_FAIL = null;

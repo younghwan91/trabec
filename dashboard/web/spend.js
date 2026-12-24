@@ -169,14 +169,14 @@ const spendWhen = d => !d ? "날짜 없음" : (d.day ? SPEND_DAY : KST).format(n
 function renderSpend() {
   // the 30 s refresh redraws nothing unless the answer changed: the focus and the readout stay
   const { generated_at: _, ...body } = D.spend || {}, runs = (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || [];
-  const key = JSON.stringify([body, FAILED.spend || null, runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
+  const key = JSON.stringify([body, quietKey("spend"), runs.map(r => [r.id, r.out_dir, runTitle(r)])]);
   if (key === SPEND.key) return;
   const ok = !!(D.spend && D.spend.total), s = D.spend;
   SPEND.rows = ok ? spendRows(s, runs) : [];
   $("spend-detail").hidden = !ok || (spendTotal(s).used == null && !SPEND.rows.length);  // nothing spent: said once
-  if (!ok) fill($("spend"), D.spend ? quietNote("지출 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true }) : quiet("spend") || skeletonLines(3));
+  if (!ok) fill($("spend"), quiet("spend"));
   else {
-    fill($("spend"), quiet("spend"), spendNotes(s), spendHead(s), spendPhases(s));
+    fill($("spend"), spendNotes(s), spendHead(s), spendPhases(s));
     const reading = SPEND.at != null && SPEND.line ? SPEND.line.points[SPEND.at].e.out_dir : null;
     spendControls(s);
     drawSpendDetail();

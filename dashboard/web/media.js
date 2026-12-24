@@ -199,7 +199,7 @@ function galleryPartner(list, i, older) {
   // A picture's run by its problem, h and folder (ui.js runLabel); without a run, the figure and its folder.
   const label = e => e.run ? runLabel(e.run) : !D.runs ? nameless(e.r) : h("span", { class: "run-id" }, h("b", null, figure(e)), h("span", { class: "dir" }, galleryRunName(e.r.folder).name));
   window.galleryFolder = folder => nameless({ folder, run_id: null, ...((D.media && D.media.projects) || []).flatMap(p => p.runs).find(r => r.folder === folder) });
-  window.runsMissing = () => D.runs || !FAILED.runs ? null : quietNote(`h와 [3D]는 실행 기록에서 오는데 그 기록을 불러오지 못했습니다. ${RETRY_KO}`, { lost: true, title: `/api/runs: ${FAILED.runs}` });
+  window.runsMissing = () => D.runs || !FAILED.runs || serverLost() ? null : quietNote(`h와 [3D]는 실행 기록에서 오는데 그 기록을 불러오지 못했습니다. ${RETRY_KO}`, { lost: true, title: `/api/runs: ${FAILED.runs}` });
 
   // ---- pictures ------------------------------------------------------------------------------------
   // How a picture looks in the dark (css/parts.css, by its data-look): "paper" is a line plot on white, which
@@ -237,7 +237,7 @@ function galleryPartner(list, i, older) {
   // `again`: the plate has room for a [다시 시도].
   const PLATES = new WeakMap(), PLATE_ROOM = 4, PLATE_SLOW = 4000, PLATE_LIMIT = 20000;
   const plateLine = [];
-  let plateAsking = 0;
+  let plateAsking = 0, plateStop = new AbortController();
   window.galleryPlate = function galleryPlate(m, { attrs = {}, onload = null, onlost = null, eager = false, again = false } = {}) {
     const url = mediaUrl(m.url), film = m.media === "video";
     if (!url) return h("span", { class: "g-none" }, "주소를 쓸 수 없습니다");
@@ -249,11 +249,24 @@ function galleryPartner(list, i, older) {
     if (film) el.muted = true;
     else {
       galleryLook(el, m);
-      if (eager) p.timers = [setTimeout(() => plateNote(p, "slow"), PLATE_SLOW), setTimeout(() => plateLost(p), PLATE_LIMIT)];
       el.src = url;
     }
+    if (eager || !seenPlates) plateWait(p); else seenPlates.observe(el);
     return el;
   };
+  // A wait is said after a while and ends. What loads only when it is seen is waited for from then on.
+  function plateWait(p) {
+    if (p.film ? p.el.readyState > 0 : p.el.complete && p.el.naturalWidth) return;
+    p.timers = [setTimeout(() => plateNote(p, "slow"), PLATE_SLOW), setTimeout(() => plateLost(p), PLATE_LIMIT)];
+  }
+  const seenPlates = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      seenPlates.unobserve(e.target);
+      const p = PLATES.get(e.target);
+      if (!p.why) plateWait(p);
+    }
+  }) : null;
   function plateNote(p, why) {  // the words beside the hidden picture; null takes them away
     const box = p.el.parentElement, host = p.el.closest("button");
     if (p.note) p.note.remove();
@@ -307,7 +320,7 @@ function galleryPartner(list, i, older) {
     }
   }
   async function plateTry(p) {  // whether the server answered
-    const ask = method => fetch(p.url, { method, cache: "no-cache", signal: AbortSignal.timeout(PLATE_LIMIT) });
+    const ask = method => fetch(p.url, { method, cache: "no-cache", signal: AbortSignal.any([AbortSignal.timeout(PLATE_LIMIT), plateStop.signal]) });
     let r = null, broken = false;
     try {
       if (p.film || p.why === "bad") {
@@ -329,8 +342,17 @@ function galleryPartner(list, i, older) {
     if (p.film) { if (!p.el.getAttribute("src")) p.el.src = p.el.dataset.src || p.url; p.el.load(); } else p.el.src = p.url;
     return true;
   }
-  // Every lost picture once more: with each refresh, and at once when the server is back.
-  window.galleryAgain = () => platesLost().forEach(plateAsk);
+  // Every lost picture once more: with each refresh (several draws, one for each source), and at once when the
+  // server is back (main.js).
+  let platesAt = 0;
+  window.galleryAgain = (now = false) => {
+    if (!now && Date.now() - platesAt < REFRESH_MS / 2) return;
+    platesAt = Date.now();
+    if (!now) { platesLost().forEach(plateAsk); return; }
+    plateStop.abort();  // what still waits for the server as it was before
+    plateStop = new AbortController();
+    setTimeout(() => platesLost().forEach(plateAsk), 50);
+  };
   // A video loads nothing until it scrolls into view; then the frame at 0.5 s is its poster.
   const posters = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
     for (const e of entries) {
@@ -632,13 +654,14 @@ function galleryPartner(list, i, older) {
     galleryAgain();
     if (!M || !Array.isArray(M.projects)) {
       P = null;
-      fill($("media"), lostData("media"));
+      if (FAILED.media) fill($("media"), quiet("media"));
+      else if (!$("media").querySelector("[data-wait]")) fill($("media"), waitLine("media"));  // else index.html's own line and plates
       return;
     }
     if (!F) F = { project: null, kind: "all", ver: "all", place: "all", size: "big", ...pref("gallery.view", {}), q: "" };
     if (!M.projects.some(p => p.id === F.project)) F.project = (M.projects.find(p => p.count > 0) || M.projects[0] || {}).id || null;
     if (!P || !P.root.isConnected) build();
-    fill(P.note, quiet("media"), runsMissing());
+    fill(P.note, runsMissing(), leftOut("media"));
     fill(P.hidden, hiddenLine(M.hidden));
     draw();
     dispatchEvent(new Event("medialist"));  // view3d.js may wait for a run's picture

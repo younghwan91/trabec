@@ -52,7 +52,9 @@
 .g-none .btn { margin-top: var(--s-2); }
 :is(.g-cover, .lb-th) .g-none { padding: 2px; font-size: var(--fs-1); }
 :is(.g-cover, .lb-th) .g-none :is(.g-it, small) { display: none; }
-[data-lost] ~ :is(.g-play, .lb-play) { display: none; }
+.g-none ~ :is(.g-play, .lb-play) { display: none; }
+:is(img, video):not([data-lost]) + .g-none { position: absolute; inset: 0; align-content: center; pointer-events: none; }  /* on its way: over the plate, which keeps its size */
+.lb-view video + .g-none { background: var(--sunken); }  /* a film without a frame is nearly black in both themes */
 .g-pic:has(> [data-lost]) { aspect-ratio: 50 / 27; }  /* the room most renders take: the list keeps its height */
 .g-play { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-2); background: var(--card); color: var(--fg); }
 .g-play .glyph { fill: currentColor; }

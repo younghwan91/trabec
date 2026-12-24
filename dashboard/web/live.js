@@ -83,14 +83,12 @@ function liveState(f) {
 }
 async function loadLive() {
   const asked = ++LIVE_ASKED;
-  try {
-    const r = await fetch("/api/live", { cache: "no-store", signal: AbortSignal.timeout(LIVE_LIMIT_MS) });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const got = await r.json();
+  const got = await askServer("/api/live", { limit: LIVE_LIMIT_MS });
+  if (got.ok && got.body && Array.isArray(got.body.live)) {  // else the last list stays, and its age goes on
     if (asked < LIVE_ASKED && LIVE_AT > Date.now() - LIVE_LIST_MS) return;  // a newer one was answered already
-    LIVE = got;
+    LIVE = got.body;
     LIVE_AT = Date.now();
-  } catch (e) { LIVE = LIVE || null; }  // a failed poll keeps the last list, whose age goes on
+  }
   // a row that ends with the focus on its button leaves it to the next one, else to what follows the strip
   keepFocus($("live"), () => guarded("live", "실시간", renderLive), near => near || $("home").querySelector("button") || $("view-title"));
   layerFollow();
@@ -132,6 +130,7 @@ function stopLive() {
   LIVE_RHO = null;
   LIVE_LAST = null;
   LIVE_FAIL = null;
+  LIVE_NEXT = null;
   clearTimeout(LIVE_TIMER);
   $("v3d-live").hidden = true;
   $("v3d-curve").hidden = true;
@@ -247,6 +246,13 @@ function liveTrouble(status, said = "") {
   const silent = !status || status === 502 || status === 504;
   return Object.assign(new Error(silent ? "서버가 응답하지 않습니다." : `서버가 오류로 답했습니다(HTTP ${status}).`), { status: silent ? 0 : status, raw: said });
 }
+// The server is back: the read that waits for its turn after a loss is made now.
+let LIVE_NEXT = null;
+onServerBack(() => {
+  if (!LIVE_RUN || !LIVE_FAIL || !LIVE_NEXT) return;
+  clearTimeout(LIVE_TIMER);
+  LIVE_NEXT();
+});
 const LIVE_GONE = 3;  // 404 this often in a row: the folder is gone, not just written anew
 async function liveTick(r, token, fails = 0, gone = 0) {  // fails: failed reads in a row before this one; gone: how many of them a 404
   const mine = () => LIVE_RUN === r && token === LIVE_TOKEN;
@@ -256,27 +262,26 @@ async function liveTick(r, token, fails = 0, gone = 0) {  // fails: failed reads
     if (!mine()) return;
     const every = $("v3d-every");
     if (every) every.textContent = LIVE_FAIL && wait == null ? "더 읽지 않음" : liveEvery(wait);
-    if (wait != null) LIVE_TIMER = setTimeout(() => liveTick(r, token, misses, lost), wait);
+    if (wait != null) LIVE_TIMER = setTimeout(LIVE_NEXT = () => { LIVE_NEXT = null; liveTick(r, token, misses, lost); }, wait);
   };
   if (!mine()) return;
-  const read = async url => {
-    try { return await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(LIVE_LIMIT_MS) }); }
-    catch (e) { throw liveTrouble(0, (e && e.message) || String(e)); }
+  const read = async (url, as) => {
+    const got = await askServer(url, { limit: LIVE_LIMIT_MS, as });
+    if (got.offline) throw liveTrouble(0, got.raw);
+    return got;
   };
   try {
     const url = liveUrl(r.frame_url);
     if (!url) throw new Error("실시간 주소가 올바르지 않습니다.");
-    const fr = await read(url);
-    let f = null;
-    try { f = await fr.json(); } catch (e) { f = null; }
+    const fr = await read(url, "json"), f = fr.body;
     if (!mine()) return;
     if (fr.status === 404 && r.unlisted && LIVE_RHO == null) { V3D_LAYER.close(); v3dGone(r.id); return; }  // an old link
     if (!fr.ok || !f) throw liveTrouble(fr.status, (f && f.error) || "");
     if (f.rho_file !== LIVE_RHO) {
       const ru = liveUrl(f.rho_url);
-      const rr = ru ? await read(ru) : null;
+      const rr = ru ? await read(ru, "bytes") : null;
       if (rr && rr.ok) {  // a density replaced meanwhile (404) is skipped; the next frame names its own
-        const bytes = new Uint8Array(await rr.arrayBuffer());
+        const bytes = new Uint8Array(rr.body);
         if (!mine()) return;
         if (LIVE_RHO == null) liveFirstFrame(f);
         VIEWER.updateLive(f, bytes);
