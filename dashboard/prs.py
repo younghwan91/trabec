@@ -66,7 +66,8 @@ def parse(raw: str) -> list[dict]:
 
 
 class PrCache:
-    """`get()` returns {ok, prs, error, fetched_at, cached}; gh runs at most once per ttl."""
+    """`get()` returns {ok, prs, error, fetched_at, cached}; gh runs at most once per ttl, which
+    `clock` measures: one that nobody can set back (time.monotonic)."""
 
     def __init__(
         self,
@@ -74,7 +75,7 @@ class PrCache:
         limit: int = 30,
         ttl: float = 60.0,
         runner: Callable[[list[str]], str] = _run_gh,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.args = gh_args(repo, limit)
         self.ttl, self.runner, self.clock = ttl, runner, clock
@@ -94,6 +95,6 @@ class PrCache:
             value = {"ok": True, "prs": parse(self.runner(self.args)), "error": None}
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as err:
             value = {"ok": False, "prs": None, "error": f"{type(err).__name__}: {err}"}
-        value["fetched_at"] = datetime.fromtimestamp(now, UTC).isoformat()
+        value["fetched_at"] = datetime.now(UTC).isoformat()
         self._at, self._value = now, value
         return {**value, "cached": False}

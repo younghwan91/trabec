@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from dashboard.files import Refused, Root, expand_roots, resolve_served
+from dashboard.files import Refused, Root, expand_roots, file_url, resolve_served, version
 
 
 @pytest.mark.parametrize("name", [".modal.toml", ".env", "other.toml"])
@@ -82,3 +82,35 @@ def test_expand_roots_globs_dedups_and_names(tmp_path):
     roots = expand_roots(["~/ws/*", "~/ws/a", "~/git/a", "~/missing"], home=tmp_path)
     assert [r.id for r in roots] == ["a", "b", "a-2"]
     assert roots[2].path == (tmp_path / "git" / "a").resolve()
+
+
+def test_a_version_notices_a_file_replaced_within_the_same_second(tmp_path):
+    p = tmp_path / "a.png"
+    p.write_bytes(b"old")
+    os.utime(p, ns=(10**18, 10**18))
+    first = p.stat()
+    assert version(p.stat()) == version(first) and len(version(first)) <= 16
+    seen = {version(first)}
+    new = tmp_path / "b.png"  # same size, same time in ns: another inode
+    new.write_bytes(b"new")
+    os.utime(new, ns=(10**18, 10**18))
+    os.replace(new, p)
+    seen.add(version(p.stat()))
+    os.utime(p, ns=(10**18 + 1, 10**18 + 1))  # one nanosecond later
+    seen.add(version(p.stat()))
+    p.write_bytes(b"longer")
+    os.utime(p, ns=(10**18, 10**18))
+    seen.add(version(p.stat()))
+    assert len(seen) == 4
+
+
+def test_a_file_url_carries_the_version_and_no_url_is_made_of_undecodable_names(tmp_path):
+    p = tmp_path / "a.png"
+    p.write_bytes(b"x")
+    st = p.stat()
+    assert file_url("wt a", "build/그림 #1?.png", st) == (
+        "/files/wt%20a/build/%EA%B7%B8%EB%A6%BC%20%231%3F.png?v=" + version(st)
+    )
+    euc = os.fsdecode("그림.png".encode("euc-kr"))
+    assert file_url("wt-a", f"build/{euc}", st) is None
+    assert file_url(euc, "build/a.png", st) is None
