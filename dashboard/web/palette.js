@@ -78,7 +78,7 @@ function palEntries() {
     const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
     out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at),
       names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
-      marks: () => [nr ? verChip(nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
+      marks: () => [nr ? verChipOf(r, nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
   for (const c of COMMANDS) if (c.run && !c.layer && !(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,

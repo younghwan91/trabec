@@ -159,7 +159,7 @@ def test_a_finger_that_scrolls_the_palette_chooses_nothing():
 def test_a_run_in_the_palette_carries_its_status_words():
     """A run found by name shows the 3D view's own chips: no unfinished shape reads as a result."""
     entries = _decl(page_js(), "palEntries")
-    assert "notResult(r)" in entries and "verChip(nr" in entries and "flagBadges(r)" in entries
+    assert "notResult(r)" in entries and "verChipOf(r, nr" in entries and "flagBadges(r)" in entries
     assert scripts().index("palette.js") == scripts().index("shell.js") + 1
 
 
