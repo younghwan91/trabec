@@ -7,9 +7,8 @@ const STOP = { objective: "수렴: 목적함수", change: "수렴: 변화량", m
 function runTitle(r) {
   if (r.example) return `${r.example}${r.h_mm != null ? ` · h ${r.h_mm} mm` : ""}`;
   if (r.kind === "tests") return "테스트 " + (r.args || []).filter(a => a !== "-m").slice(0, 3).join(" ");
+  if (r.job != null) return "편집기 실행" + (r.h_mm != null ? ` · h ${r.h_mm} mm` : "");  // its problem is not on record
   const args = (r.args || []).map(String), m = args.indexOf("-m");
-  const job = args.map(x => /(?:^|\/)editor\/jobs\/(\d+)\//.exec(x)).find(Boolean);  // a problem-editor job's frozen scene
-  if (job) return `편집기 작업 #${Number(job[1])}`;
   const a = m >= 0 && args[m + 1] ? args[m + 1] : args.find(x => !x.startsWith("-"));  // "-m trabec.cli" -> trabec.cli
   return a ? a.split("/").pop() : (r.kind || "실행");
 }
@@ -118,8 +117,9 @@ const runIds = r => [r.id, ...(r.copies || [])];
 const SUP_TITLE = "0/1 설계를 connect_cut 으로 연결 보정했습니다. 최적화기의 결과가 아닌 보조 결과입니다.";
 const EDITOR_TITLE = "문제 편집기에서 돌린 실행입니다. 연구 판정의 근거가 아닙니다.";
 // Where the run's record lives, in the reader's words: the batch without its time stamp, and the
-// case when the batch has several.
+// case when the batch has several. A run of the problem editor is its job, as the editor's own list says.
 function runName(r) {
+  if (r.job != null) return `작업 #${r.job}`;
   const dir = String(r.out_dir || "").replace(/-\d{8}T\d{6}Z$/, "").split("/").slice(-2).join("/");
   return r.batch_cases > 1 && r.case ? `${dir} ${r.case}` : dir;
 }
