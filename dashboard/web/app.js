@@ -146,7 +146,7 @@ function section(id, title, sub, body) {
   return el;
 }
 // What each endpoint holds, in the reader's words; its address and the raw error are in the tooltip.
-const SOURCE_KO = { state: "진행 기록을", runs: "실행 기록을", spend: "지출 기록을", verdicts: "판정 기록을", media: "그림 목록을", prs: "PR 목록을", scenes: "조건 목록을" };
+const SOURCE_KO = { state: "진행 기록을", runs: "실행 기록을", spend: "지출 기록을", verdicts: "판정 기록을", media: "그림 목록을", prs: "PR 목록을", scenes: "장면 목록을" };
 const RETRY_KO = `${REFRESH_MS / 1000}초마다 다시 시도합니다.`;
 // Whether the server is lost, when no endpoint gave data at the last load: null while one does, else {silent, code,
 // text}. An HTTP error is an answer, so one is enough to say that the server is there; 502 and 504 are not its
@@ -178,7 +178,7 @@ function lostData(k) {
 function guarded(id, title, fn) {
   try { fn(); } catch (err) {
     console.error(id, err);
-    const msg = h("p", { class: "quiet" }, "이 칸을 그리지 못했습니다 (" + (err && err.message || err) + ").");
+    const msg = h("p", { class: "quiet" }, "이 부분을 그리지 못했습니다 (" + (err && err.message || err) + ").");
     if (title) section(id, title, null, msg); else $(id).replaceChildren(msg);
   }
 }

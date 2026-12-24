@@ -151,8 +151,8 @@ def resolve_served(roots: list[Root], root_id: str, rel: str, guard: Guard) -> P
         size = target.stat().st_size
         if size > MAX_STL_BYTES:
             raise TooLarge(
-                f"STL 파일이 {size / 1e6:.1f} MB 로 상한 {MAX_STL_BYTES / 1e6:.0f} MB 를 넘어 "
-                "보여 드리지 않습니다."
+                f"STL 파일이 {size / 1e6:.1f} MB로 상한 {MAX_STL_BYTES / 1e6:.0f} MB를 넘어 "
+                "그리지 않습니다."
             )
     return target
 
