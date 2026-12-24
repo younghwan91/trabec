@@ -61,7 +61,8 @@
         <section class="card decide" id="decide" aria-label="내가 정할 것"></section>
       </section>
       <section class="view" id="view-runs" role="tabpanel" aria-labelledby="tab-runs" hidden>
-        <section class="card" id="runs" aria-label="최근 실행"></section>
+        <div class="card runs-best" id="runs-best" role="group" aria-label="문제별 최저 J/J0" hidden></div>
+        <section class="card" id="runs" aria-label="최근 실행"><p class="muted">실행 기록을 불러오는 중입니다.</p></section>
       </section>
       <section class="view" id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
         <section class="card" id="media" aria-label="그림·영상"></section>
@@ -160,6 +161,7 @@
 <script src="overview.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="runs.js" defer></script>
+<script src="run-detail.js" defer></script>
 <script src="lightbox.js" defer></script>
 <script src="spend.js" defer></script>
 <script src="research.js" defer></script>
