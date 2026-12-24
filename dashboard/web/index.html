@@ -10,49 +10,78 @@
   try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="css/shell.css">
+<link rel="stylesheet" href="css/overview.css">
+<link rel="stylesheet" href="css/inbox.css">
+<link rel="stylesheet" href="css/runs.css">
+<link rel="stylesheet" href="css/gallery.css">
+<link rel="stylesheet" href="css/spend.css">
+<link rel="stylesheet" href="css/research.css">
+<link rel="stylesheet" href="css/view3d.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/confirm.css">
 <!-- three.js 0.187.0 (MIT), vendored: the 3D view (viewer3d.js, loaded on demand) needs no CDN -->
 <script type="importmap">{"imports": {"three": "/vendor/three/three.module.js"}}</script>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<a class="skip" href="#view-title">본문으로 건너뛰기</a>
+<div class="app">
+  <aside class="rail">
     <div class="brand">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z"/></svg>
       <h1>trabec <small>연구 현황</small></h1>
-      <!-- 문제 편집 shows only when GET /api/editor/whoami answers 200 (app.js) -->
-      <nav class="tabs" id="tabs" role="tablist" aria-label="화면" hidden>
-        <button type="button" role="tab" id="tab-research" aria-selected="true" aria-controls="research">연구 현황</button>
-        <button type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="editor" hidden>문제 편집</button>
-      </nav>
     </div>
-    <div class="overall" id="progress" aria-live="polite"></div>
-    <div class="fresh" id="fresh-box">
-      <div id="fresh"></div>
-      <button type="button" class="theme" id="theme" aria-label="테마 바꾸기">테마 자동</button>
-    </div>
-  </header>
-
-  <div id="research" role="tabpanel" aria-labelledby="tab-research">
-  <div class="row r1">
-    <section class="card decide" id="decide" aria-label="내가 정할 것"></section>
-    <section class="card" id="health" aria-label="이상 여부"></section>
+    <!-- one tab per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
+    <nav aria-label="화면">
+      <div class="tabs" id="tabs" role="tablist" aria-label="화면" aria-orientation="vertical">
+        <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="view-overview"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span></button>
+        <button type="button" role="tab" id="tab-inbox" aria-selected="false" aria-controls="view-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab">내가 정할 것</span><span class="n num" id="n-inbox" hidden></span></button>
+        <button type="button" role="tab" id="tab-runs" aria-selected="false" aria-controls="view-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
+        <button type="button" role="tab" id="tab-gallery" aria-selected="false" aria-controls="view-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
+        <button type="button" role="tab" id="tab-spend" aria-selected="false" aria-controls="view-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
+        <button type="button" role="tab" id="tab-research" aria-selected="false" aria-controls="view-research" tabindex="-1"><span class="gl" data-glyph="research"></span><span class="lab">연구</span></button>
+        <button type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="editor" tabindex="-1" hidden><span class="gl" data-glyph="editor"></span><span class="lab">문제 편집</span></button>
+      </div>
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <h2 class="view-title" id="view-title" tabindex="-1">개요</h2>
+      <div class="fresh" id="fresh-box"><div id="fresh"></div></div>
+      <button type="button" class="btn quiet-btn theme" id="theme" aria-label="테마 바꾸기">테마 자동</button>
+    </header>
+    <main id="research">
+      <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="overall card" id="progress" aria-live="polite"></div>
+        <section class="card" id="health" aria-label="이상 여부"></section>
+        <div id="live-row" hidden><section class="card" id="live" aria-label="실시간"></section></div>
+        <section class="card" id="home" aria-label="한눈에"></section>
+      </section>
+      <section class="view" id="view-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden>
+        <section class="card decide" id="decide" aria-label="내가 정할 것"></section>
+      </section>
+      <section class="view" id="view-runs" role="tabpanel" aria-labelledby="tab-runs" hidden>
+        <section class="card" id="runs" aria-label="최근 실행"></section>
+      </section>
+      <section class="view" id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+        <section class="card" id="media" aria-label="그림·영상"></section>
+      </section>
+      <section class="view" id="view-spend" role="tabpanel" aria-labelledby="tab-spend" hidden>
+        <section class="card" id="spend" aria-label="Modal 지출"></section>
+      </section>
+      <section class="view" id="view-research" role="tabpanel" aria-labelledby="tab-research" hidden>
+        <section class="card" id="verdicts" aria-label="판정"></section>
+        <section class="card" id="lanes" aria-label="작업 갈래"></section>
+      </section>
+    </main>
+    <section id="editor" class="editor" role="tabpanel" aria-labelledby="tab-editor" data-state="idle" hidden></section>
   </div>
-  <div class="row r2">
-    <section class="card" id="lanes" aria-label="작업 갈래"></section>
-    <section class="card" id="spend" aria-label="Modal 지출"></section>
-  </div>
-  <div class="row" id="live-row" hidden>
-    <section class="card" id="live" aria-label="실시간"></section>
-  </div>
-  <div class="row r3">
-    <section class="card" id="runs" aria-label="최근 실행"></section>
-    <section class="card" id="verdicts" aria-label="판정"></section>
-  </div>
-  <div class="row">
-    <section class="card" id="media" aria-label="그림·영상"></section>
-  </div>
-  </div>
-  <section id="editor" class="editor" role="tabpanel" aria-labelledby="tab-editor" data-state="idle" hidden></section>
 </div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+  <div class="drawer-head"><h2 id="drawer-title"></h2><button type="button" class="btn" id="drawer-close">닫기</button></div>
+  <div class="drawer-body" id="drawer-body"></div>
+</dialog>
 <div class="tip" id="tip"></div>
 <dialog id="lb" aria-label="그림 크게 보기">
   <div class="media" id="lb-media"></div>
@@ -126,5 +155,16 @@
 <noscript><p class="wrap err">이 화면은 JavaScript가 필요합니다. API: <a href="/api/all">/api/all</a></p></noscript>
 <script src="media.js" defer></script>
 <script src="app.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="shell.js" defer></script>
+<script src="overview.js" defer></script>
+<script src="inbox.js" defer></script>
+<script src="runs.js" defer></script>
+<script src="lightbox.js" defer></script>
+<script src="spend.js" defer></script>
+<script src="research.js" defer></script>
+<script src="view3d.js" defer></script>
+<script src="live.js" defer></script>
+<script src="main.js" defer></script>
 </body>
 </html>

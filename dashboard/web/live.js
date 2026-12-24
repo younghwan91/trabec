@@ -1,0 +1,182 @@
+// trabec research dashboard: 실시간: running optimisations and their live 3D view.
+// A classic script of the page, loaded in index.html's order; it shares app.js's helpers and state.
+"use strict";
+
+// ---- 실시간: running optimisations (trabec p0 run --live), shown while they run ------------------
+// A short poll: /api/live every LIVE_LIST_MS for the list, and while a live view is open its frame
+// every LIVE_FRAME_MS; the density is fetched only when the frame names a new one. Every live
+// frame carries a "결과 아님" badge from liveBadge: an unfinished shape is never shown as a result,
+// and a run that ended or stopped is never called 진행 중.
+const LIVE_LIST_MS = 5000, LIVE_FRAME_MS = 500;
+// a run that stopped writing frames: read again slowly (it may go on)
+const LIVE_IDLE_MS = 10000;
+const LIVE_LABEL = "진행 중 — 결과 아님";
+let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null, liveHashDone = false;
+let LIVE_TOKEN = 0;  // one tick chain per opened view: a tick of an earlier open stops itself
+const liveUrl = u => typeof u === "string" && u.startsWith("/api/live/") && !u.includes("..") ? u : null;
+const threshold = () => Math.min(0.95, Math.max(0.05, Number($("v3d-thr").value) || 0.5));
+const g4 = (v, d = 4) => isNum(v) ? String(Number(v.toPrecision(d))) : "—";
+function liveStat(f) {
+  return [`단계 ${f.step}`, `J ${g4(f.J)}`, `β ${g4(f.beta, 3)}`, isNum(f.change) ? `변화 ${f.change.toFixed(3)}` : null]
+    .filter(Boolean).join(" · ");
+}
+// The live view's badge, from the frame: 진행 중 only while the run writes frames; a final frame
+// says the optimisation ended, a silent run that it stopped. None of them is a result.
+function liveBadge(f) {
+  if (!f) return { key: "wait", short: "결과 아님", text: "결과 아님", tip: "아직 프레임을 읽지 않았습니다. 실시간 모양은 결과가 아닙니다." };
+  if (f.final) return { key: "ended", short: "최적화 끝", text: "최적화 끝 — 결과 아님",
+    tip: "최적화가 끝난 마지막 밀도입니다. 0/1 설계와 그 평가는 실행이 끝나면 '3D 보기'에서 봅니다." };
+  if (!f.live) return { key: "stopped", short: "멈춤", text: "멈춤 — 결과 아님", tip: "실행이 한동안 새 프레임을 쓰지 않았습니다. 마지막 밀도이며 결과가 아닙니다." };
+  return { key: "live", short: "진행 중", text: LIVE_LABEL, tip: "최적화 중인 모양입니다. 0/1 설계도, 평가된 결과도 아닙니다." };
+}
+// The wait before the next frame read in ms, or null: none after the final frame.
+function liveDelay(f) {
+  if (f && f.final) return null;
+  return f && !f.live ? LIVE_IDLE_MS : LIVE_FRAME_MS;
+}
+// The wait after the n-th failed read in a row: doubling from LIVE_FRAME_MS up to LIVE_IDLE_MS.
+function liveRetry(n) {
+  return Math.min(LIVE_IDLE_MS, LIVE_FRAME_MS * 2 ** Math.max(1, n));
+}
+// The footer's words for the wait in use (null: the final frame, no more reads).
+function liveEvery(ms) {
+  return ms == null ? "마지막 프레임 · 더 읽지 않음" : `${ms / 1000}초마다 확인`;
+}
+function liveBadgeEl(f, small) {
+  const b = liveBadge(f);
+  return h("span", { class: "vbadge " + (b.key === "live" ? "live" : b.key === "wait" ? "wait" : "ended"), title: b.tip }, small ? b.short : b.text);
+}
+function liveState(f) {
+  if (f.final) return "최적화 끝 · 0/1 설계와 평가는 실행이 끝나면 '3D 보기'에서";
+  if (!f.live) return `멈춤 · 마지막 기록 ${Math.round(f.age_seconds)}초 전`;
+  return "최적화 중";
+}
+async function loadLive() {
+  try {
+    const r = await fetch("/api/live", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    LIVE = await r.json();
+  } catch (e) { LIVE = LIVE || null; }  // the list is a bonus: a failed poll keeps the last one
+  guarded("live", "실시간", renderLive);
+  openLiveFromHash();
+}
+function renderLive() {
+  const list = LIVE && Array.isArray(LIVE.live) ? LIVE.live : [];
+  $("live-row").hidden = !list.length;
+  if (!list.length) { $("live").replaceChildren(); return; }
+  section("live", "실시간", ` ${list.length}건 · 결과 아님`, list.map(r => h("div", { class: "liverun" },
+    h("div", null, liveBadgeEl(r, true)),
+    h("div", { style: "min-width:0" },
+      h("div", { class: "ttl" }, r.run || r.path, " ",
+        h("button", { type: "button", class: "v3d-btn", onclick: () => openLive(r), title: "최적화 중인 모양을 3D 로 봅니다 (결과 아님)" }, "실시간 보기")),
+      h("div", { class: "meta" }, liveStat(r), " · ", liveState(r), " · ", `${Math.round(r.age_seconds)}초 전 갱신`, " · ",
+        h("span", { class: "mono" }, `${r.root}/${r.path}`))))));
+}
+function stopLive() {
+  LIVE_TOKEN++;
+  LIVE_RUN = null;
+  LIVE_RHO = null;
+  LIVE_LAST = null;
+  clearTimeout(LIVE_TIMER);
+  $("v3d-live").hidden = true;
+  delete $("v3d").dataset.mode;
+  delete $("v3d").dataset.step;
+}
+function showLive(f) {
+  const shown = VIEWER && VIEWER.live ? VIEWER.live.shown : null;
+  $("v3d-live-stat").textContent = [liveStat(f), liveState(f),
+    shown != null ? `${shown.toLocaleString("ko-KR")}칸 ≥ ${threshold().toFixed(2)}` : null].filter(Boolean).join(" · ");
+}
+async function openLive(r) {
+  const dlg = $("v3d");
+  stopLive();
+  V3D_RUN = r;
+  LIVE_RUN = r;
+  const token = LIVE_TOKEN;
+  v3dState("loading");
+  dlg.dataset.mode = "live";
+  dlg.dataset.scene = "";
+  dlg.dataset.layers = "";
+  $("v3d-title").textContent = r.run || r.path || "실시간";
+  $("v3d-badges").replaceChildren(liveBadgeEl(r.step != null ? r : null));
+  $("v3d-live-badge").replaceChildren(liveBadgeEl(r.step != null ? r : null));
+  $("v3d-live").hidden = false;
+  $("v3d-live-stat").textContent = "첫 프레임을 기다리는 중…";
+  for (const k of LAYERS) $("v3d-" + k).disabled = true;
+  $("v3d-foot").replaceChildren(h("span", { class: "mono" }, `${r.root || ""}/${r.path || ""}`), " · 실시간 (",
+    h("span", { id: "v3d-every" }, liveEvery(LIVE_FRAME_MS)), ") · 밀도 기준 이상인 칸의 겉면만 그립니다");
+  if (!dlg.open) dlg.showModal();
+  try { history.replaceState(null, "", "#live=" + encodeURIComponent(r.id)); } catch (e) { /* file: or sandbox */ }
+  let info;
+  try {
+    await ensureViewer();
+    info = await VIEWER.loadLive(r);
+    if (info) VIEWER.setThreshold(threshold());
+  } catch (e) {
+    if (LIVE_RUN === r) v3dError((e && e.message) || String(e));
+    return;
+  }
+  if (LIVE_RUN !== r || token !== LIVE_TOKEN || !info) return;
+  setLayerButtons(info);
+  dlg.dataset.scene = info.scene ? "drawn" : info.sceneError ? "error" : "none";
+  liveTick(r, token);
+}
+async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row before this one
+  const mine = () => LIVE_RUN === r && token === LIVE_TOKEN;
+  // the last read sets the wait: slower once silent or failing, none after the final frame
+  let wait = LIVE_FRAME_MS, misses = 0;
+  const schedule = () => {
+    if (!mine()) return;
+    const every = $("v3d-every");
+    if (every) every.textContent = liveEvery(wait);
+    if (wait != null) LIVE_TIMER = setTimeout(() => liveTick(r, token, misses), wait);
+  };
+  if (!mine()) return;
+  try {
+    const url = liveUrl(r.frame_url);
+    if (!url) throw new Error("실시간 주소가 올바르지 않습니다.");
+    const fr = await fetch(url, { cache: "no-store" });
+    let f = null;
+    try { f = await fr.json(); } catch (e) { throw new Error(`HTTP ${fr.status}`); }
+    if (!mine()) return;
+    if (!fr.ok) throw new Error((f && f.error) || `HTTP ${fr.status}`);
+    if (f.rho_file !== LIVE_RHO) {
+      const ru = liveUrl(f.rho_url);
+      const rr = ru ? await fetch(ru, { cache: "no-store" }) : null;
+      if (rr && rr.ok) {  // a density replaced meanwhile (404) is skipped; the next frame names its own
+        const bytes = new Uint8Array(await rr.arrayBuffer());
+        if (!mine()) return;
+        VIEWER.updateLive(f, bytes);
+        LIVE_RHO = f.rho_file;
+        $("v3d").dataset.step = String(f.step);
+        v3dState("live");
+      } else {  // replaced meanwhile, an error status or a bad URL: back off as after a failed frame
+        misses = fails + 1;
+        wait = liveRetry(misses);
+        return schedule();
+      }
+    }
+    LIVE_LAST = f;
+    showLive(f);  // only a frame whose density is the one drawn
+    $("v3d-badges").replaceChildren(liveBadgeEl(f));
+    $("v3d-live-badge").replaceChildren(liveBadgeEl(f));
+    wait = liveDelay(f);
+  } catch (e) {
+    misses = fails + 1;
+    wait = liveRetry(misses);
+    if (mine()) $("v3d-live-stat").textContent = `실시간 기록을 읽지 못했습니다 (${(e && e.message) || e}). ${wait / 1000}초 뒤 다시 시도합니다.`;
+  }
+  schedule();
+}
+function openLiveFromHash() {  // #live=<run id>: open that run's live view once
+  if (liveHashDone || !LIVE) return;
+  liveHashDone = true;
+  const m = /^#live=(.+)$/.exec(location.hash);
+  if (!m) return;
+  let id;
+  try { id = decodeURIComponent(m[1]); } catch (e) { return; }
+  const found = (LIVE.live || []).find(x => x.id === id);
+  const [root, ...rest] = id.split("/");
+  openLive(found || { id, root, path: rest.join("/"), run: null, scene: null,
+    frame_url: "/api/live/frame?run=" + encodeURIComponent(id) });  // a stopped run: its last frame
+}

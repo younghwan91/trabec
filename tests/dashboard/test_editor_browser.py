@@ -358,10 +358,10 @@ def test_editor_usability_and_access(repo, tmp_path):
     assert folded["share"] < 0.15, folded  # the folded legend no longer covers the stage
     assert opened["body"] and opened["expanded"] == "true", opened
     desk_head, phone_head = s["deskHead"], s["phoneHead"]
-    assert desk_head["header"] <= 60 and desk_head["tab"] <= 30, desk_head  # one line
+    assert desk_head["header"] <= 60 and desk_head["tab"] <= 44, desk_head  # one line
     assert desk_head["banner"] <= 40, desk_head  # the passkey warning, kept but compact
     assert desk_head["form"] <= 260, desk_head  # was 330 px down the page
-    assert phone_head["tab"] <= 30, phone_head  # the tab labels no longer wrap letter by letter
+    assert phone_head["tab"] <= 60, phone_head  # an icon over one line of words, never wrapped
     copy = s["copy"]
     assert copy["button"] and copy["copied"] == copy["code"] and "scene confirm" in copy["code"], (
         copy

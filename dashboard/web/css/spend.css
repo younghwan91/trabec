@@ -1,0 +1,8 @@
+/* spend: loaded after app.css, whose tokens and parts it uses. */
+.caps { display: grid; gap: 9px; margin-top: 14px; }
+.cap .lab { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+.cap .bar > i.warn { background: var(--warn); }
+.cap .bar > i.bad { background: var(--bad); }
+table.mini { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+table.mini td { padding: 3px 0; border-top: 1px solid var(--line); }
+table.mini td.r { text-align: right; }
