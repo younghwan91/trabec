@@ -1807,7 +1807,7 @@ function renderJobs() {
   const list = $("ed-job-list");
   if (!list) return;
   const active = S.jobs.filter(j => F.ACTIVE_JOB.has(j.state)).length, queued = S.jobs.filter(j => j.state === "queued").length;
-  $("ed-jobs-sum").textContent = S.jobs.length ? `${S.jobs.length}개 · 진행 ${active} · 대기 ${queued}` : "";
+  $("ed-jobs-sum").textContent = S.jobs.length ? [`${S.jobs.length}개`, `진행 ${active}`, `대기 ${queued}`, F.spentHead(S.jobs)].filter(Boolean).join(" · ") : "";
   if (!S.jobs.length) {
     drawnRows.clear();
     list.replaceChildren(emptyState("아직 실행한 작업이 없습니다", "조건을 정하고 [확인하고 실행]을 누르면 진행과 비용이 여기에 나타납니다."));
@@ -1907,7 +1907,7 @@ function jobRow(j, st, note) {
   row.dataset.label = j.label || "";
   return row;
 }
-// "0.050 USD (추정: 최대 비용)": the amount, its caveat under it in quieter type.
+// "0.050 USD (최대 비용)": the amount, its caveat under it in quieter type.
 function costText(text) {
   const i = text.indexOf(" (");
   return i < 0 ? text : [text.slice(0, i), " ", h("small", null, text.slice(i + 1))];
