@@ -285,3 +285,4 @@ function spendRead(i) {  // null: the newest run
     h("span", null, h("b", null, `+${fmtUsd(p.e.usd, 4)}`), " USD", est(p.e.estimate)), h("span", null, "누적 ", h("b", null, fmtSpend(p.total)), " USD", est(SPEND.line.records)));
 }
 command({ id: "spend.search", label: "지출에서 실행 찾기", view: "spend", key: "/", run: () => { if (SPEND.ui) SPEND.ui.search.querySelector("input").focus(); } });
+fill($("spend"), skeletonLines(3));  // until the first answer
