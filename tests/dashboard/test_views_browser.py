@@ -413,7 +413,8 @@ def phone_flows() -> dict[str, list[list[str]]]:
              f"{letter}.bottom < innerHeight"],
         ],
         "a menu of the run list": [
-            ["the view", f"{press} goTo('runs')", "!!row(3)"],
+            ["the view, with filters however few its runs", f"{press} goTo('runs'); "
+             "RUNS_UI.tools.find = true; RUNS_UI.drawn = null; renderRuns()", "!!row(3)"],
             ["the filters unfold", "press(document.querySelector('.runs-more'))",
              "!!document.querySelector('.runs-filters.open')"],
             ["a menu", "press(document.querySelector('.runs-menu > summary')); "
@@ -485,9 +486,9 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.activeElement.textContent === '비우기'"],
         ["the bar is gone", "key:Enter", f"RUNS_UI.picked.length === 0 && {kept}"],
         ["nothing found", "runsFind('no such run'); "
-         + button.format("#runs", "필터 모두") + ".focus()",
-         "document.activeElement.textContent === '필터 모두 지우기'"],
-        ["all conditions cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
+         + button.format("#runs", "찾는 말") + ".focus()",
+         "document.activeElement.textContent === '찾는 말 지우기'"],
+        ["the search cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
     ]  # fmt: skip
     note, band = "$('lanes').querySelector('.quiet')", "$('offline')"
     out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too

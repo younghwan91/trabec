@@ -1,7 +1,9 @@
 """Q1-Q4 verdicts from the judgement files the CLI writes (`q4.json` today; `q1.json`-`q3.json`
 when those commands exist), found anywhere under a root's `build/`.
 
-A question with no file is "none" (아직 없음); it is never inferred from other outputs. A file
+A question with no file is "none" (아직 없음); it is never inferred from other outputs. A file that
+is there and cannot be read counts in the question's `unreadable` (and is an `errors` line); without
+any other record the question is then "unknown", never "none". A file
 counts only if it says so itself: `q<N>_pass` true/false. A file with `complete` other than true
 is "running" while its run goes on and "aborted" once that is over (`ended.py`); it still shows its
 numbers. A Q4 file in which every sigma was refused measured nothing: "refused", never "fail"; one
@@ -36,7 +38,7 @@ from pathlib import PurePath
 
 from .config import DEFAULT_EXCLUDE_DIRS, DEFAULT_VERDICT_FILES
 from .ended import case_closed, silent
-from .files import Guard, Refused, Root
+from .files import Guard, Refused, Root, inside
 from .state import mtime_iso
 from .walk import EDITOR_DIR, STAMP, build_files, is_editor_path
 
@@ -188,6 +190,7 @@ def collect_verdicts(
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
     found: dict[str, list[dict]] = {q: [] for q in QUESTIONS}
     errors: list[str] = []
+    unread = dict.fromkeys(QUESTIONS, 0)
     for root in roots:
         for path in build_files(root.path, lambda n: n in names, exclude_dirs, (EDITOR_DIR,)):
             m = NAME.match(path.name)
@@ -195,13 +198,18 @@ def collect_verdicts(
             if not m or is_editor_path(rel):  # editor runs are not research evidence
                 continue
             q = f"Q{m.group(1)}"
-            try:
-                doc = guard.read_json(path, within=root.path)
-            except (OSError, ValueError, Refused) as err:
+            try:  # a link out of the root is no record of this question
+                inside(path, root.path)
+            except Refused as err:
                 errors.append(f"{root.id}/{rel}: {err}")
                 continue
-            if not isinstance(doc, dict):
-                errors.append(f"{root.id}/{rel}: not an object")
+            try:
+                doc = guard.read_json(path, within=root.path)
+                if not isinstance(doc, dict):
+                    raise ValueError("not an object")
+            except (OSError, ValueError, Refused) as err:
+                errors.append(f"{root.id}/{rel}: {err}")
+                unread[q] += 1
                 continue
             row = verdict_from(doc, q)
             if row["status"] == "incomplete":
@@ -217,10 +225,12 @@ def collect_verdicts(
         results = sorted(found[q], key=lambda r: (r["root"], r["path"]))
         results.sort(key=lambda r: datetime.fromisoformat(r["at"]), reverse=True)
         examples = example_answers(results)
+        status = joined_status(examples)
         out.append(
             {
                 "question": q,
-                "status": joined_status(examples),
+                "status": "unknown" if status == "none" and unread[q] else status,
+                "unreadable": unread[q],
                 "examples": examples,
                 "supplementary_results": sum(r["supplementary"] for r in results),
                 "results": results,

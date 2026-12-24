@@ -117,6 +117,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "batch_cases": 1, "batch_usd": 0.0504, "batch_usd_estimate": true, "batch_worst_case_usd": 0.1954
   }],
   "errors": [],                      // a case that could not be read or processed
+  "left_out": [{"file": "wt/t8r5/case-00.json", "why": "Expecting value: …"}],  // the records whose runs are not in `runs`, in no other copy either
   "warnings": []                     // e.g. an output path outside the root, skipped unread
 }
 ```
@@ -206,7 +207,9 @@ when neither says how it ended.
   // as_of: the header's "as of <date> ~<time> KST" (ISO, or a bare day), estimate: true when its
   // "source: …" names estimates; each null when the header does not say
   "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "as_of": "2026-12-23T03:02:00+09:00",
-             "estimate": true, "source": "…/ledger.md", "file_mtime": "…", "error": null},
+             "estimate": true, "source": "…/ledger.md", "file_mtime": "…",
+             "missing": false,  // true: no ledger was ever there ("not yet"); one that is gone or unreadable has only `error`
+             "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
                "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "line | batch | rule *",
                "phase_assumed": true}],  // true: from a rule that fits everything; the page shows 미지정
@@ -242,6 +245,7 @@ of them only), says how many come from `unlisted`, and adds them to the headline
       "records": [0]                 // all its records but the supplementary ones, newest first
     }],
     "supplementary_results": 0,      // files that never answer
+    "unreadable": 0,                 // its files that are there and could not be read; alone they make it "unknown", never "none"
     "results": [{"status": "…", "pass": true, "complete": true, "example": "drone_frame", "h_mm": 6.0,
                  "supplementary": false, "badge": null,   // true: "보조 결과(연결 보정)"; repaired 0/1 cut
                  "repaired_designs": null, "label": null, // the file's own count and status text, if any

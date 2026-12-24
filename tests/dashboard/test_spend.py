@@ -51,6 +51,23 @@ def test_no_spend_files_means_null_not_zero(tmp_path, guard):
     assert out["ledger"]["usd"] is None and out["ledger"]["error"]
 
 
+def test_a_ledger_that_was_there_is_lost_not_missing(tmp_path):
+    """R8-18: without a file ever, `missing`; after one was read, an error."""
+    from dashboard.config import parse
+    from dashboard.service import Service
+
+    path = tmp_path / "ledger.md"
+    s = Service(parse({"paths": {"roots": [str(tmp_path)], "ledger": [str(path)]},
+                       "runs": {"scan_ttl_seconds": 0}}))  # fmt: skip
+    assert s.spend()["ledger"]["missing"] is True
+    path.write_text("Modal spend so far: 1.00 USD of 10.00\n")
+    led = s.spend()["ledger"]
+    assert led["usd"] == 1.0 and led["missing"] is False
+    path.unlink()
+    led = s.spend()["ledger"]
+    assert led["missing"] is False and led["error"] == f"ledger gone: {path}"
+
+
 def test_ledger_header_newest_file(roots, guard):
     files = [r.path / "docs/ledger.md" for r in roots]
     h = ledger_header(files, guard)

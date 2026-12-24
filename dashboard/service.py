@@ -39,6 +39,7 @@ class Service:
         self.clock = clock
         self.prs_cache = prs or PrCache(config.prs_repo, config.prs_limit, config.prs_ttl_seconds)
         self._cache: dict[str, tuple[float, dict]] = {}
+        self._ledger: str | None = None  # the ledger this server has read last
         self.media_hashes = HashCache()  # kept across scans: a rescan hashes only new files
         self._lock = threading.Lock()  # one scan at a time; requests run in a thread pool
 
@@ -80,6 +81,11 @@ class Service:
                 c.ledger_paths(),
                 editor_log_path(c.editor.passkey_dir),  # also with the editor off: money spent
             )
+            ledger = out["ledger"]
+            if ledger["source"]:
+                self._ledger = ledger["source"]
+            elif self._ledger:  # it was there: lost, not "not yet"
+                ledger.update(missing=False, error=f"ledger gone: {self._ledger}")
             listed = {e["out_dir"] for e in out["entries"]}
             return {**out, **unlisted_batches(roots, self.guard, c.phase_rules, listed)}
 
