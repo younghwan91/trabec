@@ -85,7 +85,8 @@ function v3dError(text) {
 async function ensureViewer() {
   if (VIEWER) return VIEWER;
   const mod = await import("./viewer3d.js");
-  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed }); }
+  try { VIEWER = new mod.Viewer($("v3d-stage"), { hud: true, insets: v3dInsets, covers: v3dCovers, narrow: () => V3D_SMALL.matches, onview: v3dView, onspin: v3dSpin, onwords: v3dNamed,
+    oninks: inks => { for (const [k, c] of Object.entries(inks)) $("v3d-" + k).style.setProperty("--k", c); } }); }
   catch (e) { throw new Error("3D 화면을 만들지 못했습니다. 이 브라우저에서 WebGL을 쓸 수 없습니다."); }
   VIEWER.called(v3dName(V3D_WHO));
   v3dOrder();
@@ -290,7 +291,7 @@ function v3dCutShow(cut) {
   for (const b of seg.children) { const on = b.dataset.v === String(cut.axis); b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; }
   const lo = box.min.getComponent(cut.axis), hi = box.max.getComponent(cut.axis);
   at.min = "0"; at.max = String(hi - lo); at.step = String((hi - lo) / 200);  // mm from the part's own edge, as the words beside it
-  at.value = String(cut.at - lo);
+  slideTo(at, cut.at - lo);
   const cell = v3dCell(), far = cell ? `한 셀(${v3dMm(cell)} mm)` : "조금";
   for (const [id, word, end] of [["v3d-cut-less", "앞으로", lo], ["v3d-cut-more", "뒤로", hi]]) {
     $(id).title = `${far} ${word}`;
@@ -308,12 +309,12 @@ function v3dPicture() {
   const ratio = 2, c = VIEWER.picture(ratio), x = c.getContext("2d"), cs = getComputedStyle($("v3d")), w = c.width / ratio;
   x.textBaseline = "alphabetic";
   x.fillStyle = cs.color;
-  x.font = `650 20px ${cs.fontFamily}`;
+  x.font = `${getComputedStyle($("v3d-head").querySelector("b")).fontWeight} 20px ${cs.fontFamily}`;
   x.fillText(V3D_WHO.title, 20, 36, w - 40);
   let left = 20;
   for (const b of V3D_WHO.marks) {
     const s = getComputedStyle(b), text = b.textContent;
-    x.font = `700 13px ${cs.fontFamily}`;
+    x.font = `${s.fontWeight} 13px ${cs.fontFamily}`;
     const bw = x.measureText(text).width + 16;
     x.fillStyle = s.backgroundColor; x.fillRect(left, 48, bw, 24);
     x.strokeStyle = s.borderTopWidth === "0px" ? s.backgroundColor : s.borderTopColor; x.lineWidth = 1; x.strokeRect(left + 0.5, 48.5, bw - 1, 23);
@@ -414,7 +415,7 @@ function setup3d() {
   $("v3d-cut-more").addEventListener("click", () => v3dCutBy(1));
   $("v3d-cut-at").addEventListener("input", e => { if (VIEWER.cut) v3dCutSet({ ...VIEWER.cut, at: VIEWER.partBox().min.getComponent(VIEWER.cut.axis) + Number(e.target.value) }); });
   $("v3d-cut-flip").addEventListener("click", () => { if (VIEWER.cut) v3dCutSet({ ...VIEWER.cut, keep: -VIEWER.cut.keep }); });
-  fill($("v3d-run"), "실행 기록", glyph("right"));
+  fill($("v3d-run"), "실행 기록", chevron());
   v3dSpin(false);
   $("v3d-spin").addEventListener("click", () => VIEWER && VIEWER.spin(!VIEWER.spinning));
   $("v3d-reset").addEventListener("click", () => { if (VIEWER) { VIEWER.reset(); v3dCutShow(null); } });
