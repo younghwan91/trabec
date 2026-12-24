@@ -171,6 +171,7 @@ function liveFirstFrame(f) {  // the grid is known: its size, and the tools that
   const g = f.grid;
   $("v3d-size").textContent = "설계 공간 " + v3dSize(g.shape.map(n => n * g.h_mm));
   $("v3d-size").title = "가로(x) × 세로(y) × 높이(z)";
+  v3dLine();
   v3dTools(true);
 }
 async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row before this one

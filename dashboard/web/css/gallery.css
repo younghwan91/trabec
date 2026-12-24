@@ -62,11 +62,15 @@ dialog.lb { width: 100%; height: 100dvh; max-height: none; border: 0; border-rad
 dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .lb-top { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--s-2) 0 var(--s-4); background: var(--card); border-bottom: 1px solid var(--line); }
 .lb-cap { display: flex; flex: 1; align-items: center; gap: var(--s-3); min-width: 0; font-size: var(--fs-2); }
-.lb-cap .run-id, .lb-who .run-id { flex: 0 1 auto; }
+.lb-cap .run-id, .lb-who .run-id { flex: 0 1000 auto; min-width: 8em; }
 .lb-cap .run-id b { font-size: var(--fs-4); font-weight: 650; }
+.lb-sub { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s-3); min-width: 0; }
+.lb-sub .dir { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-1); text-overflow: ellipsis; white-space: nowrap; }
 .lb-fig { flex: none; }
 .lb .ver, .lb-cap .num { flex: none; }
 .lb-tools { display: flex; flex: none; }
+.lb-rest { display: contents; }
+.lb-more, .lb-info .lb-hide { display: none; }
 .lb-mid { display: flex; min-height: 0; }
 .lb-stage { position: relative; display: flex; flex: 1; gap: 1px; min-width: 0; background: var(--sunken); }
 /* the ring lies over the picture, not under it */
@@ -78,7 +82,8 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 .lb-who[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
 .lb-view { position: relative; display: grid; flex: 1; place-items: center; min-height: 0; overflow: hidden; }
 .lb-view img { width: 100%; height: 100%; min-height: 0; object-fit: contain; user-select: none; }
-.lb-view:has(img) { touch-action: none; cursor: zoom-in; }
+.lb-view { touch-action: none; }  /* a swipe turns the page here, over a film too */
+.lb-view:has(img) { cursor: zoom-in; }
 .lb-stage[data-zoomed="true"] .lb-view { cursor: grab; }
 .lb-stage[data-zoomed="true"] .lb-view:active { cursor: grabbing; }
 .lb-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -119,11 +124,31 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 @media (max-width: 1100px) {
   .ptab { width: 140px; }
 }
-@media (max-width: 900px) {
-  .lb-tools .lab { display: none; }
-  .lb-tools .btn { width: var(--control); padding: 0; }
-  .lb-mid { position: relative; }
-  .lb-info { position: absolute; inset: auto 0 0; z-index: 2; width: auto; max-height: 60%; border: 0; border-top: 1px solid var(--line-strong); }
+/* 더보기 of the picture and of the 3D view: the tools a phone seldom needs, in words */
+.lb-more-head { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-2); }
+.lb-more-head h2 { margin: 0; font-size: var(--fs-4); font-weight: 650; }
+.lb-more-list button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 48px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-2); background: transparent; font-size: var(--fs-4); text-align: left; }
+.lb-more-list button:active { background: var(--sunken); }
+.lb-more-list .glyph { color: var(--muted); }
+
+/* a phone or a tablet upright: whose picture it is at the top, the ways out of it as words at the foot */
+@media (max-width: 900px), (max-height: 500px) {
+  dialog.lb { background: var(--card); }
+  dialog.lb[open] { grid-template: "cap close" auto "mid mid" minmax(0, 1fr) "ctl ctl" auto "strip strip" auto "tools tools" auto / minmax(0, 1fr) auto; }
+  .lb-top { display: contents; }
+  .lb-cap { grid-area: cap; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--s-1); padding: var(--s-2) 0 var(--s-2) var(--s-3); }
+  .lb-cap .run-id, .lb-sub { max-width: 100%; }
+  .lb-close { grid-area: close; margin: var(--s-1); }
+  .lb-mid { grid-area: mid; flex-direction: column; border-top: 1px solid var(--line); }
+  .lb-stage { min-height: 0; }
+  .lb-info { position: relative; width: auto; max-height: 55%; border: 0; border-top: 1px solid var(--line-strong); }  /* beside the picture, never over it */
+  .lb-info .lb-hide { position: sticky; top: 0; z-index: 1; display: flex; float: right; margin: 0 calc(-1 * var(--s-3)) 0 var(--s-2); background: var(--card); }
+  .lb-ctl { grid-area: ctl; }
+  .lb-strip { grid-area: strip; }
+  .lb-tools { grid-area: tools; border-top: 1px solid var(--line); }
+  .lb-rest, .lb-tools .glyph { display: none; }
+  .lb-tools .btn { display: flex; flex: 1; min-height: 48px; border-width: 0; border-color: var(--line); border-radius: 0; font-size: var(--fs-3); }
+  .lb-tools .btn:not([hidden]) ~ .btn { border-left-width: 1px; }
 }
 @media (max-width: 560px) {
   .ptabs { flex-wrap: nowrap; margin-inline: calc(-1 * var(--s-3)); padding: 3px var(--s-3); overflow-x: auto; }
@@ -139,9 +164,7 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
   .g-root[data-size="small"] .g-cap { grid-template-columns: minmax(0, 1fr); }
   .g-root[data-size="small"] .g-cmp { grid-column: 1; grid-row: 3; justify-self: start; }
   .g-rest { display: none; }
-  .lb-top { flex-wrap: wrap; gap: 0 var(--s-3); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); }
-  .lb-cap { flex: 1 0 100%; order: 2; min-height: 32px; }
-  .lb-tools { flex: 1; justify-content: flex-end; }
+  .lb-who { flex-wrap: wrap; gap: 0 var(--s-2); padding: var(--s-1) var(--s-3); }
   .lb-ctl { gap: 0; justify-content: space-between; }
   .lb-count { min-width: 52px; }
   .lb-ctl .seg button { padding: 0 var(--s-2); }
@@ -150,4 +173,19 @@ dialog.lb[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-tem
 @media (max-aspect-ratio: 1/1) {
   .lb-stage { flex-direction: column; }
   .lb-pane + .lb-pane { border-left: 0; border-top: 1px solid var(--line-strong); }
+}
+/* a phone on its side: the picture has the whole height, everything else one column beside it */
+@media (max-height: 500px) and (orientation: landscape) {
+  dialog.lb[open] { grid-template: "mid cap close" auto "mid gap gap" minmax(0, 1fr) "mid tools tools" auto "mid ctl ctl" auto / minmax(0, 1fr) 180px auto; }
+  .lb-mid { flex-direction: row; border-top: 0; border-right: 1px solid var(--line); }
+  .lb-info { width: 248px; max-height: none; border-top: 0; border-left: 1px solid var(--line-strong); }
+  .lb-strip { display: none; }  /* a swipe and the arrows lead on */
+  .lb-cap .run-id { flex-wrap: wrap; white-space: normal; }
+  .lb-cap .run-id b { flex: 0 1 auto; font-size: var(--fs-3); }
+  .lb-close { align-self: start; }
+  .lb-cap .lb-sub { flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+  .lb-who { flex-flow: column nowrap; align-items: flex-start; padding: var(--s-1) var(--s-3); }
+  .lb-who > * { max-width: 100%; }
+  .lb-ctl { flex-direction: column; gap: 0; }
+  .lb-ctl .seg button { padding: 0 6px; }
 }

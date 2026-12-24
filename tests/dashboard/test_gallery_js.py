@@ -21,7 +21,8 @@ def _js(expr: str):
     """`expr` evaluated beside every top-level gallery*/lb* function of the two scripts."""
     src = (WEB / "media.js").read_text() + (WEB / "lightbox.js").read_text()
     decls = re.findall(r"^function (?:gallery|lb(?:Zoom|Clamp|Ids)\().*?^\}$", src, re.M | re.S)
-    decls += re.findall(r"^const (?:galleryBase|LB_MAX|GALLERY_\w+) = .*?;(?= *//|$)", src, re.M)
+    consts = r"galleryBase|LB_MAX|LB_SEEK|lbSwipes|GALLERY_\w+"
+    decls += re.findall(rf"^const (?:{consts}) = .*?;(?= *//|$)", src, re.M)
     code = "\n".join(decls) + f"\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -145,3 +146,11 @@ def test_an_address_names_one_picture_or_two():
     a, b = "0123456789abcdef", "f" * 32
     hashes = [f"#/gallery/{a}", f"#/gallery/{a}~{b}", "#/gallery", "#/gallery/../x", f"#/runs/{a}"]
     assert _js(f"{json.dumps(hashes)}.map(lbIds)") == [[a], [a, b], None, None, None]
+
+
+def test_a_swipe_turns_the_page_over_a_film_too():
+    """R3-08: the swipe died at the first video. Only the strip where the film's own controls lie
+    keeps it: there a finger seeks."""
+    box = "{ top: 100, bottom: 600 }"
+    assert _js(f"[120, 500, 540].map(y => lbSwipes(true, y, {box}))") == [True, True, False]
+    assert _js(f"lbSwipes(false, 590, {box})") is True  # a picture has no such strip

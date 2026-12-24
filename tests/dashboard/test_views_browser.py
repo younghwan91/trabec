@@ -185,6 +185,13 @@ def flows() -> dict[str, list[list[str]]]:
          "!$('drawer').open && $('lb').open && location.hash === was"],
         ["X leads there too", "open3d(r); setTimeout(() => $('v3d-close').click(), 50)",
          "!$('v3d').open && $('lb').open && location.hash === was"],
+        ["the picture's 더보기", "document.querySelector('.lb-more').click()",
+         "$('tools').open && HIST.open.length === 2"],
+        ["Back closes only that", "history.back()",
+         "!$('tools').open && $('lb').open && location.hash === was"],
+        ["자세히 from it", "document.querySelector('.lb-more').click(); "
+         "[...$('tools').querySelectorAll('.lb-more-list button')].at(-1).click()",
+         "!$('tools').open && $('lb').open && location.hash === was && HIST.open.length === 1"],
         ["a closed shape is freed", "", freed],
         ["a link", "location.hash = '#3d=' + encodeURIComponent(r.id)", "$('v3d').open"],
         ["leads to its run", "history.back()",
