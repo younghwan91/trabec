@@ -660,22 +660,13 @@ def test_the_browser_scripts_look_for_what_the_page_draws():
 
 
 def test_only_the_layers_write_history():
-    """ui.js alone writes the browser's history. A script that opens a layer opens every dialog of
-    its own as one, or Back would leave that dialog standing and change the view behind it."""
-    writes = re.compile(r"history\.(?:pushState|replaceState|back|forward|go)\(|\.showModal\(")
-    found = {p.name: writes.findall(p.read_text()) for p in WEB.glob("*.js") if p.name != "ui.js"}
-    moved = {n for n in found if "layer({" in (WEB / n).read_text()}
-    if "view3d.js" in moved:
-        moved.add("live.js")  # it draws in the 3D view's window
-    # these write nothing and never did: they have no reason to begin
-    others = set(found) - {
-        "view3d.js",
-        "live.js",
-        "lightbox.js",
-        "palette.js",
-        "shell.js",
-        "editor.js",
-    }
-    left = {n: found[n] for n in moved | others if found[n]}
-    assert not left
-    assert "pushState" not in (WEB / "shell.js").read_text()  # goTo goes through histTurn
+    """ui.js alone writes the browser's history, and opens and closes the dialogs. A dialog opened
+    past layer() stays when Back changes the view behind it; one closed past layerShut() keeps its
+    entry until its "close" event comes, and the next Back goes nowhere."""
+    past = re.compile(
+        r"history\.(?:pushState|replaceState|back|forward|go)\(|\.showModal\("
+        r"|(?:\$\([^()]*\)|\b(?:d|dlg|dialog|lb))\.close\("
+    )
+    found = {p.name: past.findall(p.read_text()) for p in WEB.glob("*.js") if p.name != "ui.js"}
+    assert not {n: f for n, f in found.items() if f}
+    assert len(past.findall("d.close(); $(id).close(); LAYER.close(); $('v3d').showModal()")) == 3

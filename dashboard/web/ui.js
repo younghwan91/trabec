@@ -210,7 +210,7 @@ const layerWired = new WeakSet();
 function layerWire(dialog) {
   if (layerWired.has(dialog)) return;
   layerWired.add(dialog);
-  dialog.addEventListener("close", () => { layersReap(); histSync(); });  // Esc, its own X, any d.close()
+  dialog.addEventListener("close", () => { layersReap(); histSync(); });  // Esc
   dialog.addEventListener("cancel", e => {  // Esc in a step inside the dialog goes back that one step
     const [under, top] = HIST.open.slice(-2);
     if (e.target !== dialog || !top || top.dialog !== dialog || under.dialog !== dialog) return;
@@ -223,6 +223,13 @@ function layerClose(l) {  // this layer and whatever lies over it
   if (i < 0) return;
   layersDown(i);
   queueMicrotask(histSync);  // what opens in the same breath takes the entry over
+}
+// Closes a dialog that a view opened with layer(). Never dialog.close(): its "close" event comes when the
+// browser finds the time, and until then the next Back would only take the closed layer's entry away.
+function layerShut(dialog) {
+  layersReap();
+  const l = HIST.open.findLast(x => x.dialog === dialog);
+  if (l) l.close();
 }
 function layerEnd(l) {
   HIST.past.set(l.k, l);
@@ -360,11 +367,7 @@ function openDrawer(title, body, onclose = null, at = {}) {
   const l = layer({ ...at, from, dialog: d, onclose: () => { if (!d.open) fill(box); if (onclose) onclose(); } });
   box.scrollTop = HIST.redraw && l.top || 0;
 }
-function closeDrawer() {
-  layersReap();
-  const l = HIST.open.findLast(x => x.dialog === $("drawer"));
-  if (l) l.close();
-}
+const closeDrawer = () => layerShut($("drawer"));
 function setupDrawer() {
   const d = $("drawer");
   $("drawer-close").addEventListener("click", closeDrawer);

@@ -148,8 +148,8 @@ function palGo(i) {
   if (!e) return;
   setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
   const stay = e.group === "테마";
-  $("palette").close();
-  if (!stay) for (const id of ["drawer", "lb", "v3d"]) $(id).close();  // what opens next takes their place in the history, too
+  layerShut($("palette"));
+  if (!stay) for (const id of ["drawer", "lb", "v3d"]) layerShut($(id));  // what opens next takes their place in the history, too
   if (e.group === "화면") $("view-title").focus({ preventScroll: true });
   e.run();
 }
@@ -157,9 +157,9 @@ function palGo(i) {
 const PAL_OVER = ["drawer", "lb", "v3d", "keys", "more"];
 function openPalette() {
   const d = $("palette");
-  if (d.open) { d.close(); return; }
+  if (d.open) { layerShut(d); return; }
   if ([...document.querySelectorAll("dialog[open]")].some(x => !PAL_OVER.includes(x.id))) return;
-  for (const id of ["keys", "more"]) $(id).close();
+  for (const id of ["keys", "more"]) layerShut($(id));
   palAll = palEntries();
   $("pal-q").value = "";
   layer({ dialog: d, again: openPalette });
@@ -179,8 +179,8 @@ function setupPalette() {
   const q = $("pal-q"), d = $("palette");
   if (/Mac|iPhone|iPad/.test(navigator.platform)) $("palette-key").textContent = "⌘K";
   $("palette-open").addEventListener("click", openPalette);
-  $("pal-close").addEventListener("click", () => d.close());
-  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  $("pal-close").addEventListener("click", () => layerShut(d));
+  d.addEventListener("click", e => { if (e.target === d) layerShut(d); });
   q.addEventListener("input", () => palDraw());
   q.addEventListener("keydown", e => {
     if (e.isComposing) return;  // the key belongs to the Hangul being typed
@@ -236,8 +236,8 @@ function openKeys() {
 function setupKeys() {
   const d = $("keys");
   $("keys-open").addEventListener("click", openKeys);
-  $("keys-close").addEventListener("click", () => d.close());
-  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  $("keys-close").addEventListener("click", () => layerShut(d));
+  d.addEventListener("click", e => { if (e.target === d) layerShut(d); });
 }
 command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshNow() });
 command({ id: "shell.keys", label: "단축키 보기", key: "?", glyph: "keyboard", run: () => openKeys() });

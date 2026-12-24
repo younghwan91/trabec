@@ -22,6 +22,8 @@ const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
 // a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
 const SETTLE_MS = process.env.CI ? 40000 : 15000;
+const STEP_MS = process.env.CI ? 20000 : 3000;  // a step of a flow that is not true by then has failed
+const SLOWER = Number(process.env.CDP_SLOWER) || 1;  // the page's CPU this many times slower, to look for races
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -447,6 +449,7 @@ async function visit(browser, job) {
       send("Emulation.setFocusEmulationEnabled", { enabled: true }),
       send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }] }),
       send("Page.addScriptToEvaluateOnNewDocument", { source: `(${hookTimers})();(${install})();` })]);
+    if (SLOWER > 1) await send("Emulation.setCPUThrottlingRate", { rate: SLOWER });
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
@@ -457,11 +460,11 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         await evaluate(`(() => { ${act} })()`);
-        const until = Date.now() + 3000;
+        const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
         for (let seen = 0; !ok && Date.now() < until; await sleep(60)) { seen = await evaluate(`!!(${want})`).catch(() => false) ? seen + 1 : 0; ok = seen > 1; }
-        if (!ok) { found("step", what, `not so after 3 s: ${want}`, await evaluate("__t.where()")); break; }
+        if (!ok) { found("step", what, `not so after ${STEP_MS / 1000} s: ${want}`, await evaluate("__t.where()")); break; }
       }
       page.steps = job.steps.length;
       return page;

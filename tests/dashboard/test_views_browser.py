@@ -75,6 +75,13 @@ FORWARD = (
 )
 LANDED = "landed && !HIST.moving"
 SHUT = "!document.querySelector('dialog[open]')"
+# A busy browser sends a dialog's "close" event late: whoever closes a layer must not wait for it,
+# or the next Back only takes away the entry of what is closed already.
+LATE = (
+    "document.addEventListener('close', e => { e.stopImmediatePropagation(); "
+    "const d = e.target; "
+    "setTimeout(() => d.dispatchEvent(new Event('close')), 1500) }, { capture: true, once: true });"
+)
 # Dialogs of the test's own: every rule is checked whatever the views do. #t=<name> opens one.
 OWN = """
 for (const k of ["a", "b", "c"]) {
@@ -103,7 +110,7 @@ def flows() -> dict[str, list[list[str]]]:
             ["it opens", go, shown],
             ["Back closes it and nothing else", "history.back()", still],
             ["Forward leaves a whole page", FORWARD, f"{LANDED} && ({shown} || {SHUT})"],
-            ["its X closes it", f"if (!{shown}) {{ {act} }} "
+            ["its X closes it", f"{LATE} if (!{shown}) {{ {act} }} "
              f"setTimeout(() => $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(), 50)",
              f"{at} && {SHUT}"],
             ["Back then leaves the view: no dead entry", "history.back()", "VIEW === 'overview'"],
