@@ -670,3 +670,44 @@ def test_only_the_layers_write_history():
     found = {p.name: past.findall(p.read_text()) for p in WEB.glob("*.js") if p.name != "ui.js"}
     assert not {n: f for n, f in found.items() if f}
     assert len(past.findall("d.close(); $(id).close(); LAYER.close(); $('v3d').showModal()")) == 3
+
+
+def _rules_in(css: str, media: tuple[str, ...] = ()) -> list[tuple[str, tuple[str, ...]]]:
+    """[(selector list, the @ rules around it), ...] of a stylesheet."""
+    css, out, i = re.sub(r"/\*.*?\*/", "", css, flags=re.S), [], 0
+    while (at := css.find("{", i)) >= 0:
+        head, depth, end = css[i:at].rsplit(";", 1)[-1].strip(), 1, at + 1
+        while depth:
+            depth += {"{": 1, "}": -1}.get(css[end], 0)
+            end += 1
+        if head.startswith(("@media", "@supports", "@container", "@layer")):
+            out += _rules_in(css[at + 1 : end - 1], (*media, head))
+        elif not head.startswith("@"):
+            out.append((head, media))
+        i = end
+    return out
+
+
+def _hover_everywhere(css: str) -> list[str]:
+    """The :hover rules that a touch screen applies too."""
+    return [sel for sel, media in _rules_in(css)
+            if ":hover" in sel and not any("(hover: hover)" in m for m in media)]  # fmt: skip
+
+
+def test_hover_styles_are_for_devices_that_hover():
+    """After a tap :hover stays on what was touched, so a switch that was just turned off looked on.
+    Hover rules stand in `@media (hover: hover)`; `:active` answers a finger."""
+    found = {f"{n}: {s}" for n in styles() for s in _hover_everywhere((WEB / n).read_text())}
+    assert not found, "\n".join(sorted(found))
+    css = """/* a:hover { } */ .a:hover, .b { x: y } @media (hover: hover) { .c:hover { x: y } }
+      @media (max-width: 9px) { .d { x: y } .e:hover { x: y }
+        @media (hover: hover) { .f:hover { x: y } } } .g { x: y }"""
+    assert _hover_everywhere(css) == [".a:hover, .b", ".e:hover"]
+
+
+def test_the_pages_are_drawn_under_the_notch_and_keep_clear_of_it():
+    """Without viewport-fit=cover iOS reports every inset as 0; with it, whatever is fixed to an
+    edge has to add its inset (test_views_browser.py measures that)."""
+    for page in (INDEX, WEB / "enroll.html"):
+        assert "viewport-fit=cover" in re.search(r'name="viewport" content="([^"]*)"',
+                                                 page.read_text()).group(1)  # fmt: skip

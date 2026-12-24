@@ -91,7 +91,7 @@ const chevron = () => h("span", { class: "chev" }, glyph("right"));
 // The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
 // cut, not the h or the folder (.run-id in app.css). runTitle and runName (runs.js) are its words.
 function runLabel(r) {
-  const h_mm = r.example && r.h_mm != null ? ` · h ${r.h_mm} mm` : "", dir = runName(r);
+  const h_mm = r.example ? runTitle(r).slice(r.example.length) : "", dir = runName(r);
   return h("span", { class: "run-id", title: `${runTitle(r)}\n${r.root}/${r.out_dir || ""}` },
     h("b", null, r.example || runTitle(r)), h_mm ? h("b", { class: "h" }, h_mm) : null, dir ? h("span", { class: "dir" }, dir) : null);
 }

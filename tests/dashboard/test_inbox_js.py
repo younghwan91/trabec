@@ -18,7 +18,7 @@ HELPERS = SRC[SRC.index("// ---- scenes: pure helpers") : SRC.index("// ---- cop
 
 
 def _js(expr: str):
-    code = f"const SAID_MAX = 200;\n{HELPERS}\nconsole.log(JSON.stringify({expr}));"
+    code = f"{HELPERS}\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -76,11 +76,12 @@ def test_search_and_filters(chosen, want):
 
 @needs_node
 def test_the_request_is_the_recorded_text():
-    said = ["edit: 더 가볍게", "벽 선반", None, "x" * 200]
-    got = _js(f"{json.dumps(said)}.map(said => inboxSaid({{ said }}))")
-    assert [g["label"] for g in got] == ["수정 요청", "요청", "요청", "요청"]
+    said = [["edit: 더 가볍게"], ["벽 선반"], [None], ["x" * 200], ["x" * 200, True]]
+    got = _js(f"{json.dumps(said)}.map(([said, said_cut]) => inboxSaid({{ said, said_cut }}))")
+    assert [g["label"] for g in got] == ["수정 요청", "요청", "요청", "요청", "요청"]
     assert [g["text"] for g in got[:3]] == ["더 가볍게", "벽 선반", None]
-    assert got[3]["text"] == "x" * 200 + "…"  # cut by the server: the page says so
+    assert got[3]["text"] == "x" * 200  # whole, whatever its length
+    assert got[4]["text"].startswith("x" * 200 + "…")  # cut by the server: the page says so
 
 
 @needs_node

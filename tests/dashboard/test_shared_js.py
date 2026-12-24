@@ -126,7 +126,7 @@ def test_a_runs_name_is_its_problem_h_and_folder():
         const kids = el.kids.map(k => [k.tag, k.className, k.text]);
         console.log(JSON.stringify([el.className, kids]))""",
     )
-    assert got == ["run-id", [["b", "", "drone_frame"], ["b", "h", " · h 3 mm"],
+    assert got == ["run-id", [["b", "", "drone_frame"], ["b", "h", " ·\u00a0h\u00a03\u00a0mm"],
                               ["span", "dir", "drone-c2"]]]  # fmt: skip
     css = (WEB / "app.css").read_text()
     assert re.search(r"\.run-id b\.h \{ flex: none;", css)

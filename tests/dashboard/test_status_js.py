@@ -118,9 +118,9 @@ def test_an_editor_run_is_named_as_in_the_editor():
     ]
     got = _js(("runTitle", "runName"), f"{json.dumps(runs)}.map(r => [runTitle(r), runName(r)])")
     assert got == [
-        ["cantilever · h 2.5 mm", "작업 #13"],
-        ["편집기 실행 · h 5 mm", "작업 #13"],
-        ["cantilever · h 2.5 mm", "t8-slow"],
+        ["cantilever ·\u00a0h\u00a02.5\u00a0mm", "작업 #13"],
+        ["편집기 실행 ·\u00a0h\u00a05\u00a0mm", "작업 #13"],
+        ["cantilever ·\u00a0h\u00a02.5\u00a0mm", "t8-slow"],
         ["spikes.scan2to.run", ""],
     ]
 
@@ -194,7 +194,7 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
     rows = [{"example": "wall_bracket", "h_mm": 2.5, "status": "pass"}, {"status": "fail"},
             {"status": "incomplete"}]  # fmt: skip
     got = _js(("VLAB", "SUP_VLAB", "supLine"), f"{json.dumps(rows)}.map(supLine)")
-    assert got == ["wall_bracket h 2.5 mm · 기준 충족(참고) · 판정에 쓰지 않음",
+    assert got == ["wall_bracket h\u00a02.5\u00a0mm · 기준 충족(참고) · 판정에 쓰지 않음",
                    "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip
     for line in got:
         assert "통과" not in line and "실패" not in line
