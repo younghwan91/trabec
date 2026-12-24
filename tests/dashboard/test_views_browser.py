@@ -94,7 +94,7 @@ UNDER_THE_NOTCH = """(async () => {
 LAYERS = {
     "run": ("runs", ".runs-row .ttl", "drawer"),
     "comparison": ("runs", ".runs-bar .btn.primary", "drawer"),
-    "3d": ("runs", ".runs-row .v3d-btn", "v3d"),
+    "3d": ("runs", ".runs-row .way3d", "v3d"),
     "picture": ("gallery", "#media .g-pic", "lb"),
     "palette": ("runs", "#palette-open", "palette"),
     "shortcuts": ("runs", "#keys-open", "keys"),

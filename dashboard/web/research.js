@@ -23,7 +23,7 @@ function researchPanel(id, title, tool) {
   let body = el.querySelector(".rs-body");
   if (!body) {
     body = h("div", { class: "rs-body card" });
-    fill(el, h("div", { class: "rs-head" }, h("h2", null, title, " ", h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
+    fill(el, h("div", { class: "rs-head" }, h("h2", { class: "sec-title" }, title, " ", h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
   }
   return { body, count: text => { el.querySelector(".rs-count").textContent = text; } };
 }
@@ -88,7 +88,7 @@ function researchEvidence(r) {
     h("p", { class: "rs-src", title: researchFile(r) }, h("b", null, researchProblem(r)), " ", h("span", { class: "muted" }, when(r.file_mtime))),
     VWHY[r.status] ? h("p", { class: "rs-why" }, VWHY[r.status]) : null,
     r.error ? h("p", { class: "err" }, String(r.error)) : null,
-    rows.length ? h("table", { class: "rs-ev" },
+    rows.length ? h("table", { class: "tbl rs-ev" },
       h("thead", null, h("tr", null, h("th", { scope: "col" }, "σ"),
         h("th", { scope: "col" }, "겹침 IoU ", h("span", { class: "rs-key" }, "0.9 미만")),
         h("th", { scope: "col" }, "이득 ", h("span", { class: "rs-key" }, "산포의 2배 초과")),
@@ -109,7 +109,7 @@ function researchPast(q, rs) {
   const num = x => !x ? "—" : x.invalid ? "무효" : `${researchPct(x.gain)} ± ${researchSpread(x.scatter)}`;
   const d = h("details", { class: "more rs-old", "data-k": key }, h("summary", { "data-f": key }, `이전 기록 ${rs.length}개`),
     h("p", { class: "rs-note" }, "판정은 가장 최근 기록만 따릅니다. 수치는 이득 ± 산포(%)입니다."),
-    h("table", { class: "rs-ev rs-past" },
+    h("table", { class: "tbl rs-ev rs-past" },
       h("thead", null, h("tr", null, ["문제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"))),
       h("tbody", null, rs.map((r, i) => h("tr", { title: [researchFile(r), ...sigmaEvidence(r.sigmas)].filter(Boolean).join("\n") || null },
         h("th", { scope: "row" }, researchProblem(r)), h("td", null, VLAB[r.status] || r.status),
@@ -138,16 +138,15 @@ function renderVerdicts() {
   const errors = (data && data.errors) || [];
   researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts, researchSince("verdicts")], () => [
     quiet("verdicts"),
-    errors.length ? h("p", { class: "quiet" }, `판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.`) : null,
+    errors.length ? quietNote(`판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.`, { lost: true }) : null,
     vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다."))
-      : FAILED.verdicts ? null : h("p", { class: "quiet" }, "판정 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.")]);
+      : FAILED.verdicts ? null : quietNote("판정 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true })]);
 }
 
 // ---- 작업 갈래 ----------------------------------------------------------------------------------
-const LANE = {  // what is stuck comes first
-  blocked: ["막힘", "--s-blocked", 0], fixing: ["수정", "--s-fixing", 1], review: ["검토", "--s-review", 2],
-  waiting_merge: ["머지 대기", "--s-merge", 3], in_progress: ["진행", "--s-progress", 4], queued: ["대기", "--s-queued", 5],
-  done: ["완료", "--s-done", 6],
+const LANE = {  // [word, tone of its mark, place in the list]: what is stuck comes first, and only it is loud
+  blocked: ["막힘", "bad", 0], fixing: ["수정", "warn", 1], review: ["검토", "", 2], waiting_merge: ["머지 대기", "", 3],
+  in_progress: ["진행", "", 4], queued: ["대기", "", 5], done: ["완료", "", 6],
 };
 const PR_STATE = { open: "열림", draft: "초안", merged: "머지됨", closed: "닫힘" };
 const NO_PHASE = "단계 없음";
@@ -166,10 +165,7 @@ function laneGroups(lanes, by, phases) {
   if (none >= 0) out.push(...out.splice(none, 1));
   return out;
 }
-function laneChip(status) {
-  const s = LANE[status] || [status, "--s-done"];
-  return h("span", { class: "chip", style: `--c:var(${s[1]})` }, s[0]);
-}
+const laneChip = (status, small = false) => mark((LANE[status] || [status])[0], (LANE[status] || [])[1], { small, solid: status === "blocked" });
 function lanePr(l, prs) {
   const pr = (l.pr != null && prs.find(p => p.number === l.pr)) || (l.branch && prs.find(p => p.head === l.branch)) || null;
   if (!pr) return l.pr != null ? h("span", null, `PR #${l.pr}`) : null;
@@ -178,7 +174,7 @@ function lanePr(l, prs) {
 }
 function laneRow(l, by, prs) {
   return h("li", { class: "rs-lane", id: "lane-" + l.id, tabindex: "-1", "data-f": "lane-" + l.id },
-    h("div", { class: "rs-what" }, h("div", { class: "rs-name" }, by === "phase" ? laneChip(l.status) : null, " ", h("span", { class: "rs-lid" }, l.id), " ", h("b", null, l.name)),
+    h("div", { class: "rs-what" }, h("div", { class: "rs-name" }, by === "phase" ? laneChip(l.status, true) : null, " ", h("span", { class: "rs-lid" }, l.id), " ", h("b", null, l.name)),
       h("p", null, l.summary)),
     l.status === "done" && /^[-–—]?$/.test(l.next || "") ? h("span") : h("p", { class: "rs-next" }, h("span", { class: "rs-lab" }, "다음"), " ", l.next || "정해지지 않았습니다"),
     h("div", { class: "rs-meta", title: l.branch || l.worktree || null }, when(l.updated_at), by === "phase" ? null : h("span", null, l.phase || NO_PHASE), lanePr(l, prs)));
@@ -200,10 +196,10 @@ function laneMap(lanes, phases) {
     const open = g.lanes.filter(l => l.status !== "done"), done = g.lanes.length - open.length;
     return h("div", null, h("div", { class: "rs-phase", title: g.name }, h("b", null, g.key), " ", g.name ? h("span", null, g.name) : null),
       h("div", { class: "rs-cells" }, open.map(l => {
-        const s = LANE[l.status] || [l.status, "--s-done"];
-        return h("button", { type: "button", style: `--c:var(${s[1]})`, title: `${l.name} · ${s[0]}`, "aria-label": `${l.id} ${l.name}, ${s[0]}`, "data-f": "cell-" + l.id,
+        const word = (LANE[l.status] || [l.status])[0];
+        return h("button", { type: "button", class: "is-" + l.status, title: `${l.name} · ${word}`, "aria-label": `${l.id} ${l.name}, ${word}`, "data-f": "cell-" + l.id,
           onclick: () => { const row = $("lane-" + l.id); if (row) { row.scrollIntoView({ block: "center" }); row.focus({ preventScroll: true }); } } }, l.id);
-      }), done ? h("span", { class: "muted num" }, `완료 ${done}`) : null, g.lanes.length ? null : h("span", { class: "muted" }, "갈래 없음")));
+      }), done ? h("span", { class: "rs-done muted num" }, `완료 ${done}`) : null, g.lanes.length ? null : h("span", { class: "muted" }, "갈래 없음")));
   }));
 }
 function laneSwitch() {
@@ -219,9 +215,9 @@ function renderLanes() {
   $("lanes").querySelector(".seg").hidden = !lanes.length;
   researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state, researchSince("state")], () => [
     quiet("state"),
-    !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.")) : [
-      dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 주의 목록에 있습니다.`) : null,
-      noPrs && lanes.length ? h("p", { class: "quiet", id: "rs-noprs" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,
+    !st ? (FAILED.state ? null : quietNote("진행 기록을 읽지 못했습니다. 이유는 개요의 고장 목록에 있습니다.", { lost: true })) : [
+      dropped ? quietNote(`형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 주의 목록에 있습니다.`, { lost: true }) : null,
+      noPrs && lanes.length ? quietNote("PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.", { lost: true, id: "rs-noprs" }) : null,
       lanes.length ? [by === "status" ? laneMap(lanes, phases) : null, laneGroups(lanes, by, phases).map(g => laneGroup(g, by, prs))]
         : emptyState("작업 갈래가 없습니다", "에이전트가 일을 시작하면 갈래마다 상태와 다음 할 일을 보여 줍니다.")]]);
 }
