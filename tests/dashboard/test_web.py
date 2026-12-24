@@ -81,7 +81,7 @@ def test_every_polled_endpoint_is_ok(client):
         r = client.get(f"/api/{name}")
         assert r.status_code == 200, name
         body = r.json()
-        assert "generated_at" in body, name
+        assert "generated_at" not in body and r.headers["x-trabec-at"], name
         # the fixture's spend_b.jsonl has bad lines on purpose; the page lists them as 고장
         assert isinstance(body.get("errors", []), list), name
     state = client.get("/api/state").json()

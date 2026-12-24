@@ -42,13 +42,15 @@ def client(tree, tmp_path):
 
 
 def test_every_section_answers(client):
-    for name in (*SECTIONS, "all", "roots"):
+    body = {}
+    for name in (*SECTIONS, "live", "roots"):
         r = client.get(f"/api/{name}")
         assert r.status_code == 200, name
-        assert r.headers["cache-control"] == "no-store"
+        kept = "no-store" if name == "roots" else "private, no-cache"
+        assert r.headers["cache-control"] == kept, name
         assert r.headers["x-content-type-options"] == "nosniff"
-        assert "generated_at" in r.json()
-    body = client.get("/api/all").json()
+        body[name] = r.json()
+    assert client.get("/api/all").status_code == 404  # it made the quick sources wait for the slow
     assert body["state"]["ok"] is True
     assert body["spend"]["ledger"]["usd"] == 0.1373
     assert body["spend"]["phases"][0]["phase"] == "P0"
@@ -63,7 +65,9 @@ def test_an_open_page_can_tell_that_the_server_has_another_one(client, tmp_path)
     ids = {client.get(p).headers["x-trabec-page"] for p in ("/api/state", "/api/editor/whoami")}
     assert len(ids) == 1 and re.fullmatch(r"[0-9a-f]{16}", ids.pop())
     page = client.get("/")
-    assert page.headers["cache-control"] == "no-cache" and "x-trabec-page" not in page.headers
+    assert (
+        page.headers["cache-control"] == "private, no-cache" and "x-trabec-page" not in page.headers
+    )
     web = tmp_path / "page"
     web.mkdir()
     (web / "a.js").write_text("1")
@@ -117,5 +121,5 @@ def test_media_outside_build_is_not_served(client, tree):
 
 def test_nothing_writes(client):
     for method in ("post", "put", "delete", "patch"):
-        for url in ("/api/all", "/api/state", "/files/wt-b/build/clip.mp4", "/"):
+        for url in ("/api/live", "/api/state", "/files/wt-b/build/clip.mp4", "/"):
             assert getattr(client, method)(url).status_code == 405, (method, url)
