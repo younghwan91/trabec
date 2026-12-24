@@ -40,6 +40,10 @@ function btn(label, onclick, { icon = null, iconOnly = false, primary = false, q
   return h("button", { type: "button", ...attrs, class: cls, onclick, "aria-label": iconOnly ? label : attrs["aria-label"], title: attrs.title || (iconOnly ? label : null) },
     icon ? glyph(icon) : null, iconOnly ? null : label);
 }
+// The one way to close a dialog, a drawer or a sheet: an X, last in its head, so at the top right.
+function closeButton(onclose, attrs = {}) {
+  return btn("닫기", onclose, { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)", ...attrs });
+}
 // One choice of a few, all in sight: options [[value, label]]. Arrow keys move the choice.
 function segmented(label, options, value, onchange) {
   const box = h("div", { class: "seg", role: "radiogroup", "aria-label": label });
@@ -74,6 +78,42 @@ function searchBox(label, value, oninput) {
 // An empty list says why it is empty and what fills it.
 function emptyState(title, body, ...actions) {
   return h("div", { class: "empty" }, h("b", null, title), body ? h("p", null, body) : null, actions);
+}
+// A state in a word, everywhere the same box: tone "good" (verified by FEM only), "warn", "bad" or "" for
+// a neutral one. The words of a run's states live in runs.js (runState), of a file's in media.js (VER).
+function mark(word, tone = "", { small = false, ...attrs } = {}) {
+  return h("span", { ...attrs, class: ["st-mark", tone, small && "sm", attrs.class].filter(Boolean).join(" ") }, word);
+}
+// The end of a row that opens something.
+const chevron = () => h("span", { class: "chev" }, glyph("right"));
+
+// ---- a run's name and the run of a file --------------------------------------------------------------
+// The run in one line: problem and h, then its folder, quiet. When space is short the problem's name is
+// cut, not the h or the folder (.run-id in app.css). runTitle and runName (runs.js) are its words.
+function runLabel(r) {
+  const h_mm = r.example && r.h_mm != null ? ` · h ${r.h_mm} mm` : "", dir = runName(r);
+  return h("span", { class: "run-id", title: `${runTitle(r)}\n${r.root}/${r.out_dir || ""}` },
+    h("b", null, r.example || runTitle(r)), h_mm ? h("b", { class: "h" }, h_mm) : null, dir ? h("span", { class: "dir" }, dir) : null);
+}
+const dirOf = p => String(p || "").split("/").slice(0, -1).join("/");
+// The run a file or a folder belongs to, or null: of /api/runs (or `runs`). A Modal case owns all of its
+// folder, and its batch's folder when the batch has one case; a local run owns its folder and the files
+// right in it, never a folder below, which may be another run's. A copy in another worktree counts.
+function runOf(root, path, runs = (D.runs && D.runs.runs) || []) {
+  const p = String(path || "").replace(/\/+$/, "");
+  if (!p) return null;
+  for (const r of runs) {
+    const id = `${r.out_dir}/${r.case}`;
+    if (r.root !== root && !(r.copies || []).includes(`${root}/${id}`)) continue;
+    if (r.source === "modal") {
+      const batch = `build/modal/${r.out_dir}`, own = `${batch}/${r.case}`;
+      if (p === own || p === own + ".json" || p.startsWith(own + "/") || (r.batch_cases === 1 && (p === batch || dirOf(p) === batch))) return r;
+    } else {
+      const own = [r.history, r.design && r.design.path, r.scene && r.scene.path].filter(Boolean).map(dirOf);
+      if (own.includes(p) || own.includes(dirOf(p))) return r;
+    }
+  }
+  return null;
 }
 function skeletonLines(n = 3) {
   return h("div", { "aria-hidden": "true", style: "display:grid;gap:10px" }, Array.from({ length: n }, (_, i) =>
