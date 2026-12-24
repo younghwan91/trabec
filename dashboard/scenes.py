@@ -51,7 +51,7 @@ SUFFIXES = (".yaml", ".yml")
 MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 MAX_MESH_BYTES = 64 * 1024 * 1024
 MAX_NODES = 200_000  # values canonicalised per scene (aliases could expand a small file)
-MAX_SAID = 200  # characters of `provenance.said` shown
+MAX_SAID = 4000  # characters of `provenance.said` sent; a longer one says so (`said_cut`)
 
 
 class _TooBig(Exception):
@@ -200,6 +200,7 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
                 "confirmed_by": _str(conf.get("by")) if state == "confirmed" else None,
                 "confirmed_at": str(conf["at"]) if state == "confirmed" and "at" in conf else None,
                 "said": said[:MAX_SAID] if said else None,
+                "said_cut": len(said or "") > MAX_SAID,
                 "assumed": len(assumed) if isinstance(assumed, list) else 0,
                 "command": f"uv run trabec scene confirm {rel} --by <이름>" if needs else None,
                 "modified_at": mtime_iso(path),

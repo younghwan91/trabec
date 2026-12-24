@@ -7,7 +7,7 @@
 /* controls: .ed-btn and .ed-run also dress the confirm window's buttons */
 .ed-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0 var(--s-3); border: 1px solid var(--line-strong);
   border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-2); font-weight: 550; white-space: nowrap; cursor: pointer; }
-.ed-btn:hover:not(:disabled) { background: var(--sunken); }
+@media (hover: hover) { .ed-btn:hover:not(:disabled) { background: var(--sunken); } }
 .ed-btn:disabled { opacity: .45; cursor: not-allowed; }
 .ed-run { min-height: max(38px, var(--control)); padding: 0 var(--s-5); border: 1px solid var(--accent-fill); border-radius: var(--r-2); background: var(--accent-fill); color: #fff;
   font-weight: 650; cursor: pointer; }
@@ -15,7 +15,7 @@
 .ed-run:disabled { background: transparent; color: var(--muted); border-color: var(--line-strong); cursor: not-allowed; }
 .undo { display: inline-flex; align-items: center; gap: var(--s-1); min-height: calc(var(--control) - 8px); padding: 0 var(--s-1); border: 0; border-radius: var(--r-1);
   background: transparent; color: var(--accent); font-size: var(--fs-1); font-weight: 600; cursor: pointer; }
-.undo:hover { background: var(--accent-soft); }
+@media (hover: hover) { .undo:hover { background: var(--accent-soft); } }
 .undo .glyph { width: 14px; height: 14px; }
 .ferr { flex-basis: 100%; color: var(--bad-ink); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .ferr, #ed-check { white-space: pre-line; }  /* an engine refusal: its Korean line, then the engine's */
@@ -34,7 +34,7 @@
 .ed-diffs { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--control); padding: 0 var(--s-1); border: 0; border-radius: var(--r-1); background: transparent; cursor: pointer; }
 .ed-diffs:disabled { cursor: default; }
 .ed-diffs:disabled .glyph { display: none; }
-.ed-diffs:hover:not(:disabled) { background: var(--track); }
+@media (hover: hover) { .ed-diffs:hover:not(:disabled) { background: var(--track); } }
 .ed-diffs .glyph { width: 14px; height: 14px; }
 .ed-diffs[aria-expanded="true"] .glyph { transform: rotate(180deg); }
 #ed-start-name { font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; }
@@ -48,13 +48,13 @@
   color: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
 .ed-card b { font-size: var(--fs-3); font-weight: 650; }
 .ed-card .muted { font-size: var(--fs-1); }
-.ed-card:hover { border-color: var(--line-strong); background: var(--sunken); }
+@media (hover: hover) { .ed-card:hover { border-color: var(--line-strong); background: var(--sunken); } }
 .ed-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .ed-change-box { display: grid; justify-items: start; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); }
 .ed-head .changes { justify-self: stretch; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: var(--fs-2); }
 .ed-head .changes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
 .ed-head .changes button { min-height: calc(var(--control) - 8px); padding: 0; border: 0; background: transparent; color: var(--accent); font-weight: 600; cursor: pointer; }
-.ed-head .changes button:hover { text-decoration: underline; }
+@media (hover: hover) { .ed-head .changes button:hover { text-decoration: underline; } }
 .ed-head .changes .mono { margin-left: auto; color: var(--muted); }
 
 /* the left column: the form (no scroll box of its own: the page scrolls) and under it the run
@@ -68,7 +68,7 @@
 .ed-form .sec:last-child { border-bottom: 0; }
 .ed-form .sec > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 48px; margin: 0 calc(-1 * var(--s-4)); padding: var(--s-1) var(--s-4); list-style: none; cursor: pointer; }
 .ed-form .sec > summary::-webkit-details-marker { display: none; }
-.ed-form .sec > summary:hover { background: var(--sunken); }
+@media (hover: hover) { .ed-form .sec > summary:hover { background: var(--sunken); } }
 .ed-form .sec:first-child > summary { border-radius: var(--r-3) var(--r-3) 0 0; }
 .ed-form .sec > summary:focus-visible { outline-offset: -2px; }
 .ed-form .sec > summary > b { flex: none; font-size: var(--fs-3); font-weight: 650; }
@@ -91,7 +91,7 @@
 .ed-form .diff > .lab::before, .ed-form details.diff > summary > b::before { margin-right: 6px; vertical-align: 1px; }
 .ed-form .fld > .was, .ed-form .fld > .ferr { grid-column: 2; }
 .ed-form .ctl { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
-.ed-form .inp, .ed-form select { min-height: var(--control); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-2); }
+.ed-form .inp, .ed-form select { min-height: var(--control); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); color: inherit; font-size: var(--fs-field); }
 .ed-form select { width: 100%; min-width: 0; padding: 0 var(--s-2); }
 .ed-form .inp { display: inline-flex; align-items: center; flex: 0 0 132px; min-width: 0; padding-right: var(--s-2); }
 .ed-form .inp:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
@@ -123,7 +123,7 @@
 .ed-form .item[data-unused="true"] > summary { opacity: .6; }
 .ed-form .item > summary { display: flex; align-items: center; gap: var(--s-2); min-height: max(38px, var(--control)); margin: 0 calc(-1 * var(--s-2)); padding: var(--s-1) var(--s-2); font-size: var(--fs-2); list-style: none; cursor: pointer; }
 .ed-form .item > summary::-webkit-details-marker { display: none; }
-.ed-form .item > summary:hover { background: var(--sunken); }
+@media (hover: hover) { .ed-form .item > summary:hover { background: var(--sunken); } }
 .ed-form .item > summary > b { flex: none; max-width: 45%; font-weight: 650; }
 .ed-form .item > summary .sum { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s-2); min-width: 0; text-align: right; }
 .ed-form .item > summary .glyph { width: 14px; height: 14px; color: var(--muted); }
@@ -156,7 +156,7 @@
 .ed-form .dir .ctl { display: grid; gap: var(--s-2); }
 .ed-form .axes6 { display: grid; grid-template-columns: repeat(6, 1fr); }
 .ed-form .axes6 button { min-height: calc(var(--control) - 2px); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-2); cursor: pointer; }
-.ed-form .axes6 button:hover { background: var(--sunken); }
+@media (hover: hover) { .ed-form .axes6 button:hover { background: var(--sunken); } }
 .ed-form .axes6 button:focus-visible { outline-offset: -2px; }
 .ed-form .axes6 button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .ed-form .turns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
@@ -252,7 +252,7 @@
 .job-when { font-size: var(--fs-1); color: var(--muted); }
 .job-title { border: 0; background: transparent; padding: 0; text-align: left; font-size: var(--fs-2); font-weight: 650; color: var(--fg); cursor: pointer; }
 .job-title .h { white-space: nowrap; }  /* never cut: it tells two runs of one problem apart */
-.job-title:hover:not(:disabled) { color: var(--accent); }
+@media (hover: hover) { .job-title:hover:not(:disabled) { color: var(--accent); } }
 .job-title:disabled { cursor: default; }
 /* one line of text for a screen reader; its parts sit in the row's columns */
 .job-status { display: contents; }

@@ -26,7 +26,7 @@
 .inbox-copied .muted { padding-left: 26px; }
 .inbox-since { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin-top: var(--s-3); color: var(--muted); font-size: var(--fs-2); }
 .inbox-since .go { color: var(--accent); font-weight: 600; text-decoration: none; }
-.inbox-since .go:hover { text-decoration: underline; }
+@media (hover: hover) { .inbox-since .go:hover { text-decoration: underline; } }
 .inbox-noask { margin: 0; }
 .inbox-none { display: flex; align-items: center; gap: var(--s-5); }
 .inbox-none .word { font-size: var(--fs-7); font-weight: 750; line-height: 1.1; letter-spacing: -.03em; }
@@ -43,7 +43,7 @@
 .inbox-list > li > .empty { padding: var(--s-5) var(--s-4); }
 .inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-3); width: 100%; min-height: var(--control); padding: 10px var(--s-3);
   border: 0; background: transparent; text-align: left; cursor: pointer; }
-.inbox-row:hover { background: var(--sunken); }
+@media (hover: hover) { .inbox-row:hover { background: var(--sunken); } }
 .inbox-row:focus-visible { outline-offset: -2px; }
 .inbox-row .t { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: 650; }
 .inbox-row.member .t { font-weight: 400; }

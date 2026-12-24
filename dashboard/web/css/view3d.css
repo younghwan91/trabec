@@ -21,7 +21,7 @@
 .v3d-legend-tog::after { content: ""; width: 6px; height: 6px; margin: 0 2px 3px auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .v3d-legend-tog[aria-expanded="true"]::after { margin-bottom: -3px; transform: rotate(-135deg); }
 .v3d-legend :is(.v3d-legend-tog, .row):focus-visible { outline-offset: -2px; }  /* the list scrolls: a ring outside would be cut */
-.v3d-legend-tog:hover, .v3d-legend .row:hover { background: var(--sunken); }
+@media (hover: hover) { .v3d-legend-tog:hover, .v3d-legend .row:hover { background: var(--sunken); } }
 /* .row is a grid with a top margin on the page (app.css); here it is one line of the key */
 .v3d-legend .row { display: flex; align-items: flex-start; gap: var(--s-2); width: 100%; margin: 0; padding: 3px var(--s-2); border: 0; border-radius: var(--r-1);
   background: transparent; font-size: var(--fs-1); line-height: 18px; text-align: left; cursor: pointer; }
@@ -67,12 +67,13 @@ dialog.v3d:focus { outline: none; }
 .v3d [data-glyph] { display: contents; }
 
 /* what it is, how large, what is shown: the left edge */
-.v3d-side { position: absolute; left: calc(var(--s-5) - 8px); top: calc(var(--s-4) - 4px); width: 248px; padding: 4px 8px; max-height: calc(100% - 120px); overflow: auto; scrollbar-width: thin; }
+.v3d-side { position: absolute; left: var(--s-4); top: var(--s-3); width: 264px; padding: var(--s-2) var(--s-3); max-height: calc(100% - 120px); overflow: auto; scrollbar-width: thin;
+  border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }  /* a ground: the part may lie behind any word */
 .v3d-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); }
 .v3d-title b { font-size: var(--fs-5); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
 .v3d-title #v3d-badges { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
 .v3d-run { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); max-width: 100%; min-height: 28px; margin-top: var(--s-1); padding: 0; border: 0; background: transparent; color: var(--muted); font-size: var(--fs-2); text-align: left; cursor: pointer; }
-.v3d-run:hover .v3d-run-name { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .v3d-run:hover .v3d-run-name { text-decoration: underline; text-underline-offset: 3px; } }
 .v3d-run-name { min-width: 0; overflow-wrap: anywhere; }
 .v3d-run .num { flex: none; color: var(--fg); }
 .v3d-run .glyph { width: 14px; height: 14px; }
@@ -87,10 +88,10 @@ dialog.v3d:focus { outline: none; }
   background: var(--card); font-size: var(--fs-1); }
 .v3d-more dt { color: var(--muted); }
 .v3d-more dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.v3d-layers { display: grid; justify-items: start; margin-top: var(--s-4); }
+.v3d-layers { display: grid; justify-items: start; margin-top: var(--s-3); }
 .v3d-layers .tog { display: inline-flex; align-items: center; gap: var(--s-2); min-height: calc(var(--control) - 4px); margin-left: calc(-1 * var(--s-2)); padding: 0 var(--s-2); border: 0; border-radius: var(--r-1);
   background: transparent; color: var(--fg); font-size: var(--fs-2); cursor: pointer; }
-.v3d-layers .tog:hover { background: var(--sunken); }
+@media (hover: hover) { .v3d-layers .tog:hover { background: var(--sunken); } }
 .v3d-layers .tog[aria-pressed="false"] { color: var(--muted); }
 .v3d-layers .tog:disabled { cursor: not-allowed; text-decoration: line-through; }
 /* the key: filled while the layer is drawn, an outline while it is off. The colours are
@@ -107,24 +108,28 @@ dialog.v3d:focus { outline: none; }
 #v3d-heat { --k: rgb(230 56 26); }
 
 /* leave with something, or leave: the top right */
-.v3d-top { position: absolute; right: var(--s-4); top: var(--s-3); display: flex; align-items: center; gap: var(--s-1); }
+.v3d-top { position: absolute; right: var(--s-4); top: var(--s-3); display: flex; align-items: center; gap: var(--s-1); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
 .v3d-top .btn { border-color: transparent; background: transparent; }
-.v3d-top .btn:hover { background: var(--sunken); }
+.v3d-top .lab { display: none; }
+@media (pointer: coarse) { .v3d-top .lab { display: inline; } .v3d-top .btn.icon:not(#v3d-close) { width: auto; padding: 0 var(--s-3); } }  /* no finger gets a tooltip */
+@media (hover: hover) { .v3d-top .btn:hover { background: var(--sunken); } }
 .v3d .v3d-legend.shut { width: max-content; }
-.v3d-say { padding: 0 var(--s-2); font-size: var(--fs-2); }
-.v3d-say:empty { display: none; }
 /* one width from the start: the part is fitted beside it before its last note is known */
-.v3d .v3d-legend { top: 56px; right: var(--s-4); width: 264px; max-width: none; max-height: calc(100% - 132px); }
+.v3d .v3d-legend { top: 64px; right: var(--s-4); width: 264px; max-width: none; max-height: calc(100% - 140px); }
 
 /* turn it, cut it: the bottom middle, under the part */
 .v3d-bottom { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); display: grid; justify-items: center; gap: var(--s-2); max-width: calc(100% - 16px); }
 .v3d-views { display: flex; gap: var(--s-2); }
+.v3d-bottom .seg button { min-width: var(--control); }
 .v3d-cut { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); font-size: var(--fs-2); }
-.v3d-cut input { width: 240px; }
+.v3d-cut-move { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.v3d-cut-move .btn { flex: none; font-size: var(--fs-4); }
+.v3d-cut-move [aria-disabled="true"] { opacity: .5; }
+.v3d-cut input { flex: 1 1 auto; width: 240px; min-width: 0; }
 .v3d-cut output { min-width: 60px; text-align: right; }
-.v3d .v3d-credits { left: auto; right: var(--s-4); bottom: var(--s-4); max-width: 300px; text-align: right; }
+.v3d .v3d-credits { left: auto; right: var(--s-4); bottom: var(--s-4); max-width: 300px; padding: 2px var(--s-2); border-radius: var(--r-1); background: var(--card); text-align: right; }
 .v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: 72px; }
-.v3d-hud { position: absolute; left: var(--s-5); bottom: var(--s-4); display: flex; align-items: flex-end; gap: var(--s-3); color: var(--muted); font-size: var(--fs-1); pointer-events: none; }
+.v3d-hud { position: absolute; left: var(--s-4); bottom: var(--s-4); padding: var(--s-1) var(--s-2); border-radius: var(--r-1); background: var(--card); display: flex; align-items: flex-end; gap: var(--s-3); color: var(--muted); font-size: var(--fs-1); pointer-events: none; }
 .v3d-axes { width: 56px; height: 56px; }
 .v3d-axes line { stroke: var(--line-strong); stroke-width: 1.5; }
 .v3d-axes text { fill: var(--muted); font-size: 12px; }
@@ -132,7 +137,7 @@ dialog.v3d:focus { outline: none; }
 .v3d-scale i { display: block; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px; }
 
 /* a running optimisation: where it stands, and what the slider leaves out */
-.v3d-live { display: grid; gap: var(--s-2); margin-top: var(--s-3); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
+.v3d-live { display: grid; gap: var(--s-2); margin-top: var(--s-2); padding: var(--s-3) 0 0; border-top: 1px solid var(--line); }
 .v3d-live .stat { display: grid; font-size: var(--fs-2); overflow-wrap: anywhere; }
 .v3d-live .stat b { font-size: var(--fs-6); font-weight: 650; line-height: 1.15; letter-spacing: -.02em; }
 .v3d-curve svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -147,38 +152,82 @@ dialog.v3d:focus { outline: none; }
 /* the badge heads the live panel; the title's twin is only for the saved picture */
 .v3d[data-mode="live"] #v3d-badges { display: none; }
 
-@media (max-width: 760px) {
-  .v3d-side { left: var(--s-3); right: var(--s-3); top: var(--s-2); width: auto; padding: 0; max-height: 60%; overflow: visible; pointer-events: none; }
-  .v3d-side > * { pointer-events: auto; }
-  .v3d-title { min-height: var(--control); padding-right: 132px; }
-  #v3d-full { display: none; }  /* the window is the screen already */
-  .v3d-title b { font-size: var(--fs-4); }
-  .v3d-layers { display: flex; flex-wrap: wrap; margin-top: 0; }
-  .v3d-layers .tog { min-height: var(--control); margin: 0; padding: 0 6px; }
-  .v3d-legend.open ~ .v3d-hud { display: none; }
-  .v3d-layers .tog:first-child { margin-left: -6px; }
-  .v3d-top { right: var(--s-1); top: var(--s-2); gap: 0; }
-  .v3d-say { position: absolute; right: var(--s-2); top: 100%; width: max-content; padding: 2px var(--s-2); border-radius: var(--r-1); background: var(--fg); color: var(--bg); z-index: 1; }
-  .v3d .v3d-legend, .v3d .v3d-legend.shut { width: max-content; max-width: 264px; }
-  .v3d-frame:has(.v3d-cut:not([hidden])) :is(.v3d-legend, .v3d-hud, .v3d-msg.note, .v3d-msg.err) { bottom: 134px; }
-  .v3d .v3d-legend { padding: 0; top: auto; bottom: 76px; right: var(--s-3); max-height: 50%; }
-  .v3d-bottom { bottom: var(--s-3); }
-  .v3d-views { gap: 6px; }
-  .v3d-views .seg button { min-width: 44px; padding: 0 var(--s-2); }
-  .v3d-cut { gap: var(--s-2); }
-  .v3d-cut input { width: 100px; }
-  .v3d-hud { left: var(--s-3); bottom: 72px; }
-  .v3d-axes { width: 44px; height: 44px; }
-  .v3d .v3d-credits { display: none; }
-  .v3d-live { grid-template-columns: 1fr 1fr; padding: var(--s-2) var(--s-3); gap: 0 var(--s-3); }
+/* ---- a phone, upright and on its side (view3d.js V3D_SMALL, V3D_SIDE hold the same widths) ----
+   What the part is stands at the top on a ground of its own, never folded; its tools stand as words at
+   the foot. --v3d-foot (view3d.js) is how high the views and the section reach. */
+.v3d-bar, .v3d-line { display: none; }
+@media (max-width: 900px), (max-height: 500px) {
+  .v3d-side { display: contents; }
+  .v3d-run, .v3d-more, .v3d-top .btn:not(#v3d-close), #v3d-spin, #v3d-reset { display: none; }
+  .v3d-head { position: absolute; inset: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); max-height: 60%; overflow: auto;
+    padding: var(--s-1) var(--s-3) var(--s-2); border-bottom: 1px solid var(--line); background: var(--card); }
+  .v3d-title { display: contents; }
+  .v3d-title b { display: flex; flex: 1 0 100%; align-items: center; min-height: var(--control); padding-right: 44px; font-size: var(--fs-4); overflow-wrap: anywhere; }
+  .v3d-line { display: block; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-2); overflow-wrap: anywhere; }
+  .v3d-line:empty { display: none; }
+  .v3d-top { right: var(--s-1); top: var(--s-1); padding: 0; border: 0; }
+  .v3d-live { flex: 1 0 100%; grid-template-columns: 1fr 1fr; gap: 0 var(--s-3); margin-top: 0; padding-top: var(--s-2); }
   .v3d-live #v3d-live-badge { grid-column: 1 / -1; }
   .v3d-live .stat, .v3d-live .v3d-curve { margin-top: var(--s-1); }
+  .v3d-live .stat b { font-size: var(--fs-5); }
   .v3d-dens { grid-column: 1 / -1; grid-template-columns: auto 1fr; align-items: center; gap: var(--s-3); }
   .v3d-dens > span { gap: var(--s-2); }
-  .v3d-live .stat b { font-size: var(--fs-5); }
   .v3d-live .hint { grid-column: 1 / -1; }
   .v3d-live .hint span { display: none; }
+
+  .v3d-bar { position: absolute; inset: auto 0 0; z-index: 1; display: flex; border-top: 1px solid var(--line); background: var(--card); }
+  .v3d-bar .btn { flex: 1; min-height: 48px; border-width: 0; border-color: var(--line); border-radius: 0; background: transparent; font-size: var(--fs-3); }
+  .v3d-bar .btn:not([hidden]) ~ .btn { border-left-width: 1px; }
+  .v3d-bar [aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+  .v3d-bottom { left: 0; right: 0; bottom: calc(48px + var(--s-3)); max-width: none; transform: none; pointer-events: none; }
+  .v3d-bottom > * { pointer-events: auto; }
+  .v3d-cut { flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-2); width: 100%; padding: var(--s-2); border-width: 1px 0; border-radius: 0; }
+  .v3d-cut-move { order: 1; flex: 1 0 100%; }
+  .v3d-cut input { width: 0; }
+  .v3d-cut output { margin-left: auto; }
+
+  .v3d .v3d-layers { position: absolute; left: var(--s-2); right: var(--s-2); bottom: var(--v3d-foot, 132px); z-index: 1; display: none; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    margin: 0; padding: var(--s-1); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--card); }
+  .v3d-frame[data-show="true"] .v3d-layers { display: grid; }
+  .v3d-frame[data-show="true"] :is(.v3d-legend, .v3d-hud, .v3d-cut) { display: none; }
+  .v3d-layers .tog { min-height: var(--control); margin: 0; }
+
+  .v3d .v3d-legend, .v3d .v3d-legend.shut { top: auto; right: var(--s-2); bottom: var(--v3d-foot, 132px); width: max-content; max-width: 264px; max-height: 45%; padding: 0; }
+  .v3d .v3d-legend:not(.open) .v3d-legend-body { display: none; }
+  .v3d-legend.open ~ .v3d-hud { display: none; }
+  .v3d-hud { left: var(--s-2); bottom: var(--v3d-foot, 132px); }
+  .v3d-axes { width: 44px; height: 44px; }
+  .v3d .v3d-credits { display: none; }  /* 더보기 has them */
+  .v3d .v3d-msg.note, .v3d .v3d-msg.err { bottom: calc(var(--v3d-foot, 132px) + 64px); }
 }
+/* on its side: one column at the left holds the words and the tools, the stage has the whole height */
+@media (max-height: 500px) and (orientation: landscape) {
+  .v3d-frame { --v3d-col: 232px; }
+  .v3d-side { inset: 0 auto 48px 0; display: block; width: var(--v3d-col); max-height: none; padding: var(--s-2) var(--s-3);
+    border-width: 0 1px 0 0; border-radius: 0; }
+  .v3d-head { position: static; max-height: none; overflow: visible; padding: 0; border: 0; }
+  .v3d-title b { min-height: 0; padding: 0; line-height: 1.25; }
+  .v3d-live { grid-template-columns: minmax(0, 1fr); }
+  .v3d-live :is(.hint, .v3d-curve) { display: none; }
+  .v3d-dens { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .v3d-bar { right: auto; width: var(--v3d-col); border-right: 1px solid var(--line); }
+  .v3d-bottom { left: calc(var(--v3d-col) + var(--s-2)); right: var(--s-2); bottom: var(--s-2); }
+  .v3d-cut { flex-wrap: nowrap; padding: var(--s-1); border-width: 1px; border-radius: var(--r-2); }
+  .v3d-cut-move { order: 0; flex: 1; }
+  .v3d-hud { left: calc(var(--v3d-col) + var(--s-2)); }
+  .v3d-top .btn { border-color: var(--line); background: var(--card); }
+  /* every switch in sight; a running shape has its slider there, and folds them as upright */
+  .v3d:not([data-mode="live"]) .v3d-layers { position: static; display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--s-2); padding: var(--s-1) 0 0; border-width: 1px 0 0; border-radius: 0; }
+  .v3d:not([data-mode="live"]) .v3d-layers .tog { padding: 0; }
+  .v3d:not([data-mode="live"]) #v3d-show { display: none; }
+  .v3d:not([data-mode="live"]) #v3d-go { border-left-width: 0; }
+  .v3d[data-mode="live"] .v3d-layers { position: fixed; left: calc(var(--v3d-col) + var(--s-2) + env(safe-area-inset-left)); bottom: calc(var(--v3d-foot, 60px) + env(safe-area-inset-bottom)); }  /* the column scrolls and would cut it off */
+}
+
+/* 파일 정보 of the phone's 더보기 */
+.v3d-facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-3); margin: var(--s-2) 0 0; padding: var(--s-3) var(--s-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-2); }
+.v3d-facts dt { color: var(--muted); }
+.v3d-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---- a link that leads to no shape: a sentence on the page, or in the run's drawer ---- */
 .v3d-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
