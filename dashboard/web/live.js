@@ -26,9 +26,9 @@ function liveStat(f) {
 // The live view's badge, from the frame: 진행 중 only while the run writes frames; a final frame
 // says the optimisation ended, a silent run that it stopped. None of them is a result.
 function liveBadge(f) {
-  if (!f) return { key: "wait", short: "결과 아님", text: "결과 아님", tip: "아직 프레임을 읽지 않았습니다. 실시간 모양은 결과가 아닙니다." };
+  if (!f) return { key: "wait", short: "결과 아님", text: "결과 아님", tip: "아직 첫 프레임을 받지 못했습니다. 실시간 모양은 결과가 아닙니다." };
   if (f.final) return { key: "ended", short: "최적화 끝", text: "최적화 끝 — 결과 아님",
-    tip: "최적화가 끝난 마지막 밀도입니다. 0/1 설계와 그 평가는 실행이 끝나면 '3D 보기'에서 봅니다." };
+    tip: "최적화가 끝난 마지막 밀도입니다. 0/1 설계와 그 평가는 실행이 끝나면 [3D 보기]에서 봅니다." };
   if (!f.live) return { key: "stopped", short: "멈춤", text: "멈춤 — 결과 아님", tip: "실행이 한동안 새 프레임을 쓰지 않았습니다. 마지막 밀도이며 결과가 아닙니다." };
   return { key: "live", short: "진행 중", text: LIVE_LABEL, tip: "최적화 중인 모양입니다. 0/1 설계도, 평가된 결과도 아닙니다." };
 }
@@ -50,7 +50,7 @@ function liveEvery(ms) {
 function liveNews(was, now) {
   if (was === now) return null;
   return { ended: "최적화가 끝났습니다. 마지막 밀도이며 결과가 아닙니다.", stopped: "실행이 멈췄습니다. 마지막 밀도이며 결과가 아닙니다.",
-    lost: "실시간 기록을 읽지 못했습니다. 계속 다시 시도합니다.", live: was === "wait" ? null : "다시 진행 중입니다." }[now] || null;
+    lost: "실시간 기록을 불러오지 못했습니다. 계속 다시 시도합니다.", live: was === "wait" ? null : "다시 진행 중입니다." }[now] || null;
 }
 function liveSay(now) {
   const words = liveNews(LIVE_KEY, now);
@@ -61,10 +61,11 @@ function liveBadgeEl(f, small) {
   const b = liveBadge(f);
   return h("span", { class: "vbadge " + (b.key === "live" ? "live" : b.key === "wait" ? "wait" : "ended"), title: b.tip }, small ? b.short : b.text);
 }
+// What the badge beside it does not say; null: nothing.
 function liveState(f) {
-  if (f.final) return "최적화 끝 · 0/1 설계와 평가는 실행이 끝나면 '3D 보기'에서";
-  if (!f.live) return `멈춤 · 마지막 기록 ${Math.round(f.age_seconds)}초 전`;
-  return "최적화 중";
+  if (f.final) return "0/1 설계와 평가는 실행이 끝나면 [3D 보기]에서";
+  if (!f.live) return `마지막 기록 ${Math.round(f.age_seconds)}초 전`;
+  return null;
 }
 async function loadLive() {
   try {
@@ -123,8 +124,8 @@ function stopLive() {
 function showLive(f) {
   const shown = VIEWER && VIEWER.live ? VIEWER.live.shown : null;
   fill($("v3d-live-stat"), h("b", null, `반복 ${f.step}회`),
-    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 반복에서 밀도가 가장 크게 바뀐 폭" }, ` 변화 ${f.change.toFixed(3)}`) : null),
-    h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `${shown.toLocaleString("ko-KR")}칸 표시` : null].filter(Boolean).join(" · ")));
+    h("span", null, `J ${g4(f.J)}`, isNum(f.change) ? h("span", { class: "muted", title: "마지막 반복에서 밀도가 가장 많이 바뀐 셀의 변화량" }, ` 변화 ${f.change.toFixed(3)}`) : null),
+    h("span", { class: "muted" }, [f.final ? null : liveState(f), shown != null ? `셀 ${shown.toLocaleString("ko-KR")}개 표시` : null].filter(Boolean).join(" · ")));
 }
 // J against its first value, step by step: is the run still getting better? `steps` = [[step, J]].
 function liveCurvePath(steps, j0, w, hgt) {
@@ -240,7 +241,7 @@ async function liveTick(r, token, fails = 0) {  // fails: failed reads in a row 
     misses = fails + 1;
     wait = liveRetry(misses);
     if (mine() && misses > 1) liveSay("lost");  // one failed read is not worth a word
-    if (mine()) $("v3d-live-stat").textContent = `실시간 기록을 읽지 못했습니다 (${(e && e.message) || e}). ${wait / 1000}초 뒤 다시 시도합니다.`;
+    if (mine()) $("v3d-live-stat").textContent = `실시간 기록을 불러오지 못했습니다(${String((e && e.message) || e).replace(/\.$/, "")}). ${wait / 1000}초 뒤 다시 시도합니다.`;
   }
   schedule();
 }

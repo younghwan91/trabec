@@ -124,7 +124,7 @@ its nested `result` and `options`. The media gallery's `run_label` applies the s
 The page marks such a row "편집기" (it is not evidence for a research verdict).
 
 The page builds the run title from `example` and `h_mm`. If those are null, it uses `kind` and
-`args`. The cost column shows `batch_usd`, and says "N건 합계" when `batch_cases > 1`.
+`args`. The cost column shows `batch_usd`, and adds "N건 합계" when `batch_cases > 1`.
 
 ## `GET /api/spend`
 

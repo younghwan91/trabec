@@ -34,9 +34,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 export const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];
 export const MAX_MASK_CELLS = 50000;
 const MASK_SIZE = 0.98, SOLID_OPACITY = 0.35;  // a mask cube's side, as a share of h
-const MASK_NAMES = { solid: "고체(유지)", void: "비움" };
+const MASK_NAMES = { solid: "고체", void: "비움" };
 const KEY_STEP = Math.PI / 24, KEY_ZOOM = 1.15;  // one key press: 7.5 degrees, or 15 % closer
-const KEYS_HINT = "화살표 키로 돌리고 +와 -로 확대·축소하며 0으로 처음 시점으로 돌아갑니다.";
+const KEYS_HINT = "화살표 키로 돌리고 +와 -로 확대·축소합니다. 0을 누르면 처음 시점으로 돌아갑니다.";
 const NONE = () => Object.fromEntries(LAYERS.map(k => [k, false]));
 
 const V = a => a && a.isVector3 ? a.clone() : new THREE.Vector3(a[0], a[1], a[2]);  // array or Vector3
@@ -425,18 +425,18 @@ export class Viewer {
     const info = { stl: null, scene: null, sceneError: null, has: NONE(), refused: {} };
     const design = run.design;
     if (design.too_large || design.bytes > MAX_STL_BYTES) {
-      this.message(`STL 파일이 ${(design.bytes / 1e6).toFixed(1)} MB로 상한 50 MB를 넘어 보여 드리지 않습니다.`, "err");
+      this.message(`STL 파일이 ${(design.bytes / 1e6).toFixed(1)} MB로 상한 50 MB를 넘어 그리지 않습니다.`, "err");
       return info;
     }
     this.message("설계 형상을 불러오는 중입니다…");
     const t0 = performance.now();
     const r = await fetch(design.url);
-    if (!r.ok) throw new Error(r.status === 413 ? await r.text() : `설계 파일을 받지 못했습니다 (HTTP ${r.status}).`);
+    if (!r.ok) throw new Error(r.status === 413 ? await r.text() : `설계 파일을 불러오지 못했습니다(HTTP ${r.status}).`);
     const buf = await r.arrayBuffer();
     if (stale()) return null;
-    if (buf.byteLength > MAX_STL_BYTES) throw new Error("STL 파일이 상한 50 MB를 넘어 보여 드리지 않습니다.");
+    if (buf.byteLength > MAX_STL_BYTES) throw new Error("STL 파일이 상한 50 MB를 넘어 그리지 않습니다.");
     let geo;
-    try { geo = new STLLoader().parse(buf); } catch (e) { throw new Error("STL 파일을 읽지 못했습니다 (" + (e && e.message || e) + ")."); }
+    try { geo = new STLLoader().parse(buf); } catch (e) { throw new Error("STL 파일을 읽지 못했습니다(" + (e && e.message || e) + ")."); }
     const n = geo.getAttribute("normal");
     if (!n || (n.count && n.getX(0) === 0 && n.getY(0) === 0 && n.getZ(0) === 0)) geo.computeVertexNormals();  // once
     geo.computeBoundingBox();
@@ -465,7 +465,7 @@ export class Viewer {
       let body = null;
       try { body = await sr.json(); } catch (e) { throw new Error("scene.json이 올바른 JSON이 아닙니다."); }
       if (stale()) return false;
-      if (!sr.ok) throw new Error((body && body.error) || `scene.json을 받지 못했습니다 (HTTP ${sr.status}).`);
+      if (!sr.ok) throw new Error((body && body.error) || `scene.json을 불러오지 못했습니다(HTTP ${sr.status}).`);
       this.drawScene(G.validateScene(body));
       info.scene = body;
       info.has = this.has;
@@ -502,7 +502,7 @@ export class Viewer {
     if (!this.live) throw new Error("실시간 보기가 열려 있지 않습니다.");
     const g = frame.grid, key = JSON.stringify(g);
     const n = g.shape[0] * g.shape[1] * g.shape[2];
-    if (rho.length !== n) throw new Error(`밀도 칸 수(${rho.length})가 격자 ${g.shape.join("×")}의 칸 수(${n})와 맞지 않습니다.`);
+    if (rho.length !== n) throw new Error(`밀도 값 ${rho.length}개가 격자 ${g.shape.join("×")}의 셀 ${n}개와 맞지 않습니다.`);
     const newGrid = key !== this.live.key;
     if (newGrid && this.groups.live) this.drop("live");
     this.live.grid = g; this.live.rho = rho; this.live.key = key;
@@ -550,7 +550,7 @@ export class Viewer {
     lv.shown = L.countAbove(lv.rho, lv.threshold);
     this.renderer.shadowMap.needsUpdate = true;
     this.describe();
-    this.message(cells.length ? "" : "기준 밀도 이상인 칸이 없습니다. 기준을 낮춰 보세요.", cells.length ? null : "note");
+    this.message(cells.length ? "" : "밀도가 기준 이상인 셀이 없습니다. 기준을 낮춰 보세요.", cells.length ? null : "note");
   }
 
   clearScene() {
@@ -655,7 +655,7 @@ export class Viewer {
     const { rows, notes } = G.legend(this.sceneDoc, visible, this.has);  // masks decoded once, in drawScene
     if (rows.some(r => /부채꼴|원뿔/.test(r.text))) notes.unshift("부채꼴·원뿔 = 힘 방향이 흔들리는 범위");
     for (const [k, n] of Object.entries(this.refused))
-      notes.push(`${MASK_NAMES[k]}: ${n.toLocaleString("ko-KR")}칸 — 셀이 많아 그리지 않았습니다 (상한 ${MAX_MASK_CELLS.toLocaleString("ko-KR")}칸)`);
+      notes.push(`${MASK_NAMES[k]}: 셀 ${n.toLocaleString("ko-KR")}개가 상한 ${MAX_MASK_CELLS.toLocaleString("ko-KR")}개를 넘어 그리지 않았습니다`);
     this.legendEl.classList.toggle("hidden", !rows.length && !notes.length);
     // the heading folds the list; on a narrow stage (CSS container query) it starts folded
     this.legendTog = el("button", "v3d-legend-tog", "범례");
@@ -1102,7 +1102,7 @@ export class Viewer {
     this.stage.dataset.labels = pts.length ? `${shown}/${pts.length}` : "";
     if (this.labelNote) {  // said on screen, not only in the data attribute
       this.labelNote.hidden = !hidden;
-      this.labelNote.textContent = hidden ? `겹치는 힘 숫자 ${hidden}개는 숨겼습니다 (돌리거나 확대하면 보입니다)` : "";
+      this.labelNote.textContent = hidden ? `겹치는 힘 숫자 ${hidden}개는 숨겼습니다(돌리거나 확대하면 보입니다)` : "";
     }
   }
 }

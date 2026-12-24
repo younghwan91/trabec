@@ -15,7 +15,7 @@ OLD = "old words"  # in a comment on the line: the text is there to match what i
 
 # pattern -> the word to write
 RETIRED = {
-    r"출력 검사": "FEM 확인 (출력 is 3D printing)",
+    r"(?<!3D )출력 검사": "FEM 확인 (출력 is 3D printing)",
     r"거절": "거부, or what happened: 막혀, 받지 않았습니다",
     r"0/1 형상|0/1로 확정한 형상": "0/1 설계",
     r"시간 초과|시간 제한": "제한 시간 (제한 시간 220초 초과); the optimiser's own: 시간 상한",
