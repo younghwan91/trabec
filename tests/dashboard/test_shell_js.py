@@ -1,0 +1,135 @@
+"""The page's frame (dashboard/web/shell.js and palette.js, their pure helpers run under node): how
+current the page says it is, the browser tab's title, what the command palette finds for a Korean
+or a Latin word, and which command a key runs. Skipped without node."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.dashboard.page_src import page_js, scripts
+
+WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
+
+
+def _decl(src: str, name: str) -> str:
+    """The top-level `function name(...) {...}` or `const name = ...;` of the page's scripts."""
+    m = re.search(rf"^(?:async )?function {name}\(.*?^\}}$", src, re.M | re.S) or re.search(
+        rf"^const {name} = .*?;(?:  //[^\n]*)?$", src, re.M | re.S
+    )
+    assert m, name
+    return m.group(0)
+
+
+def _js(names: tuple[str, ...], expr: str):
+    src = page_js()
+    jamo = re.search(r"^const PAL_CHO = .*?;$", src, re.M).group(0)  # with PAL_JUNG
+    code = "\n".join([jamo, *(_decl(src, n) for n in names)])
+    code += f"\nconsole.log(JSON.stringify({expr}));"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_the_page_says_when_the_server_is_silent():
+    """연결됨 needs an answer; a failed round reads 끊김 at once, the band comes after STALE_S
+    (90 s) or when there is nothing to show at all; a computer that just woke gets time to ask."""
+    base = {"now": 1_000_000, "lastOk": 990_000, "since": 0, "woke": 0, "failed": False}
+    cases = [
+        base,
+        {**base, "failed": True},
+        {**base, "lastOk": 900_000},  # 100 s without an answer, the requests still hanging
+        {**base, "lastOk": 900_000, "woke": 995_000},
+        {**base, "lastOk": None, "since": 999_000},
+        {**base, "lastOk": None, "since": 999_000, "failed": True},
+        {**base, "lastOk": None},
+    ]
+    got = _js(("STALE_S", "SHELL_WAKE_S", "freshState"), f"{json.dumps(cases)}.map(freshState)")
+    assert [(g["key"], g["band"]) for g in got] == [
+        ("ok", False),
+        ("lost", False),
+        ("lost", True),
+        ("ok", False),
+        ("wait", False),
+        ("lost", True),
+        ("lost", True),
+    ]
+
+
+def test_the_title_counts_what_waits_or_is_broken():
+    got = _js(
+        ("pageTitle",),
+        '[pageTitle("실행", 3, false), pageTitle("개요", 0, false), pageTitle("개요", 3, true)]',
+    )
+    assert got == ["(3) 실행 · trabec", "개요 · trabec", "끊김 · 개요 · trabec"]
+
+
+MATCH = ("PAL_JONG", "PAL_PAIR", "palKeys", "palScore", "palRank")
+
+
+def test_a_word_matches_while_it_is_typed():
+    """Every state of the Hangul being composed on the way to 실행 finds it, first letters do too,
+    and a Latin abbreviation starts at a word; what does not fit is left out."""
+    on_the_way = ["ㅅ", "시", "실", "싫", "실해", "실행", "ㅅㅎ"]
+    assert all(_js(MATCH, f'{json.dumps(on_the_way)}.map(w => palScore(w, "실행"))'))
+    pairs = [["dfr", "drone_frame"], ["FRAME", "drone_frame"], ["rone", "drone_frame"],
+             ["rfe", "drone_frame"], ["지출", "실행"], ["ㅈㅊ", "실행"],
+             ["정할", "내가 정할 것"]]  # fmt: skip
+    got = _js(MATCH, f"{json.dumps(pairs)}.map(([w, t]) => palScore(w, t))")
+    assert [bool(x) for x in got] == [True, True, True, False, False, False, True]
+    assert got[1] > got[2] > got[0]  # a word's start, inside a word, letters in order
+
+
+def test_the_best_and_the_recent_come_first():
+    entries = [
+        {"id": "a", "label": "wall_bracket", "detail": "drone"},
+        {"id": "b", "label": "drone_frame"},
+        {"id": "c", "label": "drone_frame"},
+        {"id": "d", "label": "지출", "names": ["비용"]},
+    ]
+    ids = _js(
+        MATCH,
+        f"(es => [palRank('drone', es), palRank('drone', es, ['c']), palRank('비용', es),"
+        f" palRank('drone 지출', es)].map(r => r.map(e => e.id)))({json.dumps(entries)})",
+    )
+    assert ids == [["b", "c", "a"], ["c", "b", "a"], ["d"], []]
+
+
+def test_a_key_runs_the_shown_views_command_first():
+    """A Hangul layout and Caps Lock type another character; the key's letter counts."""
+    keys = [{"key": "g", "code": "KeyG"}, {"key": "ㅎ", "code": "KeyG"},
+            {"key": "G", "code": "KeyG"},
+            {"key": "G", "code": "KeyG", "shiftKey": True},
+            {"key": "?", "code": "Slash", "shiftKey": True},
+            {"key": "Process", "code": "KeyC"}]  # fmt: skip
+    assert _js(("palKeyName",), f"{json.dumps(keys)}.map(palKeyName)") == list("gggG?c")
+    cmds = [{"id": "all", "key": "/"}, {"id": "runs", "key": "/", "view": "runs"},
+            {"id": "inbox", "key": "c", "view": "inbox"}]  # fmt: skip
+    ask = [["/", "runs"], ["/", "spend"], ["c", "inbox"], ["c", "runs"]]
+    run = f"palCommand(k, v, {json.dumps(cmds)})"
+    got = _js(("palCommand",), f"{json.dumps(ask)}.map(([k, v]) => ({run} || {{id: null}}).id)")
+    assert got == ["runs", "all", "inbox", None]
+
+
+def test_every_view_has_its_own_letter_and_a_place_on_a_phone():
+    src = page_js()
+    views, keys, rest = _js(("VIEWS", "VIEW_KEYS"), "[Object.keys(VIEWS), VIEW_KEYS, 0]")
+    assert (
+        list(keys) == views and len(set(keys.values())) == len(views) and "g" not in keys.values()
+    )
+    rest = re.findall(r'"(\w+)"', re.search(r"^const SHELL_REST = \[(.*?)\]", src, re.M).group(1))
+    assert len([v for v in views if v not in rest]) == 5
+    css = (WEB / "css" / "shell.css").read_text()
+    assert all(f"#tab-{v}" in css for v in rest)  # hidden in the bar, listed in the sheet
+
+
+def test_a_run_in_the_palette_carries_its_status_words():
+    """A run found by name shows the 3D view's own chips: no unfinished shape reads as a result."""
+    entries = _decl(page_js(), "palEntries")
+    assert "notResult(r)" in entries and "verChip(nr" in entries and "flagBadges(r)" in entries
+    assert scripts().index("palette.js") == scripts().index("shell.js") + 1

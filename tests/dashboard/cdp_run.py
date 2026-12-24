@@ -1,4 +1,4 @@
-"""Runs tests/dashboard/editor_cdp.mjs so that nothing it starts outlives the call.
+"""Runs tests/dashboard/editor_cdp.mjs (or `driver`) so that nothing it starts outlives the call.
 
 The driver runs in its own session (`start_new_session`): node leads a new process group, and
 Chromium, which it spawns without `detached`, is in that group with every one of its children.
@@ -60,7 +60,8 @@ class Driver:
     DEADLINE_MARGIN_S and `startup_s`) are the driver's own two clocks."""
 
     def __init__(self, args: list[str], env: dict | None = None, *, timeout: float = TIMEOUT_S,
-                 deadline_s: float | None = None, startup_s: float = STARTUP_S):  # fmt: skip
+                 deadline_s: float | None = None, startup_s: float = STARTUP_S,
+                 driver: Path = DRIVER):  # fmt: skip
         self.timeout = timeout
         if deadline_s is None:
             deadline_s = timeout - DEADLINE_MARGIN_S - startup_s
@@ -71,7 +72,7 @@ class Driver:
                "CDP_STARTUP_MS": str(int(startup_s * 1000)),
                "CDP_DEADLINE_MS": str(int(deadline_s * 1000))}  # fmt: skip
         self.proc = subprocess.Popen(
-            ["node", str(DRIVER), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ["node", str(driver), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, env=env, start_new_session=True,
         )  # fmt: skip
         self.pgid = self.proc.pid  # the session's leader leads its group too
@@ -109,7 +110,9 @@ class Driver:
 
 def run_driver(args: list[str], env: dict | None = None, *, timeout: float = TIMEOUT_S,
                deadline_s: float | None = None,
-               startup_s: float = STARTUP_S) -> subprocess.CompletedProcess:  # fmt: skip
-    """`node editor_cdp.mjs <args>` with nothing left behind (see the module docstring)."""
-    with Driver(args, env, timeout=timeout, deadline_s=deadline_s, startup_s=startup_s) as d:
+               startup_s: float = STARTUP_S,
+               driver: Path = DRIVER) -> subprocess.CompletedProcess:  # fmt: skip
+    """`node <driver> <args>` with nothing left behind (see the module docstring)."""
+    with Driver(args, env, timeout=timeout, deadline_s=deadline_s, startup_s=startup_s,
+                driver=driver) as d:  # fmt: skip
         return d.finish()

@@ -208,7 +208,18 @@ const document = { createElement: t => new El(t),
   getElementById: i => ids[i] ||= new El("section") };
 const quiet = () => null;
 const runTitle = r => r.id;
-const runRow = r => h("div", { class: "run", "data-id": r.id }, r.id);
+const runRow = r => h("tr", { class: "run", "data-id": r.id }, r.id);
+// the controls and the drawings around the rows, which this list does not test
+El.prototype.querySelector = () => null;
+const btn = () => null, glyph = () => null, emptyState = () => null;
+const keepFocus = (el, draw) => draw();
+const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
+const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [],
+  sort: { key: "at", dir: -1 } };
+const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"),
+  rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
+  p.editor.setAttribute("data-group", "editor"); p.table.append(p.head, p.rows, p.editor);
+  p.root = [p.quiet, p.table]; return p; };
 const D = {};
 """
 
@@ -227,9 +238,10 @@ def _app_js(*names: str) -> str:
 
 
 def _node(body: str) -> object:
-    deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "more", "section", "runStatus", "failed",
-                   "isEditorRun", "runGroups", "lastDay", "dayCounts", "runsHead", "renderRuns",
-                   "runProblems")  # fmt: skip
+    deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "fill", "isNum", "more", "section",
+                   "runStatus", "failed", "isEditorRun", "runGroups", "lastDay", "dayCounts",
+                   "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR", "runsHead", "RUN_DIMS", "RUN_KEYS",
+                   "runEnd", "runMatches", "sortRuns", "renderRuns", "runProblems")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -261,8 +273,9 @@ const walk = (n, inEd, acc) => {{
 const group = (function find(n) {{ if (n.attrs && n.attrs["data-group"] === "editor") return n;
   for (const c of n.childNodes || []) {{ const f = find(c); if (f) return f; }}
   return null; }})(sec);
+const head = group.childNodes[0].childNodes[0].childNodes[0];  // tr > td > h3
 console.log(JSON.stringify({{ rows: walk(sec, false, []), title: sec.childNodes[0].textContent,
-  group: group && group.childNodes[0].textContent, groupTag: group && group.childNodes[0].tag }}));
+  group: head.textContent, groupTag: head.tag }}));
 """
     got = _node(probe)
     assert got["rows"] == [["research-ok", False], ["old-research", False], ["editor-failed", True]]
