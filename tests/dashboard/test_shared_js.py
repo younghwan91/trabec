@@ -216,7 +216,9 @@ def test_a_failure_reads_the_same_wherever_it_is_shown():
     job queue writes and for the end of a run's own output. An unknown reason is its own text."""
     known = [
         "편집기 상한 0.50 USD를 넘습니다: 사용 0.46", "총 정지선 10.00 USD를 넘습니다: 지출 9.98",
-        "예산을 확인할 수 없어 실행하지 않습니다: x", "실행기가 거절했습니다: x; not started",
+        "예산을 확인할 수 없어 실행하지 않습니다: x",
+        "실행기가 거절했습니다: x; not started",  # as written until 2026-12-25
+        "실행기가 거부했습니다: x; not started",
         "얼린 장면 파일(scene.yaml)이 없습니다", "실행기를 띄우지 못했습니다: x",
         "src/·cloud/에 커밋하지 않은 변경이 있어 실행하지 않습니다: src/a.py",
         "editor.repo의 커밋을 읽지 못했습니다(git rev-parse HEAD)", "git을 실행하지 못했습니다: x",

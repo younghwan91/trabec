@@ -826,7 +826,7 @@ class Jobs:
             if jid in self._stopping or rec.get("stop"):
                 state, reason = "stopped", rec.get("stop_reason") or "중지 요청으로 멈췄습니다"
             elif refused and d is None:
-                state, reason = "budget_refused", f"실행기가 거절했습니다: {refused}"
+                state, reason = "budget_refused", f"실행기가 거부했습니다: {refused}"
             elif summary is not None and ok_codes and rc in (0, None):
                 state, reason = "done", None
             elif summary is not None and cut_refused and rc in (0, None):
