@@ -2,14 +2,14 @@
 // own WebSocket, no packages), photographs them and checks each. tools/dashboard_shots.py writes
 // the plan and reads the answer. usage: node views_cdp.mjs <chromium> <plan.json>
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
-//     {status, body}}, fail: ["part of a path answered 500"]}}, jobs: [{ key, hash, scenario,
+//     {status, body}}, fail: ["part of a path answered 500"], late: {"/api/x": ms until it answers}}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
 //     wait (a dialog id whose data-state must settle),
 //     open (js that opens a layer over the view before the checks),
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys),
+//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
 //     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -492,9 +492,10 @@ async function visit(browser, job) {
     const same = page.findings.find(f => f.check === check && f.element === element && f.detail === detail);
     if (same) same.count++; else page.findings.push({ check, element, text, detail, value: 0, count: 1 });
   };
-  const rules = plan.scenarios[job.scenario], flying = new Set(), urls = new Map(), planned = new Set();
+  const rules = { ...plan.scenarios[job.scenario] }, flying = new Set(), urls = new Map(), planned = new Set();
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
+  const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
   const path = u => { const x = new URL(u); return x.pathname + x.search; };
   browser.listeners.set(sessionId, (method, p) => {
     if (method === "Fetch.requestPaused") {
@@ -503,11 +504,11 @@ async function visit(browser, job) {
       if (status == null) { send("Fetch.continueRequest", { requestId: p.requestId }).catch(() => {}); return; }
       if (status >= 400) planned.add(at);  // asked for by the scenario, or the page's own probe
       const body = status === 500 ? "Internal Server Error" : JSON.stringify(answer.body);
-      send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: status, body: Buffer.from(body).toString("base64"),
-        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {});
+      setTimeout(() => send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: status, body: Buffer.from(body).toString("base64"),
+        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {}), late[at] || 0);
     } else if (method === "Network.requestWillBeSent") {
       urls.set(p.requestId, p.request.url);
-      if (p.type !== "Media" && /^https?:/.test(p.request.url) && !answered.has(path(p.request.url))) { flying.add(p.requestId); busy = Date.now(); }
+      if (p.type !== "Media" && /^https?:/.test(p.request.url) && !answered.has(path(p.request.url)) && !late[path(p.request.url)]) { flying.add(p.requestId); busy = Date.now(); }
       if (/^https?:/.test(p.request.url) && !p.request.url.startsWith(plan.base + "/")) found("request", p.request.url, "a request to another host");
     } else if (method === "Network.responseReceived") {
       const at = path(p.response.url);
@@ -564,6 +565,7 @@ async function visit(browser, job) {
     if (SLOWER > 1) await send("Emulation.setCPUThrottlingRate", { rate: SLOWER });
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
+    if (rules.late) { await sleep(Math.max(0, LATE_LOOK_MS - (Date.now() - t0))); await frames(); }
     page.loaded_ms = Date.now() - t0;
     if (job.open) {
       await evaluate(`(async () => { ${job.open} })()`);
@@ -590,7 +592,7 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else await evaluate(`(() => { ${act} })()`);
+        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass

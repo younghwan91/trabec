@@ -437,6 +437,196 @@ def test_a_kept_edit_is_offered_only_on_the_revision_it_was_made_on():
     assert gone["ok"] is None and junk["ok"] is None
 
 
+def _two(change_theirs, change_ours, base=None, sent=()):
+    """mergeForms over drone-like conditions, each window's change a function on a copy."""
+    f = base or {
+        "physics": "elasticity", "constraint": {"volume_fraction": 0.3}, "sigma_deg": 30.0,
+        "delta_T_K": None, "temperature_K": None, "roles": {"root": "keep_solid", "hub": "design"},
+        "supports": [{"region": "root", "fix": ["x", "y", "z"], "cooled": False}],
+        "loads": {n: {"region": n, "power_W": None, "plane": "yz" if n == "tip" else None,
+                      "force": {"magnitude_N": 100.0, "azimuth_deg": 0.0, "elevation_deg": -90.0}}
+                  for n in ("tip", "side")},
+    }  # fmt: skip
+    theirs, ours = json.loads(json.dumps(f)), json.loads(json.dumps(f))
+    change_theirs(theirs)
+    change_ours(ours)
+    return ("mergeForms", [f, theirs, ours, list(sent)]), theirs, ours
+
+
+def _new(size, region="face_+z"):
+    return {"region": region, "power_W": None, "plane": None,
+            "force": {"magnitude_N": size, "azimuth_deg": 0.0, "elevation_deg": -90.0}}  # fmt: skip
+
+
+@needs_node
+def test_changes_of_two_windows_to_different_fields_both_survive():
+    def vf(v):
+        return lambda f: f["constraint"].update(volume_fraction=v)
+
+    def sigma(v):
+        return lambda f: f.update(sigma_deg=v)
+
+    def force(name, **parts):
+        return lambda f: f["loads"][name]["force"].update(parts)
+
+    cases = [
+        # (theirs, ours, what the one revision must hold)
+        (sigma(10.0), vf(0.4),
+         lambda f: f["sigma_deg"] == 10.0 and f["constraint"] == {"volume_fraction": 0.4}),
+        # the size and the direction of one force are two fields
+        (force("tip", magnitude_N=50.0), force("tip", azimuth_deg=90.0, elevation_deg=0.0),
+         lambda f: list(f["loads"]["tip"]["force"].values()) == [50.0, 90.0, 0.0]),
+        # a load one window deleted and the other never touched stays deleted
+        (lambda f: f["loads"].pop("side"), vf(0.4), lambda f: list(f["loads"]) == ["tip"]),
+        (vf(0.4), lambda f: f["loads"].pop("side"), lambda f: list(f["loads"]) == ["tip"]),
+        # one adds a load, the other deletes one
+        (lambda f: f["loads"].update(load1=_new(5.0)), lambda f: f["loads"].pop("side"),
+         lambda f: list(f["loads"]) == ["tip", "load1"] and f["loads"]["load1"] == _new(5.0)),
+        # the list of supports: one adds a row, the other changes the first row's axes
+        (lambda f: f["supports"].append({"region": "hub", "fix": ["x"], "cooled": False}),
+         lambda f: f["supports"][0].update(fix=["z"]),
+         lambda f: [s["region"] + s["fix"][0] for s in f["supports"]] == ["rootz", "hubx"]),
+        # both did the same
+        (vf(0.4), vf(0.4), lambda f: f["constraint"] == {"volume_fraction": 0.4}),
+        (lambda f: f["loads"].pop("side"), lambda f: f["loads"].pop("side"),
+         lambda f: list(f["loads"]) == ["tip"]),
+        (lambda f: f["roles"].update(hub="keep_out"), vf(0.4),
+         lambda f: f["roles"]["hub"] == "keep_out"),
+        # theirs left no load that swings, ours makes one swing: it needs its σ again
+        (lambda f: (f["loads"]["tip"].update(plane=None), f.update(sigma_deg=None)),
+         lambda f: f["loads"]["side"].update(plane="xz"),
+         lambda f: [f["sigma_deg"], f["loads"]["tip"]["plane"], f["loads"]["side"]["plane"]]
+         == [30.0, None, "xz"]),
+    ]  # fmt: skip
+    got = _many([_two(a, b)[0] for a, b, _ in cases])
+    for i, (g, (_, _, holds)) in enumerate(zip(got, cases, strict=True)):
+        assert g["ok"]["clashes"] == [] and holds(g["ok"]["form"]), (i, g)
+
+
+@needs_node
+def test_two_windows_on_the_same_field_are_a_clash_that_keeps_both_values():
+    def vf(v):
+        return lambda f: f["constraint"].update(volume_fraction=v)
+
+    cases = [
+        (vf(0.35), vf(0.4), ("constraint.volume_fraction", "부피 분율", "0.35", "0.4")),
+        (lambda f: f["loads"].pop("side"),
+         lambda f: f["loads"]["side"]["force"].update(magnitude_N=7.0),
+         ("loads.side", "하중 side", "없음", "7 N, −z 방향 (side)")),
+        (lambda f: f["loads"]["side"]["force"].update(magnitude_N=7.0),
+         lambda f: f["loads"].pop("side"),
+         ("loads.side", "하중 side", "7 N, −z 방향 (side)", "없음")),
+        (lambda f: f["loads"].update(load1=_new(5.0)),
+         lambda f: f["loads"].update(load1=_new(6.0)),
+         ("loads.load1", "하중 load1", "5 N, −z 방향 (격자 면 +z)", "6 N, −z 방향 (격자 면 +z)")),
+        (lambda f: f["supports"][0].update(fix=["x"]), lambda f: f["supports"][0].update(fix=["y"]),
+         ("supports[0].fix", "지지 1 고정 축", "x", "y")),
+    ]  # fmt: skip
+    made = [_two(a, b) for a, b, _ in cases]
+    got = [g["ok"] for g in _many([m[0] for m in made])]
+    more = []
+    for g, (_, theirs, _), (_, _, want) in zip(got, made, cases, strict=True):
+        (c,) = g["clashes"]
+        assert (c["key"], c["name"], c["theirs"], c["mine"]) == want
+        more += [("takeTheirs", [g["form"], theirs, c["key"]])]
+    taken = [g["ok"] for g in _many(more)]
+    calls = []
+    for form_, (_, theirs, _), g in zip(taken, made, got, strict=True):
+        calls += [("formDiff", [theirs, form_]),
+                  ("openClashes", [[g["clashes"][0]["key"]], theirs, form_]),
+                  ("formDiff", [theirs, g["form"]])]  # fmt: skip
+    end = [g["ok"] for g in _many(calls)]
+    assert all(d == [] for d in end[0::3] + end[1::3]), end  # theirs taken: nothing is left
+    assert all(end[2::3])  # before that, the form still holds this window's value
+
+
+@needs_node
+def test_a_revision_of_this_windows_own_is_no_other_windows():
+    """The answer to a save was lost, the save was not: what the server then has is this window's
+    earlier value, and the newer one follows it without a question."""
+
+    def vf(v):
+        return lambda f: f["constraint"].update(volume_fraction=v)
+
+    call, theirs, _ = _two(vf(0.4), vf(0.45))
+    known = (call[0], [*call[1][:3], [theirs]])
+    lost, own = (g["ok"] for g in _many([call, known]))
+    assert [c["theirs"] for c in lost["clashes"]] == ["0.4"]
+    assert own["clashes"] == [] and own["form"]["constraint"] == {"volume_fraction": 0.45}
+
+
+@needs_node
+def test_what_the_server_leaves_out_is_nobodys_change():
+    """Every sample start: the form as the server gives it back after another window's edit, against
+    this window's form as it was typed. No edit of one field turns up as another window's clash."""
+    calls, what = [], []
+    for path in sorted(SCENES.glob("*.yaml")):
+        start = yaml.safe_load(path.read_text())
+        doc, _ = form.apply_form(start, form.form_from_scene(start))
+        start = yaml.safe_load(form.dump_scene(doc, "x"))
+        base = form.form_from_scene(start)
+        for change, edited in _edits(base):
+            try:
+                doc, _ = form.apply_form(start, edited)
+            except form.FormError:
+                continue
+            after = form.form_from_scene(yaml.safe_load(form.dump_scene(doc, "x")))
+            # it was this very edit, typed here; and this window, which did nothing, takes it over
+            calls += [("mergeForms", [base, after, edited]), ("mergeForms", [base, after, base])]
+            what.append((path.stem, change, after))
+    got = [g["ok"] for g in _many(calls)]
+    assert len(what) > 25
+    assert all(g["clashes"] == [] for g in got), [
+        w[:2] for w, g in zip(what, got[::2], strict=False) if g["clashes"]
+    ]
+    left = _many(
+        [
+            ("formDiff", [w[2], g["form"]])
+            for w, pair in zip(what, zip(got[::2], got[1::2], strict=True), strict=True)
+            for g in pair
+        ]
+    )
+    assert all(x["ok"] == [] for x in left), left
+
+
+@needs_node
+def test_a_kept_edit_survives_what_another_window_did_meanwhile():
+    start = yaml.safe_load((SCENES / "cantilever.yaml").read_text())
+    f = form.form_from_scene(start)
+    vf, sigma, both = (json.loads(json.dumps(f)) for _ in range(3))
+    vf["constraint"]["volume_fraction"] = both["constraint"]["volume_fraction"] = 0.41
+    sigma["sigma_deg"] = both["sigma_deg"] = 10.0
+    draft = {"revisions": [{"rev": 1}, {"rev": 2}], "form": sigma}
+    got = _js("keptEdit", {"base": 1, "from": f, "form": vf, "via": None}, draft)
+    assert got["ok"] is True and got["moved"] is True and got["form"] == both
+    assert got["changes"] == [{"name": "부피 분율", "from": "0.3", "to": "0.41"}]
+    moved = [{"name": "방향 σ", "from": "30°", "to": "10°"},
+             {"name": "하중 load1", "from": "없음", "to": "추가"}]  # fmt: skip
+    want = "다른 창에서 바꾼 조건을 가져왔습니다: 방향 σ 30° → 10°, 하중 load1 추가."
+    assert _js("movedText", moved) == want
+
+
+@needs_node
+def test_undo_never_takes_back_another_windows_change():
+    script = """
+    (async () => {
+      const F = await import(process.argv[process.argv.length - 1]);
+      const H = F.formHistory({ a: 1, b: 1 });
+      H.record({ a: 2, b: 1 }); H.record({ a: 3, b: 1 });
+      H.rebase(s => ({ ...s, b: 9 }));
+      const out = [H.canUndo({ a: 3, b: 9 }), H.undo(), H.undo(), H.undo(), H.redo()];
+      H.rebase(() => ({ a: 0, b: 0 }));
+      out.push(H.undo(), H.redo());
+      console.log(JSON.stringify(out));
+    })();
+    """
+    out = subprocess.run([NODE, "-e", script, "--", FORM_JS.as_uri()],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    a = lambda n: {"a": n, "b": 9}  # noqa: E731
+    assert json.loads(out.stdout) == [True, a(2), a(1), None, a(2), None, None]
+
+
 @needs_node
 def test_kept_run_settings_are_still_settings_and_never_above_the_cap():
     keep = {"h_mm": 2.0, "max_iter": 77, "max_usd": 0.08}
@@ -817,7 +1007,8 @@ def test_a_request_never_rejects_and_a_refusal_is_korean():
                          text=True, timeout=60)  # fmt: skip
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout)
-    assert got["off"] == {"status": 0, "ok": False, "body": None, "offline": True}
+    off = {"status": 0, "ok": False, "body": None, "offline": True, "why": "silent"}
+    assert {k: got["off"][k] for k in off} == off
     # who asks again, and when: the page after its interval, or the reader
     assert got["offText"] == "서버가 응답하지 않습니다. 연결을 확인하고 다시 눌러 주세요."
     assert got["again"] == "서버가 응답하지 않습니다. 3초마다 다시 시도합니다."

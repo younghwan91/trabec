@@ -54,6 +54,9 @@
 .runs-table thead th { position: sticky; top: var(--band); z-index: 3; background: var(--card); }
 .runs-table th.spark { display: table-cell; }
 .runs-table.nil thead { display: none; }
+/* nothing to compare: no ticks */
+.runs-table.nopick .pick { display: none; }
+@media (min-width: 761px) { .runs-tools.no-find { display: none; } }  /* only the phone has a button for comparing */
 .runs-table :is(td, tbody th) { white-space: nowrap; }
 .runs-row > .pick { width: 32px; padding: 0; }
 .runs-row .pick label { display: grid; place-items: center; min-width: 32px; min-height: var(--control); cursor: pointer; }
@@ -221,7 +224,7 @@ dialog.drawer.runs-wide { width: min(760px, 100%); grid-template-columns: minmax
   .runs-bar .name span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .runs-bar .name .up { flex-shrink: 1000; }
   .runs-bar .hint { grid-column: 1; margin: 0; }
-  .runs-bar .btn:not(.primary) { grid-column: 2; }
+  .runs-bar > .btn:not(.primary) { grid-column: 2; }
   /* choosing: a tick where the chevron stands, and the whole row is its label; no row grows */
   .runs-table.choosing .runs-row:not(.fold) .go { display: none; }
   .runs-table.choosing .runs-row:not(.fold) .pick { display: block; grid-column: 4; grid-row: 1 / 3; align-self: center; width: auto; }

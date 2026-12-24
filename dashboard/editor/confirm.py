@@ -84,8 +84,8 @@ SUBMIT_KEYS = ("draft", "rev", "file_sha256", "digest", "typed", "run", "asserti
 # check_run without the cell count: a zero box is one cell at every h
 _NO_CELLS = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 
-NO_PASSKEY = "먼저 패스키를 등록하세요"
-NO_PASSKEY_HERE = "이 로그인으로 등록한 패스키가 없습니다. 먼저 등록하세요."
+NO_PASSKEY = "등록된 패스키가 없습니다."
+NO_PASSKEY_HERE = "이 로그인으로 등록한 패스키가 없습니다."
 STALE = "확인 요청이 만료되었거나 이미 쓰였습니다."
 NOT_THIS = "이 확인 요청은 다른 초안이나 판, 다른 로그인으로 받은 것입니다."
 CHANGED = "판 파일이나 조건이 확인 창을 연 뒤 바뀌었습니다."
@@ -210,7 +210,7 @@ class Confirmations:
 
     def _queue_ok(self) -> None:
         if sum(1 for j in self.jobs.list() if j["state"] == "queued") >= QUEUE_MAX:
-            raise Refusal(409, str(QueueFull()))
+            raise Refusal(409, str(QueueFull()), "queue")
 
     def _entries(self) -> list[dict]:
         try:
@@ -218,7 +218,7 @@ class Confirmations:
         except StoreError:
             raise Refusal(500, STORE_BROKEN) from None
         if not entries:
-            raise Refusal(409, NO_PASSKEY)
+            raise Refusal(409, NO_PASSKEY, "passkey")
         return entries
 
     # ---- the challenge -------------------------------------------------------------------------
@@ -243,7 +243,7 @@ class Confirmations:
         run = check_run(run, bounds, self.cfg.max_cells)  # the engine's cells at this h
         entries = [e for e in self._entries() if e["login"] == login]  # this login's own only
         if not entries:
-            raise Refusal(409, NO_PASSKEY_HERE)
+            raise Refusal(409, NO_PASSKEY_HERE, "passkey")
         timeout_s, worst = _costs(run)
         self._budget_ok(worst, run["max_usd"])
         self._queue_ok()
@@ -348,7 +348,7 @@ class Confirmations:
             return {"job": self.jobs.enqueue(frozen)}
         except QueueFull as err:
             shutil.rmtree(folder, ignore_errors=True)
-            raise Refusal(409, str(err)) from None
+            raise Refusal(409, str(err), "queue") from None
         except ValueError as err:
             shutil.rmtree(folder, ignore_errors=True)
             raise Refusal(422, f"작업 설정이 올바르지 않습니다: {err}", "run") from None

@@ -130,6 +130,20 @@ LIVE = ("LIVE_LIST_MS", "LIVE_IDLE_MS", "LIVE_LABEL", "liveBadge", "liveDelay", 
         "liveEvery")  # fmt: skip
 
 
+def test_a_live_state_is_as_old_as_its_last_answer():
+    """R8-11: without answers the age goes on counting; after a minute the run is no longer called
+    진행 중. A run that ended stays ended, and an old frame of a server that answers is its own."""
+    names = ("LIVE_LIST_MS", "LIVE_UNHEARD_S", "liveAge", "liveUnheard", "liveAgeWords")
+    f = "{ age_seconds: 1 }"
+    at = "[0, 11, 70, 7300].map(s => liveAgeWords(F, 0, 1000 * s))".replace("F", f)
+    assert _js(names, at) == [
+        "1초 전 갱신", "12초 전 갱신",
+        "1분째 소식이 없습니다", "2시간째 소식이 없습니다"]  # fmt: skip
+    assert _js(names, "liveUnheard({ age_seconds: 300 }, 0, 2000)") is False
+    badge = _js(LIVE, "[{ live: true }, { final: true }].map(f => liveBadge(f, true).text)")
+    assert badge == ["소식 없음 — 결과 아님", "최적화 끝 — 결과 아님"]
+
+
 def test_a_live_badge_follows_its_frame():
     """진행 중 only while the run writes frames; a final frame says the optimisation ended and a
     silent one that it stopped, each "결과 아님". Frames are read every 0.5 s while it runs,
@@ -175,11 +189,12 @@ def test_page_wiring():
     # a density that cannot be read (replaced, an error status, a bad URL) backs off as a frame does
     miss = re.search(r"\} else \{(.*?)return schedule\(\);", tick, re.S)
     assert miss and "wait = liveRetry(misses)" in miss.group(1), tick
-    assert "liveBadgeEl(f)" in tick and "liveDelay(f)" in tick and "liveRetry(" in tick
+    assert "liveMark(f)" in tick and "liveBadgeEl(f" in _decl(src, "liveMark")
+    assert "liveDelay(f)" in tick and "liveRetry(" in tick
     assert "liveEvery(" in tick and "liveEvery(" in _decl(src, "openLive")
     assert "flagBadges(r)" in _decl(src, "runRow") and "flagBadges(r)" in _decl(src, "open3d")
     assert "화면을 30초마다 자동" in _decl(src, "renderFresh")
-    assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f)" in _decl(
+    assert "liveBadgeEl(" in _decl(src, "renderLive") and "liveBadge(f, " in _decl(
         src, "liveBadgeEl"
     )
     assert "healthHead(" in _decl(src, "renderHealth")
@@ -226,8 +241,9 @@ def test_the_editor_row_and_the_chip_colours():
 # ---- the overview (overview.js) ----------------------------------------------------------------
 
 PROBLEMS = (
-    *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "serverLost", "lostText", "serverAdvice"),
-    *("OV_SOURCE", "problems", "ovRunAt", "runProblems"),
+    *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "NO_ANSWER", "serverLost", "lostText", "serverAdvice"),
+    *("OV_SOURCE", "OV_LACK", "ovFiles", "ovFileName", "ovUnread", "OV_STATE_PARTS"),
+    *("ovStateParts", "stateMissing", "problems", "ovRunAt", "runProblems"),
 )
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
@@ -244,7 +260,7 @@ def _problems(setup: str):
 def test_a_lost_server_is_one_fault():
     """No endpoint answers: one 고장 with the time of the last answer, not one per endpoint (the
     rail and the tab title count them). Some fail: each keeps its own line, prs only as 주의."""
-    lost = "for (const k of ENDPOINTS) FAILED[k] = 'Failed to fetch';"
+    lost = "for (const k of ENDPOINTS) FAILED[k] = NO_ANSWER;"
     [p] = _problems(lost + " lastOk = Date.parse('2026-12-24T10:00:00Z');")
     assert (p["level"], p["title"]) == ("bad", "서버가 응답하지 않습니다")
     assert p["at"] == "2026-12-24T10:00:00.000Z"
@@ -261,11 +277,83 @@ def test_a_lost_server_is_one_fault():
     ]
 
 
+def test_faults_stand_by_what_they_cost_and_say_what_the_page_lacks():
+    """Money over a cap first, then money unknown, results and records; one row per source with the
+    parser's words behind it, never in it."""
+    setup = """
+    const spendTotal = () => ({ used: 1, cap: 10 }), ratio = (a, b) => a / b * 100;
+    const isNum = v => typeof v === "number", fmtPercent = v => `${Math.round(v)}%`;
+    const phaseRows = () => [{ phase: "P0", used: 5, cap: 3 }], ovCapWords = () => "5 / 3 USD";
+    D.scenes = { warnings: ["r/build/x/shelf.yaml: 3번째 줄에서 YAML 문법이 틀렸습니다"] };
+    D.runs = { runs: [], errors: ["r/a-20261221T173802Z/summary.json: Expecting value: line 1",
+      "r/b/case-00.json, final.json: Unterminated string", "r/b/case-00.json, x.json: no"] };
+    D.spend = { total: {}, errors: ["r/spend.jsonl line 3: Expecting ','"] };
+    D.state = { ok: true, data: { lanes: [] },
+      warnings: ["lanes[1] dropped: lanes[1].name must be a string",
+      "decisions_pending[0] dropped: decisions_pending[0] must be an object"] };
+    const isStale = () => false, isFuture = () => false;"""
+    got = _problems(setup)
+    assert [(p["level"], p["title"]) for p in got] == [
+        ("bad", "P0 지출이 상한의 167%입니다"),
+        ("bad", "지출 기록 1건을 읽지 못했습니다"),
+        ("bad", "실행 기록 2건을 읽지 못했습니다"),
+        ("bad", "장면 파일 1건을 읽지 못했습니다"),
+        ("warn", "질문 1건을 읽지 못했습니다"),
+        ("warn", "작업 갈래 1건을 뺐습니다"),
+    ]
+    assert got[2]["sub"].endswith(": a, b") and "Unterminated" in got[2]["raw"]
+    assert not any(w in p["sub"] for p in got for w in ("Expecting", "must be", "YAML"))
+
+
+def test_a_record_that_never_was_is_no_fault():
+    """state.py `missing`: a first day. A file that is broken, or that is gone, is a fault."""
+    say = "D.state = { ok: false, missing: %s, data: null, warnings: [], errors: ['%s'] };"
+    assert _problems(say % ("true", "state file not found: /x")) == []
+    [gone] = _problems(say % ("false", "state file not found any more: /x"))
+    [bad] = _problems(say % ("false", "state file unreadable: line 1"))
+    assert (gone["level"], gone["title"]) == ("bad", "진행 기록 파일이 없어졌습니다")
+    assert (bad["level"], bad["title"]) == ("bad", "진행 기록 파일을 읽지 못했습니다")
+
+
+def test_an_unknown_count_never_reads_as_none():
+    """Rule 49: a lost list is unknown, a list that left a file out is a least, a first day is
+    "not yet"; only when all is known does the headline say that nothing waits."""
+    names = ("OV_ROWS", "askTitle", "countWords", "ovWaits", "ovSentence", "healthHead")
+    say = (
+        "((d, s, asks, scenes) => ovSentence(ovWaits(d, s, { asks, scenes }), healthHead(0, 0))"
+        ".map(x => x[0]).join(''))"
+    )
+    s = "[{name: 's'}]"
+    got = _js(
+        names,
+        f"[{say}([], [], 'ok', 'unknown'), {say}([], {s}, 'ok', 'least'),"
+        f" {say}([], [], 'least', 'least'), {say}(null, [], 'yet', 'ok'),"
+        f" {say}([], [], 'ok', 'ok'),"
+        " askTitle({ id: 'x', title: null })]",
+    )
+    assert got == [
+        "질문 없음, 확인할 장면 알 수 없음, 고장 없음",
+        "질문 없음, 확인할 장면 적어도 1건, 고장 없음",
+        "질문 알 수 없음, 확인할 장면 알 수 없음, 고장 없음",
+        "아직 질문 없음, 고장 없음",
+        "정할 것도 고장도 없습니다",
+        "제목 없는 질문 “x”",
+    ]
+
+
+def test_the_editor_is_off_only_when_the_server_says_so():
+    assert _js(("editorState",), "[200, 404, 0, 500, 502, 403].map(editorState)") == [
+        *("on", "off", "lost", "lost", "lost", "lost"),
+    ]
+
+
 def test_the_overview_sentence_and_its_rows():
     """Questions and scenes to confirm are counted apart, so a new question shows among dozens of
     scenes; the rows fold the rest, a changed scene is named, and an unreadable state.json never
     reads as "no question"."""
-    names = ("OV_ROWS", "ovWaits", "ovSentence", "healthHead")
+    names = ("OV_ROWS", "askTitle", "countWords", "ovWaits", "ovSentence", "healthHead")
+    late = "ovSentence(ovWaits(null, [], {asks: 'wait', scenes: 'wait'}), healthHead(0, 0), true)"
+    assert "".join(t for t, _ in _js(names, late)) == "질문 확인 중, 장면 확인 중, 고장 확인 중"
     say = "((d, s, b, w) => ovSentence(ovWaits(d, s), healthHead(b, w)).map(x => x[0]).join(''))"
     d = "[{title: 'a'}, {title: 'b'}, {title: 'c'}, {title: 'e'}]"
     got = _js(

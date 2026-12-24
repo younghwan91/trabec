@@ -22,11 +22,18 @@ form with an explicit offset (`2026-12-21T01:00:00+00:00`); a naive time would b
 browser's zone. A decision's `link` (the PR, report or figure to look at) must be an absolute
 http(s) URL, so the page can never be handed a `javascript:` link.
 
-Validation degrades per item: a bad phase, lane or decision is dropped and named in `warnings`
-(the page lists it under 주의), and the rest is still shown. Only a document that cannot be read
+Validation degrades per item: a bad phase or lane is dropped and named in `warnings` (the page
+lists it under 주의), and the rest is still shown. A decision waits for the owner, so it is kept
+with what it has: a bad or missing field becomes null (an id is made up from its place), and only
+one that is not an object is dropped. Only a document that cannot be read
 as this schema at all (not an object, another schema, a section that is not a list) yields no
 data and the list of `errors`. A value is never guessed: a bad overall percent or `updated_at`
 becomes null and a warning.
+
+A file that is not there is told apart from one that cannot be read: `missing` is true while no
+file has been seen at the path. Nothing in this repository writes it by itself; the agent that
+leads the work does (`dashboard/state.example.json` shows the form). A file that this process has
+read before and that is gone now is no "not yet": `missing` stays false.
 """
 
 from __future__ import annotations
@@ -107,35 +114,67 @@ def _lane(ln, w: str, errors: list[str]) -> dict:
     return lane
 
 
-def _decision(d, w: str, errors: list[str]) -> dict:
+def _decision(d, k: int, warnings: list[str]) -> dict | None:
+    """Decision `k` of the list with what can be shown of it: a bad field is null and named in
+    `warnings`. A link that is no http(s) URL never reaches the page. None: not an object."""
+    w = f"decisions_pending[{k}]"
     if not isinstance(d, dict):
-        errors.append(f"{w} must be an object")
-        return {}
-    item = {"id": _str(d, "id", w, errors), "title": _str(d, "title", w, errors)}
-    item["detail"] = _str(d, "detail", w, errors, required=False)
+        warnings.append(f"{w} dropped: {w} must be an object")
+        return None
+    bad: list[str] = []
+
+    def text(key: str, required: bool = False) -> str | None:
+        n = len(bad)
+        v = _str(d, key, w, bad, required=required)
+        return v if len(bad) == n else None
+
+    item = {"id": text("id", True) or f"#{k + 1}", "title": text("title", True)}
+    item["detail"] = text("detail")
     opts = d.get("options", [])
     if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
-        errors.append(f"{w}.options must be a list of strings")
+        bad.append(f"{w}.options must be a list of strings")
+        opts = [o for o in opts if isinstance(o, str)] if isinstance(opts, list) else []
     item["options"] = opts
     since = d.get("since")
     if since is not None and not _iso(since):
-        errors.append(f"{w}.since must be an ISO 8601 time with an offset")
+        bad.append(f"{w}.since must be an ISO 8601 time with an offset")
+        since = None
     item["since"] = since
     link = d.get("link")
     if link is not None and (
         not isinstance(link, str) or not link.startswith(("https://", "http://"))
     ):
-        errors.append(f"{w}.link must be an http(s) URL or absent, got {link!r}")
+        bad.append(f"{w}.link must be an http(s) URL or absent, got {link!r}")
+        link = None
     item["link"] = link
+    if bad:
+        warnings.append(f"{w} kept in part: " + "; ".join(bad))
     return item
+
+
+def _decisions(data: dict, errors: list[str], warnings: list[str]) -> list[dict]:
+    raw = data.get("decisions_pending")
+    if not isinstance(raw, list):
+        errors.append("decisions_pending must be a list (empty when there is nothing to decide)")
+        return []
+    out, ids = [], set()
+    for k, d in enumerate(raw):
+        item = _decision(d, k, warnings)
+        if item is None:
+            continue
+        if item["id"] in ids:  # two questions under one id are still two questions
+            warnings.append(f"decisions_pending[{k}] kept in part: id {item['id']!r} is repeated")
+            item["id"] = f"{item['id']} #{k + 1}"
+        ids.add(item["id"])
+        out.append(item)
+    return out
 
 
 def _items(data: dict, key: str, check, errors: list[str], warnings: list[str]) -> list[dict]:
     """The valid items of list `key`; a bad item is dropped and its problems become warnings."""
     raw = data.get(key)
     if not isinstance(raw, list):
-        hint = " (empty when there is nothing to decide)" if key == "decisions_pending" else ""
-        errors.append(f"{key} must be a list{hint}")
+        errors.append(f"{key} must be a list")
         return []
     out, ids = [], set()
     for k, item in enumerate(raw):
@@ -174,7 +213,7 @@ def validate(data) -> tuple[dict | None, list[str], list[str]]:
         out_overall = {"percent": None, "estimate": False}
     phases = _items(data, "phases", _phase, errors, warnings)
     lanes = _items(data, "lanes", _lane, errors, warnings)
-    decisions = _items(data, "decisions_pending", _decision, errors, warnings)
+    decisions = _decisions(data, errors, warnings)
     if errors:
         return None, errors, warnings
     return (
@@ -194,16 +233,23 @@ def mtime_iso(path: Path) -> str:
     return datetime.fromtimestamp(os.stat(path).st_mtime, UTC).isoformat()
 
 
+_SEEN: set[Path] = set()  # state files this process has found before
+
+
 def collect_state(path: Path, guard: Guard) -> dict:
-    """{ok, source, file_mtime, errors, warnings, data}; data is None when the file is missing or
-    cannot be read as the schema; `warnings` name items that were dropped."""
-    out = {"ok": False, "source": str(path), "file_mtime": None, "errors": [], "warnings": []}
-    out["data"] = None
+    """{ok, missing, source, file_mtime, errors, warnings, data}; data is None when the file is
+    missing or cannot be read as the schema; `missing`: no file has been there yet; `warnings`
+    name items that were dropped or kept in part."""
+    out = {"ok": False, "missing": False, "source": str(path), "file_mtime": None}
+    out.update(errors=[], warnings=[], data=None)
     try:
-        doc = guard.read_json(path)
         out["file_mtime"] = mtime_iso(path)
+        _SEEN.add(path)
+        doc = guard.read_json(path)
     except FileNotFoundError:
-        out["errors"] = [f"state file not found: {path}"]
+        out["missing"] = path not in _SEEN
+        gone = "" if out["missing"] else " any more"
+        out["errors"] = [f"state file not found{gone}: {path}"]
         return out
     except (OSError, ValueError, Refused) as err:  # JSONDecodeError is a ValueError
         out["errors"] = [f"state file unreadable: {err}"]

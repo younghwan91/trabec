@@ -194,7 +194,7 @@ def test_phase_rows_take_the_ledger_figure_with_its_source():
     Korean and a figure under 0.01 never reads as nothing."""
     src = page_js()
     consts = [re.search(rf"^const {n} = .*$", src, re.M).group(0)
-              for n in ("isNum", "PHASE_KO", "spendLost")]  # fmt: skip
+              for n in ("isNum", "PHASE_KO", "spendLost", "spendNoLedger")]  # fmt: skip
     fn = "\n".join(re.search(rf"^function {n}\(.*?^\}}", src, re.M | re.S).group(0)
                    for n in ("fmtMoney", "phaseRows"))  # fmt: skip
     spend = {"phases": [
@@ -248,7 +248,7 @@ def test_the_spend_headline_is_the_floor_the_editor_budget_uses():
     src = page_js()
     consts = [
         re.search(rf"^const {n} = .*$", src, re.M).group(0)
-        for n in ("isNum", "ledgerNotes", "spendLost")
+        for n in ("isNum", "ledgerNotes", "spendLost", "spendUnread")
     ]
     fn = re.search(r"^function spendTotal\(.*?^\}", src, re.M | re.S).group(0)
     unrec = [{"out_dir": "editor-0001", "usd": 0.0044}]
@@ -301,7 +301,7 @@ def test_page_has_the_tab_hidden_by_default():
     assert 'id="research"' in page
     js = page_js()
     assert '"/api/editor/whoami"' in js and 'import("./editor.js")' in js
-    assert re.search(r"\.status === 200", js)
+    assert 'status === 200 ? "on" : status === 404 ? "off" : "lost"' in js
 
 
 def _node(code: str) -> object:

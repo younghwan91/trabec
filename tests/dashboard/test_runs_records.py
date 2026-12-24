@@ -344,3 +344,28 @@ def test_the_kind_of_a_run_comes_from_its_arguments(lab, args, task):
 
 def test_a_local_history_is_an_optimisation(lab):
     assert lab.row(lab.local("p/a", finished()))["task"] == "optimisation"
+
+
+def test_the_runs_a_broken_record_hides_are_named(tmp_path, guard):
+    """R8-03: once per run, and not when another copy still shows it."""
+    from dashboard.files import Root
+
+    a, b = (tmp_path / n / "build" / "modal" for n in "ab")
+    for base, name, summary, case in [
+        (a, "cut-20261220T000000Z", "{", None),
+        (a, "half-20261220T000001Z", "{}", "[]"),
+        (b, "half-20261220T000001Z", "{}", "{"),
+        (a, "copied-20261220T000002Z", "{}", ""),
+        (b, "copied-20261220T000002Z", "{}", '{"returncode": 0}'),
+    ]:
+        (base / name).mkdir(parents=True)
+        (base / name / "summary.json").write_text(summary)
+        if case is not None:
+            (base / name / "case-00.json").write_text(case)
+    out = collect_runs([Root("a", tmp_path / "a"), Root("b", tmp_path / "b")], guard)
+    assert [r["out_dir"] for r in out["runs"]] == ["copied-20261220T000002Z"]
+    assert [(e["file"].split("/", 1)[1], bool(e["why"])) for e in out["left_out"]] == [
+        ("cut-20261220T000000Z/summary.json", True),
+        ("half-20261220T000001Z/case-00.json", True),
+    ]
+    assert len(out["errors"]) == 4

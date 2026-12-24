@@ -14,7 +14,8 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs node")
 
 NAMES = ("isNum", "fmtUsd", "fmtMoney", "spendSum", "runTitle", "ratio", "KST", "SPEND_DAY",
-         "spendWhen", "spendLost", "spendListed", "spendPhaseOf", "spendTotal", "spendAsOf",
+         "spendWhen", "spendLost", "spendNoLedger", "spendUnread",
+         "spendUnknown", "spendLedgerWhy", "spendListed", "spendPhaseOf", "spendTotal", "spendAsOf",
          "spendRest",
          "PHASE_KO", "SPEND_WARN", "spendLevel",
          "spendAlerts", "spendRoom",
@@ -179,6 +180,38 @@ def test_without_the_ledger_every_sum_is_what_the_page_lists():
     assert _js(f"spendTotal({json.dumps(nothing)}).used") is None
     said = _alerts({"used": 8.5, "cap": 10.0, "least": True}, [])[0]["text"]
     assert "적어도 상한의 85%" in said and "많아야 1.50 USD" in said
+
+
+def test_no_ledger_yet_is_no_loss_and_no_amount_is_not_always_nothing_spent():
+    """R8-18, R8-23: a ledger that never existed takes no phase its zero; what is there and cannot
+    be read never reads as "nothing spent"."""
+    led = {"usd": None, "missing": True, "error": "no ledger file found"}
+    first = {"ledger": led, "total": {"cap_usd": 10.0}, "floor": {"usd": None}, "entries": []}
+    unknown = lambda **over: _js(f"spendUnknown({json.dumps({**first, **over})})")  # noqa: E731
+    assert unknown() is False
+    assert unknown(ledger={**led, "missing": False}) is True
+    assert unknown(errors=["x"]) is True and unknown(unpriced=["a"]) is True
+
+    def used(run, **over):
+        s = {**LOST, "ledger": led, "unlisted": [], "entries": [run], **over}
+        return {p["key"]: p["used"] for p in _js(f"phaseRows({json.dumps(s)})")}
+
+    assert used({**RUN, "usd": 1.0}) == {"P0": 1.0, "P1": 0, "editor": 0.25}
+    assert used({**RUN, "usd": 1.0}, errors=["bad line"])["P1"] is None
+    assert used({**RUN, "usd": 1.0, "phase_assumed": True})["P1"] is None
+    why = [_js(f"spendLedgerWhy({json.dumps({'ledger': {'error': e}})})") for e in
+           ("ledger gone: /x", "no 'Modal spend so far' line in the ledger header",
+            "ledger unreadable: [Errno 13]")]  # fmt: skip
+    assert [w.split(" 지출 합계")[0] for w in why] == [
+        "있던 원장 파일이 없어져", "원장에 합계를 적은 줄(Modal spend so far)이 없어",
+        "원장 파일을 읽지 못해"]  # fmt: skip
+
+
+def test_records_that_could_not_be_read_make_the_sum_a_least_one():
+    s = {"ledger": {"usd": 0.5}, "total": {"spent_usd": 1.0, "cap_usd": 10.0},
+         "floor": {"usd": 1.0, "from": "records"}}  # fmt: skip
+    assert _js(f"spendTotal({json.dumps(s)}).least") is False
+    assert _js(f"spendTotal({json.dumps({**s, 'errors': ['line 2']})}).least") is True
 
 
 def test_an_assumed_phase_is_not_given():

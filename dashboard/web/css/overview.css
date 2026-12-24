@@ -10,10 +10,14 @@
 .ov-h button { display: inline-flex; align-items: center; gap: 2px; min-height: var(--control); padding: 0; border: 0; background: transparent; letter-spacing: inherit; cursor: pointer; }
 @media (hover: hover) { .ov-h button:hover, .ov-h button:hover .glyph { color: var(--accent); } }
 
+/* no data ever came: the sentence, the advice and the button are the view */
+#view-overview.nothing > :not(#health) { display: none; }
+
 /* 지금: the sentence, then two lists side by side */
 .ov-head { margin: 0; }
 .ov-head .bad { color: var(--bad-ink); }
 .ov-head .soft { color: var(--muted); font-weight: var(--fw-text); }
+.ov-more-bad { margin-left: var(--s-2); color: var(--bad-ink); font-weight: var(--fw-strong); }
 .ov-head .skel { width: 9em; height: 1.2em; }
 .ov-lead { margin: var(--s-2) 0 0; color: var(--muted); }
 #health > .btn { margin-top: var(--s-3); }
@@ -46,6 +50,7 @@
 
 /* 새 설계: the pictures, beside the other runs */
 #home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
+#home:empty { min-height: 100vh; }  /* not drawn yet: what stands under it stays out of sight, so it cannot jump */
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
@@ -55,6 +60,7 @@
 .ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
 .ov-pic img.in { opacity: 1; }
 .ov-pic.cut img { inset: auto; height: auto; }
+.ov-pic .g-none { position: absolute; inset: 0; align-content: center; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
 @media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }

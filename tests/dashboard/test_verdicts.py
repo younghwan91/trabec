@@ -201,3 +201,19 @@ def test_an_unfinished_record_is_running_only_while_its_run_goes_on(tmp_path, gu
     done = {_batch("d", 1): (_record("cantilever", 2.5, BAD), 1), _batch("e", 2): (half, now)}
     q4 = _collect(tmp_path / "d", guard, done)
     assert q4["status"] == "fail" and [r["status"] for r in q4["results"]] == ["running", "fail"]
+
+
+def test_a_record_that_cannot_be_read_is_not_no_record(tmp_path, guard):
+    """Rule 49: a question whose only file is broken is unknown; another record still answers."""
+    from dashboard.files import Root
+
+    for n, text in (("a/q1.json", "{"), ("b/q4.json", "[]")):
+        path = tmp_path / "build" / n
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    _q4(tmp_path / "build/c/q4.json",
+        {"q4_pass": True, "sigmas": {"30": {"iou": 0.5, "gain": 0.3}}}, 1_766_000_000)  # fmt: skip
+    out = collect_verdicts([Root("x", tmp_path)], guard)
+    got = {v["question"]: (v["status"], v["unreadable"]) for v in out["verdicts"]}
+    assert got == {"Q1": ("unknown", 1), "Q2": ("none", 0), "Q3": ("none", 0), "Q4": ("pass", 1)}
+    assert len(out["errors"]) == 2

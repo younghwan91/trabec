@@ -249,6 +249,11 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   border: 1px solid var(--warn); color: var(--warn-ink); font-size: var(--fs-1); line-height: 1; font-weight: var(--fw-title); }
 .quiet.lost { color: var(--bad-ink); }
 .quiet.lost::before { border-color: var(--bad-fill); background: var(--bad-fill); color: var(--bad-on); }
+/* what a list left out (app.js leftOut): the note is the summary, the files stand behind it */
+.left-out { margin: 0 0 var(--s-2); }
+.left-out > summary { margin: 0; }
+@media (pointer: coarse) { .left-out > summary { min-height: var(--control); align-items: center; } }
+.left-out ul { margin: var(--s-1) 0 0; padding: 0 0 0 22px; list-style: none; font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
 /* a run's name (ui.js runLabel): the problem gives way first, h and the folder stay */
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
 .run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-strong); }

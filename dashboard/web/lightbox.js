@@ -112,26 +112,20 @@ function lbWho(e) {
   return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chipFor(e.m))];
 }
 function lbPane(e, i, two, play) {
-  const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view pic full" });
-  const gone = () => fill(box, h("p", { class: "muted" }, "파일을 불러오지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."));
-  if (!url) gone();
-  else if (e.m.media === "video") {
-    const v = h("video", { "aria-label": galleryName(e), src: url + "#t=0.5", controls: true, playsinline: true, loop: true, preload: "metadata", muted: true });
-    v.muted = true;
-    v.addEventListener("error", gone);
+  const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view pic full" }), again = true;
+  if (url && e.m.media === "video") {
     const rate = () => { v.playbackRate = Number(pref("gallery.rate", 1)) || 1; };
+    const v = galleryPlate(e.m, { again, onload: rate, attrs: { "aria-label": galleryName(e), tabindex: null, controls: true, loop: true, preload: "metadata" } });
     const start = () => { if (v.currentTime <= 0.6) v.currentTime = 0; v.play().catch(() => { /* the controls stay */ }); };
     const big = h("button", { type: "button", class: "lb-play", "aria-label": "재생", onclick: start }, glyph("play"));
-    v.addEventListener("loadedmetadata", rate);
     v.addEventListener("play", () => { rate(); if (document.activeElement === big) v.focus({ preventScroll: true }); big.remove(); });
     add(box, [v, big]);
+    v.src = url + "#t=0.5";
     if (play) start();
   } else {
-    const img = h("img", { src: url, alt: galleryName(e), draggable: "false" });
-    img.addEventListener("load", () => { lbApply(); lbInfo(); });
-    img.addEventListener("error", () => { gone(); lbLooks(); });
+    const img = galleryPlate(e.m, { again, eager: true, onload: () => { lbApply(); lbInfo(); }, onlost: () => { if (img.isConnected) lbLooks(); }, attrs: { alt: galleryName(e) } });
     box.append(img);
-    galleryLook(img, e.m, () => { if (img.isConnected) lbLooks(); });
+    if (url) galleryLook(img, e.m, () => { if (img.isConnected) lbLooks(); });
   }
   return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "data-f": "who" + i, "aria-pressed": String(i === LB.at), "aria-label": galleryName(e),
     title: "목록과 화살표로 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
@@ -231,7 +225,7 @@ function setupZoom(stage) {
   let start = null, tap = null, pinched = false;
   const view = e => e.target.closest && e.target.closest(".lb-view");
   const from = (el, x, y) => { const r = el.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
-  const picture = el => el && el.querySelector("img");
+  const picture = el => el && el.querySelector("img:not([data-lost])");
   stage.addEventListener("wheel", e => {
     const el = view(e);
     if (!picture(el)) return;

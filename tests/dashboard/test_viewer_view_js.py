@@ -280,6 +280,28 @@ def test_a_link_to_a_shape_opens_its_run_or_says_it_is_gone(runs, hash_, key, wa
     assert json.loads(out.stdout) == want
 
 
+def test_a_shape_that_did_not_come_says_why():
+    """R8-09: the server's silence, its error, a deleted and a too large file are four things; only
+    the first two may pass by themselves. A wait names the size as soon as it is known."""
+    src = (WEB / "viewer3d.js").read_text()  # needs three.js as a whole: its words alone
+    src = src[src.index("export class Trouble") : src.index("// The bytes of")]
+    ask = """
+      const all = [0, 504, 500, 404, 413], told = all.map(s =>
+        troubleOf("형상을", "파일이", s, "너무 큽니다."));
+      const waits = [[0, NaN], [0, 2e6], [1e6, 2e6]].map(a => waitWords("형상을", ...a));
+      console.log(JSON.stringify([told.map(t => [t.why, t.message]), waits]));"""
+    out = subprocess.run([NODE, "-e", src.replace("export ", "") + ask], capture_output=True,
+                         text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    told, waits = json.loads(out.stdout)
+    assert [why for why, _ in told] == ["down", "down", "down", "gone", "size"]
+    silent, gate, error, gone, large = (words for _, words in told)
+    assert silent == gate and "응답하지 않습니다" in silent and "HTTP 500" in error
+    assert "지워졌습니다" in gone and large == "너무 큽니다."
+    assert [("2.0 MB" in w, "1.0 MB" in w) for w in waits] == [
+        (False, False), (True, False), (True, True)]  # fmt: skip
+
+
 def test_only_the_shared_helper_writes_history():
     for name in ("media.js", "lightbox.js", "view3d.js", "live.js"):
         text = (WEB / name).read_text()

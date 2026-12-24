@@ -1,7 +1,28 @@
 # Dashboard API shape
 
 One section per `GET /api/<key>` endpoint; each body is its collector's return value (`dashboard/`)
-plus `generated_at`.
+plus `generated_at`. Every `/api` answer carries `x-trabec-page`, the id of the server's page (a hash
+of `web/` at its start): when it changes, the open page is an old one and says so.
+
+## Which part of the page waits for which source
+
+Every source is asked at once and drawn when it answers; a part waits only for its own (`PARTS` in
+`main.js` is the list the page runs on). Not here: `quiet(k)` stands in its place. Older data of a
+source that failed stays, and the band over the view dates it.
+
+| view | needs | also uses, and is complete without |
+|---|---|---|
+| 개요, headline | state, scenes, runs, spend, verdicts, media | prs (주의 only) |
+| 개요, 새 설계 and 그 밖의 실행 | media; runs | runs for names and 3D |
+| 개요, 진행 · 지출 · 판정 | state · spend · verdicts | |
+| 내가 정할 것 | state (questions); scenes (conditions) | |
+| 실행 | runs | |
+| 그림·영상 | media | runs (names, 3D) |
+| 지출 | spend | runs (names) |
+| 연구 | verdicts (questions); state (lanes) | prs (the state of a lane's PR) |
+
+A body counts as an answer only when it has what `SHAPE` in `app.js` asks for; anything else is a
+failed source.
 
 ## `GET /api/state`
 
@@ -9,10 +30,11 @@ plus `generated_at`.
 {
   "generated_at": "2026-12-20T15:40:00Z",
   "ok": true,                       // false: data is null, and errors explain why
+  "missing": false,                 // true: no file has been there yet ("아직 없습니다", no fault)
   "source": "/…/state.json",
   "file_mtime": "2026-12-20T15:36:10Z",
   "errors": [],                    // the file cannot be read as the schema -> data is null
-  "warnings": [],                  // items dropped one by one (a bad lane, phase or decision)
+  "warnings": [],                  // "lanes[1] dropped: …"; a decision is "kept in part: …" with its bad fields null
   "data": {
     "updated_at": "2026-12-20T15:36:00Z",
     "overall": {"percent": 35, "estimate": true, "note": "…" },          // percent: 0-100 | null
@@ -95,6 +117,7 @@ There is one row per case, newest first. The fields are those of `runs.collect_r
     "batch_cases": 1, "batch_usd": 0.0504, "batch_usd_estimate": true, "batch_worst_case_usd": 0.1954
   }],
   "errors": [],                      // a case that could not be read or processed
+  "left_out": [{"file": "wt/t8r5/case-00.json", "why": "Expecting value: …"}],  // the records whose runs are not in `runs`, in no other copy either
   "warnings": []                     // e.g. an output path outside the root, skipped unread
 }
 ```
@@ -184,7 +207,9 @@ when neither says how it ended.
   // as_of: the header's "as of <date> ~<time> KST" (ISO, or a bare day), estimate: true when its
   // "source: …" names estimates; each null when the header does not say
   "ledger": {"usd": 0.78, "cap_usd": 10.0, "p0_usd": 0.78, "p0_cap_usd": 1.25, "as_of": "2026-12-23T03:02:00+09:00",
-             "estimate": true, "source": "…/ledger.md", "file_mtime": "…", "error": null},
+             "estimate": true, "source": "…/ledger.md", "file_mtime": "…",
+             "missing": false,  // true: no ledger was ever there ("not yet"); one that is gone or unreadable has only `error`
+             "error": null},
   "entries": [{"out_dir": "…", "root": "p0-opt", "date": "20261220T150126Z", "gpu": "T4 | none", "cpu": 2.0,
                "cases": 1, "usd": 0.0504, "estimate": true, "complete": true, "phase": "P0", "phase_from": "line | batch | rule *",
                "phase_assumed": true}],  // true: from a rule that fits everything; the page shows 미지정
@@ -220,6 +245,7 @@ of them only), says how many come from `unlisted`, and adds them to the headline
       "records": [0]                 // all its records but the supplementary ones, newest first
     }],
     "supplementary_results": 0,      // files that never answer
+    "unreadable": 0,                 // its files that are there and could not be read; alone they make it "unknown", never "none"
     "results": [{"status": "…", "pass": true, "complete": true, "example": "drone_frame", "h_mm": 6.0,
                  "supplementary": false, "badge": null,   // true: "보조 결과(연결 보정)"; repaired 0/1 cut
                  "repaired_designs": null, "label": null, // the file's own count and status text, if any
@@ -553,10 +579,10 @@ argument or YAML. Draft ids match `^d\d{8}T\d{6}-[0-9a-f]{6}$`, revision numbers
   - A table of 64 live challenges (any purpose) answers 429 and drops none.
 - `POST drafts/{id}/revisions/{rev}/challenge {"run": {"h_mm": 2.5, "max_iter": 80,
   "max_usd": 0.05}}` (`editor/confirm.py`): the confirm window's WebAuthn request. Needs a
-  passing preview of that revision at `run.h_mm` (409, field `h_mm`), an enrolled passkey (409
-  "먼저 패스키를 등록하세요"), a run `check_run` accepts (422 naming `h_mm`, `max_iter` or
+  passing preview of that revision at `run.h_mm` (409, field `h_mm`), an enrolled passkey (409, field `passkey`,
+  "등록된 패스키가 없습니다."), a run `check_run` accepts (422 naming `h_mm`, `max_iter` or
   `max_usd`), room in the budget for the job's worst case (409 with `Budget.refusal`'s reason)
-  and in the queue (409). Answers
+  and in the queue (409, field `queue`). Answers
 
 ```json
 {"publicKey": {"challenge": "...", "rpId": "<host>.ts.net", "allowCredentials": [...],

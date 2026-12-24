@@ -150,14 +150,14 @@ document.addEventListener("click", e => {
 // What stands over the page's top and foot while it scrolls (sticky bars; the bar of views is --views-foot).
 // app.css keeps a control that gets the focus clear of them: scroll-padding from --over-head and --over-foot,
 // measured before the key acts, since a bar comes and goes and takes two lines when it must.
-const OVER = { head: ['.main > [role="status"]', ".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
+const OVER = { head: [".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
 function overEdges() {
   const tall = (list, side) => Math.max(0, ...[...document.querySelectorAll(list.join())].map(el => {
     const s = getComputedStyle(el);
     return s.position === "sticky" && el.getClientRects().length ? el.offsetHeight + (parseFloat(s[side]) || 0) : 0;
   }));
   const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - Math.max(foot, document.querySelector(".rail").getBoundingClientRect().top > 0 ? document.querySelector(".rail").offsetHeight : 0) - 96), root = document.documentElement.style;  // room for two lines at the least
-  for (const [k, v] of [["--over-head", Math.min(tall(OVER.head, "top"), room)], ["--over-foot", foot]])
+  for (const [k, v] of [["--over-head", Math.min(Math.max(bandTall(), tall(OVER.head, "top")), room)], ["--over-foot", foot]])
     if (root.getPropertyValue(k) !== v + "px") root.setProperty(k, v + "px");
 }
 // With a layer open these keys scroll that layer, wherever in it the focus is: the browser would scroll the box
@@ -175,12 +175,14 @@ function layerScroll(e) {  // on the window, so after everyone who has another u
   e.preventDefault();
   box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
 }
-// The band of a silent server is on top of all: what sticks to the top sticks under it (--band).
-const overBand = () => {
-  const el = document.querySelector('.main > [role="status"]');
-  document.documentElement.style.setProperty("--band", (getComputedStyle(el).position === "sticky" ? el.offsetHeight : 0) + "px");
-};
-new ResizeObserver(overBand).observe(document.querySelector('.main > [role="status"]'));
+// The band over the page's top line (renderBand in shell.js): once the page scrolls, what sticks to the top sticks
+// under it (--band). 0 where it does not stick (400 % zoom) or is only heard.
+function bandTall() {
+  const el = $("offline");
+  return !el.hidden && !el.classList.contains("sr") && getComputedStyle(el.parentElement).position === "sticky" ? el.offsetHeight + 6 : 0;  // 6: over it (shell.css)
+}
+const overBand = () => document.documentElement.style.setProperty("--band", bandTall() + "px");
+new ResizeObserver(overBand).observe($("offline"));
 addEventListener("resize", overBand);
 addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
 addEventListener("keydown", layerScroll);
@@ -273,8 +275,8 @@ function q4Words(q4) {
 }
 const FAILURE_REFUSED = /* old words */ /0\/1 (?:형상이|설계가) 거부|design is not connected/;
 // The reasons the records hold, in plain words: [pattern, what happened, what to do next]. The first
-// match wins; an advice may depend on the run, and "다시 실행하세요" stands only where another run can
-// help. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the rest. One table for the job list and the run drawer: the same failure reads the same in both. A record on
+// match wins; the words may use what it matched, an advice may depend on the run, and "다시 실행하세요" stands only
+// where another run can help. The job queue writes most of them (editor/jobs.py, budget.py); a run's own output has the rest. One table for the job list and the run drawer: the same failure reads the same in both. A record on
 // disk keeps the sentence of its day, so a pattern knows the old words, too (test_words.py: "old words").
 const FAILURES = [
   [/^편집기 상한/, "편집기 예산이 모자라 시작하지 않았습니다.", "비용 상한을 낮추거나 앞선 작업이 끝난 뒤 다시 실행하세요."],
@@ -286,6 +288,7 @@ const FAILURES = [
   [/^(?:editor\.repo|git)/, "저장소 상태를 읽지 못해 시작하지 않았습니다.", "그 저장소에서 git이 되는지 확인한 뒤 다시 실행하세요."],
   [/^실행기를 띄우지 못했습니다/, "실행을 시작하지 못했습니다.", "[원문]의 오류를 확인하세요."],
   [/^끝을 기록하지 못했습니다/, "작업이 어떻게 끝났는지 기록하지 못했습니다.", "결과로 쓰지 말고 디스크에 남은 공간을 확인하세요."],
+  [/^제한 시간 (\d+)초를 넘겨 멈췄습니다/, m => `제한 시간 ${m[1]}초를 넘겨 멈췄습니다.`, limitAdvice],
   [/^시간 초과|^제한 시간 .*멈췄습니다|^timed out after [\d.]+ s$/m, "제한 시간을 넘겨 멈췄습니다.", limitAdvice],  // old words
   [/^대시보드 재시작/, "대시보드가 다시 시작되는 사이 실행이 끊겨 어떻게 끝났는지 알 수 없습니다.", "필요하면 다시 실행하세요."],
   [FAILURE_REFUSED, "FEM 확인에서 0/1 설계가 거부되었습니다.", refusedAdvice],
@@ -300,7 +303,7 @@ function failureWords(raw, run = null) {
   const said = String(raw ?? ""), q4 = q4Refused(run), other = run && !run.refused && run.returncode !== 3, of = v => typeof v === "function" ? v(run) : v;
   if (q4) return { text: q4Words(q4), next: "h를 줄이거나 조건을 고쳐 보세요.", raw: said };
   const hit = FAILURES.find(([re]) => run && run.refused && raw === run.refused ? re === FAILURE_REFUSED : re.test(said) && !(other && re === FAILURE_REFUSED));
-  return hit ? { text: hit[1], next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
+  return hit ? { text: typeof hit[1] === "function" ? hit[1](hit[0].exec(said)) : hit[1], next: of(hit[2]), raw: said } : { text: said, next: "", raw: null };
 }
 
 // ---- what is said ------------------------------------------------------------------------------------------

@@ -12,6 +12,7 @@ changed on their way to the browser (tests/dashboard/views_cdp.mjs); the server 
     empty    a dashboard with no roots and no state file
     failing  HTTP 500 for the runs, media, spend and scenes (3D view: for the design's files)
     long     long Korean names and long paths without a space
+    partial  (only when named) the PR list late, one unreadable record of each kind, no verdicts
 
 What opens over a view (a run, the comparison, a picture, ...: LAYERS) is a view here too, on the
 phone only and with the normal and the long data.
@@ -62,6 +63,7 @@ LAYERS = {
     "more": ("overview", "openMore()"),
 }
 SCENARIOS = ("normal", "empty", "failing", "long")
+MORE_SCENARIOS = ("partial",)  # asked for by name: its pages stand until the late source answers
 SIZES = {1440: (1440, 900), 1024: (1024, 768), 390: (390, 844)}
 PHONE = 390
 THEMES = ("light", "dark")
@@ -137,6 +139,25 @@ def lengthen(body, key: str | None = None):
     return body
 
 
+LATE_MS = 15000  # longer than a page stands: it is photographed while it waits (views_cdp.mjs)
+# a line as each collector writes it for a record it could not read: (endpoint, key, line)
+LEFT_OUT = (
+    ("runs", "errors", "site/build/local/beam-c/history.json: Expecting value: line 1 column 1"),
+    ("runs", "warnings", "site/beam-d/case-00.json: 9 bytes, over the 4 byte read cap; skipped"),
+    ("scenes", "warnings", "site/build/drafts/shelf.yaml: YAML을 읽지 못했습니다 (ScannerError)"),
+    ("media", "errors", "site/build/local/beam-c/design.png: [Errno 13] Permission denied"),
+    ("spend", "errors", "site/build/modal/spend.jsonl:3: Expecting value: line 1 column 1"),
+    ("state", "warnings", "decisions_pending[1] dropped: title must be a non-empty string"),
+)
+
+
+def left_out(bodies: dict[str, dict]) -> dict[str, dict]:
+    for source, key, line in LEFT_OUT:
+        body = bodies[f"/api/{source}"]
+        body[key] = [*(body.get(key) or []), line]
+    return bodies
+
+
 def with_status(bodies: dict[str, dict]) -> dict[str, dict]:
     return {**{k: {"status": 200, "body": v} for k, v in bodies.items()}, **WHOAMI}
 
@@ -151,7 +172,11 @@ def scenarios(normal: dict[str, dict], names, tmp: Path) -> dict[str, dict]:
             bodies = lengthen(copy.deepcopy(normal))
         elif name == "failing":
             fail = list(FAILING)
+        elif name == "partial":
+            bodies, fail = left_out(copy.deepcopy(normal)), ["/api/verdicts"]
         out[name] = {"bodies": with_status(bodies), "fail": fail}
+        if name == "partial":
+            out[name]["late"] = {"/api/prs": LATE_MS}
     if "failing" in out:  # the 3D view needs its run listed: there the design's files fail
         out["failing-3d"] = {"bodies": with_status(normal), "fail": ["/design.stl", "/scene.json"]}
     return out
@@ -459,8 +484,9 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--serve", action="store_true", help="start one over a made-up site")
     ap.add_argument("--out", type=Path, required=True, help="folder for pictures and report.json")
     for flag, allowed in (("--views", (*VIEWS, *LAYERS)), ("--scenarios", SCENARIOS)):
-        ap.add_argument(flag, type=names(allowed), default=allowed, metavar="A,B",
-                        help="of " + ", ".join(allowed))  # fmt: skip
+        known = (*allowed, *MORE_SCENARIOS) if allowed is SCENARIOS else allowed
+        ap.add_argument(flag, type=names(known), default=allowed, metavar="A,B",
+                        help="of " + ", ".join(known))  # fmt: skip
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     out = args.out.resolve()
