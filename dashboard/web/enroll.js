@@ -1,14 +1,16 @@
 // The passkey enrolment page, /editor/enroll (spec "확인" 6). The owner runs `uv run --extra
 // dashboard python -m dashboard enroll` at a terminal, types the 10-minute single-use code it
-// prints and a device name here, and [Windows Hello 로 등록] registers a platform passkey with
+// prints and a device name here, and the button ([Windows Hello로 등록], or by what else unlocks the
+// device in the reader's hand: F.thisDevice) registers a platform passkey with
 // user verification: POST passkey/enroll/begin {code, name} -> navigator.credentials.create ->
 // POST passkey/enroll/finish {code, credential}. Once any passkey is enrolled, a new device
 // first confirms with an existing one (POST passkey/enroll/challenge -> navigator.credentials.get)
-// and begin carries that assertion; [Windows Hello 로 등록] stays off until then. The WebAuthn
+// and begin carries that assertion; the button stays off until then. The WebAuthn
 // JSON and the request helper are editor-form.js's, shared with the editor. Every text reaches
 // the page as textContent; nothing is parsed as HTML.
 // <main id="enroll" data-state>: loading | off (the editor is off) | broken (GET passkey refused,
 // e.g. a hand-corrupted store) | error (unreachable; retried) | unsupported (no WebAuthn here) |
+// nolock (the browser says this device has nothing to confirm with) |
 // first (no passkey yet) | confirm (a passkey exists: confirm first) | confirming | confirmed |
 // registering | done. Read by tests/dashboard/test_editor_browser.py.
 import * as F from "./editor-form.js";
@@ -20,9 +22,11 @@ const CONFIRM_MS = 120000 - 10000;
 
 const $ = id => document.getElementById(id);
 const S = { devices: [], assertion: null, busy: false };
+const DEVICE = F.thisDevice(navigator.userAgent, navigator.maxTouchPoints);
+const UNLOCK = DEVICE.windows ? DEVICE.unlock : "잠금 해제";  // beside words that already say "이 기기"
 
 const TITLES = { done: "등록했습니다", off: "편집기가 꺼져 있습니다", broken: "등록된 패스키를 읽지 못했습니다",
-  error: "대시보드에 닿지 못했습니다", unsupported: "이 주소에서는 등록할 수 없습니다" };
+  error: "대시보드에 닿지 못했습니다", unsupported: "이 주소에서는 등록할 수 없습니다", nolock: "이 기기는 등록할 수 없습니다" };
 function setState(state) {
   $("enroll").dataset.state = state;
   const confirming = state === "confirm" || state === "confirming" || state === "confirmed";
@@ -109,11 +113,22 @@ function supported() {
   return window.isSecureContext && !!window.PublicKeyCredential && !!(navigator.credentials && navigator.credentials.create);
 }
 
+// Only the browser's plain "no" counts: one that cannot say may still be able to.
+async function canUnlock() {
+  try { return (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) !== false; } catch (e) { return true; }
+}
+
 async function start() {
   if (!(await loadDevices())) return;
   if (!supported()) {
     setState("unsupported");
     msg("이 주소에서는 패스키를 쓸 수 없습니다. tailscale serve의 HTTPS 주소(설정의 editor.origin)로 여세요.", "err");
+    return;
+  }
+  if (!(await canUnlock())) {
+    setState("nolock");
+    msg((DEVICE.windows ? "이 기기에서 Windows Hello를" : "이 기기에서 잠금 해제(지문·얼굴·PIN)를")
+      + " 쓸 수 없다고 브라우저가 답했습니다. 기기 설정에서 켠 뒤 다시 시도하거나 다른 기기에서 이 화면을 여세요.", "err");
     return;
   }
   setState(resting());
@@ -206,7 +221,7 @@ async function register() {
       return;
     }
     dropAssertion();  // spent by the server from here on
-    msg("Windows Hello로 새 패스키를 만들어 주세요(지문·얼굴·PIN)…");
+    msg(`${UNLOCK}로 새 패스키를 만들어 주세요(지문·얼굴·PIN)…`);
     let cred;
     try {
       const pk = typeof PublicKeyCredential.parseCreationOptionsFromJSON === "function"
@@ -256,5 +271,8 @@ $("en-copy").addEventListener("click", async () => {
   setTimeout(() => { b.textContent = "복사"; }, 2600);
 });
 $("en-confirm").addEventListener("click", () => { confirmExisting().catch(fatal); });
+$("en-lead").textContent = `편집기에서 실행을 확인할 때 ${DEVICE.windows ? "이 기기의 Windows Hello를" : DEVICE.unlock + "를"} 씁니다.`;
+$("en-go").textContent = DEVICE.windows ? "Windows Hello로 등록" : "이 기기의 잠금 해제로 등록";
+$("en-name").placeholder = `예: ${DEVICE.name}`;
 setState("loading");
 start().catch(fatal);

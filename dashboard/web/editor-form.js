@@ -289,6 +289,23 @@ export function keptEdit(record, draft) {
   } catch (e) { return null; }
 }
 
+// The run settings kept with a draft, as this browser stored them: each one only while it still reads
+// as a setting, and the cap never above what one job may have now.
+export function keptRun(record, maxUsd = MAX_USD) {
+  const r = record && typeof record === "object" ? record : {}, ok = v => finite(v) && v > 0;
+  return { h_mm: ok(r.h_mm) ? r.h_mm : null, max_iter: Number.isInteger(r.max_iter) && r.max_iter >= 1 && r.max_iter <= MAX_ITER ? r.max_iter : null,
+    max_usd: ok(r.max_usd) ? Math.min(r.max_usd, finite(maxUsd) ? maxUsd : MAX_USD, MAX_USD) : null };
+}
+
+// ---- a slider's knob under a finger ----------------------------------------------------------------
+// The value after the knob went dx px along a track of `span` px from `from`, on the slider's steps.
+export function slideValue(from, dx, span, min, max, step) {
+  const v = Math.min(max, Math.max(min, from + dx / span * (max - min)));
+  return Math.min(max, round(min + Math.round((v - min) / step) * step, 6));
+}
+// Whether a finger moves the knob or the page: only a move that began on the knob and goes sideways.
+export const slidesKnob = (off, dx, dy) => Math.abs(off) <= 24 && Math.abs(dx) >= 6 && Math.abs(dx) > Math.abs(dy);
+
 // The forms of one draft since it was opened, for undo and redo. A step back is written as a new
 // revision like any edit (revisions are never rewritten). `record` drops what was undone; the
 // oldest of HISTORY_MAX steps falls off.
@@ -456,6 +473,14 @@ export function newDeviceBand(devices, banner) {
   if (!banner || !Array.isArray(devices) || !devices.length) return null;
   const last = devices.reduce((a, d) => Date.parse(d.created_at) > Date.parse(a.created_at) ? d : a);
   return `새 패스키(${last.name})가 ${localTime(last.created_at)}에 등록되었습니다(7일 동안 알립니다). 직접 등록한 기기가 아니면 실행하지 말고 등록 파일을 확인하세요.`;
+}
+// What the device in the reader's hand confirms with, as it calls it, and a name to suggest for it.
+// An iPad's browser says it is a Mac; a Mac has no touch screen.
+export function thisDevice(ua, touchPoints = 0) {
+  if (/Windows/.test(ua)) return { windows: true, unlock: "Windows Hello", name: "집 Windows PC" };
+  const name = /iPhone/.test(ua) ? "내 iPhone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1) ? "내 iPad"
+    : /Android/.test(ua) ? (/Mobile/.test(ua) ? "내 Android 폰" : "내 Android 태블릿") : /Macintosh/.test(ua) ? "내 Mac" : "내 기기";
+  return { windows: false, unlock: "이 기기의 잠금 해제(지문·얼굴·PIN)", name };
 }
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // passkey.CODE_ALPHABET
 // The code `python -m dashboard enroll` printed, read as the server reads it (passkey._normal:
