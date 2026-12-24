@@ -44,6 +44,12 @@ LAYERS = {
     "shortcuts": ("palette.js", "runs", "$('keys-open').click()", "keys"),
     "more": ("shell.js", "runs", "openMore()", "more"),
 }  # fmt: skip
+# Forward, and the browser has landed: what follows may be true before it moves at all.
+FORWARD = (
+    "window.landed = 0; addEventListener('popstate', () => landed = 1, { once: true });"
+    "history.forward()"
+)
+LANDED = "landed && !HIST.moving"
 SHUT = "!document.querySelector('dialog[open]')"
 # Dialogs of the test's own: every rule is checked whatever the views do. #t=<name> opens one.
 OWN = """
@@ -79,7 +85,7 @@ def flows() -> dict[str, list[list[str]]]:
             ["the view", f"document.body.style.minHeight = '2000px'; goTo('{view}'); {pick}", at],
             ["it opens", go, shown],
             ["Back closes it and nothing else", "history.back()", still],
-            ["Forward leaves a whole page", "history.forward()", f"{shown} || {SHUT}"],
+            ["Forward leaves a whole page", FORWARD, f"{LANDED} && ({shown} || {SHUT})"],
             ["its X closes it", f"if (!{shown}) {{ {act} }} "
              f"setTimeout(() => $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(), 50)",
              f"{at} && {SHUT}"],
@@ -111,7 +117,7 @@ def flows() -> dict[str, list[list[str]]]:
         ["a layer that nothing opens again", "own('a', { address: null, again: null })",
          "up() === 'a|a' && location.hash === '#/runs'"],
         ["is closed", "history.back()", base],
-        ["and Forward passes it over", "history.forward()", base],
+        ["and Forward passes it over", FORWARD, f"{LANDED} && {base}"],
         ["Back still works", "history.back()", "VIEW === 'overview' && up() === '|'"],
         ["a typed address", "location.hash = '#t=a'", "up() === 'a|a' && location.hash === '#t=a'"],
         ["closes to its view", "history.back()", "location.hash === '' && up() === '|'"],

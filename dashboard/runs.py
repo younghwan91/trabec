@@ -34,7 +34,9 @@ older run has no other). The two never compare. The curve always holds the steps
 `error_tail` is the end of what a failed Modal case printed (`error_text`), else null.
 
 `editor` is true for a run the problem editor started (`walk.is_editor_path`: a segment of its
-path starts with `editor-`, as `build/modal/editor-<job>-<stamp>/` does), else false.
+path starts with `editor-`, as `build/modal/editor-<job>-<stamp>/` does), else false. `job` is
+that job's number, and such a run whose own record names no problem (it stopped before it wrote one)
+takes `example` from the scene the job froze (`build/editor/jobs/<job>/scene.yaml`).
 """
 
 from __future__ import annotations
@@ -46,6 +48,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import yaml
+
 from . import media
 from .config import DEFAULT_EXCLUDE_DIRS
 from .files import MAX_STL_BYTES, Guard, Refused, Root, inside
@@ -54,6 +58,8 @@ from .verdicts import is_supplementary
 from .walk import EDITOR_DIR, build_files, is_editor_path
 
 STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
+EDITOR_BATCH = re.compile(r"^editor-(\d+)-\d{8}T\d{6}Z$")
+MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 PROBLEM_ARG = re.compile(r"(?:^|/)problems/([\w.-]+)\.ya?ml$")
 
 
@@ -193,6 +199,19 @@ def _example(args: list[str], j: dict) -> str | None:
         if m:
             return m.group(1)
     return None
+
+
+def _frozen_name(job: str, args: list[str], root: Path, guard: Guard) -> str | None:
+    """`name` of the scene that editor job `job` ran, when the run's arguments name that file."""
+    rel = f"build/{EDITOR_DIR}/jobs/{job}/scene.yaml"
+    if rel not in args:
+        return None
+    try:
+        raw = yaml.safe_load(guard.read_text(root / rel, MAX_SCENE_BYTES, within=root))
+    except (OSError, ValueError, Refused, yaml.YAMLError, RecursionError):
+        return None
+    name = raw.get("name") if isinstance(raw, dict) else None
+    return name if isinstance(name, str) and name else None
 
 
 def _h_mm(args: list[str], j: dict) -> float | None:
@@ -488,8 +507,12 @@ def collect_runs(
                 except Exception as err:  # one bad record must not take down /api/runs
                     errors.append(f"{where}: {type(err).__name__}: {err}")
                     continue
+                made = EDITOR_BATCH.match(batch.name)
+                if made and row["example"] is None:
+                    row["example"] = _frozen_name(made[1], row["args"], root.path, guard)
                 row.update(
                     id=f"{root.id}/{batch.name}/{case_path.stem}",
+                    job=int(made[1]) if made else None,
                     source="modal",
                     root=root.id,
                     out_dir=batch.name,
