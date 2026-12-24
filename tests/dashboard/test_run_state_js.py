@@ -171,6 +171,23 @@ def test_a_continued_run_counts_the_whole():
     ]
 
 
+def test_a_row_says_in_words_that_it_is_the_last_part():
+    """R10-25: time and cost of a row are the last part's, its iterations the whole's."""
+    c = _run("c", seconds=688, seconds_from="run", batch_usd=0.141, batch_usd_estimate=True,
+             chain=CHAIN)  # fmt: skip
+    rows = [c, {**c, "seconds_from": "wall", "batch_cases": 3}, {**c, "seconds": None},
+            {**c, "chain": None}, {**c, "chain": None, "batch_usd_estimate": False}]  # fmt: skip
+    got = _js(("isNum", "runSpan"),
+              f"{json.dumps(rows)}.map(r => (s => [s.time, s.cost])(runSpan(r)))")  # fmt: skip
+    assert got == [
+        ["마지막 부분", "마지막 부분"],
+        ["마지막 부분, 준비 포함", "마지막 부분, 3건 합계"],
+        ["", "마지막 부분"],
+        ["", ""],
+        ["", "청구"],
+    ]
+
+
 def test_a_run_going_on_is_heard_as_no_result():
     heard = _map(HEARD, [_going("running", design=None, j_ratio=None), BOTH], "runStateWords(r)")
     assert heard == ["진행 중, 결과 아님", "0/1 거부, 실패, 미수렴, 결과 아님"]
