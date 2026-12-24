@@ -64,7 +64,7 @@ def test_the_page_says_when_the_server_is_silent():
 def test_the_title_counts_what_waits_or_is_broken():
     got = _js(
         ("pageTitle",),
-        '[pageTitle("실행", 3, false), pageTitle("개요", 0, false), pageTitle("개요", 3, true)]',
+        '[pageTitle("실행", 3, null), pageTitle("개요", 0, null), pageTitle("개요", 3, "끊김")]',
     )
     assert got == ["(3) 실행 · trabec", "개요 · trabec", "끊김 · 개요 · trabec"]
 
@@ -176,7 +176,7 @@ def test_nothing_is_called_missing_before_the_data_is_here():
         ("REFRESH_MS", "RETRY_KO", "palMiss"),
         '[palMiss("e1", [], false), palMiss("e1", ["runs"], false), palMiss("e1", ["runs"], true)]',
     )
-    assert ["맞는 것이 없습니다" in t for t in src] == [True, False, False]
+    assert ["명령이 없습니다" in t for t in src] == [True, False, False]
     assert "불러오는 중" in src[1] and "30초마다" in src[2]
 
 

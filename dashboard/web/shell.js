@@ -6,7 +6,7 @@
 const SHELL_T0 = Date.now();
 const SHELL_WAKE_S = 10;
 const SHELL_CLOCK = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
-let shellTick = SHELL_T0, shellWoke = SHELL_T0, shellBand = "", shellBackUntil = 0;
+let shellTick = SHELL_T0, shellWoke = SHELL_T0, shellBand = "", shellHeard = false, shellBackUntil = 0;
 // How current the page is. {now, lastOk, since: the page's start, woke: when the computer or the
 // tab last woke, failed: the latest request of every endpoint failed} -> {key: "wait" | "ok" |
 // "lost", band: tell it across the view}. A page that just woke gets SHELL_WAKE_S to ask again
@@ -29,11 +29,11 @@ function renderFresh() {
   shellTick = now;
   const el = $("fresh"), box = $("fresh-box"), s = shellNow();
   if (!el.firstChild) {
-    box.title = "화면은 30초마다 자동으로 새로 고칩니다.";
+    box.title = "화면을 30초마다 자동으로 새로 고칩니다.";
     fill(el, h("span", { class: "rec", id: "fresh-rec" }), h("span", { class: "dot" }), h("b", { id: "fresh-word" }), h("span", { class: "num", id: "fresh-age" }));
   }
   box.dataset.state = s.key;
-  shellText($("fresh-word"), { wait: "연결 중", ok: "연결됨", lost: "끊김" }[s.key]);
+  shellText($("fresh-word"), { wait: "연결 중", ok: "연결됨", lost: shellLost() }[s.key]);
   shellText($("fresh-age"), !lastOk ? "" : s.key === "lost" ? shellTime(lastOk) + "부터" : shellAge(now - lastOk));
   // the page may be current while the record it shows (state.json's updated_at) is not
   const at = D.state && D.state.data ? D.state.data.updated_at : null, rec = $("fresh-rec");
@@ -44,22 +44,32 @@ function renderFresh() {
   renderTitle(s);
 }
 function shellText(el, text) { if (el.textContent !== text) el.textContent = text; }
-// One band across the view while the server is silent, and a short word when it is back.
+// The server gives no data: the word for the top line and the browser tab, and what the reader can do about it.
+const shellLost = (lost = serverLost()) => lost && !lost.silent ? "오류" : "끊김";
+// The code stays on the line of its word.
+const lostText = lost => lost.text.replace("HTTP ", "HTTP\u00a0");
+const serverAdvice = lost => lost && !lost.silent ? "대시보드 서버의 로그에서 원인을 확인해 주세요." : "대시보드 서버가 켜져 있는지, 사설망에 연결되어 있는지 확인해 주세요.";
+// One band across the view while the server gives no data, and a short word when it is back. 개요 says both in its
+// headline (renderHealth): there the band is only heard.
 function renderBand(s) {
   const now = Date.now();
   if (s.key === "ok" && shellBand.startsWith("lost")) shellBackUntil = now + 5000;
-  const key = s.band ? "lost" + (lastOk || 0) : s.key === "ok" && now < shellBackUntil ? "back" : s.key === "ok" ? "" : shellBand;
-  if (key === shellBand) return;
+  const lost = serverLost(), text = lost ? lostText(lost) : "서버가 응답하지 않습니다.";
+  const key = s.band ? `lost ${lastOk || 0} ${text}` : s.key === "ok" && now < shellBackUntil ? "back" : s.key === "ok" ? "" : shellBand;
+  const heard = VIEW === "overview" && (key === "back" || !!lost);
+  if (key === shellBand && heard === shellHeard) return;
   shellBand = key;
+  shellHeard = heard;
   const el = $("offline"), held = el.contains(document.activeElement);  // [다시 연결] goes away with the band
   el.hidden = !key;
+  el.className = heard ? "sr" : "offline";
   el.dataset.state = key === "back" ? "back" : "lost";
   if (held) $("refresh").focus({ preventScroll: true });
   if (!key) return;
   if (key === "back") { fill(el, glyph("check"), h("p", null, h("b", null, "다시 연결됐습니다."), " 화면은 최신 내용입니다.")); return; }
-  fill(el, glyph("alert"), h("p", null, h("b", null, lastOk ? "서버가 응답하지 않습니다." : "서버에 연결하지 못했습니다."), " ",
-    lastOk ? `화면은 ${shellTime(lastOk)}에 받은 내용입니다.` : "대시보드 서버가 켜져 있는지, 사설망에 연결돼 있는지 확인해 주세요."),
-  btn("다시 연결", refreshNow));
+  fill(el, glyph("alert"), h("p", null, h("b", null, text), " ",
+    lastOk ? `화면은 ${shellTime(lastOk)}에 받은 내용입니다.` : serverAdvice(lost)),
+  heard ? null : btn("다시 연결", refreshNow));
 }
 // The reader's own refresh. A request that hangs (the network dropped) blocks the next for 10 s only.
 let shellBusy = 0;
@@ -118,6 +128,7 @@ function showTab(name) {
   more.toggleAttribute("data-on", rest);  // a phone's bar has the rest behind 더보기
   rest ? more.setAttribute("aria-current", "true") : more.removeAttribute("aria-current");
   navStop();
+  renderBand(shellNow());
   renderTitle(shellNow());
   if (left && left.hidden) $("view-title").focus({ preventScroll: true });  // the pressed control went with its view
   document.body.dataset.tab = name;
@@ -126,7 +137,7 @@ function showTab(name) {
       console.error("editor", err);
       EDITOR = null;
       $("editor").dataset.state = "error";
-      fill($("editor"), h("p", { class: "card err" }, "편집기를 불러오지 못했습니다 (" + ((err && err.message) || err) + ")."));
+      fill($("editor"), h("p", { class: "card err" }, `편집기를 불러오지 못했습니다(${(err && err.message) || err}). 페이지를 새로 고쳐 주세요.`));
     });
   }
 }
@@ -216,11 +227,11 @@ function renderCounts() {
   renderTitle(shellNow());
 }
 // The browser tab: what waits or is broken, then where the reader is.
-function pageTitle(view, n, lost) {
-  return (lost ? "끊김 · " : n ? `(${n}) ` : "") + view + " · trabec";
+function pageTitle(view, n, lost) {  // lost: the word for it, or null
+  return (lost ? lost + " · " : n ? `(${n}) ` : "") + view + " · trabec";
 }
 function renderTitle(s) {
-  const t = pageTitle(VIEWS[VIEW], SHELL_N.bad + SHELL_N.wait, s.key === "lost");
+  const t = pageTitle(VIEWS[VIEW], SHELL_N.bad + SHELL_N.wait, s.key === "lost" ? shellLost() : null);
   if (document.title !== t) document.title = t;
 }
 // The phone's sheet: the views its bar has no place for, the theme, and the record's age.

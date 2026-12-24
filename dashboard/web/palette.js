@@ -69,9 +69,9 @@ function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
     glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
   for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || [])
-    out.push({ id: "decide:" + d.id, group: "기다리는 일", label: d.title, detail: "질문", glyph: "inbox", weight: 4, run: () => { goTo("inbox"); inboxAsk(d.id); } });
+    out.push({ id: "decide:" + d.id, group: "정할 것", label: d.title, detail: "질문", glyph: "inbox", weight: 4, run: () => { goTo("inbox"); inboxAsk(d.id); } });
   for (const s of pendingScenes())
-    out.push({ id: `scene:${s.root}/${s.path}`, group: "기다리는 일", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
+    out.push({ id: `scene:${s.root}/${s.path}`, group: "정할 것", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
       marks: () => h("span", { class: "vbadge need" }, "확인 필요"), run: () => palScene(s) });
   // every run of the list, found by its title, its folder or its case; its shape is one click on
   for (const r of (D.runs && Array.isArray(D.runs.runs) && D.runs.runs) || []) {
@@ -104,7 +104,7 @@ function palScene(s) {
 // "없습니다" is said only of data that is here.
 const PAL_DATA = ["runs", "scenes", "state"];
 function palMiss(q, missing, lost) {
-  if (!missing.length) return `화면, 실행, 기다리는 일, 명령 가운데 “${q}”에 맞는 것이 없습니다.`;
+  if (!missing.length) return `“${q}”에 맞는 화면, 실행, 장면, 명령이 없습니다.`;
   return lost ? `기록을 다 불러오지 못해 “${q}”에 맞는 것이 있는지 알 수 없습니다. ${RETRY_KO}` : "기록을 불러오는 중입니다. 다 받으면 다시 찾습니다.";
 }
 
@@ -118,7 +118,7 @@ function palDraw(keep) {
     const here = new Set(["view:" + VIEW, "theme:" + themeNow()]);  // where the reader already is
     const last = recent.map(id => palAll.find(e => e.id === id)).filter(e => e && !here.has(e.id)).slice(0, PAL_RECENT);
     const rest = g => palAll.filter(e => e.group === g && !last.includes(e) && !here.has(e.id));
-    groups = [["최근", last], ["화면", rest("화면")], ["기다리는 일", rest("기다리는 일").slice(0, 3)], ["실행", rest("실행").slice(0, 3)],
+    groups = [["최근", last], ["화면", rest("화면")], ["정할 것", rest("정할 것").slice(0, 3)], ["실행", rest("실행").slice(0, 3)],
       ["명령", rest("명령")], ["테마", rest("테마")]];
   }
   palShown = groups.flatMap(g => g[1]);
@@ -239,7 +239,7 @@ document.addEventListener("keydown", e => {
   if (c) { e.preventDefault(); c.run(key); }
 });
 // The keys of what lies open, by dialog: their heading in the list, where the dialog's own name may be a run's.
-const KEY_LAYERS = { drawer: "실행 창", lb: "그림 크게 보기", v3d: "3D 보기" };
+const KEY_LAYERS = { drawer: "실행 기록", lb: "그림 크게 보기", v3d: "3D 보기" };
 function openKeys() {
   const mac = $("palette-key").textContent === "⌘K", d = $("keys"), on = topDialog();
   if (d.open && !HIST.redraw) { layerShut(d); return; }  // "?" again
@@ -262,6 +262,6 @@ function setupKeys() {
 }
 command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshByHand() });
 command({ id: "shell.keys", label: "단축키 보기", key: "?", glyph: "keyboard", run: () => openKeys() });
-command({ id: "shell.close", label: "맨 위 창 닫기", key: "Escape" });
+command({ id: "shell.close", label: "열린 창 닫기", key: "Escape" });
 setupPalette();
 setupKeys();

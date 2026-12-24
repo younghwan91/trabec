@@ -518,12 +518,12 @@ result folder (queued, cancelled, refused before starting) has `label: null`. Th
 label with media.js's words (p-badge), so "FEM 확인" appears only for `fem`. The test runner's
 fake `modal` marks every record `synthetic`, so its runs read "SYNTHETIC".
 
-## How the page judges "이상 여부"
+## How the page judges 고장 and 주의
 
 The page computes this itself, so the API has no health endpoint.
 - **고장**: a failed endpoint (other than `prs`), `state.ok == false`, a non-empty `errors` list
   in runs, spend or verdicts, total spend above `cap_usd`, or a phase above its cap. When no
-  endpoint answers, that is one 고장 (the server is lost), dated from the last answer.
+  endpoint gives data, that is one 고장 (the server is silent, or answers with errors), dated from the last answer.
 - **주의**: a run in the last 24 h with `status == "failed"` or a non-null `refused`, a
   `warnings` line from state or runs, a phase at 80-100 % of its cap, a `ledger.error`, or a `prs.error`.
 

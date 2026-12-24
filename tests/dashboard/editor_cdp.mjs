@@ -35,7 +35,7 @@
 //     tilted force lies) turns the arrow; [확인하고 실행], the window
 //     (the engine's summary, the digest) read to its end, the digest's 8 digits typed, [패스키로
 //     실행] (navigator.credentials.get answered by the authenticator); the job running in the
-//     3D view (live), then done with its result; the research run list and 이상 여부; the
+//     3D view (live), then done with its result; the research run list and the 주의 rows; the
 //     authenticator's credential. [shots dir]/editor.png: the whole editor at the end, in a
 //     window 1400 px wide and as tall as the editor (the confirm window is never resized).
 //   enroll-first, enroll-second, enroll-broken: the enrolment page (url .../editor/enroll at

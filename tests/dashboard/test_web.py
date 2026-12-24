@@ -184,7 +184,7 @@ def test_a_stale_state_file_is_flagged():
     js = "\n".join(lines) + f"\nconsole.log(JSON.stringify({probe}.map(isStale)))"
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [True, False, False, False]
-    assert "isStale(sd.updated_at)" in src  # wired into the 이상 여부 list
+    assert "isStale(sd.updated_at)" in src  # wired into the 고장 and 주의 rows
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
