@@ -97,7 +97,7 @@ function ovWaits(decisions, scenes) {
     const late = scenes.filter(s => s.state === "stale"), names = [...new Set([...late, ...scenes].map(s => s.name))];
     const list = names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "");
     rows.push({ tag: "장면", scenes: true, title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
-      sub: late.length ? `확인받은 뒤 조건이 바뀐 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
+      sub: late.length ? `확인 기록과 맞지 않는 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
   }
   return { asks: ds.length, scenes: scenes.length, known: decisions != null, rows };
 }
@@ -336,12 +336,12 @@ function renderFigures() {
         return h("li", null, h("b", null, p.phase), bar(q, ovLevel(q), true), h("span", { class: "num" }, `${fmtMoney(p.used, { total: true })} / ${fmtUsd(p.cap)}`, OV_OVER[ovLevel(q)] ? h("span", { class: "sr" }, " " + OV_OVER[ovLevel(q)]) : null, est(p.estimate)));
       }))];
   });
-  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status]) : ovMissing("verdicts"), m => {
+  ovDraw("ov-verdicts", vs ? vs.map(v => [v.question, v.status, questionWord(v), questionJudged(v)]) : ovMissing("verdicts"), m => {
     if (typeof m === "string") return [ovTitle("판정", "research"), quietNote(m, { lost: true })];
     return [ovTitle("판정", "research"),
-      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[1] === "pass").length), h("small", null, ` / ${m.length} 통과`)),
-        h("ul", { class: "ov-qs" }, m.map(([q, s]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
-          h("span", { class: "vchip " + (VCLS.has(s) ? s : "unknown") }, VLAB[s] || s))))]
+      m.length ? [h("div", { class: "headline ov-fig" }, String(m.filter(v => v[3]).length), h("small", null, ` / ${m.length} 판정`)),
+        h("ul", { class: "ov-qs" }, m.map(([q, s, word]) => h("li", { title: QDEF[q] ? QDEF[q][1] : null }, h("b", null, q), h("span", { class: "name" }, QDEF[q] ? QDEF[q][0] : ""),
+          verdictMark(s, word))))]
         : emptySmall("아직 판정이 없습니다.")];
   });
 }

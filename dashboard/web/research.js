@@ -39,12 +39,26 @@ const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data: quest
   Q4: ["하중 불확실성을 넣으면 설계가 나아집니까?", "σ 하나에서라도 겹침이 0.9 미만이고 이득이 산포의 2배를 넘으면 통과",
     "하중 방향을 고정한 설계와 방향의 불확실성(σ)을 넣은 설계를 같은 하중 표본으로 비교해야 합니다."],
 };
-const VLAB = { pass: "통과", fail: "실패", none: "아직 없음", incomplete: "진행 중", unknown: "판독 불가" };
-const VCLS = new Set(Object.keys(VLAB));
-const VWHY = {  // why a question with a record still has no answer
-  incomplete: "아직 판정이 아닙니다. 실행이 멈췄거나 대조 실험이 남아 있습니다.",
-  unknown: "기록에 통과 여부가 없어 판정할 수 없습니다.",
+const VLAB = { pass: "통과", fail: "실패", refused: "0/1 거부", running: "진행 중", aborted: "중단됨", unknown: "판독 불가", none: "아직 없음" };
+const VTONE = { refused: "st-mark bad", aborted: "st-mark bad", running: "st-mark solid warn" };  // the forms these states have in every view
+const VWHY = {  // why a question with a record still has no answer, or no single one
+  mixed: "예제마다 결과가 다릅니다. 하나로 합치는 규칙은 등록되어 있지 않습니다.",
+  refused: "FEM 확인에서 0/1 설계가 모두 거부되어 측정한 값이 없습니다. 기준에 못 미쳤다는 뜻이 아닙니다.",
+  running: "아직 판정이 아닙니다. 실행이 끝나야 판정합니다.",
+  aborted: "실행이 중단되어 판정이 없습니다.",
+  unknown: "기록에 통과 여부나 측정값이 없어 판정할 수 없습니다.",
 };
+// The question's answer in a word; examples that differ are counted, never joined: "통과 2 · 실패 1".
+function questionWord(v) {
+  if (v.status !== "mixed") return VLAB[v.status] || v.status;
+  const of = (v.examples || []).map(e => e.status);
+  return Object.keys(VLAB).filter(s => of.includes(s)).map(s => `${VLAB[s]} ${of.filter(x => x === s).length}`).join(" · ");
+}
+// Judged: an example has an answer, whether or not all have the same.
+const questionJudged = v => (v.examples || []).some(e => e.status === "pass" || e.status === "fail");
+// The mark in its state's form; none and mixed have the border only, neither green nor red.
+const verdictMark = (status, word = VLAB[status] || status) =>
+  h("span", { class: "vchip" + (status === "none" || status === "mixed" ? "" : " " + (VTONE[status] || (status in VLAB ? status : "unknown"))) }, word);
 // A supplementary result is never a verdict: how it compares with the criterion, as a reference.
 const SUP_VLAB = { pass: "기준 충족(참고)", fail: "기준 미달(참고)" };
 function supLine(x) {
@@ -52,89 +66,113 @@ function supLine(x) {
     SUP_VLAB[x.status] || VLAB[x.status] || x.status, "판정에 쓰지 않음"].filter(Boolean).join(" · ");
 }
 // The evidence numbers of a q4-style result, one entry per sigma: "σ 30° IoU 0.62 · 이득 0.18 ·
-// 산포 0.031", or "σ 45° 무효" when its designs were refused. Missing numbers show as "—".
+// 산포 0.031", or "σ 45° 0/1 거부" when its designs were refused. Missing numbers show as "—".
 function sigmaEvidence(sigmas) {
   if (!sigmas || typeof sigmas !== "object") return [];
-  const f = (v, d) => isNum(v) ? v.toFixed(d) : "—";
-  return Object.entries(sigmas).map(([s, v]) => v && v.invalid ? `σ ${s}° 무효`
+  const f = (v, d) => isNum(v) ? v.toFixed(d).replace("-", "\u2212") : "—";
+  return Object.entries(sigmas).map(([s, v]) => v && v.invalid ? `σ ${s}° 0/1 거부`
     : `σ ${s}° IoU ${f(v && v.iou, 2)} · 이득 ${f(v && v.gain, 3)} · 산포 ${f(v && v.scatter, 3)}`);
 }
-// The same numbers as meters: Q4's rule per sigma is iou < 0.9 and gain > 2 x scatter. Every gain and
-// its limit share one scale (`top`), so the rows compare; a gain below zero has an empty meter.
-const IOU_LIMIT = 0.9, GAIN_OVER_SCATTER = 2;
-function sigmaMeters(sigmas) {
-  const rows = Object.entries(sigmas && typeof sigmas === "object" ? sigmas : {}).map(([s, v]) => ({ s, ...(v || {}) }));
-  const limit = r => isNum(r.scatter) ? r.scatter * GAIN_OVER_SCATTER : null;
-  const top = Math.max(0.1, ...rows.flatMap(r => [r.gain, limit(r)]).filter(isNum));
-  return rows.map(r => r.invalid ? { s: r.s, invalid: (r.invalid && r.invalid.reason) || true } : {
-    s: r.s, iou: r.iou, gain: r.gain, scatter: r.scatter, pass: r.pass,
-    iouAt: ratio(r.iou, 1), gainAt: ratio(r.gain, top), limitAt: ratio(limit(r), top) });
+// The same numbers as meters: Q4's rule per sigma is iou < 0.9 and gain > 2 x scatter. The gains and limits
+// of all records drawn together share one scale (`top`), so they compare; a gain below zero has an empty meter.
+const GAIN_OVER_SCATTER = 2;
+const gainLimit = v => v && isNum(v.scatter) ? v.scatter * GAIN_OVER_SCATTER : null;
+const gainTop = all => Math.max(0.1, ...all.flatMap(sigmas => Object.values(sigmas || {}).flatMap(v => [v && v.gain, gainLimit(v)])).filter(isNum));
+function sigmaMeters(sigmas, top = gainTop([sigmas])) {
+  return Object.entries(sigmas && typeof sigmas === "object" ? sigmas : {}).map(([s, v]) => {
+    const r = v || {};
+    return r.invalid ? { s, invalid: r.invalid.reason || true }
+      : { s, iou: r.iou, gain: r.gain, scatter: r.scatter, pass: r.pass, gainAt: ratio(r.gain, top), limitAt: ratio(gainLimit(r), top) };
+  });
 }
-const researchPct = v => isNum(v) ? (v * 100).toFixed(1) : "—";
+function researchPct(v) {
+  if (!isNum(v)) return "—";
+  const t = Math.abs(v * 100).toFixed(1);
+  return (v < 0 && Number(t) ? "\u2212" : "") + t;
+}
 // A small scatter is not zero.
 const researchSpread = v => isNum(v) && v > 0 && v < 0.0005 ? "<0.1" : researchPct(v);
-function researchMeter(at, limitAt) {
-  const m = h("div", { class: "rs-meter", "aria-hidden": "true" }, bar(at));
-  if (limitAt != null) m.append(h("i", { class: "rs-limit", style: `left:${Math.min(100, limitAt)}%` }));
-  return m;
-}
-const researchProblem = r => [r.example || "문제 이름 없음", r.h_mm != null ? `h\u00a0${r.h_mm}\u00a0mm` : null].filter(Boolean).join(" · ");
+const researchGain = x => `${researchPct(x.gain)} ± ${researchSpread(x.scatter)}`;
+const researchH = r => r.h_mm != null ? `h\u00a0${r.h_mm}\u00a0mm` : null;
+const researchProblem = r => [r.example || "문제 이름 없음", researchH(r)].filter(Boolean).join(" · ");
 const researchFile = r => r.root && r.path ? r.root + "/" + r.path : null;
+// When a record was made; only the file's time is left where neither its folder nor the record says it.
+const researchAt = r => [when(r.at), r.at_from === "file" ? " (파일 시각)" : null];
+const researchTip = r => [researchFile(r), ...sigmaEvidence(r.sigmas)].filter(Boolean).join("\n") || null;
 
-function researchEvidence(r) {
-  const rows = sigmaMeters(r.sigmas), reasons = [...new Set(rows.map(x => x.invalid).filter(x => typeof x === "string"))];
-  const cell = (text, unit, meter) => h("td", null, h("div", { class: "rs-val" }, meter, h("span", { class: "num" }, text, unit ? h("small", null, unit) : null)));
-  return [
-    h("p", { class: "rs-src", title: researchFile(r) }, h("b", null, researchProblem(r)), " ", h("span", { class: "muted" }, when(r.file_mtime))),
-    VWHY[r.status] ? h("p", { class: "rs-why" }, VWHY[r.status]) : null,
-    r.error ? h("p", { class: "err" }, String(r.error)) : null,
-    rows.length ? h("table", { class: "tbl rs-ev" },
-      h("thead", null, h("tr", null, h("th", { scope: "col" }, "σ"),
-        h("th", { scope: "col" }, "겹침 IoU ", h("span", { class: "rs-key" }, "0.9 미만")),
-        h("th", { scope: "col" }, "이득 ", h("span", { class: "rs-key" }, "산포의 2배 초과")),
-        h("th", { scope: "col", class: "r" }, "산포"), h("th", { scope: "col", class: "r" }, "기준"))),
-      h("tbody", null, rows.map(x => h("tr", null, h("th", { scope: "row", class: "num" }, x.s + "°"),
-        x.invalid ? [h("td", { colspan: 3, class: "muted" }, "설계를 평가하지 못했습니다"), h("td", { class: "r" }, "무효")] : [
-          cell(isNum(x.iou) ? x.iou.toFixed(2) : "—", null, researchMeter(x.iouAt, IOU_LIMIT * 100)),
-          cell(researchPct(x.gain), "%", researchMeter(x.gainAt, x.limitAt)),
-          h("td", { class: "r num" }, researchSpread(x.scatter), h("small", null, "%")),
-          h("td", { class: "r" }, x.pass === true ? "충족" : x.pass === false ? "미달" : "—")])))) : null,
-    reasons.map(t => h("p", { class: "rs-reason mono" }, t))];
+// The records a question shows: for each example the one that answers (or stands for its state), under it
+// the newest at every other h and what still runs; `rest` are the others.
+function researchShown(v) {
+  const rs = v.results || [], groups = (v.examples || []).map(e => {
+    const lead = e.record ?? e.records.find(i => rs[i].status === e.status), hs = new Set([rs[lead].h_mm]);
+    const under = e.records.filter(i => {
+      if (i === lead || (hs.has(rs[i].h_mm) && rs[i].status !== "running")) return false;
+      hs.add(rs[i].h_mm);
+      return true;
+    });
+    return { example: e.example, status: e.status, rows: [lead, ...under] };
+  });
+  const shown = new Set(groups.flatMap(g => g.rows));
+  return { groups, rest: rs.map((r, i) => i).filter(i => !shown.has(i) && !rs[i].supplementary) };
 }
-// Records behind the newest one: they do not decide the question, so their words carry no colour.
+function researchSigma(x, c) {
+  if (!x) return h("td", { "data-s": `σ ${c}°` }, "—");
+  if (x.invalid) return h("td", { "data-s": `σ ${c}°` }, "0/1 거부");
+  const meter = h("div", { class: "rs-meter", "aria-hidden": "true" }, bar(x.gainAt, null, true));
+  if (x.limitAt != null) meter.append(h("i", { class: "rs-limit", style: `left:${Math.min(100, x.limitAt)}%` }));
+  return h("td", { "data-s": `σ ${c}°` }, h("div", { class: "rs-val" }, h("span", { class: "num" }, researchGain(x)), meter),
+    h("small", null, `겹침 ${isNum(x.iou) ? x.iou.toFixed(2) : "—"}`, x.pass === true ? " · 충족" : x.pass === false ? " · 미달" : ""));
+}
+function researchEvidence(v, groups) {
+  const rs = v.results, all = groups.flatMap(g => g.rows.map(i => rs[i])), top = gainTop(all.map(r => r.sigmas));
+  const cols = [...new Set(all.flatMap(r => Object.keys(r.sigmas || {})))].sort((a, b) => a - b);
+  const row = (r, first) => {
+    const at = new Map(sigmaMeters(r.sigmas, top).map(x => [x.s, x]));
+    return h("tr", { class: first ? null : "under", title: researchTip(r) },
+      h("th", { scope: "row" }, first ? h("b", null, r.example || "문제 이름 없음") : null, h("span", { class: "muted" }, researchH(r), " · ", researchAt(r))),
+      r.status === "refused" ? h("td", { class: "rs-none", colspan: cols.length || null }, "측정한 값이 없습니다") : cols.map(c => researchSigma(at.get(c), c)),
+      h("td", { class: "r" }, verdictMark(r.status)));
+  };
+  return h("table", { class: "tbl rs-ev" },
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "예제"), cols.map(c => h("th", { scope: "col" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "결과"))),
+      groups.map(g => h("tbody", null, g.rows.map((i, n) => row(rs[i], !n)))));
+}
+// The records that answer nothing: older ones, and those whose run never finished. Their words carry no colour.
 function researchPast(q, rs) {
   if (!rs.length) return null;
   const key = "past-" + q, rows = rs.map(r => new Map(sigmaMeters(r.sigmas).map(x => [x.s, x])));
   const cols = [...new Set(rows.flatMap(m => [...m.keys()]))].sort((a, b) => a - b);
-  const num = x => !x ? "—" : x.invalid ? "무효" : `${researchPct(x.gain)} ± ${researchSpread(x.scatter)}`;
-  const d = h("details", { class: "more rs-old", "data-k": key }, h("summary", { "data-f": key }, `이전 기록 ${rs.length}개`),
-    h("p", { class: "rs-note" }, "판정은 가장 최근 기록만 따릅니다. 수치는 이득 ± 산포(%)입니다."),
-    h("table", { class: "tbl rs-ev rs-past" },
-      h("thead", null, h("tr", null, ["문제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"))),
-      h("tbody", null, rs.map((r, i) => h("tr", { title: [researchFile(r), ...sigmaEvidence(r.sigmas)].filter(Boolean).join("\n") || null },
+  const num = x => !x ? "—" : x.invalid ? "0/1 거부" : researchGain(x);
+  const d = h("details", { class: "more rs-old", "data-k": key }, h("summary", { "data-f": key }, `다른 기록 ${rs.length}개`),
+    h("p", { class: "rs-note" }, "예제마다 끝까지 실행되어 측정값을 남긴 가장 최근 기록을 따릅니다. 수치는 이득 ± 산포(%)입니다."),
+    h("table", { class: "tbl rs-past" },
+      h("thead", null, h("tr", null, ["예제", "결과"].map(t => h("th", { scope: "col" }, t)), cols.map(c => h("th", { scope: "col", class: "r" }, `σ ${c}°`)), h("th", { scope: "col", class: "r" }, "시각"))),
+      h("tbody", null, rs.map((r, i) => h("tr", { title: researchTip(r) },
         h("th", { scope: "row" }, researchProblem(r)), h("td", null, VLAB[r.status] || r.status),
-        cols.map(c => h("td", { class: "r num", "data-s": `σ ${c}°` }, num(rows[i].get(c)))), h("td", { class: "r muted" }, when(r.file_mtime)))))));
+        cols.map(c => h("td", { class: "r num", "data-s": `σ ${c}°` }, num(rows[i].get(c)))), h("td", { class: "r muted" }, researchAt(r)))))));
   if (OPEN.has(key)) d.open = true;
   return d;
 }
 function researchQuestion(v) {
   // the evidence is never a supplementary result (a repaired 0/1 cut): those get a badge line
-  const rs = v.results || [], main = rs.filter(x => !x.supplementary), sup = rs.filter(x => x.supplementary);
-  const q = QDEF[v.question] || [v.question, "", ""];
-  return h("article", { class: "rs-q" + (main.length ? " has" : ""), "aria-labelledby": "rs-" + v.question },
-    h("div", { class: "rs-verdict" }, h("span", { class: "rs-id" }, v.question), " ",
-      h("span", { class: v.status === "none" ? "vchip" : "vchip " + (VCLS.has(v.status) ? v.status : "unknown") }, VLAB[v.status] || v.status)),
+  const sup = (v.results || []).filter(x => x.supplementary), { groups, rest } = researchShown(v);
+  const q = QDEF[v.question] || [v.question, "", ""], shown = groups.flatMap(g => g.rows.map(i => v.results[i]));
+  const errors = [...new Set(shown.map(r => r.error).filter(Boolean))], measured = shown.some(r => r.status !== "refused" && Object.keys(r.sigmas || {}).length);
+  return h("article", { class: "rs-q", "aria-labelledby": "rs-" + v.question },
+    h("div", { class: "rs-verdict" }, h("span", { class: "rs-id" }, v.question), " ", verdictMark(v.status, questionWord(v))),
     h("div", { class: "rs-ask" }, h("h3", { id: "rs-" + v.question }, q[0]),
       h("p", null, h("span", { class: "rs-lab" }, "통과 기준"), " ", q[1])),
     h("div", { class: "rs-proof" },
-      main.length ? researchEvidence(main[0]) : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), " ", q[2]),
+      groups.length ? [VWHY[v.status] ? h("p", { class: "rs-why" }, VWHY[v.status]) : null, errors.map(e => h("p", { class: "err" }, String(e)))] : h("p", null, h("span", { class: "rs-lab" }, "답하려면"), " ", q[2]),
       sup.map(x => h("p", { class: "rs-sup", title: [x.label, researchFile(x)].filter(Boolean).join("\n") || null },
-        h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x), " ", h("span", { class: "muted" }, when(x.file_mtime))))),
-    researchPast(v.question, main.slice(1)));
+        h("span", { class: "vbadge sup" }, x.badge || "보조 결과(연결 보정)"), " ", supLine(x), " ", h("span", { class: "muted" }, researchAt(x)))),
+      measured ? h("p", { class: "rs-note" }, "아래 수치는 이득 ± 산포(%)입니다. ", h("span", { class: "rs-key" }, "산포의 2배")) : null),
+    groups.length ? researchEvidence(v, groups) : null,
+    researchPast(v.question, rest.map(i => v.results[i])));
 }
 function renderVerdicts() {
   const p = researchPanel("verdicts", "연구 질문"), data = D.verdicts, vs = data && Array.isArray(data.verdicts) ? data.verdicts : null;
-  p.count(vs ? `${vs.length}개 중 ${vs.filter(v => v.status === "pass" || v.status === "fail").length}개 판정` : "");
+  p.count(vs ? `${vs.length}개 중 ${vs.filter(questionJudged).length}개 판정` : "");
   const errors = (data && data.errors) || [];
   researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts, researchSince("verdicts")], () => [
     quiet("verdicts"),

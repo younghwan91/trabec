@@ -192,7 +192,7 @@ def test_a_supplementary_line_never_reads_as_a_verdict():
     """Q4's supplementary result (a connect_cut repair) says how it compares with the criterion as
     a reference only: never the verdict words "통과" / "실패" next to "판정 아님"."""
     rows = [{"example": "wall_bracket", "h_mm": 2.5, "status": "pass"}, {"status": "fail"},
-            {"status": "incomplete"}]  # fmt: skip
+            {"status": "running"}]  # fmt: skip
     got = _js(("VLAB", "SUP_VLAB", "supLine"), f"{json.dumps(rows)}.map(supLine)")
     assert got == ["wall_bracket h\u00a02.5\u00a0mm · 기준 충족(참고) · 판정에 쓰지 않음",
                    "기준 미달(참고) · 판정에 쓰지 않음", "진행 중 · 판정에 쓰지 않음"]  # fmt: skip

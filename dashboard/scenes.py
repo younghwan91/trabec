@@ -7,10 +7,17 @@ State per scene, as `trabec.problem.scene_confirm.confirmation_state` judges it:
 - "not needed": written by a human (`provenance.author` is "human"; an agent's or the problem
   editor's scene needs a person's confirmation);
 - "confirmed": its `confirmation.digest` equals the digest of its conditions now;
-- "stale": it has a confirmation, but the conditions changed since;
+- "stale": it has a confirmation, but the digest no longer matches: the scene file or its shape
+  file changed since. Who or what changed it is not known: a run that writes its own
+  `reference.stl` over the scene's does it, too. `written_after` names the files written after the
+  confirmation, by their file times, and `confirmation_says` repeats who confirmed and when;
 - "unconfirmed": no confirmation;
 - "unknown": the digest could not be computed here (a mesh file outside the root or too big, a
   document too large to canonicalise); shown as needing confirmation, never as confirmed.
+
+A scene in the folder of a run that is over (`ended.run_over`, every copy of it) is the input of the
+past: `of_ended_run`. Its state stays what it is and it keeps its command, but it does not wait
+for a person: `pending` leaves it out and it is listed last.
 
 The dashboard never imports trabec, so the digest is repeated here in plain Python;
 tests/dashboard/test_scenes.py checks it equals the engine's on the samples and on edits. Files
@@ -23,12 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import date
+from datetime import UTC, date, datetime
 from fnmatch import fnmatch
 from pathlib import Path
 
 import yaml
 
+from .ended import run_over
 from .files import Guard, Refused, Root, inside
 from .state import mtime_iso
 from .walk import EDITOR_DIR, MAX_FILES_VISITED, build_files
@@ -51,6 +59,7 @@ SUFFIXES = (".yaml", ".yml")
 MAX_SCENE_BYTES = 1024 * 1024  # a scene is a few kB
 MAX_MESH_BYTES = 64 * 1024 * 1024
 MAX_NODES = 200_000  # values canonicalised per scene (aliases could expand a small file)
+CONFIRM_WRITE_S = 5  # a confirmation names its second and is written right after
 MAX_SAID = 4000  # characters of `provenance.said` sent; a longer one says so (`said_cut`)
 
 
@@ -134,6 +143,39 @@ def scene_state(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str:
     return "confirmed" if c.get("digest") == digest else "stale"
 
 
+def _moment(at: object) -> datetime | None:
+    """A confirmation's `at` (text, or a time YAML has read already), or None without a zone."""
+    try:
+        t = at if isinstance(at, datetime) else datetime.fromisoformat(at)
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo is not None else None
+
+
+def written_after(raw: dict, path: Path, at: object) -> list[dict]:
+    """[{"file", "kind": "scene" | "shape" | "missing", "at"}]: the files the digest covers that
+    were written after the confirmation `at`, by their file times, and a shape file that is gone."""
+    source = raw["geometry"].get("source") if isinstance(raw.get("geometry"), dict) else None
+    files = [(path, "scene")]
+    if isinstance(source, dict) and source.get("kind") == "mesh":
+        rel = source.get("path")
+        base = path.parent.resolve()
+        mesh = (base / rel).resolve() if isinstance(rel, str) and rel else None
+        if mesh is not None and mesh.is_relative_to(base):
+            files.append((mesh, "shape"))
+    since, out = _moment(at), []
+    for f, kind in files:
+        try:
+            t = f.stat().st_mtime
+        except OSError:
+            out.append({"file": f.name, "kind": "missing", "at": None})
+            continue
+        if since is not None and t > since.timestamp() + CONFIRM_WRITE_S:
+            when = datetime.fromtimestamp(t, UTC).isoformat()
+            out.append({"file": f.name, "kind": kind, "at": when})
+    return out
+
+
 def _problems_files(root: Path, exclude_dirs: list[str]):
     base = root / "problems"
     if not base.is_dir():
@@ -155,8 +197,9 @@ def _str(v: object) -> str | None:
 
 def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
     """{"scenes": [...], "pending": n, "errors": [], "warnings": [...]}: every scene once, those
-    needing a person's confirmation first."""
+    that wait for a person first, the inputs of runs that are over last."""
     by_bytes: dict[str, dict] = {}
+    over: dict[Path, bool] = {}
     warnings: list[str] = []
     for root in roots:
         built = build_files(
@@ -181,9 +224,16 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
                 continue
             key = hashlib.sha256(text.encode("utf-8")).hexdigest()
             place = {"root": root.id, "path": rel}
+            folder, also = path.parent, []
+            if folder not in over:
+                over[folder] = run_over(folder, root, guard)
             if key in by_bytes:
-                by_bytes[key]["also_in"].append(place)
-                continue
+                first = by_bytes[key]
+                if over[folder] or not first["of_ended_run"]:
+                    first["also_in"].append(place)
+                    continue
+                # a copy that still waits stands before the one a run has kept
+                also = [{"root": first["root"], "path": first["path"]}, *first["also_in"]]
             state = scene_state(raw, path.parent, root.path, guard)
             prov = raw.get("provenance") if isinstance(raw.get("provenance"), dict) else {}
             conf = raw.get("confirmation") if isinstance(raw.get("confirmation"), dict) else {}
@@ -193,18 +243,28 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
             by_bytes[key] = {
                 "name": _str(raw.get("name")) or path.stem,
                 **place,
-                "also_in": [],
+                "also_in": also,
                 "author": _str(prov.get("author")),
                 "state": state,
                 "needs_confirmation": needs,
+                "of_ended_run": over[folder],
                 "confirmed_by": _str(conf.get("by")) if state == "confirmed" else None,
                 "confirmed_at": str(conf["at"]) if state == "confirmed" and "at" in conf else None,
+                "confirmation_says": {
+                    "by": _str(conf.get("by")),
+                    "at": t.isoformat() if (t := _moment(conf.get("at"))) else None,
+                }
+                if conf
+                else None,
+                "written_after": written_after(raw, path, conf.get("at")) if conf and needs else [],
                 "said": said[:MAX_SAID] if said else None,
                 "said_cut": len(said or "") > MAX_SAID,
                 "assumed": len(assumed) if isinstance(assumed, list) else 0,
                 "command": f"uv run trabec scene confirm {rel} --by <이름>" if needs else None,
                 "modified_at": mtime_iso(path),
             }
-    scenes = sorted(by_bytes.values(), key=lambda s: (not s["needs_confirmation"], s["name"]))
-    pending = sum(s["needs_confirmation"] for s in scenes)
+    waits = {k for k, s in by_bytes.items() if s["needs_confirmation"] and not s["of_ended_run"]}
+    order = sorted(by_bytes, key=lambda k: (
+        k not in waits, not by_bytes[k]["needs_confirmation"], by_bytes[k]["name"]))  # fmt: skip
+    scenes, pending = [by_bytes[k] for k in order], len(waits)
     return {"scenes": scenes, "pending": pending, "errors": [], "warnings": warnings}
