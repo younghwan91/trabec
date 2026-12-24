@@ -134,6 +134,7 @@ async function open3d(r, layers = null, at = null) {  // layers: the ones to swi
   let info;
   try {
     await ensureViewer();
+    if (V3D_RUN !== r) return;  // closed, or another run opened, while the viewer loaded
     if (layers) VIEWER.setLayers(layers);
     // the address names the layers the viewer now shows (an earlier run's choice, or the link's)
     if (V3D_RUN === r) try { history.replaceState(null, "", viewHash(r)); } catch (e) { /* file: or sandbox */ }
@@ -250,10 +251,21 @@ function v3dKeys(e) {
 function openFromHash() {  // #3d=<run id>: open that run's view once, e.g. from a shared link
   if (hashDone || !D.runs || !Array.isArray(D.runs.runs)) return;
   hashDone = true;
-  const v = parseViewHash(location.hash);
-  if (!v) return;
-  const r = D.runs.runs.find(x => runIds(x).includes(v.id) && x.design);
-  if (r) open3d(r, v.layers, v);
+  if (!/^#3d=/.test(location.hash)) return;
+  const v = parseViewHash(location.hash), r = v && D.runs.runs.find(x => runIds(x).includes(v.id));
+  if (r && r.design) { open3d(r, v.layers, v); return; }
+  try { history.replaceState(null, "", viewUrl("runs")); } catch (e) { /* file: or sandbox */ }
+  if (!r) { v3dGone(v ? v.id : null); return; }
+  openRun(r);
+  $("drawer-body").prepend(h("p", { class: "v3d-none", role: "status" }, "이 실행은 3D로 볼 형상을 남기지 않았습니다."));
+}
+// A link to a run that is not in the list: one sentence over 실행 that stays until the reader closes it.
+function v3dGone(id) {
+  const old = $("v3d-gone"), line = h("div", { id: "v3d-gone", class: "v3d-gone", role: "status" },
+    h("p", null, id ? [h("b", null, id), " 실행을 찾지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."] : "링크의 주소를 읽지 못했습니다. 링크를 다시 복사해 주세요."),
+    closeButton(() => line.remove(), { title: "닫기" }));
+  if (old) old.remove();
+  $("view-runs").prepend(line);
 }
 function setup3d() {
   const dlg = $("v3d");
@@ -301,7 +313,7 @@ function setup3d() {
     stopLive();
     V3D_RUN = null;
     if (document.fullscreenElement) document.exitFullscreen();
-    if (VIEWER) VIEWER.spin(false);
+    if (VIEWER) VIEWER.release();
     try { history.replaceState(history.state, "", $("lb").open ? lbAddress() : viewUrl()); } catch (e) { /* ignore */ }
   });
   const retheme = () => { if (VIEWER) VIEWER.theme(); };

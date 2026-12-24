@@ -453,6 +453,23 @@ function galleryPartner(list, i, older) {
     }
     return null;
   };
+  // The full-size view closed at this picture: it is in the window and has the focus. One the filters hide,
+  // or an older version still folded away, has no tile; then nothing moves.
+  window.galleryReveal = function galleryReveal(id) {
+    if (!P || !project()) return;
+    let n = 0;
+    for (const g of ordered(project())) {
+      const i = g.list.findIndex(e => e.m.id === id);
+      if (i < 0) { n += Math.max(1, g.list.length); continue; }
+      if (n + i >= shown) { shown = n + i + STEP; drawList(); }
+      break;
+    }
+    const el = P.list.querySelector(`.g-pic[data-id="${CSS.escape(id)}"]`);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: "instant" });
+    el.focus({ preventScroll: true });
+  };
   window.galleryOlder = e => olderOf(e.r).filter(o => o.m.id !== e.m.id && galleryFigure(o.m.path) === galleryFigure(e.m.path)
     && o.m.path.split("/").slice(0, -1).join("/") === e.m.path.split("/").slice(0, -1).join("/"));
   window.galleryThumb = thumb;

@@ -156,6 +156,7 @@ async function openLive(r) {
   let info;
   try {
     await ensureViewer();
+    if (LIVE_RUN !== r || token !== LIVE_TOKEN) return;
     info = await VIEWER.loadLive(r);
     if (info) VIEWER.setThreshold(threshold());
   } catch (e) {

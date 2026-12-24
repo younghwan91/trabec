@@ -147,3 +147,36 @@ def test_the_3d_view_states_a_good_shape_too():
     assert 'flags.length ? null : verChip("fem")' in body and "nr ? verChip(nr)" in body
     assert "openRun(V3D_RUN)" in _decl(src, "setup3d")
     assert "open3d(LB.on[LB.at].run)" in src and "openRun(LB.on[LB.at].run)" in src
+
+
+@pytest.mark.parametrize(
+    ("runs", "hash_", "want"),
+    [
+        ("undefined", "#3d=lab%2Fa", []),  # still loading: not missing
+        ("[]", "#3d=lab%2Fa", ["address", "gone lab/a"]),
+        ("[]", "#3d=%", ["address", "gone null"]),
+        ('[{ id: "lab/a", design: null }]', "#3d=lab%2Fa", ["address", "run lab/a", "said"]),
+        ('[{ id: "lab/b", copies: ["lab/a"], design: {} }]', "#3d=lab%2Fa", ["shape lab/b"]),
+        ("[]", "#/runs", []),
+    ],
+)
+def test_a_link_without_a_shape_says_so(runs, hash_, want):
+    expr = """(() => {
+      openFromHash();
+      return SAID;
+    })()"""
+    stubs = f"""
+      const SAID = [], LAYERS = [], location = {{ hash: {json.dumps(hash_)} }};
+      const D = {{ runs: {{ runs: {runs} }} }};
+      let hashDone = false;
+      const history = {{ replaceState: () => SAID.push("address") }}, viewUrl = () => "#/runs";
+      const v3dGone = id => SAID.push("gone " + id), openRun = r => SAID.push("run " + r.id);
+      const open3d = r => SAID.push("shape " + r.id), h = () => null;
+      const $ = () => ({{ prepend: () => SAID.push("said") }});
+    """
+    names = ("parseViewHash", "runIds", "openFromHash")
+    body = "\n".join(_decl(page_js(), n) for n in names)
+    out = subprocess.run([NODE, "-e", f"{stubs}\n{body}\nconsole.log(JSON.stringify({expr}))"],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == want

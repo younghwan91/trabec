@@ -324,9 +324,12 @@ function setupLightbox() {
   setupZoom(stage);
   lb.addEventListener("close", () => {
     fill(stage);  // a video stops with its element
-    if (!lbIds(location.hash)) return;  // closed by the browser's back
-    if (LB.pushed) history.back();
-    else try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
+    // the gallery stands at the last picture seen; a step back restores the old scroll first
+    const seen = LB.on[LB.at].m.id, reveal = () => requestAnimationFrame(() => { if (!lb.open && VIEW === "gallery") galleryReveal(seen); });
+    if (!lbIds(location.hash)) { reveal(); return; }  // closed by the browser's back
+    if (LB.pushed) { addEventListener("popstate", reveal, { once: true }); history.back(); return; }
+    reveal();
+    try { history.replaceState(null, "", viewUrl("gallery")); } catch (e) { /* sandbox */ }
   });
   lb.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "VIDEO") return;
