@@ -4,7 +4,8 @@
 .gl { display: inline-flex; }
 .gl:empty { width: 18px; height: 18px; }  /* its glyph is still on the way (shell.js setupTabs) */
 .app { display: grid; grid-template-columns: calc(208px + env(safe-area-inset-left)) minmax(0, 1fr); min-height: 100dvh; }
-.main { width: 100%; max-width: 1360px; padding: 0 calc(var(--s-6) + env(safe-area-inset-right)) var(--s-7) var(--s-6); }
+/* it fills a window of 1920 px beside the rail; a wider one keeps its lines this long, in every view */
+.main { width: 100%; max-width: calc(1712px + env(safe-area-inset-right)); padding: 0 calc(var(--s-6) + env(safe-area-inset-right)) var(--s-7) var(--s-6); }
 
 /* ---- the rail of views ---- */
 .rail { position: sticky; top: 0; z-index: 12; height: 100dvh; display: flex; flex-direction: column; padding: 0 var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); border-right: 1px solid var(--line); background: var(--card); }
