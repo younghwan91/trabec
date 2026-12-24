@@ -1097,11 +1097,13 @@ export class Viewer {
     const d = this.camera.position.clone().sub(this.controls.target).normalize();
     const angles = [Math.atan2(d.y, d.x) * 180 / Math.PI, Math.asin(Math.min(1, Math.max(-1, d.z))) * 180 / Math.PI];
     if (this.partBox().isEmpty()) return [...angles, 1, 0, 0];
-    const f = this.plainFrame(), far = this.camera.position.clone().sub(f.centre).dot(d);
+    const f = this.plainFrame(), { w, h, dx, dy } = this.room(), far = this.camera.position.clone().sub(f.centre).dot(d);
+    this.place(w, h, dx, dy);  // a panel that has just opened has moved the room, not yet the picture
     this.camera.updateMatrixWorld();
     const at = f.centre.clone().project(this.camera);
     if (!(far > 0)) return [...angles, this.camera.position.distanceTo(this.controls.target) / f.dist, 0, 0];  // the reader stands inside the part
-    return [...angles, far / f.dist, (at.x * f.w / 2 - f.x) / f.h, (-at.y * f.h / 2 - f.y) / f.h];
+    const share = v => Math.round(v / f.h * 1e6) / 1e6 || 0;  // no -0 out of the rounding
+    return [...angles, far / f.dist, share(at.x * f.w / 2 - f.x), share(-at.y * f.h / 2 - f.y)];
   }
   setPose([az, elev, zoom, x = 0, y = 0]) {
     if (!this.home) return;
