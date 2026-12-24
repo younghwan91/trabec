@@ -559,7 +559,7 @@ function renderForm() {
   const goneSupports = start.supports.length > form.supports.length
     ? goneRow(`지지 ${form.supports.length + 1}`, () => form.supports.push(clone(start.supports[form.supports.length]))) : null;
   el.replaceChildren(...[
-    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 ${g(amount())}` : `${g(amount())} g`, `h ${g(S.run.h_mm)} mm`].join(" · "),
+    section("f-shape", () => [PHYSICS_KO[p], vf ? `부피 ${g(amount())}` : `${g(amount())} g`, `h\u00a0${g(S.run.h_mm)}\u00a0mm`].join(" · "),
       physics,
       h("div", { id: "f-constraint" }, errBox("f-constraint"), vf
         ? field("부피 분율", withUnit(vf, `${g(F.VF_RANGE[0])}–${g(F.VF_RANGE[1])}`), "f-vf", wasValue("f-vf", "부피 분율", amount, amount0), slider("f-vf", "부피 분율", vf, F.VF_RANGE[0], F.VF_RANGE[1], 0.01))
@@ -867,7 +867,7 @@ function renderSummary(body, sent) {
     const loads = Object.entries(body.loads || {}).filter(([, l]) => l && l.kind !== "uniform").map(([n, l]) => F.previewLoadText(n, l));
     const sups = (body.supports || []).map(s => `${s.region} ${s.nodes}`);
     lines.push(h("div", { class: "facts num", id: "ed-grid" }, h("span", null, `격자 ${grid.shape.join("×")} = ${Number(grid.cells).toLocaleString("ko-KR")} 셀`),
-      h("span", null, `h ${g(grid.h_mm)} mm`), loads.length ? h("span", null, `하중 절점 ${loads.join(" · ")}`) : null, sups.length ? h("span", null, `지지 절점 ${sups.join(" · ")}`) : null));
+      h("span", null, `h\u00a0${g(grid.h_mm)}\u00a0mm`), loads.length ? h("span", null, `하중 절점 ${loads.join(" · ")}`) : null, sups.length ? h("span", null, `지지 절점 ${sups.join(" · ")}`) : null));
   }
   const err = body.ok ? null : body.error || {};
   lines.push(h("div", { id: "ed-check", class: body.ok ? "ok" : "bad" },

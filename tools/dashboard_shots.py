@@ -13,6 +13,9 @@ changed on their way to the browser (tests/dashboard/views_cdp.mjs); the server 
     failing  HTTP 500 for the runs, media, spend and scenes (3D view: for the design's files)
     long     long Korean names and long paths without a space
 
+What opens over a view (a run, the comparison, a picture, ...: LAYERS) is a view here too, on the
+phone only and with the normal and the long data.
+
 --out gets `<view>-<scenario>-<width>-<theme>.png` (the first screen; the phone at 2x),
 `...-full.png` (the whole page, when it is longer), `sheet-<view>.png` (all of a view on one
 picture) and `report.json`: `findings`, the most serious first, each once with every page it was
@@ -47,6 +50,17 @@ from tests.dashboard.cdp_run import run_driver  # noqa: E402
 
 DRIVER = ROOT / "tests" / "dashboard" / "views_cdp.mjs"
 VIEWS = ("overview", "inbox", "runs", "gallery", "spend", "research", "3d")
+# What opens over a view, on the phone: {name: (its view, js that opens it)}. The views alone never
+# show these: every copy button of the run's drawer was 20 to 41 px wide, and nothing said so.
+LAYERS = {
+    "run": ("runs", "openRun(D.runs.runs.find(r => r.design) || D.runs.runs[0])"),
+    "compare": ("runs", "for (const r of D.runs.runs.slice(0, 3)) runsPick(r.id); openCompare()"),
+    "filter": ("runs", "document.querySelector('#runs details.runs-menu').open = true"),
+    "picture": ("gallery", "document.querySelector('#media .g-pic').click()"),
+    "cut": ("runs", "await open3d(D.runs.runs.find(r => r.id === DESIGN)); $('v3d-cut').click()"),
+    "palette": ("runs", "$('palette-open').click()"),
+    "more": ("overview", "openMore()"),
+}
 SCENARIOS = ("normal", "empty", "failing", "long")
 SIZES = {1440: (1440, 900), 1024: (1024, 768), 390: (390, 844)}
 PHONE = 390
@@ -70,6 +84,8 @@ CHECKS = {
     "overlap": "words drawn over other words",
     "cut": "text cut off without a title",
     "touch": "touch target under 44 px on the phone",
+    "field": "a field under 16 px on the phone (iOS zooms the page in)",
+    "inset": "under the notch or the home bar",
     "duplicate-id": "an id used twice",
     "shift": "a refresh moves the page",
 }
@@ -250,9 +266,26 @@ def make_jobs(views, names, sizes, themes, design: str | None) -> list[dict]:
     return jobs
 
 
+def layer_jobs(layers, names, themes, design: str | None) -> list[dict]:
+    """LAYERS on the phone, over data that has something to open."""
+    jobs = []
+    for layer in layers:
+        view, act = LAYERS[layer]
+        if layer == "cut" and design is None:
+            continue
+        names_here = [n for n in names if n in ("normal", "long")]
+        for j in make_jobs((view,), names_here, (PHONE,), themes, design):
+            jobs.append({**j, "key": j["key"].replace(view, layer, 1), "view": layer,
+                         "hash": f"#/{view}", "open": act.replace("DESIGN", json.dumps(design)),
+                         "wait": "v3d" if layer == "cut" else None})  # fmt: skip
+    return jobs
+
+
 def visit(base: str, jobs: list[dict], feeds: dict, out: Path | None, *, browsers: int = BROWSERS,
-          tabs: int = TABS, timeout: float = 170.0) -> list[dict]:  # fmt: skip
-    """The driver's answer for each job, in the jobs' order."""
+          tabs: int = TABS, timeout: float | None = None) -> list[dict]:  # fmt: skip
+    """The driver's answer for each job, in the jobs' order. `timeout` is by default what the pages
+    need on a busy machine (190 pages took more than 100 s at a load of 60 on 16 cores)."""
+    timeout = timeout or max(170.0, 70.0 + 2.5 * len(jobs) / browsers)
     chrome = find_chrome()
     if chrome is None:
         raise RuntimeError("no Chromium found (set TRABEC_CHROMIUM)")
@@ -361,15 +394,17 @@ def sheet(view: str, pages: list[dict], out: Path) -> Path:
     return path
 
 
-def run(base: str, out: Path | None, views=VIEWS, names=SCENARIOS, sizes=tuple(SIZES),
-        themes=THEMES) -> dict:  # fmt: skip
+def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
+        sizes=tuple(SIZES), themes=THEMES) -> dict:  # fmt: skip
     """Photograph (when `out` is given) and check; the report as a dict."""
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         normal = record(base)
         feeds = scenarios(normal, names, Path(tmp))
     design = pick_design(normal["/api/runs"].get("runs") or [])
-    jobs = make_jobs(views, names, sizes, themes, design)
+    jobs = make_jobs([v for v in views if v in VIEWS], names, sizes, themes, design)
+    if PHONE in sizes:
+        jobs += layer_jobs([v for v in views if v in LAYERS], names, themes, design)
     pages = visit(base, jobs, feeds, out)
     findings = merge(pages)
     if out:
@@ -401,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--port", type=int, help="a dashboard already running on 127.0.0.1")
     where.add_argument("--serve", action="store_true", help="start one over a made-up site")
     ap.add_argument("--out", type=Path, required=True, help="folder for pictures and report.json")
-    for flag, allowed in (("--views", VIEWS), ("--scenarios", SCENARIOS)):
+    for flag, allowed in (("--views", (*VIEWS, *LAYERS)), ("--scenarios", SCENARIOS)):
         ap.add_argument(flag, type=names(allowed), default=allowed, metavar="A,B",
                         help="of " + ", ".join(allowed))  # fmt: skip
     args = ap.parse_args(argv)

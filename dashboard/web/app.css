@@ -5,6 +5,7 @@
   src: url("/vendor/pretendard/PretendardVariable.woff2") format("woff2-variations");
 }
 :root {
+  --views-foot: 0px;  /* how high the bar of views stands at the foot of the page, when it does (shell.css) */
   color-scheme: light dark;
   /* surfaces: a cool instrument grey; panels are white, wells (.sunken) sit below the page */
   --bg: #eef1f3; --card: #ffffff; --sunken: #e6eaed; --fg: #11181d; --muted: #55636c;
@@ -101,7 +102,7 @@ input, select, textarea { font-size: var(--fs-field); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .glyph { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-2); overflow: hidden; background: var(--card); }
-.seg button { min-height: var(--control); padding: 0 var(--s-3); border: 0; border-left: 1px solid var(--line); background: transparent;
+.seg button { min-width: var(--control); min-height: var(--control); padding: 0 var(--s-3); border: 0; border-left: 1px solid var(--line); background: transparent;
   font-size: var(--fs-2); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .seg button:first-child { border-left: 0; }
 @media (hover: hover) { .seg button:hover { background: var(--sunken); } }
@@ -139,10 +140,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .skel { display: block; height: 14px; border-radius: var(--r-1); background: var(--track); animation: skel 1.4s ease-in-out infinite; }
 @keyframes skel { 50% { opacity: .45; } }
 /* a popover (ui.js), so over every dialog; the browser's own box around one is undone */
-.toasts { position: fixed; inset: auto auto calc(var(--s-6) + env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; z-index: 60;
+.toasts { position: fixed; inset: auto auto calc(var(--s-4) + max(var(--views-foot), env(safe-area-inset-bottom))) 50%; transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; z-index: 60;
   width: max-content; max-width: calc(100vw - 2 * var(--s-4) - env(safe-area-inset-left) - env(safe-area-inset-right)); margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none; }
 .toast { background: var(--fg); color: var(--bg); padding: var(--s-2) var(--s-4); border-radius: var(--r-2); font-size: var(--fs-2); box-shadow: var(--shadow); }
-@media (max-width: 900px) { .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); } }  /* above the bar of views */
 
 /* ---- dialogs and the side drawer ---- */
 dialog { border: 1px solid var(--line); border-radius: var(--r-3); padding: 0; background: var(--card); color: var(--fg);
@@ -161,10 +161,9 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 
 /* what the reader collects to compare: one bar, at the foot of the list it was collected from. The
    items first, then .hint, then the quiet way out and the primary action at the right end. */
-.compare-bar { position: sticky; bottom: var(--s-3); z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3);
+.compare-bar { position: sticky; bottom: calc(var(--s-2) + max(var(--views-foot), env(safe-area-inset-bottom))); z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3);
   padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--card); box-shadow: var(--shadow); font-size: var(--fs-2); }
 .compare-bar .hint { margin-left: auto; color: var(--muted); font-size: var(--fs-1); }
-@media (max-width: 900px) { .compare-bar { bottom: calc(64px + env(safe-area-inset-bottom)); } }  /* above the bar of views */
 
 /* ---- words and marks shared by the views ---- */
 /* a state mark: one box in two sizes (12 px text at least), square, no icon and no dot. The colour sits

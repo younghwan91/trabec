@@ -306,7 +306,7 @@
     grid-template-areas: "head state steps cost" "head facts curve cap" "head why why why" "head msg msg msg" "acts acts acts acts"; }
 }
 /* fixed at the bottom of the editor: an editor run is never evidence for a research verdict */
-.ed-note { position: sticky; bottom: 0; z-index: 2; height: 30px; margin: var(--s-4) 0 0; padding: 0 var(--s-3); line-height: 29px; text-align: center; font-size: var(--fs-1); font-weight: 600;
+.ed-note { position: sticky; bottom: var(--views-foot); z-index: 2; height: 30px; margin: var(--s-4) 0 0; padding: 0 var(--s-3); line-height: 29px; text-align: center; font-size: var(--fs-1); font-weight: 600;
   color: var(--fg); background: var(--card); border-top: 1px solid var(--line); }
 @media (max-width: 900px) {
   .ed-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
@@ -326,7 +326,6 @@
   /* every target a finger presses is a full control high */
   .undo, .ed-head .changes button, .ed-form .radio, .ed-form .tick, .ed-summary summary { min-height: var(--control); min-width: var(--control); }
   .ed-summary summary { align-content: center; }
-  .ed-note { bottom: calc(57px + env(safe-area-inset-bottom)); }  /* above the page's bottom bar */
   .ed-job-list .job { gap: var(--s-1) var(--s-4); padding: var(--s-4) 0; grid-template-columns: minmax(0, 1fr) 124px;
     grid-template-areas: "head cost" "state cap" "facts facts" "steps steps" "why why" "msg msg" "curve acts"; }
   .ed-job-list .job:focus { outline-offset: var(--s-1); }  /* the row has no side padding here */

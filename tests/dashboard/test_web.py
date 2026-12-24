@@ -711,3 +711,29 @@ def test_the_pages_are_drawn_under_the_notch_and_keep_clear_of_it():
     for page in (INDEX, WEB / "enroll.html"):
         assert "viewport-fit=cover" in re.search(r'name="viewport" content="([^"]*)"',
                                                  page.read_text()).group(1)  # fmt: skip
+
+
+def _small_fields(css: str) -> list[str]:
+    """The rules that size a text field or a select by anything but --fs-field or 16 px and more."""
+    css, out = re.sub(r"/\*.*?\*/", "", css, flags=re.S), []
+    field = re.compile(r"(input|select|textarea)\b|\.(inp|en-input|en-code|g-select)\b")
+    fine = re.compile(r"--fs-field|--fs-[4-7]\b|inherit|\b(1[6-9]|[2-9]\d)px")
+    for sel, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css):
+        size = re.search(r"\bfont(?:-size)?:\s*([^;}]+)", body)
+        last = [re.split(r"[\s>+~]+", s)[-1] for s in _split(sel)]  # what the rule styles
+        if size and "::" not in sel and any(map(field.match, last)) and not fine.search(size[1]):
+            out.append(sel.strip())
+    return out
+
+
+def test_every_field_takes_its_size_from_the_token():
+    """--fs-field is 16 px on touch. The browser test measures the views; the editor, which it
+    cannot open, is held to the token here."""
+    found = {f"{n}: {s}" for n in styles() for s in _small_fields((WEB / n).read_text())}
+    assert not found, "\n".join(sorted(found))
+    css = """.a input { font-size: var(--fs-2) } .b select { font-size: var(--fs-field) }
+      .c input::placeholder { font-size: 13px } .d .inp, .e { font: 600 14px/1 x }
+      .f input { font-size: 20px } .search { font-size: 13px }"""
+    assert _small_fields(css) == [".a input", ".d .inp, .e"]
+    app = (WEB / "app.css").read_text()
+    assert re.search(r"@media \(pointer: coarse\) \{ :root \{[^}]*--fs-field: 16px;", app)

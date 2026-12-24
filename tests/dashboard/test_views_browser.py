@@ -8,6 +8,7 @@ import contextlib
 import functools
 import http.server
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -31,9 +32,11 @@ pytestmark = [
 ]
 # What fails here; the tool's other checks are for the design review.
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
+HARD |= {"touch", "field"}  # measured on the phone only
 
 
-# Opens every run's drawer in turn: what lies outside the window, and a J/J0 on two lines.
+# Opens every run's drawer in turn: what lies outside the window, a J/J0 on two lines, and what
+# is too small for a finger.
 EVERY_RUN = """(() => {
   const found = [], drawer = document.getElementById("drawer");
   const boxes = [drawer, document.getElementById("drawer-body")];
@@ -52,9 +55,35 @@ EVERY_RUN = """(() => {
     const range = document.createRange(), fig = drawer.querySelector(".fig b");
     if (fig) range.selectNodeContents(fig);
     if (fig && range.getClientRects().length !== 1) say("broken-figure", r, fig, fig.textContent);
+    for (const f of __t.touch()) found.push({ ...f, text: `${r.id}: ${f.element} "${f.text}"` });
   }
   closeDrawer();
   return [...found, { check: "opened", element: "", value: D.runs.runs.length, count: 1 }];
+})()"""
+
+
+# A phone on its side, with a notch at the left or the right and a home bar: what lies under them,
+# on every view and with each layer open.
+INSETS = {"top": 0, "right": 47, "bottom": 21, "left": 47}
+UNDER_THE_NOTCH = """(async () => {
+  const box = INSETS, all = [], frame = () => new Promise(r => requestAnimationFrame(() => r()));
+  const look = async what => {
+    await frame(); await frame();
+    all.push(...__t.insets(box).map(f => ({ ...f, text: `${what}: ${f.element} "${f.text}"` })));
+  };
+  for (const v of ["overview", "inbox", "runs", "gallery", "spend", "research"]) {
+    goTo(v); toast("word"); await look(v);
+  }
+  goTo("runs");
+  const open = OPEN;
+  for (const [name, act] of open) {
+    await act();
+    const shut = !document.querySelector("dialog[open]");
+    if (shut) all.push({ check: "closed", text: name, detail: "did not open" });
+    await look(name);
+    layersDown(0); histSync();
+  }
+  return [...all, { check: "looked", element: "", value: 6 + open.length, count: 1 }];
 })()"""
 
 
@@ -329,6 +358,16 @@ def walk(base: str) -> dict[str, dict]:
              for w in NAME_WIDTHS]  # fmt: skip
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
+    acts = ["run", "compare", "cut", "palette", "more", "picture"]
+    design = shots.pick_design(shots.record(base)["/api/runs"]["runs"])
+    acts = [(n, shots.LAYERS[n][1].replace("DESIGN", json.dumps(design))) for n in acts]
+    acts = "[" + ", ".join(f"[{json.dumps(n)}, async () => {{ {a} }}]" for n, a in acts) + "]"
+    acts = acts.replace(
+        "document.querySelector('#media", "goTo('gallery'); document.querySelector('#media"
+    )
+    probe = UNDER_THE_NOTCH.replace("INSETS", json.dumps(INSETS)).replace("OPEN", acts)
+    side = {"width": 844, "height": 390, "phone": True, "insets": INSETS, "probe": probe}
+    jobs.append({"key": "under the notch", **page, **side})
     # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
     limit = 480.0 if os.environ.get("CI") else 170.0
     pages = shots.visit(base, jobs, feeds, None, browsers=1, timeout=limit)
@@ -372,10 +411,11 @@ def report(tmp_path_factory):
     }
 
 
-@pytest.mark.parametrize("view", shots.VIEWS)
+@pytest.mark.parametrize("view", [*shots.VIEWS, *shots.LAYERS])
 def test_view_is_sound(report, view):
     pages = [p for p in report["pages"] if p["key"].startswith(view + "-")]
-    assert len(pages) == (4 if view == "3d" else 5)  # without a run there is no 3D view
+    # without a run there is no 3D view; a layer is opened once, on the phone
+    assert len(pages) == (1 if view in shots.LAYERS else 4 if view == "3d" else 5)
     assert all(p["timers"] for p in pages), "the page's refresh was not found, so not checked"
     hard = [f for f in report["findings"] if f["view"] == view and f["check"] in HARD]
     assert not hard, "\n".join(shots.lines(hard))
@@ -388,6 +428,14 @@ def test_every_run_reads_whole_on_a_phone(report):
         *bad, opened = page["findings"]
         assert opened["check"] == "opened" and opened["value"] > 3, page["key"]
         assert not bad, "\n".join(f"{f['text']}: {f['check']} {f['detail']}" for f in bad)
+
+
+def test_nothing_lies_under_the_notch_or_the_home_bar(report):
+    """The page is drawn to the phone's edges (viewport-fit=cover), so whatever is fixed there adds
+    the inset itself."""
+    *bad, looked = report["flows"]["under the notch"]["findings"]
+    assert looked["check"] == "looked" and looked["value"] == 12
+    assert not bad, "\n".join(f"{f['text']}: {f['detail']}" for f in bad)
 
 
 # ---- the checks themselves -----------------------------------------------------------------------
@@ -404,6 +452,9 @@ BAD = (
 <button id="nameless"><svg width="10" height="10"></svg></button>
 <button id="unseen" class="none">focus</button>
 <button id="small" style="min-width:0;min-height:0;width:30px;height:20px;padding:0">x</button>
+<div style="display:flex;width:200px"><span style="flex:none;width:180px">a path</span>
+<button id="squeezed" style="min-width:0;width:44px;padding:0">c</button></div>
+<input id="tiny" aria-label="tiny" style="height:44px;font-size:13px">
 <p id="pale" style="color:#999">pale words</p>
 <p id="faded" style="opacity:.5">faded words</p>
 <p id="mixed" style="background:color-mix(in srgb, #000 60%, transparent);color:#333">mixed</p>
@@ -425,7 +476,8 @@ GOOD = (
     STYLE
     + """<body>
 <button aria-label="close"><svg width="10" height="10"></svg></button>
-<label>name <input style="height:44px"></label>
+<label>name <input style="height:44px;font-size:16px"></label>
+<label style="display:inline-block;min-width:44px;min-height:44px"><input type="checkbox">t</label>
 <button class="none" onfocus="this.style.background='#cde'"
   onblur="this.style.background=''">fill</button>
 <p>a sentence with <a href="#x">a link</a> in it</p>
@@ -488,6 +540,7 @@ def test_planted_defects_are_found(planted):
     found = {(f["check"], f["element"]) for f in planted["bad"]}
     want = {
         ("nameless", "button#nameless"), ("focus", "button#unseen"), ("touch", "button#small"),
+        ("touch", "button#squeezed"), ("field", "input#tiny"),
         ("contrast", "p#pale"), ("contrast", "p#faded"), ("contrast", "p#mixed"),
         ("cut", "div#cutoff"), ("duplicate-id", "p#twice"), ("overlap", "span#under"),
         ("sideways", "div#wide"), ("shift", "div#grows"), ("request", "/missing.json"),
