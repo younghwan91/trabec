@@ -73,7 +73,7 @@ function install() {
   const seen = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
   const clip = (s, n) => { s = (s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
   const own = el => [...el.classList].map(c => "." + c).join("");
-  // "#runs button.v3d-btn": the element, under the nearest ancestor with an id
+  // "#runs button.way3d": the element, under the nearest ancestor with an id
   function name(el) {
     if (el.id) return `${el.localName}#${el.id}`;
     const up = el.parentElement && el.parentElement.closest("[id]");

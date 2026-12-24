@@ -49,8 +49,6 @@
   --good-fill: light-dark(#157a43, #3fbf7b); --good-on: light-dark(#ffffff, #04200f);
   --syn-fill: light-dark(#6a4ce2, #b4a2ff); --syn-on: light-dark(#ffffff, #180d3d);
   --done-fill: light-dark(#5d6a72, #98a6ae); --done-on: light-dark(#ffffff, #11171a);
-  --s-progress: light-dark(#2f62e6, #5f8bff); --s-review: light-dark(#6a4ce2, #a08df5); --s-fixing: light-dark(#e2662a, #ee7d45); --s-merge: light-dark(#0a9c7e, #22b795);
-  --s-done: light-dark(#83909a, #7c8a92); --s-queued: light-dark(#a08f5f, #ab9c72); --s-blocked: light-dark(#d63b3b, #ff7d72);
   /* type: 12 labels, 13 secondary, 14 body, 16 panel titles, 20 view titles, 28 and 40 figures */
   --fs-1: 12px; --fs-2: 13px; --fs-3: 14px; --fs-4: 16px; --fs-5: 20px; --fs-6: 28px; --fs-7: 40px;
   --fs-field: var(--fs-2);  /* fields that take text or a choice; on touch 16 px, or iOS zooms the page in and stays there */
@@ -68,13 +66,13 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 /* what is chosen, and the tint of a state: mixed with the ground they lie on */
-:root, dialog, .layer, [role="menu"], .runs-opts {
-  --accent-soft: light-dark(color-mix(in srgb, var(--accent) 13%, var(--card)), color-mix(in srgb, var(--accent) 13%, var(--card)));
+:root, dialog, .layer {
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, var(--card));
   --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--card)); --bad-soft: color-mix(in srgb, var(--bad) 12%, var(--card));
 }
 /* a layer is a ground of its own: what says "panel" in it is as light as the layer. A box that opens over the
-   page takes .layer; dialogs are layers by themselves (menus and .runs-opts until they take the class) */
-dialog, .layer, [role="menu"], .runs-opts { --card: var(--layer); --line: light-dark(#d5dce0, #3f4d55); --track: light-dark(#dde3e7, #3f4c54); }
+   page takes .layer; dialogs are layers by themselves */
+dialog, .layer { --card: var(--layer); --line: light-dark(#d5dce0, #3f4d55); --track: light-dark(#dde3e7, #3f4c54); }
 .layer { border: 1px solid var(--line-layer); border-radius: var(--r-3); background: var(--layer); box-shadow: var(--shadow); }
 @media (pointer: coarse) { :root { --control: 44px; --fs-field: 16px; } }
 @media (max-width: 560px) { :root { --sec: 24px; --pad: 16px; } }
@@ -270,10 +268,6 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 .spark .v { font-size: var(--fs-1); font-weight: var(--fw-strong); }
 .tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: var(--fs-1); padding: 3px 7px; border-radius: var(--r-2);
   transform: translate(-50%, -130%); white-space: nowrap; display: none; z-index: 20; }
-.v3d-btn { margin-left: 6px; font-size: var(--fs-1); font-weight: var(--fw-strong); padding: 1px 7px; border-radius: var(--r-1); vertical-align: 1px;
-  border: 1px solid var(--accent); color: var(--accent); background: transparent; cursor: pointer; }
-@media (hover: hover) { .v3d-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
-.v3d-btn.off { border-color: var(--line); color: var(--muted); cursor: default; }
 @media (max-width: 560px) {
   .wrap { padding: 10px 10px calc(30px + env(safe-area-inset-bottom)); }
   .card { padding: var(--s-4) var(--pad); }
