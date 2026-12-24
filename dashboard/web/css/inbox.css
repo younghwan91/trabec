@@ -34,6 +34,10 @@
 /* scenes: the list, and beside it the chosen scene */
 .inbox-scenes { container-type: inline-size; }
 .inbox-scenes.bare > :is(.inbox-lead, .toolbar, .inbox-split) { display: none; }
+.inbox-left { margin: 0 0 var(--s-3); }
+.inbox-left .quiet { margin: 0; }
+.inbox-left ul { margin: 0; padding: 0 0 0 22px; list-style: none; color: var(--muted); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.inbox-keys .inbox-move:not([hidden]) { display: inline-flex; align-items: center; gap: var(--s-1); margin: 0; }
 .inbox-head { display: flex; align-items: flex-start; }
 .inbox-sum { display: flex; align-items: center; gap: var(--s-1); height: 24px; margin-left: auto; color: var(--muted); font-size: var(--fs-2); }
 .inbox-split { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); overflow: clip; }

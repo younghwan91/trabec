@@ -301,7 +301,7 @@ def test_page_has_the_tab_hidden_by_default():
     assert 'id="research"' in page
     js = page_js()
     assert '"/api/editor/whoami"' in js and 'import("./editor.js")' in js
-    assert re.search(r"\.status === 200", js)
+    assert 'status === 200 ? "on" : status === 404 ? "off" : "lost"' in js
 
 
 def _node(code: str) -> object:

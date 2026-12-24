@@ -28,34 +28,82 @@ const OV_SOURCE = {
 };
 // The line in place of a figure: no answer came, or the answer holds no figure.
 const ovMissing = k => `${OV_SOURCE[k][0]} ${D[k] ? "읽지" : "불러오지"} 못했습니다.`;
+// What the page cannot say while the source has given nothing at all.
+const OV_LACK = {
+  state: "기다리는 질문과 진행률을 알 수 없습니다.", runs: "실행 목록이 비어 있습니다.", spend: "얼마를 썼는지 알 수 없습니다.", verdicts: "연구 질문의 판정을 알 수 없습니다.",
+  media: "그림과 영상이 나오지 않습니다.", prs: "작업 갈래에 PR 상태가 나오지 않습니다.", scenes: "확인할 장면이 몇 건인지 알 수 없습니다.",
+};
+// Lines "<path>: <why>" (`where, field: why` for a part of a file) -> how many files they name, and the names of
+// the first ones, each as nameOf(path) gives it.
+function ovFiles(lines, nameOf) {
+  const paths = [...new Set(lines.map(l => l.split(": ")[0].split(", ")[0]))], names = [...new Set(paths.map(nameOf))];
+  return { n: paths.length, names: names.slice(0, 2).join(", ") + (names.length > 2 ? " 등" : "") };
+}
+const ovFileName = path => path.slice(path.lastIndexOf("/") + 1), ovFolderName = path => (path.split("/").at(-2) || path).replace(/-\d{8}T\d{6}Z$/, "");
+// What a source could not read of its files: one fault per source, in what the page now lacks. The paths and the
+// parser's words are the tooltip's; the view the row leads to names each file.
+function ovUnread() {
+  const out = [], put = (k, lines, cost, say) => {
+    if (lines && lines.length) out.push({ level: "bad", cost, view: OV_SOURCE[k][1], raw: lines.join("\n"), ...say(lines) });
+  };
+  put("spend", D.spend && D.spend.errors, 1, l => ({ title: `지출 기록 ${l.length}건을 읽지 못했습니다`, sub: "지출 합계가 실제보다 적을 수 있습니다." }));
+  put("runs", D.runs && D.runs.errors, 2, l => { const f = ovFiles(l, ovFolderName);
+    return { title: `실행 기록 ${f.n}건을 읽지 못했습니다`, sub: `목록에 없거나 일부가 비어 있습니다: ${f.names}` }; });
+  put("verdicts", D.verdicts && D.verdicts.errors, 2, l => ({ title: `판정 기록 ${l.length}건을 읽지 못했습니다`, sub: "이 결과는 판정에 들어 있지 않습니다." }));
+  put("media", D.media && D.media.errors, 2, l => { const f = ovFiles(l, ovFileName);
+    return { title: `그림이나 영상 ${f.n}건을 읽지 못했습니다`, sub: `그림·영상에 나오지 않습니다: ${f.names}` }; });
+  put("scenes", D.scenes && D.scenes.warnings, 3, l => { const f = ovFiles(l, ovFileName);
+    return { title: `장면 파일 ${f.n}건을 읽지 못했습니다`, sub: `확인할 장면이 더 있을 수 있습니다: ${f.names}`, scenes: true }; });
+  return out;
+}
+// What the progress record lost of its items, one line per kind.
+const OV_STATE_PARTS = [
+  [/^decisions_pending\[\d+\] dropped/, n => `질문 ${n}건을 읽지 못했습니다`, "정할 것이 더 있을 수 있습니다. 에이전트에게 확인하세요.", { view: "inbox" }],
+  [/^decisions_pending\[/, n => `질문 ${n}건에 빠진 내용이 있습니다`, "읽을 수 있는 내용만 보여 줍니다.", { view: "inbox" }],
+  [/^lanes\[/, n => `작업 갈래 ${n}건을 뺐습니다`, "형식이 맞지 않아 연구 화면에 나오지 않습니다.", { view: "research", line: "first" }],
+  [/^phases\[/, n => `연구 단계 ${n}건을 뺐습니다`, "형식이 맞지 않아 진행에 나오지 않습니다.", { view: "research" }],
+  [/^/, () => "진행률이나 기록 시각을 읽지 못했습니다", "잘못 적힌 값은 비워 두었습니다.", { view: "research" }],
+];
+function ovStateParts(warnings) {
+  const by = new Map();
+  for (const w of warnings) { const i = OV_STATE_PARTS.findIndex(p => p[0].test(w)); by.set(i, [...(by.get(i) || []), w]); }
+  return [...by].sort((a, b) => a[0] - b[0]).map(([i, ws]) => { const [, title, sub, more] = OV_STATE_PARTS[i];
+    return { level: "warn", cost: 3, title: title(ws.length), sub, raw: ws.join("\n"), ...more }; });
+}
+// No progress record has been written yet: a first day, not a fault (state.py `missing`).
+const stateMissing = () => !!(D.state && D.state.missing && !D.state.data);
+// Every fault and caution, 고장 first; in each the ones that cost the reader most: `cost` 0 money over a cap,
+// 1 money unknown, 2 a result, 3 a record.
 function problems() {
-  const out = [], lost = serverLost();  // {level, title, sub, at, view, raw, line}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
+  const out = [], lost = serverLost();  // {level, cost, title, sub, at, view, raw, line, scenes}: `view` shows more, `raw` is for the tooltip; `line`: ovLine
   // no endpoint gives data: one lost server, one fault, since the last answer (the rail counts these)
-  if (lost) out.push({ level: "bad", title: lostText(lost).replace(/\.$/, ""), sub: `${serverAdvice(lost)} ${RETRY_KO}`,
+  if (lost) out.push({ level: "bad", cost: 0, title: lostText(lost).replace(/\.$/, ""), sub: `${serverAdvice(lost)} ${RETRY_KO}`,
     at: lastOk ? new Date(lastOk).toISOString() : null, view: "overview", server: true });
-  else for (const k of ENDPOINTS) if (FAILED[k]) out.push({ level: k === "prs" ? "warn" : "bad", title: `${OV_SOURCE[k][0]} 불러오지 못했습니다`,
-    sub: D[k] ? `마지막으로 받은 내용을 보여 줍니다. ${RETRY_KO}` : RETRY_KO, raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1], line: k === "prs" ? "last" : null });
-  if (D.state && D.state.ok === false) out.push({ level: "bad", title: "진행 기록 파일을 읽지 못했습니다", sub: (D.state.errors || []).join("; "), view: "research" });
-  for (const w of (D.state && D.state.warnings) || []) out.push({ level: "warn", title: "진행 기록에서 형식이 틀린 항목을 뺐습니다", sub: w, view: "research", line: /^lanes\[/.test(w) ? "first" : null });
-  for (const w of (D.runs && D.runs.warnings) || []) out.push({ level: "warn", title: "읽지 못한 실행 폴더를 건너뛰었습니다", sub: w, view: "runs" });
+  else for (const k of ENDPOINTS) if (FAILED[k]) out.push({ level: k === "prs" ? "warn" : "bad", cost: { spend: 1, runs: 2, verdicts: 2, media: 2 }[k] || 3, title: `${OV_SOURCE[k][0]} 불러오지 못했습니다`,
+    sub: `${D[k] ? "마지막으로 받은 내용을 보여 줍니다." : OV_LACK[k]} ${RETRY_KO}`, raw: `/api/${k}: ${FAILED[k]}`, view: OV_SOURCE[k][1], line: k === "prs" ? "last" : null });
+  if (D.state && D.state.ok === false && !stateMissing()) out.push({ level: "bad", cost: 3, title: `진행 기록 파일${/not found/.test((D.state.errors || [])[0]) ? "이 없어졌습니다" : "을 읽지 못했습니다"}`,
+    sub: OV_LACK.state, raw: [D.state.source, ...(D.state.errors || [])].filter(Boolean).join("\n"), view: "inbox" });
+  out.push(...ovUnread(), ...ovStateParts((D.state && D.state.warnings) || []));
+  const skipped = (D.runs && D.runs.warnings) || [];
+  if (skipped.length) out.push({ level: "warn", cost: 3, title: `실행 파일 ${skipped.length}건을 건너뛰었습니다`, sub: "읽기로 한 폴더 밖을 가리킵니다.", raw: skipped.join("\n"), view: "runs" });
   if (D.state && D.state.data) {
     const sd = D.state.data, ahead = [sd.updated_at, ...(sd.lanes || []).map(l => l.updated_at)].filter(t => t && isFuture(t));
-    if (ahead.length) out.push({ level: "warn", title: "진행 기록의 시각이 미래입니다", view: "research", sub: `시각 ${ahead.length}개의 시간대를 확인하세요. KST를 UTC로 적었을 수 있습니다.` });
-    if (isStale(sd.updated_at)) out.push({ level: "warn", title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
+    if (ahead.length) out.push({ level: "warn", cost: 3, title: "진행 기록의 시각이 미래입니다", view: "research", sub: `시각 ${ahead.length}개의 시간대를 확인하세요. KST를 UTC로 적었을 수 있습니다.` });
+    if (isStale(sd.updated_at)) out.push({ level: "warn", cost: 3, title: `진행 기록이 ${STALE_H}시간 넘게 그대로입니다`, sub: "작업이 멈췄을 수 있습니다.", at: sd.updated_at, view: "research" });
   }
-  for (const k of ["runs", "spend", "verdicts"]) for (const e of (D[k] && D[k].errors) || []) out.push({ level: "bad", title: `${OV_SOURCE[k][0].slice(0, -1)} 일부를 읽지 못했습니다`, sub: e, view: OV_SOURCE[k][1] });
-  if (D.spend && D.spend.ledger && D.spend.ledger.error) out.push({ level: "warn", title: "지출 원장의 머리말을 읽지 못했습니다", sub: D.spend.ledger.error, view: "spend" });
-  if (D.prs && D.prs.error) out.push({ level: "warn", title: "PR 목록을 불러오지 못했습니다", sub: D.prs.error, view: "research", line: "last" });
+  if (D.spend && D.spend.ledger && D.spend.ledger.error && !D.spend.ledger.missing) out.push({ level: "warn", cost: 1, title: "지출 원장의 머리말을 읽지 못했습니다", sub: "원장에 적힌 합계와 견줄 수 없습니다.", raw: D.spend.ledger.error, view: "spend" });
+  if (D.prs && D.prs.error) out.push({ level: "warn", cost: 3, title: "PR 목록을 불러오지 못했습니다", sub: OV_LACK.prs, raw: D.prs.error, view: "research", line: "last" });
   if (D.spend && D.spend.total) {
     const t = spendTotal();
-    if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
+    if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", cost: 0, title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
     for (const p of phaseRows()) {
       const r = ratio(p.used, p.cap);
-      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", title: `${p.phase} 지출이 상한의 ${fmtPercent(r)}입니다`, sub: ovCapWords(p), view: "spend" });
+      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", cost: 0, title: `${p.phase} 지출이 상한의 ${fmtPercent(r)}입니다`, sub: ovCapWords(p), view: "spend" });
     }
   }
   out.push(...runProblems((D.runs && D.runs.runs) || [], Date.now()));
-  return out;
+  const rank = p => (p.level === "bad" ? 0 : 10) + p.cost;
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 // A phase's spending beside its cap. When the ledger names another cap the row says so, as 지출 does:
 // the reader has to settle which one holds.
@@ -72,7 +120,7 @@ function runProblems(rs, now) {
   for (const r of runGroups(rs).research) {
     const at = ovRunAt(r), title = { refused: "FEM 확인에서 0/1 설계가 거부되었습니다", failed: "실행이 실패했습니다", aborted: "실행이 중단되었습니다" }[runVerdict(r)];
     if (!title || !at || now - Date.parse(at) > DAY) continue;
-    out.push({ level: "warn", title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
+    out.push({ level: "warn", cost: 2, title, sub: [runTitle(r), runWhy(r)].filter(Boolean).join(" · "),
       raw: [r.out_dir, r.refused || r.error_tail].filter(Boolean).join("\n"), at, view: "runs", run: r.id });
   }
   return out;
@@ -87,28 +135,37 @@ function healthHead(bad, warn) {
 // ---- 지금: one sentence, then what waits and what is broken ------------------------------------------
 // rows per list before the rest folds
 const OV_ROWS = 3;
+// How sure the counts of what waits are: a source that gave nothing, or whose record cannot be read, makes its
+// count unknown; one that left items out makes it a least. While the first answer is awaited nothing is said.
+function waitsKnown() {
+  const st = D.state, warned = re => ((st && st.warnings) || []).some(w => re.test(w)), n = ((D.scenes && D.scenes.warnings) || []).length;
+  const asks = !st ? (FAILED.state ? "unknown" : "ok") : st.data ? (warned(/^decisions_pending\[\d+\] dropped/) ? "least" : "ok") : stateMissing() ? "yet" : "unknown";
+  return { asks, scenes: !D.scenes ? (FAILED.scenes ? "unknown" : "ok") : n ? "least" : "ok" };
+}
+// "3건", "적어도 3건"; a least of none is no number at all.
+const countWords = (n, sure) => sure === "unknown" || (sure === "least" && !n) ? "알 수 없음" : `${sure === "least" ? "적어도 " : ""}${n}건`;
 // What waits for the reader: each question, then the scenes to confirm as one row (dozens are one
-// sitting's work), the changed ones named first. The two are counted apart; `known` is false without a
-// readable state.json. A row's `ask` or `scenes` says where in 내가 정할 것 it leads.
-function ovWaits(decisions, scenes) {
+// sitting's work), the changed ones named first. The two are counted apart; `sure` is waitsKnown()'s answer.
+// A row's `ask` or `scenes` says where in 내가 정할 것 it leads.
+function ovWaits(decisions, scenes, sure = { asks: decisions ? "ok" : "unknown", scenes: "ok" }) {
   const ds = decisions || [], room = OV_ROWS - (scenes.length ? 1 : 0);
   const shown = ds.length > room ? ds.slice(0, room - 1) : ds, rest = ds.length - shown.length;
-  const rows = shown.map(d => ({ tag: "질문", ask: d.id, title: d.title, sub: d.options && d.options.length ? d.options.join(" / ") : d.detail || "", at: d.since || null }));
-  if (rest) rows.push({ tag: "질문", ask: ds[shown.length].id, title: `질문이 ${rest}건 더 있습니다`, sub: ds.slice(shown.length).map(d => d.title).join(" / "), at: null });
+  const rows = shown.map(d => ({ tag: "질문", ask: d.id, title: askTitle(d), sub: d.options && d.options.length ? d.options.join(" / ") : d.detail || "", at: d.since || null }));
+  if (rest) rows.push({ tag: "질문", ask: ds[shown.length].id, title: `질문이 ${rest}건 더 있습니다`, sub: ds.slice(shown.length).map(askTitle).join(" / "), at: null });
   if (scenes.length) {
     const late = scenes.filter(s => s.state === "stale"), names = [...new Set([...late, ...scenes].map(s => s.name))];
     const list = names.slice(0, 4).join(", ") + (names.length > 4 ? " 등" : "");
     rows.push({ tag: "장면", scenes: true, title: scenes.length > 1 ? `장면 ${scenes.length}건의 조건을 확인해 주세요` : `${names[0]} 장면의 조건을 확인해 주세요`,
       sub: late.length ? `확인 기록과 맞지 않는 장면 ${late.length}건: ${[...new Set(late.map(s => s.name))].join(", ")}` : scenes.length > 1 ? list : scenes[0].said || "", at: null });
   }
-  return { asks: ds.length, scenes: scenes.length, known: decisions != null, rows };
+  return { asks: ds.length, scenes: scenes.length, sure, rows };
 }
 // The sentence, as [text, look] pieces; `health` is healthHead's answer. The questions lead: the scenes
 // are dozens at any time, and one number for both would hide a new question.
-function ovSentence(waits, health) {
-  const w = waits.asks ? `질문 ${waits.asks}건` : waits.known ? "질문 없음" : "질문 알 수 없음";
-  if (waits.known && !waits.asks && !waits.scenes && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
-  return [[w + ", ", null], ...(waits.scenes ? [[`확인할 장면 ${waits.scenes}건, `, "soft"]] : []), [health[2], health[0] === "bad" ? "bad" : null]];
+function ovSentence({ asks, scenes, sure }, health) {
+  const w = asks || sure.asks === "unknown" || sure.asks === "least" ? `질문 ${countWords(asks, sure.asks)}` : sure.asks === "yet" ? "아직 질문 없음" : "질문 없음";
+  if (sure.asks === "ok" && sure.scenes === "ok" && !asks && !scenes && health[0] === "ok") return [["정할 것도 고장도 없습니다", null]];
+  return [[w + ", ", null], ...(scenes || sure.scenes !== "ok" ? [[`확인할 장면 ${countWords(scenes, sure.scenes)}, `, "soft"]] : []), [health[2], health[0] === "bad" ? "bad" : null]];
 }
 // The notes above 작업 갈래 in 연구 (research.js): the dropped lanes' first, the pull requests' last. The page
 // goes to that note, or to the panel when it holds none.
@@ -132,7 +189,8 @@ function ovRow(r, kind) {
     r.at ? h("span", { class: "ov-at num" }, when(r.at)) : null, chevron()));
 }
 function ovFold(key, rows, kind) {
-  const d = h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `${rows.length - OV_ROWS}건 더 보기`),
+  const bad = rows.slice(OV_ROWS).filter(r => r.level === "bad").length;  // a fault is never folded away unsaid
+  const d = h("details", { class: "more", "data-k": key }, h("summary", { "data-f": key }, `${rows.length - OV_ROWS}건 더 보기`, bad ? h("b", { class: "ov-more-bad" }, `고장 ${bad}건 포함`) : null),
     h("ul", { class: "plist" }, rows.slice(OV_ROWS).map(r => ovRow(r, kind))));
   d.open = OPEN.has(key);
   return d;
@@ -147,11 +205,12 @@ function ovLegend() {
 function renderHealth() {
   const ps = problems(), down = ps.find(p => p.server) || null;
   const bad = ps.filter(p => p.level === "bad"), warn = ps.filter(p => p.level === "warn");
-  const waits = ovWaits(D.state && D.state.data ? D.state.data.decisions_pending || [] : null, pendingScenes());
+  const waits = ovWaits(D.state && D.state.data ? D.state.data.decisions_pending || [] : null, pendingScenes(), waitsKnown());
   for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || []) {  // still waiting, still counted
-    const m = inboxCopied(d), row = m && waits.rows.find(r => r.ask === d.id && r.title === d.title);
+    const m = inboxCopied(d), row = m && waits.rows.find(r => r.ask === d.id && r.title === askTitle(d));
     if (row) row.sub = `답을 복사했습니다: ${m.option}`;
   }
+  $("view-overview").classList.toggle("nothing", !!down && !ENDPOINTS.some(k => D[k]));  // the headline says it for every part
   ovDraw("health", { down, waits, ps: bad.concat(warn).filter(p => !p.server), head: healthHead(bad.length, warn.length) }, m => [
     h("h2", { class: "headline big ov-head" }, m.down ? h("span", { class: "bad" }, m.down.title)
       : ovSentence(m.waits, m.head).map(([t, st]) => h("span", { class: st }, t))),
@@ -313,7 +372,8 @@ function renderHome() {
 // ---- 진행, 지출, 판정: figures that lead to their views --------------------------------------------------
 function renderProgress() {
   const st = D.state && D.state.data;
-  ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : ovMissing("state"), m => {
+  ovDraw("progress", st ? { o: st.overall || {}, phases: st.phases || [] } : stateMissing() ? null : ovMissing("state"), m => {
+    if (!m) return [ovTitle("진행", "research"), emptySmall("아직 진행 기록이 없습니다. 작업을 맡은 에이전트가 적으면 여기에 나옵니다.")];
     if (typeof m === "string") return [ovTitle("진행", "research"), quietNote(m, { lost: true })];
     const allEst = m.o.estimate && isNum(m.o.percent) && m.phases.every(p => p.estimate);
     return [ovTitle("진행", "research"),

@@ -197,10 +197,16 @@ def _str(v: object) -> str | None:
 
 def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
     """{"scenes": [...], "pending": n, "errors": [], "warnings": [...]}: every scene once, those
-    that wait for a person first, the inputs of runs that are over last."""
+    that wait for a person first, the inputs of runs that are over last. `warnings`: one
+    "<root>/<path>: <why>" for each file that may be a scene and could not be read."""
     by_bytes: dict[str, dict] = {}
     over: dict[Path, bool] = {}
     warnings: list[str] = []
+    unread: dict[str, list[str]] = {}  # the same broken bytes in several roots are one file
+
+    def left_out(key: str, where: str, why: str) -> None:
+        unread.setdefault(key, [why]).append(where)
+
     for root in roots:
         built = build_files(
             root.path, lambda n: n.lower().endswith(SUFFIXES), exclude_dirs, (EDITOR_DIR,)
@@ -211,18 +217,24 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
             try:
                 inside(path, root.path)
                 text = guard.read_text(path, MAX_SCENE_BYTES)
-            except (OSError, Refused):
-                continue  # too big, a link out of the root or unreadable: not a scene we show
+            except (Refused, FileNotFoundError):
+                continue  # too big, a link out of the root, or gone since the walk
+            except OSError as err:  # there, but closed to us: it may be a scene that waits
+                why = f"파일을 열지 못했습니다({err.strerror or type(err).__name__})"
+                left_out(f"{root.id}/{rel}", f"{root.id}/{rel}", why)
+                continue
             if SCHEMA not in text:
                 continue
+            key = hashlib.sha256(text.encode("utf-8")).hexdigest()
             try:
                 raw = yaml.safe_load(text)
-            except (yaml.YAMLError, RecursionError) as err:
-                warnings.append(f"{root.id}/{rel}: YAML을 읽지 못했습니다 ({type(err).__name__})")
+            except (yaml.YAMLError, RecursionError, ValueError) as err:
+                mark = getattr(err, "problem_mark", None)
+                line = f"{mark.line + 1}번째 줄에서 " if mark else ""
+                left_out(key, f"{root.id}/{rel}", f"{line}YAML 문법이 틀렸습니다")
                 continue
             if not (isinstance(raw, dict) and raw.get("schema") == SCHEMA):
                 continue
-            key = hashlib.sha256(text.encode("utf-8")).hexdigest()
             place = {"root": root.id, "path": rel}
             folder, also = path.parent, []
             if folder not in over:
@@ -263,6 +275,8 @@ def collect_scenes(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> 
                 "command": f"uv run trabec scene confirm {rel} --by <이름>" if needs else None,
                 "modified_at": mtime_iso(path),
             }
+    for why, first, *copies in unread.values():
+        warnings.append(f"{first}: {why}" + (f", 사본 {len(copies)}곳" if copies else ""))
     waits = {k for k, s in by_bytes.items() if s["needs_confirmation"] and not s["of_ended_run"]}
     order = sorted(by_bytes, key=lambda k: (
         k not in waits, not by_bytes[k]["needs_confirmation"], by_bytes[k]["name"]))  # fmt: skip

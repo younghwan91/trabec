@@ -66,9 +66,11 @@ function inboxGroups(scenes) {
 // The list from top to bottom: the groups that wait, then the inputs of runs that are over.
 const inboxGroupOf = s => (s.of_ended_run ? "past:" : "") + s.name;  // one name can stand in both parts
 const inboxParts = scenes => [false, true].map(past => inboxGroups(scenes.filter(s => !!s.of_ended_run === past)).map(g => ({ ...g, id: inboxGroupOf(g.items[0]) })));
+// A question written without its title is still a question: it is called by its id and shown with what it has.
+const askTitle = d => d.title || `제목 없는 질문 “${d.id}”`;
 // What [답 복사] puts on the clipboard: the agent gets the question with the answer, so it can be
 // pasted into any session.
-const inboxAnswer = (d, option) => `질문: ${d.title}${d.id ? ` (${d.id})` : ""}\n답: ${option}`;
+const inboxAnswer = (d, option) => `질문: ${askTitle(d)}${d.id ? ` (${d.id})` : ""}\n답: ${option}`;
 
 // Which question an answer was copied for: its id and a hash of its words (FNV-1a), so a question that
 // was changed starts fresh.
@@ -195,6 +197,7 @@ const inboxRows = () => [...INBOX.el.list.querySelectorAll(".inbox-row")];
 const inboxSelected = () => openScenes().find(s => inboxKey(s) === INBOX.key) || null;
 // The filters in force: a remembered folder that no longer holds a scene hides nothing.
 function inboxFilter(scenes) {
+  if (scenes.length < 2) return { q: "", state: "all", folder: "all" };  // one scene has no tools, so nothing may hide it
   const known = INBOX.folder === "all" || scenes.some(s => inboxPlaces(s).some(p => inboxFolder(p) === INBOX.folder));
   return { q: INBOX.q, state: INBOX.state in SCENE_STATE ? INBOX.state : "all", folder: known ? INBOX.folder : "all" };
 }
@@ -214,8 +217,8 @@ function drawInboxList() {
 }
 // Where the reader is in the scenes: the chosen one's row, without rows the search, without scenes the questions.
 function inboxHere() {
-  if (INBOX.el.box.hidden) return document.querySelector("#decide :is([data-ask], .inbox-noask, .inbox-none)") || $("view-title");
-  return inboxRows().find(r => r.tabIndex === 0) || (openScenes().length ? INBOX.el.search.querySelector("input") : $("view-title"));
+  if (INBOX.el.box.hidden) return document.querySelector("#decide :is([data-ask], .inbox-noask, .inbox-none, .inbox-yet)") || $("view-title");
+  return inboxRows().find(r => r.tabIndex === 0) || (openScenes().length > 1 ? INBOX.el.search.querySelector("input") : $("view-title"));
 }
 function inboxStop(row) { for (const r of inboxRows()) r.tabIndex = r === row ? 0 : -1; }  // one tab stop in the list
 // The chosen scene's row, or its group's while the group is closed.
@@ -362,22 +365,30 @@ function buildInboxScenes() {
     if (e.key === "ArrowDown" && e.defaultPrevented) moveInbox(inboxRows()[0]);  // beside the list the first hit's conditions show, too
   });
   el.split = h("div", { class: "inbox-split" },
-    h("div", null, el.list, h("p", { class: "inbox-keys" }, h("kbd", null, "↑"), h("kbd", null, "↓"), h("span", null, "이동"), h("kbd", null, "c"), h("span", null, "명령 복사"))), el.detail);
+    h("div", null, el.list, h("p", { class: "inbox-keys" }, el.move = h("span", { class: "inbox-move" }, h("kbd", null, "↑"), h("kbd", null, "↓"), h("span", null, "이동")), h("kbd", null, "c"), h("span", null, "명령 복사"))), el.detail);
   el.box = h("section", { class: "inbox-scenes", "aria-label": "조건 확인" },
     h("div", { class: "inbox-head" }, h("h2", { class: "sec-title" }, "조건 확인 ", el.n), el.sum),
     h("p", { class: "inbox-lead" }, "에이전트가 요청을 읽고 하중, 지지, 형상을 적은 장면입니다. 조건이 틀려도 계산은 끝까지 돌기 때문에 사람이 먼저 확인해야 합니다."),
-    el.quiet, h("div", { class: "toolbar" }, el.search, el.states, el.folder), el.split);
+    el.quiet, el.tools = h("div", { class: "toolbar" }, el.search, el.states, el.folder), el.split);
+}
+// The files the list left out: which and why, whole, since any of them may be a scene that waits.
+function inboxLeftOut(lines) {
+  if (!lines.length) return null;
+  return h("div", { class: "inbox-left" }, quietNote(`장면 파일 ${lines.length}건을 읽지 못해 이 목록에서 뺐습니다. 확인할 장면일 수 있습니다.`, { lost: true }),
+    h("ul", null, lines.map(l => { const at = l.indexOf(": "); return h("li", null, h("span", { class: "mono" }, l.slice(0, at)), l.slice(at)); })));
 }
 function sceneBlock(scenes) {
   if (!INBOX.el) buildInboxScenes();
-  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, FAILED.scenes]);
+  const left = (D.scenes && D.scenes.warnings) || [];
+  const { box, n, quiet: q } = INBOX.el, sig = JSON.stringify([scenes, FAILED.scenes, left]);
   if (sig === INBOX.drawn.scenes) return box;
   INBOX.drawn.scenes = sig;
-  box.hidden = !scenes.length && !FAILED.scenes;
+  box.hidden = !scenes.length && !FAILED.scenes && !left.length;
   box.classList.toggle("bare", !scenes.length);
+  INBOX.el.tools.hidden = INBOX.el.move.hidden = scenes.length < 2;  // nothing to search, filter or walk through
   const waits = scenes.filter(s => !s.of_ended_run).length;
-  fill(n, waits ? `${waits}건` : null);
-  fill(q, quiet("scenes"));
+  fill(n, waits || left.length ? countWords(waits, waitsKnown().scenes) : null);
+  fill(q, quiet("scenes"), inboxLeftOut(left));
   drawInboxFilters(scenes);
   drawInboxList();
   return box;
@@ -397,25 +408,34 @@ function askItem(d) {
   const href = safeHref(d.link), note = h("div", { class: "inbox-copied" }, inboxCopiedNote(d));
   const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); said(`답을 복사했습니다: ${o}. 에이전트에 붙여 넣으세요.`); };
   return h("li", { "data-ask": d.id, "data-f": `ask:${d.id}`, tabindex: "-1" },
-    h("div", null, h("h3", { class: "headline", id: `ask-${d.id}` }, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
+    h("div", null, h("h3", { class: "headline", id: `ask-${d.id}` }, unparted(askTitle(d))), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null,
+      d.title ? null : h("p", { class: "d muted" }, "기록에 제목이 빠져 있습니다. 무엇을 정할지 에이전트에게 확인하세요.")),
     d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map((o, i) => inboxOption(d, o, done(o), i))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
       href ? h("a", { class: "go", "data-f": `more:${d.id}`, "aria-describedby": `ask-${d.id}`, href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ", h("span", { "aria-hidden": "true" }, "↗"), h("span", { class: "sr" }, "새 탭")) : null));
 }
 function drawAsks(el, scenes) {
-  const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null;
-  const sig = JSON.stringify([items, st && st.errors, FAILED.state, !scenes.length, !!FAILED.scenes]);
+  const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null, sure = waitsKnown();
+  const bad = ((st && st.warnings) || []).filter(w => /^decisions_pending\[/.test(w)), dropped = bad.filter(w => / dropped: /.test(w)).length;
+  const sig = JSON.stringify([items, st && st.errors, FAILED.state, !scenes.length, sure, bad]);
   if (sig === INBOX.drawn.asks) return;
   INBOX.drawn.asks = sig;
-  if (!items) {
+  const part = dropped ? quietNote(`질문 ${dropped}건은 형식이 맞지 않아 읽지 못했습니다. 무엇을 물었는지 에이전트에게 확인하세요.`, { lost: true, title: bad.join("\n") }) : null;
+  if (!items && stateMissing()) {
+    fill(el, secTitle("질문"), h("div", { class: "empty inbox-yet", tabindex: "-1" }, h("b", null, "아직 진행 기록이 없습니다"),
+      h("p", null, "작업을 맡은 에이전트가 정할 것을 이 기록에 적으면 여기에 나옵니다. 저절로 생기지는 않으니 에이전트에게 써 달라고 하세요."),
+      h("p", { class: "why" }, "쓸 곳: ", h("span", { class: "mono" }, st.source), h("br"), "형식 예: ", h("span", { class: "mono" }, "dashboard/state.example.json"))));
+  } else if (!items) {
+    const gone = /not found/.test((st && st.errors || [])[0]);
     fill(el, secTitle("질문"), quiet("state") ||
-      h("div", { class: "empty lost" }, h("b", null, "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
+      h("div", { class: "empty lost" }, h("b", null, gone ? "진행 기록 파일이 없어졌습니다" : "진행 기록을 읽지 못했습니다"), h("p", null, `기다리는 질문이 있는지 알 수 없습니다. ${RETRY_KO}`),
         st && st.errors && st.errors.length ? h("p", { class: "why" }, "받은 오류: " + st.errors.join("; ")) : null));
   } else if (!items.length) {
-    fill(el, quiet("state"), scenes.length || FAILED.scenes ? h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null)
+    const sureNone = !scenes.length && sure.scenes === "ok" && !FAILED.scenes && !dropped;
+    fill(el, quiet("state"), part, !sureNone ? (dropped ? null : h("p", { class: "inbox-noask", tabindex: "-1" }, h("b", null, "답할 질문이 없습니다."), scenes.length ? " 아래 조건만 확인하면 됩니다." : null))
       : h("div", { class: "inbox-none", tabindex: "-1" }, h("div", { class: "headline big" }, "없음"), h("p", null, "기다리는 질문도, 확인할 조건도 없습니다.")));
   } else {
-    fill(el, secTitle("질문", `${items.length}건`), quiet("state"),
+    fill(el, secTitle("질문", countWords(items.length, sure.asks)), quiet("state"), part,
       h("p", { class: "inbox-lead" }, "답은 작업을 맡긴 에이전트에게 알려 주세요. [답 복사]를 누르면 질문과 답이 함께 복사됩니다."),
       h("ol", { class: "inbox-qs" }, items.map(askItem)));
   }
@@ -445,6 +465,6 @@ command({ id: "inbox.copy", label: "확인 명령 복사", view: "inbox", key: "
   const b = document.querySelector("#decide .copy");
   if (b) b.click();
 } });
-command({ id: "inbox.search", label: "장면 찾기", view: "inbox", key: "/", run: () => { if (INBOX.el) INBOX.el.search.querySelector("input").focus(); } });
+command({ id: "inbox.search", label: "장면 찾기", view: "inbox", key: "/", run: () => { if (INBOX.el && !INBOX.el.tools.hidden) INBOX.el.search.querySelector("input").focus(); } });
 command({ id: "inbox.move", label: "이전, 다음 장면", view: "inbox", key: ["ArrowUp", "ArrowDown"] });  // keyInbox reads these
 command({ id: "inbox.group", label: "장면 묶음 접기, 펼치기", view: "inbox", key: ["ArrowLeft", "ArrowRight"] });

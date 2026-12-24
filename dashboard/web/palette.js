@@ -69,7 +69,7 @@ function palEntries() {
   const out = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden).map(v => ({ id: "view:" + v, group: "화면", label: VIEWS[v], names: PAL_NAMES[v],
     glyph: v, key: "g " + VIEW_KEYS[v], weight: 15, run: () => goTo(v) }));
   for (const d of (D.state && D.state.data && D.state.data.decisions_pending) || [])
-    out.push({ id: "decide:" + d.id, group: "정할 것", label: d.title, detail: "질문", glyph: "inbox", weight: 4, run: () => { goTo("inbox"); inboxAsk(d.id); } });
+    out.push({ id: "decide:" + d.id, group: "정할 것", label: askTitle(d), detail: "질문", glyph: "inbox", weight: 4, run: () => { goTo("inbox"); inboxAsk(d.id); } });
   for (const s of pendingScenes())
     out.push({ id: `scene:${s.root}/${s.path}`, group: "정할 것", label: s.name + " 조건", detail: s.said || s.path, names: [s.path], glyph: "inbox",
       marks: () => h("span", { class: "vbadge need" }, "확인 필요"), run: () => palScene(s) });

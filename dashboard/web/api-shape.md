@@ -9,10 +9,11 @@ plus `generated_at`.
 {
   "generated_at": "2026-12-20T15:40:00Z",
   "ok": true,                       // false: data is null, and errors explain why
+  "missing": false,                 // true: no file has been there yet ("아직 없습니다", no fault)
   "source": "/…/state.json",
   "file_mtime": "2026-12-20T15:36:10Z",
   "errors": [],                    // the file cannot be read as the schema -> data is null
-  "warnings": [],                  // items dropped one by one (a bad lane, phase or decision)
+  "warnings": [],                  // "lanes[1] dropped: …"; a decision is "kept in part: …" with its bad fields null
   "data": {
     "updated_at": "2026-12-20T15:36:00Z",
     "overall": {"percent": 35, "estimate": true, "note": "…" },          // percent: 0-100 | null

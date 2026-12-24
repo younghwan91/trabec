@@ -10,10 +10,14 @@
 .ov-h button { display: inline-flex; align-items: center; gap: 2px; min-height: var(--control); padding: 0; border: 0; background: transparent; letter-spacing: inherit; cursor: pointer; }
 @media (hover: hover) { .ov-h button:hover, .ov-h button:hover .glyph { color: var(--accent); } }
 
+/* no data ever came: the sentence, the advice and the button are the view */
+#view-overview.nothing > :not(#health) { display: none; }
+
 /* 지금: the sentence, then two lists side by side */
 .ov-head { margin: 0; }
 .ov-head .bad { color: var(--bad-ink); }
 .ov-head .soft { color: var(--muted); font-weight: var(--fw-text); }
+.ov-more-bad { margin-left: var(--s-2); color: var(--bad-ink); font-weight: var(--fw-strong); }
 .ov-head .skel { width: 9em; height: 1.2em; }
 .ov-lead { margin: var(--s-2) 0 0; color: var(--muted); }
 #health > .btn { margin-top: var(--s-3); }

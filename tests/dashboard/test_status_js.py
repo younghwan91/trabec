@@ -227,7 +227,8 @@ def test_the_editor_row_and_the_chip_colours():
 
 PROBLEMS = (
     *("REFRESH_MS", "RETRY_KO", "ENDPOINTS", "serverLost", "lostText", "serverAdvice"),
-    *("OV_SOURCE", "problems", "ovRunAt", "runProblems"),
+    *("OV_SOURCE", "OV_LACK", "ovFiles", "ovFileName", "ovUnread", "OV_STATE_PARTS"),
+    *("ovStateParts", "stateMissing", "problems", "ovRunAt", "runProblems"),
 )
 STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
 
@@ -261,11 +262,81 @@ def test_a_lost_server_is_one_fault():
     ]
 
 
+def test_faults_stand_by_what_they_cost_and_say_what_the_page_lacks():
+    """Money over a cap first, then money unknown, results and records; one row per source with the
+    parser's words behind it, never in it."""
+    setup = """
+    const spendTotal = () => ({ used: 1, cap: 10 }), ratio = (a, b) => a / b * 100;
+    const isNum = v => typeof v === "number", fmtPercent = v => `${Math.round(v)}%`;
+    const phaseRows = () => [{ phase: "P0", used: 5, cap: 3 }], ovCapWords = () => "5 / 3 USD";
+    D.scenes = { warnings: ["r/build/x/shelf.yaml: 3번째 줄에서 YAML 문법이 틀렸습니다"] };
+    D.runs = { runs: [], errors: ["r/a-20261221T173802Z/summary.json: Expecting value: line 1",
+      "r/b/case-00.json, final.json: Unterminated string", "r/b/case-00.json, x.json: no"] };
+    D.spend = { total: {}, errors: ["r/spend.jsonl line 3: Expecting ','"] };
+    D.state = { ok: true, data: { lanes: [] },
+      warnings: ["lanes[1] dropped: lanes[1].name must be a string",
+      "decisions_pending[0] dropped: decisions_pending[0] must be an object"] };
+    const isStale = () => false, isFuture = () => false;"""
+    got = _problems(setup)
+    assert [(p["level"], p["title"]) for p in got] == [
+        ("bad", "P0 지출이 상한의 167%입니다"),
+        ("bad", "지출 기록 1건을 읽지 못했습니다"),
+        ("bad", "실행 기록 2건을 읽지 못했습니다"),
+        ("bad", "장면 파일 1건을 읽지 못했습니다"),
+        ("warn", "질문 1건을 읽지 못했습니다"),
+        ("warn", "작업 갈래 1건을 뺐습니다"),
+    ]
+    assert got[2]["sub"].endswith(": a, b") and "Unterminated" in got[2]["raw"]
+    assert not any(w in p["sub"] for p in got for w in ("Expecting", "must be", "YAML"))
+
+
+def test_a_record_that_never_was_is_no_fault():
+    """state.py `missing`: a first day. A file that is broken, or that is gone, is a fault."""
+    say = "D.state = { ok: false, missing: %s, data: null, warnings: [], errors: ['%s'] };"
+    assert _problems(say % ("true", "state file not found: /x")) == []
+    [gone] = _problems(say % ("false", "state file not found any more: /x"))
+    [bad] = _problems(say % ("false", "state file unreadable: line 1"))
+    assert (gone["level"], gone["title"]) == ("bad", "진행 기록 파일이 없어졌습니다")
+    assert (bad["level"], bad["title"]) == ("bad", "진행 기록 파일을 읽지 못했습니다")
+
+
+def test_an_unknown_count_never_reads_as_none():
+    """Rule 49: a lost list is unknown, a list that left a file out is a least, a first day is
+    "not yet"; only when all is known does the headline say that nothing waits."""
+    names = ("OV_ROWS", "askTitle", "countWords", "ovWaits", "ovSentence", "healthHead")
+    say = (
+        "((d, s, asks, scenes) => ovSentence(ovWaits(d, s, { asks, scenes }), healthHead(0, 0))"
+        ".map(x => x[0]).join(''))"
+    )
+    s = "[{name: 's'}]"
+    got = _js(
+        names,
+        f"[{say}([], [], 'ok', 'unknown'), {say}([], {s}, 'ok', 'least'),"
+        f" {say}([], [], 'least', 'least'), {say}(null, [], 'yet', 'ok'),"
+        f" {say}([], [], 'ok', 'ok'),"
+        " askTitle({ id: 'x', title: null })]",
+    )
+    assert got == [
+        "질문 없음, 확인할 장면 알 수 없음, 고장 없음",
+        "질문 없음, 확인할 장면 적어도 1건, 고장 없음",
+        "질문 알 수 없음, 확인할 장면 알 수 없음, 고장 없음",
+        "아직 질문 없음, 고장 없음",
+        "정할 것도 고장도 없습니다",
+        "제목 없는 질문 “x”",
+    ]
+
+
+def test_the_editor_is_off_only_when_the_server_says_so():
+    assert _js(("editorState",), "[200, 404, 0, 500, 502, 403].map(editorState)") == [
+        *("on", "off", "lost", "lost", "lost", "lost"),
+    ]
+
+
 def test_the_overview_sentence_and_its_rows():
     """Questions and scenes to confirm are counted apart, so a new question shows among dozens of
     scenes; the rows fold the rest, a changed scene is named, and an unreadable state.json never
     reads as "no question"."""
-    names = ("OV_ROWS", "ovWaits", "ovSentence", "healthHead")
+    names = ("OV_ROWS", "askTitle", "countWords", "ovWaits", "ovSentence", "healthHead")
     say = "((d, s, b, w) => ovSentence(ovWaits(d, s), healthHead(b, w)).map(x => x[0]).join(''))"
     d = "[{title: 'a'}, {title: 'b'}, {title: 'c'}, {title: 'e'}]"
     got = _js(
