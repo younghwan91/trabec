@@ -1,9 +1,12 @@
 """Spend: de-duplicated by out_dir, phases from line/rule/none, ledger header as the record."""
 
+import json
+
 import pytest
 
 from dashboard.config import PhaseRule
-from dashboard.spend import collect_spend, ledger_header
+from dashboard.files import Root
+from dashboard.spend import collect_spend, ledger_header, unlisted_batches
 
 CAPS = {"P0": 1.25, "P1": 5.0, "P2": 3.0, "reserve": 0.75}
 
@@ -194,3 +197,32 @@ def test_the_floor_adds_editor_spend_the_ledger_does_not_list_yet(tmp_path, guar
     assert f["usd"] == pytest.approx(1.2044) and f["from"] == "records"
     f = collect_spend([Root("wt", tmp_path)], guard, 10.0, CAPS, [], [])["floor"]
     assert f["usd"] == pytest.approx(1.2044) and f["from"] == "records" and f["ledger_usd"] is None
+
+
+def test_a_batch_without_a_spend_line_is_named_once_and_in_no_total(tmp_path, guard):
+    """Two worktrees hold copies of one batch and one of them a batch with a spend line: the first
+    is listed once, the second not at all, and the totals and the floor stay those of the lines."""
+    roots = [Root("wt-a", tmp_path / "a"), Root("wt-b", tmp_path / "b")]
+    batches = {
+        ("a", "run-20261220T100000Z"): {"gpu": "T4", "usd_estimate": 0.25, "cases": 6},
+        ("b", "run-20261220T100000Z"): {"gpu": "T4", "usd_estimate": 0.25, "cases": 6},
+        ("a", "paid-20261221T100000Z"): {"gpu": "T4", "usd_estimate": 0.5},
+        ("b", "p1-new-20261222T100000Z"): {"gpu": "none", "cpu_cores": 8.0, "usd_estimate": 0.1},
+        ("b", "free-20261222T110000Z"): {"gpu": "none"},
+        ("b", "odd-20261222T120000Z"): {"usd_estimate": -1},
+    }
+    for (root, name), doc in batches.items():
+        path = tmp_path / root / "build/modal" / name / "summary.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(doc))
+    line = {"out_dir": "paid-20261221T100000Z", "usd": 0.4, "estimate": False}
+    (tmp_path / "a/build/modal/spend.jsonl").write_text(json.dumps(line) + "\n")
+    rules = [PhaseRule("*/p1-*", "P1")]
+    out = collect_spend(roots, guard, 10.0, CAPS, rules, [])
+    assert out["total"]["spent_usd"] == out["floor"]["usd"] == 0.4
+    got = unlisted_batches(roots, guard, rules, {e["out_dir"] for e in out["entries"]})
+    rows = [(r["out_dir"][:6], r["root"], r["usd"], r["phase"]) for r in got["unlisted"]]
+    assert rows == [("p1-new", "wt-b", 0.1, "P1"), ("run-20", "wt-a", 0.25, None)]
+    assert all(r["estimate"] is True and r["date"] for r in got["unlisted"])
+    (error,) = got["unlisted_errors"]
+    assert "odd-" in error and "-1" in error

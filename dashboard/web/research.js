@@ -15,31 +15,27 @@ function researchDraw(id, body, data, draw) {
   RESEARCH_SIG[id] = sig;
   if (at) for (const el of body.querySelectorAll("[data-f]")) if (el.dataset.f === at) { el.focus({ preventScroll: true }); break; }
 }
+// When the data that is still shown came: a failed request says so, and says it again only when it changes.
+const researchSince = k => FAILED[k] ? GOT_AT[k] || FAILED_AT[k] : null;
 // The panel's heading, its quiet count and its body, built once (again if app.js put an error there).
 function researchPanel(id, title, tool) {
   const el = $(id);
   let body = el.querySelector(".rs-body");
   if (!body) {
-    body = h("div", { class: "rs-body" });
+    body = h("div", { class: "rs-body card" });
     fill(el, h("div", { class: "rs-head" }, h("h2", null, title, h("span", { class: "muted num rs-count" })), tool ? tool() : null), body);
   }
   return { body, count: text => { el.querySelector(".rs-count").textContent = text; } };
-}
-
-// A failed request in the reader's words; the cause is in the tooltip and in 이상 여부.
-function researchQuiet(k, what) {
-  return FAILED[k] ? h("p", { class: "quiet", title: `/api/${k}: ${FAILED[k]}` }, D[k]
-    ? `${what} 새로 불러오지 못해 마지막으로 받은 내용을 보여 줍니다.` : `${what} 불러오지 못했습니다. 30초마다 다시 시도합니다.`) : null;
 }
 
 // ---- 연구 질문 Q1–Q4 --------------------------------------------------------------------------------
 const QDEF = {  // fixed in the spec (2026-12-20 trabec design); not data: question, criterion, what answers it
   Q1: ["FEM만 쓸 때보다 빠릅니까?", "확인 시간 중앙값이 가장 강한 FEM 기준선보다 2배 이상 빠름",
     "같은 문제를 혼합 루프와 가장 강한 FEM 기준선으로 풀어 확인 시간을 비교해야 합니다."],
-  Q2: ["빨라져도 품질을 지킵니까?", "평가 변형의 80\u00a0% 이상에서 컴플라이언스 차이 2\u00a0% 이하",
+  Q2: ["빨라져도 품질을 지킵니까?", "평가 변형의 80% 이상에서 컴플라이언스 차이 2% 이하",
     "평가 변형마다 혼합 루프와 FEM 기준선의 컴플라이언스를 비교해야 합니다."],
-  Q3: ["불확실성 신호를 믿을 수 있습니까?", "순위 상관 0.5 이상, 나쁜 단계 80\u00a0% 이상 포착, 고정 주기보다 나음",
-    "단계마다 불확실성 신호와 실제 오차를 함께 재고, 고정 주기로 확인한 결과와 비교해야 합니다."],
+  Q3: ["불확실성 신호를 믿을 수 있습니까?", "순위 상관 0.5 이상, 나쁜 반복 80% 이상 포착, 고정 주기보다 나음",
+    "반복마다 불확실성 신호와 실제 오차를 함께 재고, 고정 주기로 확인한 결과와 비교해야 합니다."],
   Q4: ["하중 불확실성을 넣으면 설계가 나아집니까?", "겹침 0.9 미만이고 이득이 산포의 2배 초과. σ 하나라도 만족하면 통과",
     "하중 방향을 고정한 설계와 방향의 불확실성(σ)을 넣은 설계를 같은 하중 표본으로 비교해야 합니다."],
 };
@@ -100,8 +96,8 @@ function researchEvidence(r) {
       h("tbody", null, rows.map(x => h("tr", null, h("th", { scope: "row", class: "num" }, x.s + "°"),
         x.invalid ? [h("td", { colspan: 3, class: "muted" }, "설계를 평가하지 못했습니다"), h("td", { class: "r" }, "무효")] : [
           cell(isNum(x.iou) ? x.iou.toFixed(2) : "—", null, researchMeter(x.iouAt, IOU_LIMIT * 100)),
-          cell(researchPct(x.gain), " %", researchMeter(x.gainAt, x.limitAt)),
-          h("td", { class: "r num" }, researchSpread(x.scatter), h("small", null, " %")),
+          cell(researchPct(x.gain), "%", researchMeter(x.gainAt, x.limitAt)),
+          h("td", { class: "r num" }, researchSpread(x.scatter), h("small", null, "%")),
           h("td", { class: "r" }, x.pass === true ? "충족" : x.pass === false ? "미달" : "—")])))) : null,
     reasons.map(t => h("p", { class: "rs-reason mono" }, t))];
 }
@@ -140,8 +136,8 @@ function renderVerdicts() {
   const p = researchPanel("verdicts", "연구 질문"), data = D.verdicts, vs = data && Array.isArray(data.verdicts) ? data.verdicts : null;
   p.count(vs ? `${vs.length}개 중 ${vs.filter(v => v.status === "pass" || v.status === "fail").length}개 판정` : "");
   const errors = (data && data.errors) || [];
-  researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts], () => [
-    researchQuiet("verdicts", "판정을"),
+  researchDraw("verdicts", p.body, [vs, errors, FAILED.verdicts, researchSince("verdicts")], () => [
+    quiet("verdicts"),
     errors.length ? h("p", { class: "quiet" }, `판정 기록 ${errors.length}개를 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
     vs ? (vs.length ? vs.map(researchQuestion) : emptyState("판정이 없습니다", "판정 기록이 생기면 질문마다 결과와 근거를 보여 줍니다."))
       : FAILED.verdicts ? null : h("p", { class: "quiet" }, "판정 기록의 형식이 맞지 않습니다. 대시보드를 최신 버전으로 다시 시작하세요.")]);
@@ -221,8 +217,8 @@ function renderLanes() {
   const noPrs = !!(FAILED.prs || (D.prs && D.prs.error)), left = lanes.filter(l => l.status !== "done").length;
   p.count(lanes.length ? `${left}개 남음` : "");
   $("lanes").querySelector(".seg").hidden = !lanes.length;
-  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state], () => [
-    researchQuiet("state", "진행 기록을"),
+  researchDraw("lanes", p.body, [st ? [lanes, phases] : null, prs, by, dropped, noPrs, FAILED.state, researchSince("state")], () => [
+    quiet("state"),
     !st ? (FAILED.state ? null : h("p", { class: "quiet" }, "진행 기록을 읽지 못했습니다. 이유는 개요의 이상 여부에 있습니다.")) : [
       dropped ? h("p", { class: "quiet" }, `형식이 맞지 않아 빠진 갈래가 ${dropped}개 있습니다. 이유는 개요의 이상 여부에 있습니다.`) : null,
       noPrs && lanes.length ? h("p", { class: "quiet" }, "PR 정보를 불러오지 못했습니다. PR 상태가 비었거나 오래됐을 수 있습니다.") : null,

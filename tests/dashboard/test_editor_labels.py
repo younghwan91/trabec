@@ -214,7 +214,7 @@ El.prototype.querySelector = () => null;
 const btn = () => null, glyph = () => null, emptyState = () => null;
 const keepFocus = (el, draw) => draw();
 const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
-const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [],
+const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [], open: new Set(),
   sort: { key: "at", dir: -1 } };
 const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"),
   rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
@@ -241,7 +241,9 @@ def _node(body: str) -> object:
     deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "fill", "isNum", "more", "section",
                    "runStatus", "failed", "isEditorRun", "runGroups", "lastDay", "dayCounts",
                    "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR", "runsHead", "RUN_DIMS", "RUN_KEYS",
-                   "runJ", "ofDesign", "runMatches", "sortRuns", "renderRuns",
+                   "runJ", "ofDesign", "runMatches", "sortRuns", "runsFold",
+                   "NOT_RESULT_FLAGS", "runVerdict",
+                   "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
                    "runProblems")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
