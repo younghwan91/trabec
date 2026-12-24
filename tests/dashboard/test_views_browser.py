@@ -490,6 +490,64 @@ def key_flows() -> dict[str, list[list[str]]]:
          "document.activeElement.textContent === '찾는 말 지우기'"],
         ["the search cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
     ]  # fmt: skip
+    # `kept(sel)`: how many of the elements that stood there before are gone; `one(k, f)`: the next
+    # answer of source k, in which f changed one record
+    spy = ("window.kept = sel => { const now = new Set(document.querySelectorAll(sel)); "
+           "return was[sel].filter(x => !now.has(x)).length; }; window.was = {}; "
+           "window.stand = sel => { was[sel] = [...document.querySelectorAll(sel)]; }; "
+           "window.one = (k, f) => { const c = structuredClone(D[k]); f(c); D[k] = c; "
+           "render(new Set([k])); }; ")  # fmt: skip
+    rows, lis = "#runs tr[data-id]", "#decide .inbox-list > li"
+    j = "one('runs', c => { c.runs.find(r => r.id === 'x7').j_ratio = 0.123; })"
+    out["one record of many changed"] = [
+        ["all of a long list, in slices", f"{spy} goTo('runs'); {many} "
+         + button.format("#runs", "나머지") + ".click(); window.first = "
+         "document.querySelectorAll('.runs-row').length",
+         "first < D.runs.runs.length && "
+         f"document.querySelectorAll('{rows}').length >= 61"],
+        ["one row is drawn again, the focus stays", f"stand('{rows}'); window.at = "
+         "document.querySelector('[data-f=\"x40|open\"]'); at.focus({ preventScroll: true }); "
+         + j, f"kept('{rows}') === 1 && document.activeElement === at"],
+        ["the same answer again draws none", f"stand('{rows}'); one('runs', () => {{}})",
+         f"kept('{rows}') === 0 && document.activeElement === at"],
+        ["a tick draws none", "runsPick('x3')", f"kept('{rows}') === 0 && "
+         "document.querySelector('tr[data-id=x3]').matches('.on:has(input:checked)')"],
+        ["the open run stays", "openRun(D.runs.runs.find(r => r.id === 'x9')); window.body0 = "
+         "$('drawer-body').firstChild; " + j.replace("0.123", "0.456"),
+         f"$('drawer').open && $('drawer-body').firstChild === body0 && kept('{rows}') === 1"],
+        ["지출: the batch of the run", "history.back(); goTo('spend'); "
+         "stand('.spend-table tbody tr'); one('runs', c => { "
+         "c.runs.find(r => SPEND.rows.some(e => e.out_dir === r.out_dir)).status = 'failed'; })",
+         "was['.spend-table tbody tr'].length > 1 && kept('.spend-table tbody tr') === 1"],
+        ["정할 것: the scene", "goTo('inbox'); one('scenes', c => { c.scenes = [1, 2, 3].map(n => "
+         "({ name: 's' + n, root: 'r', path: `p/s${n}.yaml`, state: 'unconfirmed', said: 'x', "
+         "needs_confirmation: true, assumed: n, modified_at: '2026-12-20T10:00:00Z' })); }); "
+         f"stand('{lis}'); one('scenes', c => {{ c.scenes[1].assumed = 77; }})",
+         f"was['{lis}'].length === 3 && kept('{lis}') === 1"],
+        ["연구: the lane", "goTo('research'); stand('#lanes .rs-lane'); one('state', c => { "
+         "c.data.lanes[0].summary = 'other'; })",
+         "was['#lanes .rs-lane'].length > 1 && kept('#lanes .rs-lane') === 1"],
+    ]  # fmt: skip
+    out["what is still to come has its place"] = [
+        ["실행 waits in one line", "goTo('runs'); window.runs0 = D.runs; delete D.runs; "
+         "renderRuns()", "$('runs').hidden && $('runs-best').hidden && !$('runs-wait').hidden"],
+        ["a loss is told", "FAILED.runs = 'HTTP 500'; renderRuns()",
+         "!$('runs').hidden && $('runs-wait').hidden && $('runs').textContent.includes('못했')"],
+        ["the list is back", "delete FAILED.runs; D.runs = runs0; renderRuns()",
+         "!$('runs').hidden && $('runs-wait').hidden && document.querySelector('.runs-row')"],
+        ["연구: the lanes start under the window", "goTo('research'); "
+         "$('verdicts').style.minHeight = ''; window.v0 = D.verdicts; "
+         "delete D.verdicts; renderVerdicts(); window.low = $('lanes').getBoundingClientRect().top",
+         "low >= innerHeight"],
+        ["and come up when it takes long", "$('verdicts').getAnimations()[0].finish()",
+         "$('lanes').getBoundingClientRect().top < innerHeight"],
+        ["개요: plates stand for the designs", "D.verdicts = v0; render(); goTo('overview'); "
+         "window.top1 = document.querySelector('.ov-figures').getBoundingClientRect().top; "
+         "window.m0 = D.media; delete D.media; renderHome()",
+         "document.querySelectorAll('.ov-coming li').length === 3 && Math.abs(top1 - "
+         "document.querySelector('.ov-figures').getBoundingClientRect().top) < 60"],
+        ["", "D.media = m0; render()", "!document.querySelector('.ov-coming')"],
+    ]  # fmt: skip
     note, band = "$('lanes').querySelector('.quiet')", "$('offline')"
     out["a lost load in 연구"] = [  # the PR list is GitHub's: 주의 in 개요 too
         ["the PR list is a caution", "goTo('research'); D.prs = { ...D.prs, error: 'x' }; render()",

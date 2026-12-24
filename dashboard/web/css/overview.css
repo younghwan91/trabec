@@ -52,7 +52,7 @@
 #home { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s-5) var(--s-6); }
 #home:empty + .ov-figures { display: none; }  /* they come with it, in their place */
 /* on their way: the plates of the designs (their height follows from the width), and the room of the runs' rows */
-.ov-coming > .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
+.ov-coming + .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
 .ov-coming .ov-pic { height: auto; }
 .ov-runs:has([data-wait]) { min-height: 260px; }
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }

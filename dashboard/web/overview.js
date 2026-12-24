@@ -239,7 +239,7 @@ const OV_DESIGNS = 3, OV_RUNS = 5;
 const OV_TILES = h("ul"), OV_RUNROWS = h("ul");  // they stay, with every tile and row whose run is the same (keptRows, runs.js)
 // The new designs until their list is here: as many plates, and the line that waits where their words will stand,
 // so that what lies under them has its place.
-const ovPlates = () => h("div", { class: "ov-coming" }, h("ul", { "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "ov-pic skel" })))), waitLine("media"));
+const ovPlates = () => [h("ul", { class: "ov-coming", "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "ov-pic skel" })))), waitLine("media")];
 const ovDir = p => String(p || "").replace(/[^/]*$/, "");
 // A run writes its shape as design.png; its folder's comparison.png and reference.png show others,
 // and a picture elsewhere may show only conditions. One per picture, newest first, each with the
@@ -374,7 +374,8 @@ function ovKept(el, all, key, build, ...more) {
 function renderHome() {
   const all = D.runs && Array.isArray(D.runs.runs) ? D.runs.runs : null, designs = ovDesigns(D.media, all);
   const shown = new Set(designs.flatMap(d => d.ids)), rs = all ? runGroups(all).research : null;
-  const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))) : [];
+  const wait = ovMissing("media") === "wait";
+  const others = rs ? ovRunRows(rs.filter(r => !shown.has(r.id))).slice(0, wait ? OV_DESIGNS : OV_RUNS) : [];  // beside the plates, no more than they leave room for
   ovDraw("home", { designs, others, media: D.media ? "" : ovMissing("media"), runs: rs ? "" : ovMissing("runs") }, m => [
     h("div", { class: "ov-designs" }, ovTitle("새 설계", "gallery"),
       m.designs.length ? [ovKept(OV_TILES, m.designs, d => d.m.id, ovTile, !!D.runs), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
