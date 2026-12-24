@@ -208,9 +208,11 @@ function drawInboxList() {
   fill(sum, filtered ? [h("span", { class: "num" }, `${shown.length}건만 보입니다`), btn("필터 지우기", clearInbox, { quiet: true, icon: "close" })] : null);
   split.classList.toggle("no-rows", !shown.length);
   if (!groups.some(g => g.items.some(s => inboxKey(s) === INBOX.key))) INBOX.key = groups.length ? inboxKey(groups[0].items[0]) : null;
-  const row = g => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, !!f.q || INBOX.open.has(g.id));
-  keepFocus(list, () => { fill(list, groups.length ? [waits.map(row), past.length ? h("li", { class: "inbox-past" }, "끝난 실행의 입력 ", h("span", { class: "num" }, `${shown.filter(s => s.of_ended_run).length}건`)) : null, past.map(row)]
-    : h("li", null, emptyState("찾는 장면이 없습니다", "찾는 말을 줄이거나 필터를 지우면 다시 나옵니다."))); markInbox(); });
+  const row = g => { const open = g.items.length > 1 && (!!f.q || INBOX.open.has(g.id));  // a group whose scenes are the same stays as it stands (runs.js)
+    return { key: "g:" + g.id, sig: JSON.stringify([g.items, open]), build: () => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, open) }; };
+  const ended = shown.filter(s => s.of_ended_run).length, head = { key: "past", sig: String(ended), build: () => h("li", { class: "inbox-past" }, "끝난 실행의 입력 ", h("span", { class: "num" }, `${ended}건`)) };
+  keepFocus(list, () => { keptRows(list, groups.length ? [...waits.map(row), ...(past.length ? [head] : []), ...past.map(row)]
+    : [{ key: "none", sig: "", build: () => h("li", null, emptyState("찾는 장면이 없습니다", "찾는 말을 줄이거나 필터를 지우면 다시 나옵니다.")) }]); markInbox(); });
   if (list.contains(document.activeElement)) inboxStop(document.activeElement);
   const s = inboxSelected(), sig = JSON.stringify(s);
   if (sig !== INBOX.drawn.detail) { INBOX.drawn.detail = sig; fill(detail, s ? sceneDetail(s) : null); }

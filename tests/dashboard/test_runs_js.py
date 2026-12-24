@@ -16,8 +16,8 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node
 WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
          "runTimeout", "q4Refused", "q4Where", "runReason", "runWhy", "runName", "runJ", "ofDesign",
          "jWhat", "jWords", "runAt", "runOthers")  # fmt: skip
-LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits", "runMatches",
-        "runCounts", "sortRuns")  # fmt: skip
+LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runTraits",
+        "RUN_TEXTS", "runText", "runMatches", "runCounts", "sortRuns")  # fmt: skip
 BEST = (*LIST, "fmtPercent", "runVolume", "sameJ0", "runsBest")
 
 
@@ -39,6 +39,69 @@ def _best(runs: list[dict]) -> list[dict]:
         "best: g.best.map(r => r.id), drawn: g.drawn.map(r => r.id), otherJ0: g.otherJ0}))"
     )
     return _js(BEST, expr)  # fmt: skip
+
+
+ROWS = """
+globalThis.innerHeight = 900;
+const doc = { n: 0 };
+class Row { constructor(name) { this.name = name; doc.n++; } remove() { const k = el.childNodes;
+    k.splice(k.indexOf(this), 1); }
+  get nextSibling() { return el.childNodes[el.childNodes.indexOf(this) + 1] || null; }
+  getBoundingClientRect() { const top = el.childNodes.indexOf(this) * 50;
+    return { top, bottom: top + 50, height: 50 }; } }
+const el = { childNodes: [], get firstChild() { return this.childNodes[0] || null; },
+  insertBefore(n, at) { const k = this.childNodes; if (k.includes(n)) k.splice(k.indexOf(n), 1);
+    k.splice(at ? k.indexOf(at) : k.length, 0, n); } };
+let later = null;
+globalThis.setTimeout = f => { later = f; return 1; };
+globalThis.clearTimeout = () => { later = null; };
+globalThis.keepFocus = (_, draw) => draw();
+const list = (n, change = {}) => Array.from({ length: n }, (_, i) => ({ key: "r" + i,
+  sig: change[i] || "same", build: () => new Row("r" + i) }));
+const run = f => { doc.n = 0; f(); const first = doc.n; let passes = 0;
+  while (later) { const f = later; later = null; f(); passes++; }
+  return [first, doc.n, passes, el.childNodes.length]; };
+"""
+
+
+def test_a_long_list_is_drawn_in_slices_and_one_change_costs_one_row():
+    """[rows made at once, rows made, further passes, rows that stand]. Counts, no times."""
+    got = _js(
+        ("keptRows",),
+        "(() => {"
+        + ROWS
+        + """
+      const s = { slice: 30 }, out = {};
+      out.first = run(() => keptRows(el, list(1000), s));
+      out.same = run(() => keptRows(el, list(1000), s));
+      out.one = run(() => keptRows(el, list(1000, { 700: "x" }), s));
+      const before = [...el.childNodes];
+      out.back = run(() => keptRows(el, list(1000).reverse(), s));
+      out.order = el.childNodes[0].name + el.childNodes[999].name;
+      out.moved = before.filter(n => !el.childNodes.includes(n)).length;
+      out.few = run(() => keptRows(el, list(5), s));
+      out.twins = run(() => keptRows(el, [...list(2), ...list(2)], s));
+      return out; })()""",
+    )
+    assert got["first"] == [30, 1000, 33, 1000]
+    assert got["same"] == [0, 0, 0, 1000]
+    assert got["one"] == [1, 1, 0, 1000]
+    assert got["back"][:2] == [1, 1] and got["order"] == "r999r0" and got["moved"] == 1
+    assert got["few"] == [0, 0, 0, 5] and got["twins"][3] == 4
+
+
+def test_a_changed_row_that_is_seen_never_waits_for_its_slice():
+    got = _js(
+        ("keptRows",),
+        "(() => {"
+        + ROWS
+        + """
+      run(() => keptRows(el, list(200)));
+      const all = Object.fromEntries(list(200).map((_, i) => [i, "new"]));
+      return run(() => keptRows(el, list(200, all), { slice: 10 })); })()""",
+    )
+    seen = 2 * 900 // 50  # the rows of this and the next window
+    assert got[0] == seen and got[1] == 200 and got[2] > 1
 
 
 def test_only_a_result_can_be_the_best_run():

@@ -201,7 +201,8 @@ NODE = shutil.which("node")
 # children; `document.getElementById` hands out one element per id
 DOM = """
 class Node { constructor() { this.childNodes = []; } append(...k) { this.childNodes.push(...k); }
-  replaceChildren(...k) { this.childNodes = k; } get textContent() {
+  replaceChildren(...k) { this.childNodes = k; } get firstChild() { return this.childNodes[0]; }
+  insertBefore(n) { this.childNodes.push(n); } get textContent() {
     return this.childNodes.map(c => c.textContent).join(""); } }
 class Text extends Node { constructor(t) { super(); this.t = t; }
   get textContent() { return this.t; } }
@@ -222,12 +223,12 @@ El.prototype.querySelectorAll = () => [];
 const btn = () => null, glyph = () => null, emptyState = () => null;
 const keepFocus = (el, draw) => draw();
 const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
-const leftOut = () => null;
+const leftOut = () => null, waitLine = () => null, runVolumeTold = () => null;
 const runCalled = r => r.id, runsBy = (all, s) => s;
 const runsTools = () => ({ find: true, sort: true, pick: true });
 const runsKeep = () => {}, runsReadEnd = () => {};
 const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [], open: new Set(),
-  called: new Map(),
+  called: new Map(), best: new Set(), by: { key: "at", dir: -1 },
   sort: { key: "at", dir: -1 } };
 const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"),
   rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
@@ -255,7 +256,9 @@ def _node(body: str) -> object:
                    "secTitle", "runStatus", "failed", "isEditorRun", "runGroups", "runAt",
                    "lastDay", "dayCounts", "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR",
                    "CURVE_DECADES", "runsHead",
-                   "RUN_DIMS", "RUN_KEYS", "runsHave", "runJ", "ofDesign", "runMatches", "sortRuns",
+                   "RUN_DIMS", "RUN_KEYS", "runsHave", "runJ", "ofDesign", "RUN_TEXTS",
+                   "runText", "runMatches", "sortRuns", "RUN_SIGS", "runSig", "ROWS_SLICE",
+                   "keptRows", "rowSig", "runsTicks", "runsCurveStop",
                    "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
                    "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
                    "ovRunAt", "runProblems", "q4Refused", "runWhy", "runReason",

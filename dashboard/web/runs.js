@@ -288,6 +288,18 @@ function runRow(r) {
     cell("r num cost", fmtMoney(r.batch_usd), usd && usd.cloneNode(true)),
     cell("d3", choosing ? null : run3dButton(r)), cell("go", chevron()));
 }
+// Everything a row shows or opens, in one string: a row whose string is the same stays as it is. What is picked is
+// not in it: runsTicks() keeps that current in the rows that stand there.
+const rowSig = (r, inFold = false) => [runSig(r), inFold, RUNS_UI.choosing, RUNS_UI.by.key, RUNS_UI.best.has(r.id), runVolumeTold(r)].join("\n");
+function runsTicks(p) {
+  const full = RUNS_UI.picked.length >= RUNS_PICK_MAX, on = new Set(RUNS_UI.picked.map(x => x.id));
+  for (const row of p.table.querySelectorAll("tr[data-id]")) {
+    const box = row.querySelector("input"), mine = on.has(row.dataset.id);
+    if (row.classList.contains("on") !== mine) row.classList.toggle("on", mine);
+    if (box.checked !== mine) box.checked = mine;
+    if (box.disabled !== (full && !mine)) box.disabled = full && !mine;
+  }
+}
 // A row's first line: the name and its marks, and, where the columns are folded (runs.css), the value the list is
 // ordered by at its end, with its unit.
 const runsLine = (name, by, ...marks) => h("div", { class: "l0" }, h("div", { class: "l1" }, name, marks), h("div", { class: "by num" }, by));
@@ -326,19 +338,24 @@ function runsCostOf(rs) {
   const all = [...by.values()], exact = rs.every(r => isNum(r.batch_usd)) && all.every(b => b.of <= b.mine);
   return exact ? "합계" : `${all.reduce((a, b) => a + Math.max(b.of, b.mine), 0)}건 합계`;
 }
+// The rows of a group for keptRows(): the run's own, or the fold's and, while it is open, those of its runs.
 function runsGroup({ runs }) {
-  if (runs.length === 1) return runRow(runs[0]);
+  if (runs.length === 1) return [{ key: runs[0].id, sig: rowSig(runs[0]), build: () => runRow(runs[0]) }];
+  const id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id);
+  return [{ key: id, sig: [open, RUNS_UI.by.key, ...runs.map(runSig)].join("\n"), build: () => runsFoldRow(runs) },
+    ...(open ? runs.map(r => ({ key: r.id, sig: rowSig(r, true), build: () => { const row = runRow(r); row.classList.add("in"); return row; } })) : [])];
+}
+function runsFoldRow(runs) {
   const r = runs[0], id = "fold|" + runs[runs.length - 1].id, open = RUNS_UI.open.has(id), names = [...new Set(runs.map(runName))], why = runsWhy(runs), usd = runsCost(runs), covers = usd == null ? null : h("span", { class: "sub" }, runsCostOf(runs)), heard = `${runTitle(r)} ${runs.length}회, ${runStateWords(r)}`;
   const toggle = () => { open ? RUNS_UI.open.delete(id) : RUNS_UI.open.add(id); renderRuns(); };
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
-  return [h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
+  return h("tr", { class: "opens runs-row fold" + (open ? " open" : ""), role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", chevron("down")), cell("state", runMarkPair(r, true)[0]),
     h("th", { class: "what", role: "rowheader", scope: "row", "aria-label": heard }, runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-label": heard, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
       { at: () => runWhen(r), usd: () => usd == null ? "비용 기록 없음" : [`${fmtMoney(usd)} USD`, covers.cloneNode(true)] }[RUNS_UI.by.key]?.(), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", runWhen(r)), cell("r num secs"),
-    cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down"))),
-    open ? runs.map(x => { const row = runRow(x); row.classList.add("in"); return row; }) : null];
+    cell("r num cost", fmtMoney(usd), covers), cell("d3"), cell("go", chevron("down")));
 }
 // Problem-editor runs (`editor: true`: a path segment starts `editor-`) are kept apart from the
 // research runs: their own group in the run list, and never in the research counts or 이상 여부.
@@ -365,11 +382,17 @@ function runTrait(r, dim) {
 // A run is found under each of its states.
 const runTraits = (r, dim) => dim === "state" ? runStates(r) : [runTrait(r, dim)];
 const runTraitWord = (dim, v) => dim === "state" ? RUN_ST[v][3] : dim === "place" ? RUN_PLACES[v] : v;
+// What the search looks through, made once for each record.
+const RUN_TEXTS = new WeakMap();
+function runText(r) {
+  if (!RUN_TEXTS.has(r)) RUN_TEXTS.set(r, [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), r.error_tail, ...runStates(r).map(v => RUN_ST[v][3]), ...(r.args || [])].join(" ").toLowerCase());
+  return RUN_TEXTS.get(r);
+}
 // Whether the run passes the search and every filter; `skip` leaves one filter out (its own counts).
 function runMatches(r, f, skip = null) {
   for (const dim of Object.keys(RUN_DIMS)) if (dim !== skip && f[dim].length && !runTraits(r, dim).some(v => f[dim].includes(v))) return false;
   if (!f.q) return true;
-  const text = [runTitle(r), r.out_dir, r.case, device(r), runWhy(r), r.error_tail, ...runStates(r).map(v => RUN_ST[v][3]), ...(r.args || [])].join(" ").toLowerCase();
+  const text = runText(r);
   return f.q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 }
 // [[value, count]] of one filter under the others, most first; a chosen value stays listed at 0.
@@ -505,6 +528,34 @@ function runsHead(all) {
       can ? h("button", { type: "button", "data-f": "sort|" + key, onclick: () => runsSortBy(key) }, word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null, on ? glyph(up ? "up" : "down", true) : null) : [word, cls === "spark" ? h("span", { class: "scale" }, " · 로그 곡선") : null]);
   }));
 }
+// ---- rows that keep their nodes (every long list of the page) ----
+// Draws `items` [{key, sig, build}] as the children of `el`. A row whose `sig` is as before stays the very node it was,
+// with its focus, so one record that changed costs one row. `slice`: a long list is drawn from the top, and what comes
+// after so many new rows follows in slices, between which the page answers; a changed row that can be seen never
+// waits for its slice. `after` runs when a slice has come.
+const ROWS_SLICE = 20;
+function keptRows(el, items, { slice = Infinity, after = null } = {}) {
+  clearTimeout(el._later);
+  const had = el._rows || new Map(), now = new Map(), nodes = [];
+  const seen = node => { const b = node.getBoundingClientRect(); return b.height > 0 && b.bottom > -innerHeight && b.top < 2 * innerHeight; };
+  let room = slice, left = false;
+  for (const { key, sig, build } of items) {
+    let row = had.get(key), k = key;
+    while (now.has(k)) { k += "'"; row = had.get(k); }  // two records under one name are two rows
+    if (!row || row.sig !== sig) {
+      if (room > 0 || (row && seen(row.node))) { row = { sig, node: build() }; room--; }
+      else { left = true; if (!row) continue; }
+    }
+    now.set(k, row);
+    nodes.push(row.node);
+  }
+  el._rows = now;
+  const stay = new Set(nodes);
+  for (const n of [...el.childNodes]) if (!stay.has(n)) n.remove();
+  let at = el.firstChild;
+  for (const n of nodes) if (n === at) at = at.nextSibling; else el.insertBefore(n, at);
+  if (left) el._later = setTimeout(() => { keepFocus(el, () => keptRows(el, items, { slice, after })); if (after) after(); });
+}
 // ---- the keyboard in a list of runs (지출 has one, too) ----
 const runsShown = el => el && el.getClientRects().length ? el : null;
 // What a row holds: its name, its tick, its 3D view.
@@ -615,10 +666,34 @@ function drawRunsBar(p) {
   p.bar.hidden = !picked.length && !choosing;
 }
 const runKey = slot => h("i", { class: "runs-key runs-k" + slot, "aria-hidden": "true" }, "ABCD"[slot]);
+// A record in a few letters, its id and how often it changed, and a whole answer as those of its records: where they are
+// equal, nothing changed. Each record is read once per answer, however often it is asked for.
+const RUN_SIGS = new WeakMap(), RUN_LAST = new Map();  // record or list -> its letters; id -> {text, n} of its newest record
+function runSig(r) {
+  let sig = RUN_SIGS.get(r);
+  if (sig !== undefined) return sig;
+  if (Array.isArray(r)) sig = r.map(runSig).join("\n");
+  else {
+    const text = JSON.stringify(r), last = RUN_LAST.get(r.id), n = !last ? 0 : last.text === text ? last.n : last.n + 1;
+    RUN_LAST.set(r.id, { text, n });
+    sig = `${r.id}#${n}`;
+  }
+  RUN_SIGS.set(r, sig);
+  return sig;
+}
+// The curves are one tab stop, the one with the data-f `f` or the first; the arrows move on.
+function runsCurveStop(p, f) {
+  const curves = [...p.table.querySelectorAll("svg.runs-curve")], stop = curves.find(s => s.dataset.f === f) || curves[0];
+  for (const s of curves) { const t = s === stop ? "0" : "-1"; if (s.getAttribute("tabindex") !== t) s.setAttribute("tabindex", t); }
+}
 function renderRuns() {
-  if (!D.runs || !Array.isArray(D.runs.runs)) {
+  const none = !D.runs || !Array.isArray(D.runs.runs), wait = none && !FAILED.runs;
+  fill($("runs-wait"), wait ? waitLine("runs") : null).hidden = !wait;
+  $("runs").hidden = wait;
+  if (none) {
     RUNS_UI.parts = null;
     renderRunsBest([]);
+    if (wait) return;
     section("runs", "최근 실행", null, quiet("runs"));
     return;
   }
@@ -643,10 +718,10 @@ function renderRuns() {
   }
   runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
-  const now = JSON.stringify([D.runs.runs, D.runs.left_out || null, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
+  const now = runSig(all) + JSON.stringify([D.runs.left_out || null, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
   if (now === RUNS_UI.drawn) return;
   RUNS_UI.drawn = now;
-  renderRunsBest(rs);
+  if (p.best !== runSig(all)) { p.best = runSig(all); renderRunsBest(rs); }
   const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.by);
   const rows = RUNS_UI.q ? hits.map(r => ({ runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
   const left = D.runs.left_out || [], filters = Object.keys(RUN_DIMS).some(dim => RUNS_UI[dim].length);
@@ -654,24 +729,28 @@ function renderRuns() {
   p.table.className = `tbl bleed runs-table by-${RUNS_UI.by.key}` + (hits.length || ed.length ? "" : " nil") + (RUNS_UI.tools.pick || rows.some(g => g.runs.length > 1) ? "" : " nopick");
   const was = p.table.querySelector("svg.runs-curve[tabindex='0']"), curve = was && was.dataset.f, read = was && was === document.activeElement ? was._at : null;
   runsReadEnd();  // the curve that is read may be drawn over
+  const one = (key, sig, build) => ({ key, sig: JSON.stringify(sig), build }), ticks = () => { const at = p.table.querySelector("svg.runs-curve[tabindex='0']"); runsTicks(p); runsCurveStop(p, at ? at.dataset.f : curve); };
   keepFocus(p.table, () => {
-    fill(p.head, runsHead(all));
-    fill(p.rows, rows.slice(0, cut).map(runsGroup),
-      rows.length > cut ? h("tr", { class: "rest", role: "row" }, h("td", wide, btn(`나머지 ${rows.slice(cut).reduce((a, g) => a + g.runs.length, 0)}건 보기`, () => { RUNS_UI.all = true; renderRuns(); }, { "data-f": "rest" }))) : null,
-      hits.length || ed.length ? null : h("tr", { class: "rest", role: "row" }, h("td", wide, all.length
+    keptRows(p.head, [one("head", [RUNS_UI.by, RUNS_UI.tools.sort, Object.keys(RUN_KEYS).map(k => runsHave(all, k))], () => runsHead(all))]);
+    keptRows(p.rows, [...rows.slice(0, cut).flatMap(runsGroup),
+      rows.length > cut ? one("rest", rows.slice(cut).reduce((a, g) => a + g.runs.length, 0), () => h("tr", { class: "rest", role: "row" }, h("td", wide, btn(`나머지 ${rows.slice(cut).reduce((a, g) => a + g.runs.length, 0)}건 보기`, () => { RUNS_UI.all = true; renderRuns(); }, { "data-f": "rest" })))) : null,
+      hits.length || ed.length ? null : one("none", [all.length, filters, left.length], () => h("tr", { class: "rest", role: "row" }, h("td", wide, all.length
         ? filters ? emptyState("찾는 실행이 없습니다", "필터를 하나씩 지우거나 모두 지워 보세요.", btn("필터 모두 지우기", runsClear)) : emptyState("찾는 실행이 없습니다", null, btn("찾는 말 지우기", runsClear))
         : left.length ? emptyState("보여 줄 실행이 없습니다", "있는 실행 기록을 읽지 못했습니다.")
-        : emptyState("실행 기록이 없습니다", "실행이 끝나면 다음 갱신 때 이 목록에 나타납니다."))));
-    fill(p.editor, ed.length ? [h("tr", { class: "group", role: "row" }, h("td", wide, h("h3", { class: "sec-title" }, "편집기 ", h("span", { class: "muted num" }, dayCounts(editor))),
-      h("span", { class: "muted" }, "연구 판정의 근거가 아니므로 위의 집계에 넣지 않습니다."))), ed.map(runRow)] : null);
-    const curves = [...p.table.querySelectorAll("svg.runs-curve")], stop = curves.find(s => s.dataset.f === curve) || curves[0];
-    if (stop) stop.setAttribute("tabindex", "0");  // the curves are one tab stop; the arrows move on
+        : emptyState("실행 기록이 없습니다", "실행이 끝나면 다음 갱신 때 이 목록에 나타납니다.")))),
+    ].filter(Boolean), { slice: ROWS_SLICE, after: ticks });
+    keptRows(p.editor, ed.length ? [one("group", dayCounts(editor), () => h("tr", { class: "group", role: "row" }, h("td", wide, h("h3", { class: "sec-title" }, "편집기 ", h("span", { class: "muted num" }, dayCounts(editor))),
+      h("span", { class: "muted" }, "연구 판정의 근거가 아니므로 위의 집계에 넣지 않습니다.")))), ...ed.map(r => ({ key: r.id, sig: rowSig(r), build: () => runRow(r) }))] : [], { slice: ROWS_SLICE, after: ticks });
+    ticks();
   }, bare ? runsHome : runsNear);
   const here = document.activeElement;
   if (read != null && here._curve) runsRead(here, read);  // the reader goes on where the list was drawn over
   drawRunsTools(p, rs, hits.length, all);
   drawRunsBar(p);
 }
+// The figures stay, with each whose runs are the same.
+const RUNS_TOPS = h("div", { class: "runs-tops" });
+function runsTops(items) { keptRows(RUNS_TOPS, items); return RUNS_TOPS; }
 // The view's first answer: each problem's lowest J/J0 among its results, over all its curves.
 function renderRunsBest(rs) {
   const groups = runsBest(rs);
@@ -686,11 +765,11 @@ function renderRunsBest(rs) {
     return Object.keys(RUN_ST).filter(v => n.has(v)).sort((a, b) => (b === "result") - (a === "result")).map(v => `${RUN_ST[v][3]} ${n.get(v)}`).join(" · ") + (g.otherJ0 ? ` · J0가 다른 ${g.otherJ0}건 제외` : "");
   };
   // a problem without a result to show is one line, not a figure; a phone folds them into one
-  keepFocus(box, () => fill(box, top.length ? h("div", { class: "runs-tops" }, top.map(g =>  // the scale of all of them is said once
-    h("button", { type: "button", class: "runs-top opens", "data-f": "best|" + g.key, onclick: () => openRun(g.best[0]), title: g.title + "\nJ/J0가 가장 낮은 실행 열기" },
-      runLabelShort(g.best[0], groupVolume(g, groups)), chevron(),
-      h("span", { class: "headline" }, g.low.toFixed(3), " ", h("small", null, "최저 J/J0")),
-      bestCurves(g), h("span", { class: "counts num" }, h("span", null, counts(g)), g === top[0] ? h("span", null, ` 로그 눈금, 가로줄 ${CURVE_DECADES.join("과 ")}`) : null)))) : null,
+  const figure = g => h("button", { type: "button", class: "runs-top opens", "data-f": "best|" + g.key, onclick: () => openRun(g.best[0]), title: g.title + "\nJ/J0가 가장 낮은 실행 열기" },
+    runLabelShort(g.best[0], groupVolume(g, groups)), chevron(),
+    h("span", { class: "headline" }, g.low.toFixed(3), " ", h("small", null, "최저 J/J0")),
+    bestCurves(g), h("span", { class: "counts num" }, h("span", null, counts(g)), g === top[0] ? h("span", null, ` 로그 눈금, 가로줄 ${CURVE_DECADES.join("과 ")}`) : null));  // said once
+  keepFocus(box, () => fill(box, top.length ? runsTops(top.map(g => ({ key: g.key, sig: [g === top[0], groupVolume(g, groups), runSig(g.runs)].join("\n"), build: () => figure(g) }))) : null,
     none.length ? h("div", { class: "runs-none" + (RUNS_UI.none ? " open" : "") }, h("span", { class: "muted word" }, "아직 결과 없음"),
       h("button", { type: "button", class: "fold opens", "data-f": "best|none", "aria-expanded": String(!!RUNS_UI.none), onclick: () => { RUNS_UI.none = !RUNS_UI.none; renderRunsBest(rs); } },
         h("span", { class: "muted" }, `아직 결과 없음 ${none.length}가지`), chevron("down")), none.map(g =>
