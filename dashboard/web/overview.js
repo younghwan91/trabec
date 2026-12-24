@@ -274,14 +274,20 @@ function ovDesigns(media, runs) {
       return { m, run: held[0] || null, ids: held.map(r => r.id) };  // ids: every run this picture stands for
     });
 }
-// The latest runs, neighbours with the same title and outcome as one row with their count and their folders.
+// The latest runs: neighbouring tests are one row, as in 실행 (runsFold), and so are other neighbours with the same title
+// and outcome, with their count and their folders. -> [{key, r: the run that gives the mark, n, dirs, tests: foldTold()'s words}]
 function ovRunRows(runs) {
   const out = [];
-  for (const r of runs) {
-    const key = [runTitle(r), ...runStates(r), runChip(r), r.verification, ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
-    const dir = runName({ ...r, batch_cases: 1 });
-    if (last && last.key === key) { last.n++; if (!last.dirs.includes(dir)) last.dirs.push(dir); }
-    else out.push({ key, r, n: 1, dirs: [dir] });
+  for (const g of runsFold(runs)) {
+    if (g.tests && g.runs.length > 1) {
+      const { title, note, worst } = foldTold(g.runs);
+      out.push({ key: g.key, r: worst, n: g.runs.length, dirs: [], tests: { title, note, newest: g.runs[0] } });
+    } else for (const r of g.runs) {
+      const key = [runTitle(r), ...runStates(r), runChip(r), r.verification, ...NOT_RESULT_FLAGS.map(k => !!r[k])].join("|"), last = out[out.length - 1];
+      const dir = runName({ ...r, batch_cases: 1 });
+      if (last && last.key === key) { last.n++; if (!last.dirs.includes(dir)) last.dirs.push(dir); }
+      else out.push({ key, r, n: 1, dirs: [dir] });
+    }
   }
   return out.slice(0, OV_RUNS);
 }
@@ -397,7 +403,10 @@ function ovTileMade({ m, run }) {
     run ? runLabel(run) : D.runs ? h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")) : galleryFolder(ovDir(m.path).replace(/\/$/, "")),
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? `${jWhat(run)}입니다. ${J0_TITLE}` : STEP_TITLE }, `J/J0\u00a0${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
-function ovRunRow({ r, n, dirs }) {
+function ovRunRow({ key, r, n, dirs, tests }) {
+  if (tests) return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + key, onclick: () => runsFind("테스트") },
+    runMarkPair(r, true)[0], h("span", { class: "ov-run" }, h("span", { class: "run-id" }, h("b", null, tests.title), tests.note ? h("span", { class: "dir num" }, tests.note) : null)),
+    h("span", { class: "ov-at num" }, runWhen(tests.newest)), chevron()));
   const [state, chip] = runMarkPair(r, true);
   return h("li", null, h("button", { type: "button", class: "ov-runrow opens", "data-f": "run:" + r.id, onclick: () => openRun(r) },
     state,
@@ -420,7 +429,7 @@ function renderHome() {
       m.designs.length ? [ovTiles(m.designs), m.runs && m.runs !== "wait" ? emptySmall("h와 [3D]는 실행 기록을 불러오면 나옵니다.") : null]
         : m.media ? m.media === "wait" ? ovPlates() : ovNone(m.media, "media") : emptySmall("아직 설계 그림이 없습니다. 최적화 실행이 끝나면 그 모양이 여기에 나옵니다.")),
     h("div", { class: "ov-runs" }, ovTitle(m.designs.length ? "그 밖의 실행" : "최근 실행", "runs"),
-      m.others.length ? ovKept(OV_RUNROWS, m.others, o => o.r.id, ovRunRow)
+      m.others.length ? ovKept(OV_RUNROWS, m.others, o => o.tests ? o.key : o.r.id, ovRunRow)
         : m.runs ? ovNone(m.runs, "runs") : emptySmall(m.designs.length ? "다른 실행 기록이 없습니다." : "아직 실행 기록이 없습니다."))]);
   renderFigures();
 }

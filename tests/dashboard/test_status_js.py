@@ -512,14 +512,17 @@ def test_failed_tests_are_one_row_after_the_design_runs():
     assert out.returncode == 0, out.stderr
     (design, tests), alone = json.loads(out.stdout)
     assert design["run"] == "design" and "run" not in tests
-    assert (tests["title"], tests["at"]) == ("테스트 실행이 2회 실패했습니다", "2026-12-24T23:00:00Z")
+    assert (tests["title"], tests["at"]) == (
+        "테스트 실행이 2회 실패했습니다",
+        "2026-12-24T23:00:00Z",
+    )
     assert tests["sub"] == "지난 24시간 · 2 reasons" and tests["find"] == "테스트 실패"
     assert [p["run"] for p in alone] == ["design", "t2"]
 
 
 def test_a_blocked_lane_is_one_caution_and_an_unread_record_never_none():
-    """개요 names what is stuck in 연구 and leads to its row; several are one row with their names. A
-    record that cannot be read says that blocked lanes are unknown, too (rule 49)."""
+    """개요 names what is stuck in 연구 and leads to its row; several are one row with their names.
+    A record that cannot be read says that blocked lanes are unknown, too (rule 49)."""
     lane = "({ id, name: 'n' + id, status, next: 'x', updated_at: `2026-12-24T0${id}:00:00Z` })"
     say = f"""const isStale = () => false, isFuture = () => false, L = (id, status) => {lane};
     D.state = {{ ok: true, data: {{ lanes: [%s] }}, warnings: [] }};"""
@@ -536,10 +539,31 @@ def test_a_blocked_lane_is_one_caution_and_an_unread_record_never_none():
 
 
 def test_a_running_run_and_a_dead_one_are_two_rows():
-    stubs = """const runTitle = r => r.t, runName = () => 'd', OV_RUNS = 5;"""
-    runs = [{"t": "a", "verification": v} for v in ("running", "aborted", "aborted")]
-    src = page_js()
-    code = "\n".join([stubs, *(_decl(src, n) for n in (*RUN, "ovRunRows"))])
-    code += f"\nconsole.log(JSON.stringify(ovRunRows({json.dumps(runs)}).map(x => x.n)))"
+    runs = [{"id": f"r{i}", "t": "a", "verification": v}
+            for i, v in enumerate(("running", "aborted", "aborted"))]  # fmt: skip
+    assert [x["n"] for x in _ov_rows(runs)] == [1, 2]
+
+
+def _ov_rows(runs: list[dict]) -> list[dict]:
+    stubs = """const runTitle = r => r.t, runName = () => 'd', OV_RUNS = 5, runsWhy = () => null,
+      runJ = () => null;"""
+    src, need = page_js(), ("failed", "isTest", "runsFold", "FOLD_WORST", "foldTold", "ovRunRows")
+    code = "\n".join([stubs, *(_decl(src, n) for n in dict.fromkeys((*RUN, *need)))])
+    code += f"\nconsole.log(JSON.stringify(ovRunRows({json.dumps(runs)})))"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0 and json.loads(out.stdout) == [1, 2], out.stderr
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_neighbouring_tests_are_one_row_of_the_other_runs():
+    """They take one of the five places, whatever their names and outcomes, with the worst mark and
+    the newest time; a design between them parts them, as in the run list."""
+    test = {"kind": "tests", "task": "tests"}
+    runs = [{**test, "id": "a", "t": "x", "status": "ok"},
+            {**test, "id": "b", "t": "y", "status": "failed"},
+            {"id": "d", "t": "design", "status": "ok"},
+            {**test, "id": "c", "t": "x", "status": "failed"}]  # fmt: skip
+    fold, design, one = _ov_rows(runs)
+    assert (fold["n"], fold["r"]["id"], fold["tests"]["newest"]["id"]) == (2, "b", "a")
+    assert (fold["tests"]["title"], fold["tests"]["note"]) == ("테스트 2회", "실패 1")
+    assert (design["r"]["id"], one["r"]["id"], one["n"]) == ("d", "c", 1)
