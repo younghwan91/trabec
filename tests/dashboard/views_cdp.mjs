@@ -4,7 +4,9 @@
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
 //     {status, body}}, fail: ["part of a path answered 500"]}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
-//     wait (a dialog id whose data-state must settle) }] }
+//     wait (a dialog id whose data-state must settle),
+//     steps (instead of the checks: [[what, js to do, js that must come true within 3 s], ...];
+//     the first that does not is a finding "step", and the rest are not tried) }] }
 //   prints { pages: [{ key, findings: [{check, element, text, detail, value, count}], ms, ... }] }
 // Runs through tests/dashboard/cdp_run.py: CDP_PROFILE, CDP_STARTUP_MS and CDP_DEADLINE_MS as in
 // editor_cdp.mjs; exit 4 when Chromium did not start, 3 past the deadline.
@@ -339,6 +341,7 @@ function install() {
     // pictures below the fold load only when they are near it: load them for the full page
     eager: () => Promise.all([...document.querySelectorAll('img[loading="lazy"]')].filter(i => i.checkVisibility())
       .map(i => { i.loading = "eager"; return i.decode().catch(() => null); })),
+    where: () => `${location.hash || "no hash"}, view ${document.body.dataset.tab}, open: ${[...document.querySelectorAll("dialog[open]")].map(d => d.id).join(" ") || "nothing"}, y ${Math.round(scrollY)}, focus ${name(document.activeElement)}`,
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -446,6 +449,18 @@ async function visit(browser, job) {
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
     await settle("load");
     page.loaded_ms = Date.now() - t0;
+    if (job.steps) {
+      for (const [what, act, want] of job.steps) {
+        await evaluate(`(() => { ${act} })()`);
+        const until = Date.now() + 3000;
+        let ok = false;
+        // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
+        for (let seen = 0; !ok && Date.now() < until; await sleep(60)) { seen = await evaluate(`!!(${want})`).catch(() => false) ? seen + 1 : 0; ok = seen > 1; }
+        if (!ok) { found("step", what, `not so after 3 s: ${want}`, await evaluate("__t.where()")); break; }
+      }
+      page.steps = job.steps.length;
+      return page;
+    }
     if (plan.out) await shoot("", {});
     if (!job.wait) {  // a dialog fills the screen: it has no longer page
       await evaluate("__t.eager()");  // answers once they are decoded
@@ -484,10 +499,11 @@ async function visit(browser, job) {
     }
   } catch (e) {
     if (!ended) page.broken = String((e && e.stack) || e);
+  } finally {
+    page.ms = Date.now() - t0;
+    browser.listeners.delete(sessionId);
+    await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   }
-  page.ms = Date.now() - t0;
-  browser.listeners.delete(sessionId);
-  await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   return page;
 }
 
