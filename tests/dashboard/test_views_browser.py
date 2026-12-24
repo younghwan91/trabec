@@ -8,6 +8,7 @@ import contextlib
 import functools
 import http.server
 import importlib.util
+import os
 import shutil
 import tempfile
 import threading
@@ -255,7 +256,9 @@ def walk(base: str) -> dict[str, dict]:
     jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
     phone = shots.make_jobs(("runs",), ("normal", "long"), (390,), ("light",), None)
     jobs += [{**j, "key": f"every run, {j['situation']}", "probe": EVERY_RUN} for j in phone]
-    pages = shots.visit(base, jobs, feeds, None, browsers=1)
+    # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
+    limit = 480.0 if os.environ.get("CI") else 170.0
+    pages = shots.visit(base, jobs, feeds, None, browsers=1, timeout=limit)
     return {p["key"]: p for p in pages}
 
 

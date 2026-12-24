@@ -22,7 +22,9 @@ const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
 // a page still loading after this long is reported, not waited for; a CI runner draws 3D in software
 const SETTLE_MS = process.env.CI ? 40000 : 15000;
-const STEP_MS = process.env.CI ? 20000 : 3000;  // a step of a flow that is not true by then has failed
+// A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
+// tests: one frame took 20 s there, and the page answers nothing meanwhile.
+const STEP_MS = process.env.CI ? 90000 : 3000;
 const SLOWER = Number(process.env.CDP_SLOWER) || 1;  // the page's CPU this many times slower, to look for races
 const QUIET_MS = 150;       // no request in flight for this long: the page is settled
 const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says so)
@@ -464,7 +466,7 @@ async function visit(browser, job) {
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
         for (let seen = 0; !ok && Date.now() < until; await sleep(60)) { seen = await evaluate(`!!(${want})`).catch(() => false) ? seen + 1 : 0; ok = seen > 1; }
-        if (!ok) { found("step", what, `not so after ${STEP_MS / 1000} s: ${want}`, await evaluate("__t.where()")); break; }
+        if (!ok) { found("step", what, `not so after ${STEP_MS / 1000} s: ${want}`, await evaluate("__t.where() + (HIST.moving ? ', a step of the history is on its way' : '')")); break; }
       }
       page.steps = job.steps.length;
       return page;
