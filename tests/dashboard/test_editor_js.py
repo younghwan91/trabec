@@ -395,6 +395,47 @@ def test_a_kept_edit_is_offered_only_on_the_revision_it_was_made_on():
     assert gone["ok"] is None and junk["ok"] is None
 
 
+@needs_node
+def test_kept_run_settings_are_still_settings_and_never_above_the_cap():
+    keep = {"h_mm": 2.0, "max_iter": 77, "max_usd": 0.08}
+    none = dict.fromkeys(keep)
+    assert _js("keptRun", keep, 0.25) == keep
+    assert _js("keptRun", keep, 0.05) == {**keep, "max_usd": 0.05}
+    assert _js("keptRun", {**keep, "max_usd": 9}, 9)["max_usd"] == form.MAX_USD
+    for junk in (None, 3, "x", {"h_mm": -1, "max_iter": 9999, "max_usd": "1"}, {"max_iter": 1.5}):
+        assert _js("keptRun", junk, 0.25) == none, junk
+
+
+@needs_node
+def test_a_finger_moves_a_slider_only_by_its_knob_and_sideways():
+    assert _js("slidesKnob", 10, 12, 3) is True
+    for off, dx, dy in ((40, 12, 3), (0, 4, 0), (0, 12, 60), (0, 12, 12)):
+        assert _js("slidesKnob", off, dx, dy) is False, (off, dx, dy)
+    assert _js("slideValue", 30, 100, 200, 0, 60, 1) == 60
+    assert _js("slideValue", 30, -10, 200, 0, 60, 1) == 27
+    assert _js("slideValue", 0.3, 20, 200, 0.05, 0.6, 0.01) == 0.36
+    assert _js("slideValue", 0.3, -900, 200, 0.05, 0.6, 0.01) == 0.05
+
+
+@needs_node
+def test_the_enrolment_page_names_the_device_in_the_hand():
+    mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/19.0 Safari/605.1.15"
+    pc = _js("thisDevice", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142", 10)
+    assert pc == {"windows": True, "unlock": "Windows Hello", "name": "집 Windows PC"}
+    for ua, touch, name in (("(iPhone; CPU iPhone OS 19_0)", 5, "내 iPhone"), (mac, 5, "내 iPad"),
+                            (mac, 0, "내 Mac"), ("(Linux; Android 16) Mobile", 5, "내 Android 폰"),
+                            ("(X11; Linux x86_64)", 0, "내 기기")):  # fmt: skip
+        got = _js("thisDevice", ua, touch)
+        assert got["name"] == name and not got["windows"] and "Windows" not in got["unlock"], got
+
+
+def test_the_preview_is_never_transparent():
+    """Out of date is a line on the picture: the fields scrolling under it never show through."""
+    css = (WEB / "css" / "editor.css").read_text()
+    for rule in re.findall(r"([^{}]*)\{([^{}]*)\}", css):
+        assert not (".ed-stage" in rule[0] and "opacity" in rule[1]), rule
+
+
 def test_the_browser_history_is_left_to_the_shared_layers():
     """Back on the confirm window is its close button: ui.js's layer() opens it, and nothing in the
     editor writes the browser's history."""

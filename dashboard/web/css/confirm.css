@@ -104,17 +104,17 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
    there is to say, and the conditions get the rest */
 @media (max-height: 560px) and (min-width: 561px) {
   dialog.confirm { max-height: calc(100dvh - 8px); }
-  dialog.confirm[open] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; }
+  dialog.confirm[open] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .cf-head { display: contents; }
-  .cf-head h2 { grid-area: 1 / 1; align-self: center; padding-left: var(--cf-x); font-size: var(--fs-3); }
-  .cf-head #cf-what { display: none; }
-  .cf-head #cf-close { grid-area: 1 / 3; align-self: center; margin: 0 calc(var(--cf-x) - 7px) 0 0; }
-  .cf-sum { grid-area: 1 / 2; justify-content: flex-end; align-items: center; gap: var(--s-4); min-height: 48px; padding: 0 var(--s-4); border: 0; }
+  .cf-head h2 { grid-area: 1 / 1; align-self: end; padding: var(--s-1) 0 0 var(--cf-x); font-size: var(--fs-3); line-height: 1.3; }
+  .cf-head #cf-what { grid-area: 2 / 1; padding: 0 0 var(--s-1) var(--cf-x); font-size: var(--fs-1); line-height: 1.4; }
+  .cf-head #cf-close { grid-area: 1 / 3 / span 2; align-self: center; margin: 0 calc(var(--cf-x) - 7px) 0 0; }
+  .cf-sum { grid-area: 1 / 2 / span 2; justify-content: flex-end; align-items: center; gap: var(--s-4); min-height: 48px; padding: 0 var(--s-4); border: 0; }
   .cf-sum div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-1); }
   .cf-sum dd, .cf-sum div:first-child dd { font-size: var(--fs-3); }
   .cf-sum div:first-child dd { font-size: var(--fs-4); }
-  .cf-scroll { grid-area: 2 / 1 / auto / -1; max-height: none; border-top: 1px solid var(--line); }
-  .cf-foot { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; gap: var(--s-4); padding: var(--s-1) var(--cf-x); }
+  .cf-scroll { grid-area: 3 / 1 / auto / -1; max-height: none; border-top: 1px solid var(--line); }
+  .cf-foot { grid-area: 4 / 1 / auto / -1; display: flex; align-items: center; gap: var(--s-4); padding: var(--s-1) var(--cf-x); }
   .cf-steps { flex: 1; display: flex; align-items: center; gap: var(--s-4); min-height: var(--control); }
   .cf-steps li, .cf-steps li[data-s="read"] { display: flex; align-items: center; gap: var(--s-3); }
   .cf-steps li[data-s="read"] { flex: 1; }
@@ -184,3 +184,4 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
   .en-step .btn { justify-self: stretch; }
   .en-devices { padding: var(--s-3) var(--s-1); }
 }
+@media (max-width: 760px) { .enroll:is([data-state="off"], [data-state="broken"], [data-state="error"], [data-state="unsupported"], [data-state="nolock"]) #en-form h2 { padding-left: 0; } }  /* no number before it */
