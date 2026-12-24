@@ -281,10 +281,10 @@ function ovTile({ m, run }, i) {
     h("span", { class: "ov-meta num" }, run && isNum(run.j_ratio) ? h("span", { title: ofDesign(run) ? "처음 설계 대비 목적함수, 0/1 설계의 FEM 값" : STEP_TITLE }, `J/J0 ${run.j_ratio.toFixed(3)}${ofDesign(run) ? "" : " (마지막 반복)"} · `) : null, when(m.file_mtime))));
 }
 function ovRunRow({ r, n }, i) {
-  const chip = runChip(r);
+  const [state, chip] = runMarkPair(r, true);
   return h("li", null, h("button", { type: "button", class: "ov-runrow", "data-f": "run:" + i, onclick: () => openRun(r) },
-    runState(r, true),
-    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `같은 실행 ${n}회`) : null, flagBadges(r), chip && chip !== "unconverged" ? verChip(chip, true) : null),
+    state,
+    h("span", { class: "ov-run" }, runLabel(r), n > 1 ? h("span", { class: "muted num" }, `같은 실행 ${n}회`) : null, flagBadges(r), chip),
     h("span", { class: "ov-at num" }, when(r.started_at)), chevron()));
 }
 function renderHome() {

@@ -199,7 +199,7 @@ function openMore() {
       h("button", { type: "button", "aria-current": v === VIEW ? "page" : null, onclick: () => { d.close(); goTo(v); } }, glyph(v), VIEWS[v]))),
     h("div", { class: "sheet-row" }, h("span", null, "테마"), segmented("테마", THEMES.map(t => [t, THEME_LAB[t]]), themeNow(), setTheme)),
     at ? h("div", { class: "sheet-row" }, h("span", null, "진행 기록"), h("span", { class: "num" + (isStale(at) ? " old" : "") }, when(at))) : null);
-  d.showModal();
+  layer({ dialog: d, again: openMore });
   d.focus();
 }
 

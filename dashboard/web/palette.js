@@ -77,7 +77,7 @@ function palEntries() {
     const shape = r.design && !r.design.too_large && mediaUrl(r.design.url), nr = r.design ? notResult(r) : null;  // no shape looks like a result here either
     out.push({ id: "run:" + r.id, group: "실행", label: runTitle(r), face: () => runLabel(r), detail: ago(r.started_at),
       names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
-      marks: () => [nr ? verChip(nr, true) : runState(r, true), r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
+      marks: () => [nr ? verChip(nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
   for (const c of COMMANDS) if (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
@@ -143,15 +143,13 @@ function palMove(i, scroll) {
   else $("pal-q").removeAttribute("aria-activedescendant");
   if (scroll) i === 0 ? $("pal-list").scrollTop = 0 : el && el.scrollIntoView({ block: "nearest" });
 }
-async function palGo(i) {
+function palGo(i) {
   const e = palShown[i];
   if (!e) return;
   setPref("shell.recent", [e.id, ...pref("shell.recent", []).filter(x => x !== e.id)].slice(0, PAL_RECENT + 3));
   const stay = e.group === "테마";
   $("palette").close();
-  if (!stay) for (const id of ["drawer", "lb"]) $(id).close();
-  const d = $("v3d");
-  if (d.open && !stay) await new Promise(done => { d.addEventListener("close", done, { once: true }); d.close(); });  // its close handler writes the address
+  if (!stay) for (const id of ["drawer", "lb", "v3d"]) $(id).close();  // what opens next takes their place in the history, too
   if (e.group === "화면") $("view-title").focus({ preventScroll: true });
   e.run();
 }
@@ -164,7 +162,7 @@ function openPalette() {
   for (const id of ["keys", "more"]) $(id).close();
   palAll = palEntries();
   $("pal-q").value = "";
-  d.showModal();
+  layer({ dialog: d, again: openPalette });
   palDraw();
   $("pal-q").focus();
 }
@@ -232,7 +230,7 @@ function openKeys() {
   fill($("keys-body"), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
     list("화면 이동", views.map(v => ["g " + VIEW_KEYS[v], VIEWS[v]])),
     [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))));
-  if (!d.open) d.showModal();
+  layer({ dialog: d, again: openKeys });
   d.focus();
 }
 function setupKeys() {
