@@ -125,7 +125,7 @@
 <dialog id="tools" class="sheet" tabindex="-1" aria-label="더보기"><div id="tools-body"></div></dialog>
 <dialog id="lb" class="lb" aria-label="그림 크게 보기">
   <div class="lb-top">
-    <div class="lb-cap" id="lb-cap" aria-live="polite"></div>
+    <div class="lb-cap" id="lb-cap"></div>
     <div class="lb-tools" id="lb-tools"></div>
   </div>
   <div class="lb-mid">
@@ -133,47 +133,22 @@
     <aside class="lb-info" id="lb-info" aria-label="자세히"></aside>
   </div>
   <div class="lb-ctl" id="lb-ctl"></div>
-  <div class="lb-strip" id="lb-strip" role="group" aria-label="그림 목록"></div>
+  <div class="lb-strip" id="lb-strip" role="toolbar" aria-label="그림 목록"></div>
 </dialog>
-<!-- the 3D view (view3d.js, live.js): the stage fills the window, the tools float over it -->
+<!-- the 3D view (view3d.js, live.js): the stage fills the window, the tools float over it. They stand here in
+     the order the keys walk: picture, views, section, layers, legend, the rest, 닫기. The legend and, on a
+     phone, the layers move with the layout (view3d.js v3dOrder). -->
 <dialog id="v3d" class="v3d" aria-label="3D 보기" tabindex="-1">
   <div class="v3d-frame" id="v3d-frame">
     <div class="v3d-stage" id="v3d-stage"></div>
-    <div class="v3d-side" id="v3d-side">
-      <div class="v3d-head" id="v3d-head">
-        <div class="v3d-title"><b id="v3d-title"></b> <span id="v3d-badges"></span></div>
-        <p class="v3d-line num" id="v3d-line"></p>
-        <button type="button" class="v3d-run" id="v3d-run" title="이 실행의 수치와 기록" hidden></button>
-        <details class="v3d-more" id="v3d-more">
-          <summary><span class="num" id="v3d-size"></span><span class="lab">파일 정보</span></summary>
-          <dl id="v3d-foot"></dl>
-        </details>
-        <div class="v3d-live" id="v3d-live" hidden>
-          <span id="v3d-live-badge"><span class="vbadge live">결과 아님</span></span>
-          <div class="stat num" id="v3d-live-stat" aria-live="polite"></div>
-          <div class="v3d-curve" id="v3d-curve" hidden></div>
-          <label class="v3d-dens" for="v3d-thr"><span>밀도 기준 <output id="v3d-thr-v" class="num" for="v3d-thr">0.50</output></span>
-            <input type="range" id="v3d-thr" min="0.05" max="0.95" step="0.05" value="0.5"></label>
-          <p class="hint">이 값 이상으로 찬 칸만 그립니다. <span>낮추면 아직 흐린 칸도 보이고, 높이면 거의 굳은 칸만 남습니다. 색이 옅을수록 덜 찬 칸입니다.</span></p>
-        </div>
-      </div>
-      <div class="v3d-layers" id="v3d-layers" role="toolbar" aria-label="표시">
-        <button type="button" class="tog" id="v3d-loads" data-layer="loads" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6h9M10 2l7 4-7 4z"/></svg><span>하중</span></button>
-        <button type="button" class="tog" id="v3d-supports" data-layer="supports" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 3h16v6H1z"/></svg><span>지지</span></button>
-        <button type="button" class="tog" id="v3d-uncertainty" data-layer="uncertainty" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6L17 1v10z"/></svg><span>불확실성</span></button>
-        <button type="button" class="tog" id="v3d-solid" data-layer="solid" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>고체</span></button>
-        <button type="button" class="tog" id="v3d-void" data-layer="void" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>비움</span></button>
-        <button type="button" class="tog" id="v3d-heat" data-layer="heat" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>열</span></button>
-      </div>
-    </div>
-    <div class="v3d-top" id="v3d-top" role="toolbar" aria-label="보기 도구">
-      <button type="button" class="btn icon" id="v3d-full" aria-label="전체 화면" title="전체 화면"><span data-glyph="expand"></span><span class="lab">전체 화면</span></button>
-      <button type="button" class="btn icon" id="v3d-png" aria-label="그림으로 저장" title="그림으로 저장 (PNG)"><span data-glyph="camera"></span><span class="lab">그림으로 저장</span></button>
-      <button type="button" class="btn icon" id="v3d-link" aria-label="링크 복사" title="지금 보는 시점의 링크 복사"><span data-glyph="link"></span><span class="lab">링크 복사</span></button>
-      <button type="button" class="btn icon" id="v3d-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
-    </div>
     <div class="v3d-bottom" id="v3d-bottom">
-      <div class="v3d-cut" id="v3d-cut-box" hidden>
+      <div class="v3d-views" role="group" aria-label="시점과 단면">
+        <span id="v3d-presets"></span>
+        <button type="button" class="btn icon" id="v3d-spin" aria-pressed="false" aria-label="천천히 돌리기" title="천천히 돌리기"></button>
+        <button type="button" class="btn icon" id="v3d-reset" title="처음 시점으로, 단면 없이 (0)"><span data-glyph="reset"></span><span class="sr">시점 초기화</span></button>
+        <button type="button" class="btn" id="v3d-cut" aria-expanded="false" aria-controls="v3d-cut-box" title="잘라서 안을 봅니다">단면</button>
+      </div>
+      <div class="v3d-cut" id="v3d-cut-box" role="group" aria-label="단면" hidden>
         <span id="v3d-cut-axis"></span>
         <span class="v3d-cut-move">
           <button type="button" class="btn icon" id="v3d-cut-less">−</button>
@@ -183,18 +158,47 @@
         <output class="num" id="v3d-cut-v" for="v3d-cut-at"></output>
         <button type="button" class="btn quiet-btn" id="v3d-cut-flip">반대쪽</button>
       </div>
-      <div class="v3d-views" role="toolbar" aria-label="시점">
-        <span id="v3d-presets"></span>
-        <button type="button" class="btn" id="v3d-cut" aria-pressed="false" aria-controls="v3d-cut-box" title="잘라서 안을 봅니다">단면</button>
-        <button type="button" class="btn icon" id="v3d-spin" aria-pressed="false" aria-label="천천히 돌리기" title="천천히 돌리기"></button>
-        <button type="button" class="btn icon" id="v3d-reset" title="처음 시점으로, 단면 없이 (0)"><span data-glyph="reset"></span><span class="sr">시점 초기화</span></button>
+    </div>
+    <div class="v3d-side" id="v3d-side">
+      <div class="v3d-head" id="v3d-head">
+        <div class="v3d-title"><b id="v3d-title"></b> <span id="v3d-badges"></span></div>
+        <p class="v3d-line num" id="v3d-line"><span id="v3d-who"></span><span id="v3d-size"></span></p>
+        <div class="v3d-live" id="v3d-live" hidden>
+          <span id="v3d-live-badge"><span class="vbadge live">결과 아님</span></span>
+          <div class="stat num" id="v3d-live-stat"></div>
+          <div class="v3d-curve" id="v3d-curve" hidden></div>
+          <label class="v3d-dens" for="v3d-thr"><span>밀도 기준 <output id="v3d-thr-v" class="num" for="v3d-thr">0.50</output></span>
+            <input type="range" id="v3d-thr" min="0.05" max="0.95" step="0.05" value="0.5"></label>
+          <p class="hint">이 값 이상으로 찬 칸만 그립니다. <span>낮추면 아직 흐린 칸도 보이고, 높이면 거의 굳은 칸만 남습니다. 색이 옅을수록 덜 찬 칸입니다.</span></p>
+        </div>
+      </div>
+      <div class="v3d-layers" id="v3d-layers" role="group" aria-label="표시">
+        <button type="button" class="tog" id="v3d-loads" data-layer="loads" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6h9M10 2l7 4-7 4z"/></svg><span>하중</span></button>
+        <button type="button" class="tog" id="v3d-supports" data-layer="supports" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 3h16v6H1z"/></svg><span>지지</span></button>
+        <button type="button" class="tog" id="v3d-uncertainty" data-layer="uncertainty" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6L17 1v10z"/></svg><span>불확실성</span></button>
+        <button type="button" class="tog" id="v3d-solid" data-layer="solid" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>고체</span></button>
+        <button type="button" class="tog" id="v3d-void" data-layer="void" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>비움</span></button>
+        <button type="button" class="tog" id="v3d-heat" data-layer="heat" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>열</span></button>
+      </div>
+      <div class="v3d-rest">
+        <button type="button" class="v3d-run" id="v3d-run" title="이 실행의 수치와 기록" hidden></button>
+        <details class="v3d-more" id="v3d-more">
+          <summary>파일 정보</summary>
+          <dl id="v3d-foot"></dl>
+        </details>
       </div>
     </div>
     <!-- a phone's tools, in words, under the thumb; the desk has them as v3d-layers, v3d-run and v3d-top -->
-    <div class="v3d-bar" id="v3d-bar" role="toolbar" aria-label="도구">
+    <div class="v3d-bar" id="v3d-bar" role="group" aria-label="도구">
       <button type="button" class="btn" id="v3d-show" aria-controls="v3d-layers" aria-expanded="false" hidden></button>
       <button type="button" class="btn" id="v3d-go" hidden>실행</button>
       <button type="button" class="btn" id="v3d-etc" aria-haspopup="dialog">더보기</button>
+    </div>
+    <div class="v3d-top" id="v3d-top" role="group" aria-label="보기 도구">
+      <button type="button" class="btn icon" id="v3d-full" aria-label="전체 화면" title="전체 화면"><span data-glyph="expand"></span><span class="lab">전체 화면</span></button>
+      <button type="button" class="btn icon" id="v3d-png" aria-label="그림으로 저장" title="그림으로 저장 (PNG)"><span data-glyph="camera"></span><span class="lab">그림으로 저장</span></button>
+      <button type="button" class="btn icon" id="v3d-link" aria-label="링크 복사" title="지금 보는 시점의 링크 복사"><span data-glyph="link"></span><span class="lab">링크 복사</span></button>
+      <button type="button" class="btn icon" id="v3d-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
     </div>
   </div>
 </dialog>

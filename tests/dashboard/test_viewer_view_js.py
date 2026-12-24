@@ -113,7 +113,7 @@ def test_the_section_moves_one_cell_at_a_time():
 def test_the_phone_layout_begins_at_one_width():
     """The script fits the part beside panels that the stylesheet places: both ask for one width."""
     css = (WEB / "css" / "view3d.css").read_text()
-    for name in ("V3D_SMALL", "V3D_SIDE"):
+    for name in ("V3D_SMALL", "V3D_SIDE", "V3D_TINY"):
         query = re.search(rf'{name} = matchMedia\("([^"]+)"\)', page_js()).group(1)
         assert f"@media {query} {{" in css, name
 
@@ -141,12 +141,52 @@ def test_the_running_curve():
 
 
 def test_the_saved_picture_carries_every_badge():
-    """A shape that is no result says so in the PNG too: the picture draws each badge of the title,
-    and a live view keeps its badge there."""
+    """A shape that is no result says so in the PNG too, and to a listener: the title, the picture
+    and the names of the dialog and the canvas take their words from the one record of v3dWho."""
     src = page_js()
-    assert '$("v3d-badges").children' in _decl(src, "v3dPicture")
+    assert "of V3D_WHO.marks" in _decl(src, "v3dPicture")
+    assert "V3D_WHO.title" in _decl(src, "v3dPicture")
     assert "v3dPicture()" in _decl(src, "v3dSave")
-    assert re.search(r'\$\("v3d-badges"\)\.replaceChildren\(liveBadgeEl\(', _decl(src, "openLive"))
+    who = _decl(src, "v3dWho")
+    assert '$("v3d-badges").replaceChildren(...marks)' in who
+    assert "VIEWER.called(v3dName(V3D_WHO))" in who and "v3dNamed()" in who
+    assert len(re.findall(r'\$\("v3d-(?:badges|title)"\)', src)) == 2  # written there alone
+    assert "liveBadgeEl(" in re.search(r"v3dBlank\(.*", _decl(src, "openLive")).group(0)
+
+
+def test_the_view_is_named_by_its_run_and_its_mark():
+    who = """{ title: "drone_frame ·\\u00a0h\\u00a03\\u00a0mm", dir: "rec-c1",
+               marks: [{ textContent: "미수렴 — 결과 아님" }] }"""
+    name = "drone_frame · h 3 mm, rec-c1, 미수렴 — 결과 아님"
+    assert _js(("v3dName",), f"v3dName({who})") == name  # real spaces, for a reader
+    assert _js(("v3dName",), f'v3dName({who}, "설계 형상")') == name + ". 설계 형상"
+    assert _js(("v3dName",), 'v3dName({ title: "", dir: null, marks: [] })') == ""
+
+
+def test_a_running_shape_speaks_only_when_it_ends_or_fails():
+    say = lambda was, now: _js(("liveNews",), f"liveNews({json.dumps(was)}, {json.dumps(now)})")  # noqa: E731
+    assert say("wait", "live") is None and say("live", "live") is None  # never the frames
+    for end in ("ended", "stopped"):
+        assert "결과가 아닙니다" in say("live", end) and say(end, end) is None
+        assert say("wait", end) == say("live", end)  # opened after its end
+    assert "다시 시도" in say("live", "lost") and "다시 진행" in say("lost", "live")
+    page = (WEB / "index.html").read_text()
+    view = page[page.index('<dialog id="v3d"') : page.index('<dialog id="confirm"')]
+    assert "aria-live" not in view and 'role="status"' not in view  # said() is the one region
+
+
+def test_the_section_is_reached_in_six_presses_and_leads_on_to_its_controls():
+    """R4-15: picture, views, section, its controls, layers, the rest, 닫기 last. The stage's canvas
+    is the first stop and the views are one more, so 단면 comes within six."""
+    page = (WEB / "index.html").read_text()
+    view = page[page.index('<dialog id="v3d"') : page.index('<dialog id="confirm"')]
+    order = ["stage", "presets", "spin", "reset", "cut", "cut-axis", "cut-less", "cut-at",
+             "cut-more", "cut-flip", "loads", "heat", "run", "more", "show", "go", "etc", "full",
+             "png", "link", "close"]  # fmt: skip
+    at = [view.index(f'id="v3d-{k}"') for k in order]
+    assert at == sorted(at) and order.index("cut") < 6
+    assert not re.search(r"<(?:button|input|summary)\b", view[at[-1] + 1 :])
+    assert 'id="v3d-cut" aria-expanded="false" aria-controls="v3d-cut-box"' in view
 
 
 def test_no_force_label_stays_under_a_control(tmp_path):
