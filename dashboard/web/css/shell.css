@@ -8,8 +8,8 @@
 /* ---- the rail of views ---- */
 .rail { position: sticky; top: 0; z-index: 12; height: 100dvh; display: flex; flex-direction: column; padding: 0 var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom)) calc(var(--s-3) + env(safe-area-inset-left)); border-right: 1px solid var(--line); background: var(--card); }
 .brand { display: flex; align-items: center; gap: 10px; height: 56px; margin-bottom: var(--s-3); padding: 0 7px; }
-.brand h1 { margin: 0; font-size: var(--fs-4); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
-.brand h1 small { display: block; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.brand p { margin: 0; font-size: var(--fs-4); font-weight: 750; letter-spacing: -.03em; line-height: 1.15; }
+.brand p small { display: block; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); }
 /* a T of solid voxels; the cells the optimiser took away stay as a trace */
 .logo { width: 28px; height: 28px; flex: none; fill: var(--accent); }
 .logo .void { fill: var(--track); }
@@ -18,8 +18,8 @@
   border-radius: var(--r-2); background: transparent; color: var(--fg); font-size: var(--fs-3); text-align: left; white-space: nowrap; cursor: pointer; transition: background var(--fast); }
 .tabs .gl, .more-tab .gl, .rail-foot .gl { color: var(--muted); }
 @media (hover: hover) { .tabs button:hover, .rail-foot:hover { background: color-mix(in srgb, var(--sunken) 55%, transparent); } }
-.tabs button[aria-selected="true"] { background: var(--sunken); color: var(--fg); font-weight: 650; }
-.tabs button[aria-selected="true"] .gl { color: var(--accent); }
+.tabs button[aria-current="page"] { background: var(--sunken); color: var(--fg); font-weight: 650; }
+.tabs button[aria-current="page"] .gl { color: var(--accent); }
 .tabs .n { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: var(--r-1); background: var(--warn); color: #191919; font-size: var(--fs-1); font-weight: 700; line-height: 20px; text-align: center; }
 .tabs .n.bad { background: var(--bad-fill); color: #fff; }
 .tabs .n.ask { background: var(--accent-fill); color: #fff; }
@@ -35,7 +35,8 @@
 
 /* ---- the top line: which view, how current, the tools ---- */
 .top { display: flex; align-items: center; gap: var(--s-1); height: 56px; }
-.view-title { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; outline: 0; white-space: nowrap; }
+.view-title { margin: 0; font-size: var(--fs-5); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.view-title:focus-visible { outline-width: 1px; outline-offset: 5px; border-radius: var(--r-1); }  /* where the reader landed: a heading, not a button */
 .fresh { margin-left: auto; font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
 #fresh { display: flex; align-items: center; gap: 6px; }
 .fresh .dot { width: 8px; height: 8px; background: var(--good); }
@@ -49,8 +50,8 @@
 @media (hover: hover) { .top .icon:hover { color: var(--fg); } }
 #refresh[aria-busy="true"] .glyph { animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(-360deg); } }
-.find { gap: var(--s-2); padding: 0 6px 0 var(--s-2); margin: 0 var(--s-1); border-color: var(--line); color: var(--muted); font-weight: 400; }
-@media (hover: hover) { .find:hover { border-color: var(--line-strong); background: var(--card); color: var(--fg); } }
+.find { gap: var(--s-2); padding: 0 6px 0 var(--s-2); margin: 0 var(--s-1); color: var(--muted); font-weight: 400; }
+@media (hover: hover) { .find:hover { background: var(--card); color: var(--fg); } }
 .find kbd { margin-left: var(--s-4); }
 .theme { position: relative; }
 .menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: grid; min-width: 148px; padding: var(--s-1); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--card); box-shadow: var(--shadow); }
@@ -64,6 +65,7 @@
 
 /* the server is silent: one band, in sight while the page scrolls */
 .main > [role="status"] { position: sticky; top: 0; z-index: 11; }
+@media (max-height: 400px) { .main > [role="status"] { position: static; } }  /* 400 % zoom: it would take half the window */
 .offline { display: flex; align-items: center; gap: var(--s-3); min-height: 48px; margin-bottom: var(--s-4); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--card); font-size: var(--fs-2); }
 .offline p { margin: 0; flex: 1; min-width: 0; }
 .offline > .glyph { color: var(--bad-ink); }
@@ -101,7 +103,8 @@ dialog.keys:focus, dialog.sheet:focus { outline: 0; }  /* the window itself hold
 /* ---- the list of shortcuts ---- */
 dialog.keys { width: min(640px, calc(100% - 24px)); }
 .keys .drawer-head { padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5); }
-.keys-body { columns: 2; column-gap: var(--s-6); max-height: 70dvh; overflow-y: auto; padding: var(--s-4) var(--s-5) var(--s-5); }
+.keys-cols { columns: 2; column-gap: var(--s-6); }  /* apart from the box that scrolls: a low one would add columns at the side */
+.keys-body { max-height: 70dvh; overflow-y: auto; padding: var(--s-4) var(--s-5) var(--s-5); }
 .keys-body section { break-inside: avoid; margin-bottom: var(--s-5); }
 .keys-body h3 { margin: 0 0 var(--s-1); font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
 .keys-body dl { margin: 0; }
@@ -136,7 +139,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .rail { padding: 0 var(--s-2) calc(var(--s-2) + env(safe-area-inset-bottom)) calc(var(--s-2) + env(safe-area-inset-left)); }
   .brand { justify-content: center; padding: 0; }
   .rail-foot kbd { display: none; }
-  .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .brand p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs button, .rail-foot { justify-content: center; min-height: 44px; padding: 0; }
   .tabs .lab, .rail-foot .lab { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--r-2); background: var(--fg); color: var(--bg); font-size: var(--fs-2); font-weight: 550; line-height: 20px; pointer-events: none; opacity: 0; }
   .tabs .q { position: absolute; bottom: 2px; left: calc(50% + 10px); margin: 0; line-height: 16px; }
@@ -148,16 +151,16 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
 @media (max-width: 900px), (max-width: 1180px) and (max-height: 480px), (max-width: 1180px) and (pointer: coarse) {
   .rail-foot, .tabs .wide { display: none; }
   .brand { justify-content: center; padding: 0; }
-  .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .brand p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tabs { gap: 0; }
   .tabs button, .more-tab { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; border-radius: 0; color: var(--muted); font-size: var(--fs-1); line-height: 16px; }
   /* the scenes that wait stand beside the name, as in the wide rail */
   #tab-inbox { flex-flow: row wrap; align-content: center; column-gap: var(--s-1); }
   #tab-inbox .gl { flex: 0 0 100%; justify-content: center; }
   .tabs .q { margin: 0; line-height: 16px; }
-  .tabs button[aria-selected="true"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
+  .tabs button[aria-current="page"], .more-tab[data-on] { background: var(--card); color: var(--fg); font-weight: 650; }
   .more-tab[data-on] .gl { color: var(--accent); }
-  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { content: ""; position: absolute; background: var(--accent); }
+  .tabs button[aria-current="page"]::before, .more-tab[data-on]::before { content: ""; position: absolute; background: var(--accent); }
   .tabs .n, .tabs .go { position: absolute; top: 4px; left: calc(50% + 7px); margin: 0; min-width: 16px; padding: 0 4px; font-size: var(--fs-1); line-height: 16px; }
 }
 /* the names stand in a column at the left edge: a tablet, and a phone on its side, whose height is the scarce side */
@@ -165,7 +168,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .app { grid-template-columns: calc(76px + env(safe-area-inset-left)) minmax(0, 1fr); }
   .main { padding: 0 calc(var(--s-4) + env(safe-area-inset-right)) var(--s-7) var(--s-4); }
   .rail { padding: 0 0 env(safe-area-inset-bottom) env(safe-area-inset-left); overflow-y: auto; }
-  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { left: 0; width: 3px; height: 24px; }
+  .tabs button[aria-current="page"]::before, .more-tab[data-on]::before { left: 0; width: 3px; height: 24px; }
 }
 @media (min-width: 560px) and (max-width: 1180px) and (max-height: 480px) {
   .brand { display: none; }
@@ -180,7 +183,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .rail { position: fixed; inset: auto 0 0; z-index: 20; height: auto; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-top: 1px solid var(--line); }
   .brand { display: none; }
   .tabs { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .tabs button[aria-selected="true"]::before, .more-tab[data-on]::before { top: -1px; width: 24px; height: 3px; }
+  .tabs button[aria-current="page"]::before, .more-tab[data-on]::before { top: -1px; width: 24px; height: 3px; }
 }
 /* five views and 더보기, which holds the rest and the theme */
 @media (max-width: 700px), (max-width: 1180px) and (max-height: 480px) {
@@ -188,7 +191,7 @@ dialog.sheet { width: 100%; margin: auto 0 0; padding: var(--s-2) calc(var(--s-3
   .more-tab { display: flex; }
   .find { width: var(--control); margin: 0; padding: 0; border-color: transparent; background: transparent; }
   .find .lab, .find kbd { display: none; }
-  .keys-body { columns: 1; }
+  .keys-cols { columns: 1; }
 }
 @media (max-width: 559px), (max-width: 700px) and (min-height: 481px) { .rail nav { display: grid; grid-template-columns: 5fr 1fr; } }
 /* a phone, either way up: the palette takes what the screen keyboard leaves (palette.js palFit) */

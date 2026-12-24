@@ -292,7 +292,7 @@ def test_page_has_the_tab_hidden_by_default():
     page = INDEX.read_text()
     assert 'id="tab-editor"' in page and "hidden" in _tag(page, "tab-editor")
     assert ">문제 편집<" in page and ">연구 현황<" in page
-    assert 'aria-selected="true"' in _tag(page, "tab-overview")
+    assert 'aria-current="page"' in _tag(page, "tab-overview")
     editor = _tag(page, "editor")
     assert editor.startswith("<section") and "hidden" in editor and 'data-state="idle"' in editor
     assert 'id="research"' in page
@@ -315,15 +315,17 @@ def _views() -> list[str]:
     )
 
 
-def test_every_view_has_its_tab_and_panel():
-    """shell.js VIEWS, the rail and the panels name the same views, in the same order."""
+def test_every_view_has_its_button_and_section():
+    """shell.js VIEWS, the rail and the sections name the same views, in the same order. The rail is
+    a nav, not a tab list: a view has an address, and what is shown carries the view's title."""
     page = INDEX.read_text()
     views = _views()
-    assert re.findall(r'role="tab" id="tab-(\w+)"', page) == views
-    for v in views:
-        panel = "editor" if v == "editor" else f"view-{v}"
-        assert f'aria-controls="{panel}"' in _tag(page, f"tab-{v}"), v
-        assert f'aria-labelledby="tab-{v}"' in _tag(page, panel), v
+    assert re.findall(r'<button type="button" id="tab-(\w+)"', page) == views
+    assert re.findall(r'class="view" id="view-(\w+)"', page) == [v for v in views if v != "editor"]
+    assert page.count('aria-current="page"') == 1
+    assert not re.search(r'role="tab(list|panel)?"', page)
+    for shown in ("research", "editor"):  # one of the two is hidden
+        assert 'aria-labelledby="view-title"' in _tag(page, shown)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -443,7 +445,7 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
     light = rules[":root"]
     dark = {**light, **rules[':root[data-theme="dark"]']}
     filled = [".ver.fem", ".vchip.pass", ".vchip.fail", ".vbadge.unv", ".vbadge.ed", ".vbadge.syn",
-              ".ed-run", '.tabs button[aria-selected="true"]',
+              ".ed-run", '.tabs button[aria-current="page"]',
               '.v3d-tools .tog[aria-pressed="true"]', ".st-mark.good"]  # fmt: skip
     for theme_name, theme in (("light", light), ("dark", dark)):
         for sel in filled:
@@ -458,6 +460,19 @@ def test_text_on_fills_meets_wcag_aa_in_both_themes():
         for sel in (".inbox-since .go", ".v3d-btn"):
             fg = _resolve(rules[sel]["color"], theme)
             assert _ratio(fg, card) >= 4.5, (theme_name, sel, fg, card, round(_ratio(fg, card), 2))
+
+
+def test_what_marks_a_control_is_seen_in_both_themes():
+    """The border is the only sign of a field: 3:1 on every ground under it (WCAG 1.4.11); it was
+    1.96 in the light theme. A rule may be paler, so a control never takes a rule's colour."""
+    rules = _rules(page_css())
+    light = rules[":root"]
+    for theme in (light, {**light, **rules[':root[data-theme="dark"]']}):
+        for ground in ("--bg", "--card", "--sunken"):
+            assert _ratio(theme["--line-control"], theme[ground]) >= 3, ground
+    for sel in (".btn", ".seg", ".search", ".toolbar select", ".g-select", ".runs-order select",
+                ".ed-btn", ".en-input", ".v3d-tools button"):  # fmt: skip
+        assert "var(--line-control)" in rules[sel]["border"], sel
 
 
 def test_every_page_names_its_icon():

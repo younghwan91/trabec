@@ -631,12 +631,22 @@ try {
           st: v.scrollTop, sh: v.scrollHeight, ch: v.clientHeight, vh: innerHeight, sy: scrollY, hitTag: hit && (hit.id || hit.className) }))(document.querySelector(".ed-view")) }; })()`);
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
+    // every control of the form by its key and its name, all folds open; then the desk's page order
+    out.steps.formStops = await evaluate(`(() => { const f = document.getElementById("ed-form"), folds = [...f.querySelectorAll("details")].map(d => [d, d.open]);
+      folds.forEach(([d]) => { d.open = true; });
+      const all = [...f.querySelectorAll("a[href], button, input, select, summary")], key = e => e.dataset.f || e.id || "";
+      const name = e => (e.getAttribute("aria-label") || (e.labels && e.labels[0] ? e.labels[0] : e).textContent).trim();
+      const got = { keys: all.map(key), names: all.filter(e => e.getClientRects().length).map(name) };
+      folds.forEach(([d, o]) => { d.open = o; });
+      return got; })()`);
+    out.steps.deskOrder = await evaluate(`["ed-form", "ed-run", "ed-stage"].map(id => document.getElementById(id))
+      .every((e, i, a) => !i || !!(a[i - 1].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))`);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await sleep(400);
     out.steps.phoneHead = await head();
     out.steps.phoneOrder = await evaluate(`(() => { const y = id => document.getElementById(id).getBoundingClientRect().top + scrollY;
       const before = (a, b) => !!(document.getElementById(a).compareDocumentPosition(document.getElementById(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
-      return { form: y("ed-form"), stage: y("ed-stage"), run: y("ed-run"), domOrder: before("ed-form", "ed-stage") && before("ed-stage", "ed-run") }; })()`);
+      return { form: y("ed-form"), stage: y("ed-stage"), run: y("ed-run"), domOrder: before("ed-stage", "ed-form") && before("ed-form", "ed-run") }; })()`);
     // a page scroll that begins on a dial, a slider or the preview changes no value and moves the page
     await must("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     const folds = await evaluate(`[...document.querySelectorAll("#ed-form details")].map(d => d.open)`);
@@ -706,14 +716,16 @@ try {
     out.steps.phoneLegendOpen = await legend();
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
-    // UX-18 (tabs): arrow keys move along the page's tabs and the media library's project tabs,
-    // which name their panel
-    const key = async k => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39 }[k] }); await sleep(300); };
+    // UX-18: arrow keys move the focus along the views, Enter opens one; in the media library's project
+    // tabs, which name their panel, they choose
+    const key = async k => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[k], text: k === "Enter" ? "\r" : undefined }); await sleep(300); };
     const tabState = () => evaluate(`(() => ({ focus: document.activeElement && document.activeElement.id,
-      research: document.getElementById("tab-research").getAttribute("aria-selected"), editorHidden: document.getElementById("editor").hidden,
+      research: document.getElementById("tab-research").getAttribute("aria-current"), editorHidden: document.getElementById("editor").hidden,
       tabIndex: [document.getElementById("tab-research").tabIndex, document.getElementById("tab-editor").tabIndex] }))()`);
     await evaluate(`document.getElementById("tab-editor").focus()`);
     await key("ArrowLeft");
+    out.steps.navMoved = await tabState();
+    await key("Enter");
     out.steps.tabLeft = await tabState();
     // UX-22: an agent scene's confirm command has a [복사] button (the clipboard stubbed here)
     out.steps.copy = await poll(() => evaluate(`(async () => {
@@ -741,13 +753,14 @@ try {
     }
     await evaluate(`document.getElementById("tab-research").focus()`);
     await key("ArrowRight");
+    await key("Enter");
     out.steps.tabRight = await tabState();
   } else if (scenario === "layers") {
     const v3d = () => evaluate(`(() => { const d = document.getElementById("v3d"), b = document.getElementById("v3d-void"), st = document.getElementById("v3d-stage");
       if (!d || !b || !st) return { state: null };  // the page is still loading
       return { state: d.dataset.state || null, scene: d.dataset.scene || null, layers: d.dataset.layers || "",
         stage: st.dataset.layers || "", hash: location.hash,
-        legend: [...document.querySelectorAll("#v3d-stage .v3d-legend .row")].map(r => r.textContent),
+        legend: [...document.querySelectorAll("#v3d .v3d-legend .row")].map(r => r.textContent),
         pressed: b.getAttribute("aria-pressed"), disabled: b.disabled }; })()`);
     out.steps.opened = await poll(v3d, v => v.state === "ready" && v.scene === "drawn");
     await evaluate(`document.getElementById("v3d-void").click()`);

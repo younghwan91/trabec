@@ -30,22 +30,22 @@
         <p>대시보드가 도는 컴퓨터의 터미널에서 실행합니다. 10분 동안 한 번 쓸 수 있는 코드가 나옵니다.</p>
         <div class="en-cmd"><code class="mono" id="en-cmd">uv run --extra dashboard python <span>-m dashboard enroll</span></code><button type="button" class="btn" id="en-copy">복사</button></div>
       </section>
-      <section class="en-step" id="en-step-confirm" hidden>
-        <h2>기존 패스키로 먼저 확인</h2>
+      <section class="en-step" id="en-step-confirm" tabindex="-1" aria-labelledby="en-confirm-title" hidden>
+        <h2 id="en-confirm-title">기존 패스키로 먼저 확인</h2>
         <p>이미 등록된 기기가 있으면 그 패스키의 확인이 있어야 새 기기를 더할 수 있습니다. 확인은 2분 동안 유효합니다.</p>
         <button type="button" class="btn primary" id="en-confirm">기존 패스키로 확인</button>
         <p class="cf-msg" id="en-confirm-msg" role="status" aria-live="polite"></p>
       </section>
-      <form class="en-step" id="en-form" novalidate>
+      <form class="en-step" id="en-form" tabindex="-1" aria-labelledby="en-form-title" novalidate>
         <h2 id="en-form-title">이 기기 등록</h2>
         <div class="en-fields">
-          <label>등록 코드
+          <div class="en-field"><label for="en-code">등록 코드</label>
             <input class="en-input en-code" id="en-code" name="code" autocomplete="off" autocapitalize="characters"
               spellcheck="false" maxlength="11" placeholder="XXXX-XXXX" aria-describedby="en-code-err">
-            <span class="ferr" id="en-code-err" role="alert" hidden></span></label>
-          <label>기기 이름
+            <span class="ferr" id="en-code-err" role="alert" hidden></span></div>
+          <div class="en-field"><label for="en-name">기기 이름</label>
             <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" aria-describedby="en-name-err">
-            <span class="ferr" id="en-name-err" role="alert" hidden></span></label>
+            <span class="ferr" id="en-name-err" role="alert" hidden></span></div>
         </div>
         <button type="submit" class="btn primary" id="en-go">이 기기 등록</button>
         <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>

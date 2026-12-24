@@ -27,6 +27,8 @@ function lbIds(hash) {
 const LB_SEEK = 72;
 const lbSwipes = (film, y, box) => !film || y < box.bottom - LB_SEEK;
 
+// Upright, a phone has the tools at its foot; on its side they stand between the picture and its controls.
+const LB_SMALL = matchMedia("(max-width: 900px), (max-height: 500px)"), LB_SIDE = matchMedia("(max-height: 500px) and (orientation: landscape)");
 const LB = { list: [], on: [], at: 0, view: { s: 1, x: 0, y: 0 }, layer: null, strip: null };
 // LB.on: the entries on the stage (one, or two when comparing); LB.at: which one the arrows change
 
@@ -59,6 +61,7 @@ function lbShow(entry) {  // in the active place; the other picture of a compari
   if (LB.on.length > 1 && (entry.m.media !== "image" || LB.on[1 - LB.at].m.id === entry.m.id)) return;
   LB.on[LB.at] = entry;
   lbStage();
+  said(galleryName(entry));
 }
 function lbStep(d) {
   const n = LB.list.length, two = LB.on.length > 1;
@@ -69,6 +72,10 @@ function lbStep(d) {
     const e = LB.list[i];
     if (!two || (e.m.media === "image" && e.m.id !== LB.on[1 - LB.at].m.id)) return lbShow(e);
   }
+}
+function lbEnd(d) {  // d 1: the first picture of the list, -1: the last
+  const e = (d > 0 ? LB.list : [...LB.list].reverse()).find(x => LB.on.length < 2 || (x.m.media === "image" && x.m.id !== LB.on[1 - LB.at].m.id));
+  if (e && e.m.id !== LB.on[LB.at].m.id) lbShow(e);
 }
 function lbCompare(other = null) {  // on: with `other` or the likeliest partner; off: the active one stays
   if (LB.on.length > 1 && !other) { LB.on = [LB.on[LB.at]]; LB.at = 0; return lbStage(); }
@@ -94,40 +101,49 @@ function lbFromAddress(hash) {  // for ui.js layerAddress: null while the librar
 const LB_FROM = { path: "폴더나 파일 이름", recording: "영상의 기록 파일", provenance: "영상의 출처 파일" };  // else the record's own file name
 // A picture is named by its run (problem and h), then the run's folder, then which figure it is.
 const lbTitle = e => { const w = galleryWhat(e); return e.run ? `${runTitle(e.run)} ${w.figure}` : w.figure; };
+// `draw()` with the keyboard's place kept: what is gone leaves the focus to the picture.
+const lbKeep = draw => keepFocus($("lb"), draw, () => $("lb-media"));
 function lbWho(e) {
   const w = galleryWhat(e);
   const dir = w.label.querySelector && w.label.querySelector(".dir");  // with the mark, so that a narrow head has two lines, not three
   if (dir) dir.title = dir.textContent;
-  return [w.label, h("span", { class: "lb-sub" }, dir, e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, trabecVer.chip(e.m.verification))];
+  return [w.label, " ", h("span", { class: "lb-sub" }, dir, " ", e.run ? h("span", { class: "muted lb-fig" }, w.figure) : null, " ", trabecVer.chip(e.m.verification))];
 }
 function lbPane(e, i, two, play) {
   const url = mediaUrl(e.m.url), box = h("div", { class: "lb-view" });
   const gone = () => fill(box, h("p", { class: "muted" }, "파일을 불러오지 못했습니다. 지워졌거나 옮겨졌을 수 있습니다."));
   if (!url) gone();
   else if (e.m.media === "video") {
-    const v = h("video", { src: url + "#t=0.5", controls: true, playsinline: true, loop: true, preload: "metadata", muted: true });
+    const v = h("video", { "aria-label": galleryName(e), src: url + "#t=0.5", controls: true, playsinline: true, loop: true, preload: "metadata", muted: true });
     v.muted = true;
     v.addEventListener("error", gone);
     const rate = () => { v.playbackRate = Number(pref("gallery.rate", 1)) || 1; };
     const start = () => { if (v.currentTime <= 0.6) v.currentTime = 0; v.play().catch(() => { /* the controls stay */ }); };
     const big = h("button", { type: "button", class: "lb-play", "aria-label": "재생", onclick: start }, glyph("play"));
     v.addEventListener("loadedmetadata", rate);
-    v.addEventListener("play", () => { rate(); big.remove(); });
+    v.addEventListener("play", () => { rate(); if (document.activeElement === big) v.focus({ preventScroll: true }); big.remove(); });
     add(box, [v, big]);
     if (play) start();
   } else {
-    const img = h("img", { src: url, alt: `${lbTitle(e)}, ${trabecVer.word(e.m.verification)}`, draggable: "false" });
+    const img = h("img", { src: url, alt: galleryName(e), draggable: "false" });
     img.addEventListener("load", () => { lbApply(); lbInfo(); });
     img.addEventListener("error", gone);
     box.append(img);
   }
-  return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "aria-pressed": String(i === LB.at),
+  return h("div", { class: "lb-pane" }, two ? h("button", { type: "button", class: "lb-who", "data-f": "who" + i, "aria-pressed": String(i === LB.at), "aria-label": galleryName(e),
     title: "아래 목록과 화살표가 이쪽 그림을 바꿉니다", onclick: () => lbActive(i) }, lbWho(e)) : null, box);
 }
 function lbStage(play = false) {
+  const walking = $("lb-strip").contains(document.activeElement);  // the arrows take the focus along the strip
+  lbKeep(() => lbDraw(play));
+  const at = walking && $("lb-strip").querySelector("[aria-current]");
+  if (at) at.focus({ preventScroll: true });
+}
+function lbDraw(play) {
   const two = LB.on.length > 1, e = LB.on[LB.at], stage = $("lb-media"), video = !two && e.m.media === "video";
   LB.view = { s: 1, x: 0, y: 0 };
   stage.dataset.two = String(two);
+  stage.setAttribute("aria-label", (two ? "두 그림 비교: " : "") + LB.on.map(galleryName).join(" / "));
   fill(stage, LB.on.map((x, k) => lbPane(x, k, two, play)));
   fill($("lb-cap"), two ? h("b", null, "두 그림 비교") : lbWho(e));
   const t = LB.tools;
@@ -137,10 +153,11 @@ function lbStage(play = false) {
   const url = mediaUrl(e.m.url);
   t.download.hidden = two || !url;
   if (url) { t.download.href = url; t.download.download = `${galleryRunName(e.r.folder).name}-${galleryBase(e.m.path)}`; }
-  fill(LB.zoom, video
+  if (LB.zoom.dataset.film !== String(video)) fill(LB.zoom, video
     ? segmented("재생 속도", [0.25, 0.5, 1, 2, 4].map(x => [x, x + "×"]), pref("gallery.rate", 1), x => { setPref("gallery.rate", Number(x)); for (const v of stage.querySelectorAll("video")) v.playbackRate = Number(x); })
     : [btn("축소 (−)", () => lbZoomBy(1 / 1.5), { quiet: true, class: "icon", title: "축소 (−)", "aria-label": "축소" }), LB.scale, btn("확대 (+)", () => lbZoomBy(1.5), { quiet: true, class: "icon", title: "확대 (+)", "aria-label": "확대" }), LB.fit]);
-  if (!video) { const b = LB.zoom.querySelectorAll(".icon"); fill(b[0], "−"); fill(b[1], "+"); }
+  if (!video && LB.zoom.dataset.film !== "false") { const b = LB.zoom.querySelectorAll(".icon"); fill(b[0], "−"); fill(b[1], "+"); }
+  LB.zoom.dataset.film = String(video);
   lbApply();
   lbInfo();
   lbStrip();
@@ -178,10 +195,16 @@ function lbApply() {
   for (const img of $("lb-media").querySelectorAll(".lb-view img")) img.style.transform = s === 1 ? "" : `translate(${x}px, ${y}px) scale(${s})`;
   $("lb-media").dataset.zoomed = String(s > 1);
   fill(LB.scale, s.toFixed(1) + "×");
-  LB.fit.disabled = s === 1;
+  LB.fit.setAttribute("aria-disabled", String(s === 1));  // it keeps the focus of the press that fitted the picture
 }
-function lbZoomBy(k, x = 0, y = 0) { LB.view = lbZoom(LB.view, k, x, y); lbApply(); }
-function lbReset() { LB.view = { s: 1, x: 0, y: 0 }; lbApply(); }
+function lbZoomTo(view) {  // the reader's own change: the only one that is said
+  const was = LB.view.s;
+  LB.view = view;
+  lbApply();
+  if (LB.view.s !== was) said(`${LB.view.s.toFixed(1)}배`);
+}
+const lbZoomBy = (k, x = 0, y = 0) => lbZoomTo(lbZoom(LB.view, k, x, y));
+const lbReset = () => lbZoomTo({ s: 1, x: 0, y: 0 });
 function setupZoom(stage) {
   const down = new Map();  // pointer id -> last {x, y}
   let start = null, tap = null, pinched = false;
@@ -260,13 +283,19 @@ function lbDetails(e) {
       row("파일", h("span", { class: "mono" }, `${m.root}/${m.path}`)),
       m.places > 1 ? row("같은 파일", (m.copies || []).map(c => h("div", { class: "mono" }, `${c.root}/${c.path}`))) : null),
     older.length && LB.on.length < 2 ? h("div", { class: "lb-old" }, h("h3", null, "이전 판"), older.map(o =>
-      btn("비교: " + galleryBase(o.m.path), () => lbCompare(o)))) : null);
+      btn("비교: " + galleryBase(o.m.path), () => lbCompare(o), { "data-f": "old|" + o.m.id }))) : null);
+}
+function lbFold() {  // the panel opened or closed by the reader
+  if (LB.on.length > 1) LB.infoTwo = !LB.infoTwo;
+  else { LB.info = !LB.info; setPref("gallery.info", LB.info); }
+  // closed by its own X: back to the button that opens it, on a phone 더보기
+  keepFocus($("lb"), () => { lbInfo(); lbApply(); }, () => stopsIn($("lb-tools")).find(b => b === LB.tools.info) || $("lb-tools").querySelector(".lb-more"));
 }
 function lbInfo() {
   const open = LB.on.length > 1 ? LB.infoTwo : LB.info;  // two pictures need the width: folded at first
   $("lb-info").hidden = !open;
   LB.tools.info.setAttribute("aria-expanded", String(open));
-  if (open) fill($("lb-info"), closeButton(() => LB.tools.info.click(), { class: "lb-hide", title: "자세히 닫기", "aria-label": "자세히 닫기" }), LB.on.map(lbDetails));
+  if (open) fill($("lb-info"), closeButton(() => LB.tools.info.click(), { class: "lb-hide", title: "자세히 닫기", "aria-label": "자세히 닫기", "data-f": "hide" }), LB.on.map(lbDetails));
 }
 function lbStrip() {
   const strip = $("lb-strip"), at = lbIndex(LB.on[LB.at]);
@@ -277,7 +306,7 @@ function lbStrip() {
     LB.strip = LB.list;
     fill(strip, LB.list.map((e, i) => h("button", { type: "button", class: "lb-th" + (i && LB.list[i - 1].r !== e.r ? " cut" : ""), "data-id": e.m.id,
       title: `${lbTitle(e)} · ${galleryWhat(e).rest} · ${trabecVer.word(e.m.verification)}`,
-      "aria-label": `${lbTitle(e)}, ${galleryWhat(e).rest}, ${trabecVer.word(e.m.verification)}`, onclick: () => lbShow(e) },
+      "aria-label": galleryName(e), onclick: () => lbShow(e) },
       galleryThumb(e.m), h("i", { class: "lb-dot " + e.m.verification }))));
   }
   const two = LB.on.length > 1;
@@ -286,8 +315,12 @@ function lbStrip() {
     const k = LB.on.findIndex(e => e.m.id === b.dataset.id);
     b.disabled = two && LB.list[i].m.media !== "image";
     b.classList.toggle("on", k >= 0);
+    b.tabIndex = -1;
     if (k === LB.at) { b.setAttribute("aria-current", "true"); active = b; } else b.removeAttribute("aria-current");
   }
+  // one stop of the keyboard: the shown picture
+  const stop = active || strip.firstElementChild;
+  if (stop) stop.tabIndex = 0;
   if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
 }
 async function lbCopy(b = null) {  // b: the desk's button, which answers in place
@@ -327,27 +360,30 @@ function lbMore() {
   ]);
 }
 
+// The Tab key walks what is seen: the tools stand in the document where the layout shows them.
+function lbOrder() {
+  const tools = $("lb-tools"), before = !LB_SMALL.matches ? $("lb-cap") : LB_SIDE.matches ? $("lb").querySelector(".lb-mid") : $("lb-strip");
+  if (before.nextElementSibling === tools) return;
+  const at = tools.contains(document.activeElement) ? document.activeElement : null;
+  before.after(tools);
+  if (at) at.focus({ preventScroll: true });
+}
 function setupLightbox() {
   const lb = $("lb"), stage = $("lb-media");
   const tool = (icon, label, title, fn, attrs = {}) => {
-    const b = btn("", fn, { quiet: true, title, "aria-label": title, ...attrs });
+    const b = btn("", fn, { quiet: true, title, "aria-label": title.replace(/ \(.\)$/, ""), ...attrs });
     return fill(b, glyph(icon), h("span", { class: "lab" }, label));
   };
   LB.info = pref("gallery.info", innerWidth >= 1024);
-  LB.scale = h("span", { class: "num lb-scale", "aria-live": "polite" });
-  LB.fit = btn("맞춤", lbReset, { quiet: true, title: "화면에 맞춤 (0)" });
+  LB.scale = h("span", { class: "num lb-scale" });
+  LB.fit = btn("맞춤", lbReset, { quiet: true, class: "lb-fit", title: "화면에 맞춤 (0)" });
   LB.tools = {
     d3: tool("cube", "3D", "이 설계를 3D로 보기", () => open3d(LB.on[LB.at].run)),
     run: tool("runs", "실행", "이 실행의 수치와 기록", () => openRun(LB.on[LB.at].run)),
     compare: tool("compare", "비교", "다른 그림과 나란히 비교 (C)", () => lbCompare()),
-    link: tool("link", "링크", "이 화면의 주소 복사", e => lbCopy(e.currentTarget)),
+    link: tool("link", "링크", "이 화면의 링크 복사", e => lbCopy(e.currentTarget)),
     download: fill(h("a", { class: "btn quiet-btn", title: "파일 내려받기", "aria-label": "파일 내려받기" }), glyph("download"), h("span", { class: "lab" }, "내려받기")),
-    info: tool("info", "자세히", "자세히 (I)", () => {
-      if (LB.on.length > 1) LB.infoTwo = !LB.infoTwo;
-      else { LB.info = !LB.info; setPref("gallery.info", LB.info); }
-      lbInfo();
-      lbApply();
-    }, { "aria-controls": "lb-info" }),
+    info: tool("info", "자세히", "자세히 (I)", lbFold, { "aria-controls": "lb-info" }),
   };
   const { d3, run, ...rest } = LB.tools;
   fill($("lb-tools"), d3, run, h("div", { class: "lb-rest" }, Object.values(rest)),
@@ -355,18 +391,22 @@ function setupLightbox() {
   $("lb-tools").after(closeButton(() => LB.layer.close(), { class: "lb-close" }));
   $("tools").addEventListener("click", e => { if (e.target === $("tools")) layerShut($("tools")); });
   LB.count = h("span", { class: "num lb-count" });
-  LB.walk = h("div", { class: "lb-walk" }, btn("이전 (←)", () => lbStep(-1), { icon: "left", iconOnly: true }), LB.count, btn("다음 (→)", () => lbStep(1), { icon: "right", iconOnly: true }));
+  LB.walk = h("div", { class: "lb-walk" }, btn("이전 그림", () => lbStep(-1), { icon: "left", iconOnly: true, title: "이전 (←)" }), LB.count, btn("다음 그림", () => lbStep(1), { icon: "right", iconOnly: true, title: "다음 (→)" }));
   LB.zoom = h("div", { class: "lb-zoom" });
   fill($("lb-ctl"), LB.walk, LB.zoom);
   setupZoom(stage);
-  lb.addEventListener("keydown", e => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "VIDEO") return;
-    const run = { ArrowLeft: () => lbStep(-1), ArrowRight: () => lbStep(1), "+": () => lbZoomBy(1.5), "=": () => lbZoomBy(1.5), "-": () => lbZoomBy(1 / 1.5), 0: lbReset,
-      c: () => LB.tools.compare.hidden || lbCompare(), i: () => LB.tools.info.click() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-    if (!run) return;
-    e.preventDefault();
-    run();
-  });
+  lb.addEventListener("keydown", e => { if (e.key === "=" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); zoom("+"); } });  // + without Shift
+  lbOrder();
+  for (const m of [LB_SMALL, LB_SIDE]) m.addEventListener("change", lbOrder);
+  const key = (id, label, key, run) => command({ id: "lb." + id, label, layer: "lb", key, run });
+  const zoom = k => { if (LB.zoom.dataset.film !== "true") lbZoomBy(k === "+" ? 1.5 : 1 / 1.5); };
+  key("step", "이전, 다음 그림", ["ArrowLeft", "ArrowRight"], k => lbStep(k === "ArrowLeft" ? -1 : 1));
+  key("ends", "처음, 마지막 그림", ["Home", "End"], k => lbEnd(k === "Home" ? 1 : -1));
+  key("film", "영상에 초점이 있을 때 앞뒤로 감기", ["ArrowLeft", "ArrowRight"]);
+  key("zoom", "확대, 축소", ["+", "-"], zoom);
+  key("fit", "화면에 맞춤", "0", lbReset);
+  key("compare", "다른 그림과 나란히 비교", "c", () => { if (!LB.tools.compare.hidden) lbCompare(); });
+  key("info", "자세히", "i", lbFold);
   layerAddress(/^#\/gallery\/./, lbFromAddress);
   command({ id: "gallery.search", label: "그림 찾기", view: "gallery", key: "/", run: () => gallerySearch() });
 }

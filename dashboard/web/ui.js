@@ -37,9 +37,15 @@ function glyph(name) {
 // words become its accessible name and tooltip.
 function btn(label, onclick, { icon = null, iconOnly = false, primary = false, quiet: soft = false, ...attrs } = {}) {
   const cls = ["btn", primary && "primary", soft && "quiet-btn", iconOnly && "icon", attrs.class].filter(Boolean).join(" ");
-  return h("button", { type: "button", ...attrs, class: cls, onclick, "aria-label": iconOnly ? label : attrs["aria-label"], title: attrs.title || (iconOnly ? label : null) },
+  const name = iconOnly ? label : attrs["aria-label"], title = attrs.title || (iconOnly ? label : null);
+  return h("button", { type: "button", ...attrs, class: cls, onclick, "aria-label": name, title, ...onceSaid(name, title) },
     icon ? glyph(icon) : null, iconOnly ? null : label);
 }
+// A tooltip that only repeats the name ("닫기 (Esc)") is for the eye: an empty description keeps a screen
+// reader from saying the words twice.
+const onceSaid = (name, title) => name && title && title.startsWith(name) ? { "aria-description": "" } : {};
+for (const el of document.querySelectorAll("[aria-label][title]"))
+  for (const [k, v] of Object.entries(onceSaid(el.getAttribute("aria-label"), el.title))) el.setAttribute(k, v);
 // The one way to close a dialog, a drawer or a sheet: an X, last in its head, so at the top right.
 function closeButton(onclose, attrs = {}) {
   return btn("닫기", onclose, { icon: "close", iconOnly: true, quiet: true, title: "닫기 (Esc)", ...attrs });
@@ -69,12 +75,106 @@ function segmented(label, options, value, onchange) {
 }
 // A search box; oninput(text) runs 120 ms after the last key. Build it once and redraw only the
 // list under it: a box rebuilt by the 30 s refresh loses the reader's focus.
-function searchBox(label, value, oninput) {
-  let t = null;
+// `hits()` names the list it rules: the controls that open its rows, first to last. Down goes to the first,
+// Enter opens the only one. Esc clears the box and stays in it; in an empty box it is the layer's.
+function searchBox(label, value, oninput, hits = null) {
+  let t = 0;
   const input = h("input", { type: "search", placeholder: label, "aria-label": label, value, autocomplete: "off", spellcheck: "false" });
-  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => oninput(input.value.trim()), 120); });
+  const now = () => { clearTimeout(t); t = 0; oninput(input.value.trim()); };
+  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(now, 120); });
+  input.addEventListener("keydown", e => {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;  // the key belongs to the Hangul being typed
+    if (e.key === "Escape" && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ""; now(); return; }
+    if (!hits || (e.key !== "ArrowDown" && e.key !== "Enter")) return;
+    if (t) now();  // the list as typed, not as it was 120 ms ago
+    const found = [...hits()];
+    if (!found.length || (e.key === "Enter" && found.length > 1)) return;
+    e.preventDefault();
+    if (e.key === "Enter") found[0].click(); else found[0].focus();
+  });
   return h("label", { class: "search" }, glyph("search"), input);
 }
+// ---- the keyboard --------------------------------------------------------------------------------------
+// The key as a shortcut names it. A Hangul layout or Caps Lock types another character: the letter on the
+// key counts. Every letter shortcut reads this, never e.key.
+function keyName(e) {
+  const m = /^Key([A-Z])$/.exec(e.code || "");
+  if (m && (e.key === "Process" || /^[^\x00-\x7f]$/.test(e.key))) return e.shiftKey ? m[1] : m[1].toLowerCase();
+  return /^[A-Z]$/.test(e.key) && !e.shiftKey ? e.key.toLowerCase() : e.key;
+}
+const STOPS = 'a[href],button,input,select,textarea,summary,[tabindex]';
+const stopsIn = root => [...root.querySelectorAll(STOPS)].filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+const focusGone = el => !el.isConnected || !el.getClientRects().length || el.matches(":disabled");
+// `draw()` with the keyboard's place kept. The focus was on a control inside `root`: afterwards it is on the
+// same one (same data-f or id), else where next(neighbour) says, else on the neighbour: what stands in its
+// place now, so after "more rows" the first new row. next() gets null when nothing is left in `root`.
+function keepFocus(root, draw, next = near => near) {
+  const el = document.activeElement;
+  if (!el || el === document.body || !root.contains(el)) { draw(); return; }
+  const { id } = el, f = el.dataset.f, at = stopsIn(root).indexOf(el), box = el.getBoundingClientRect(), seen = box.bottom > 0 && box.top < innerHeight;
+  draw();
+  if (document.activeElement === el && !focusGone(el)) return;
+  const same = !focusGone(el) ? el : f ? root.querySelector(`[data-f="${CSS.escape(f)}"]`) : id ? $(id) : null;
+  if (same && !focusGone(same)) { same.focus({ preventScroll: true }); return; }
+  const to = next(nearStop(root, at));
+  if (to) to.focus({ preventScroll: !seen });  // a refresh never moves a page whose focus was out of sight
+}
+function nearStop(root, at) { const left = stopsIn(root); return left[Math.min(Math.max(0, at), left.length - 1)] || null; }
+// The net under every view: a control pressed by key that is gone afterwards, with the focus on nothing, hands it
+// to what stands in its place, in the smallest box around it that is still there; after a change of view to
+// the view's title. A view that knows a better place says so with keepFocus().
+document.addEventListener("click", e => {
+  const el = document.activeElement;
+  if (e.detail || !el || el === document.body || !el.contains(e.target)) return;
+  const view = VIEW, boxes = [];
+  for (let b = el.parentElement; b && b !== document.body && b.localName !== "dialog"; b = b.parentElement) boxes.push([b, stopsIn(b).indexOf(el)]);
+  setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (VIEW !== view) { $("view-title").focus({ preventScroll: true }); return; }
+    for (const [b, at] of boxes) {
+      const to = !focusGone(b) && nearStop(b, at);
+      if (to) { to.focus(); return; }
+    }
+  });
+}, true);
+// ---- the page's edges and the keys that scroll ----
+// What stands over the page's top and foot while it scrolls (sticky bars; the bar of views is --views-foot).
+// app.css keeps a control that gets the focus clear of them: scroll-padding from --over-head and --over-foot,
+// measured before the key acts, since a bar comes and goes and takes two lines when it must.
+const OVER = { head: ['.main > [role="status"]', ".inbox-asks > .inbox-lead", ".runs-table thead th:first-child", ".ed-stage"], foot: [".compare-bar", ".ed-note", ".ed-runbar"] };
+function overEdges() {
+  const tall = (list, side) => Math.max(0, ...[...document.querySelectorAll(list.join())].map(el => {
+    const s = getComputedStyle(el);
+    return s.position === "sticky" && el.getClientRects().length ? el.offsetHeight + (parseFloat(s[side]) || 0) : 0;
+  }));
+  const foot = tall(OVER.foot, "bottom"), room = Math.max(0, innerHeight - Math.max(foot, document.querySelector(".rail").getBoundingClientRect().top > 0 ? document.querySelector(".rail").offsetHeight : 0) - 96), root = document.documentElement.style;  // room for two lines at the least
+  for (const [k, v] of [["--over-head", Math.min(tall(OVER.head, "top"), room)], ["--over-foot", foot]])
+    if (root.getPropertyValue(k) !== v + "px") root.setProperty(k, v + "px");
+}
+// With a layer open these keys scroll that layer, wherever in it the focus is: the browser would scroll the box
+// around the focus, and the X that has it first stands outside the text. The page behind stands still (app.css).
+const SCROLLS = { PageDown: b => b.clientHeight * .875, PageUp: b => -b.clientHeight * .875, " ": b => b.clientHeight * .875, ArrowDown: () => 40, ArrowUp: () => -40, End: () => 1e7, Home: () => -1e7 };
+const scrollsDown = el => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+function layerScroll(e) {  // on the window, so after everyone who has another use for the key
+  const d = topDialog(), el = e.target;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !d || !SCROLLS[e.key] || !(el instanceof Element)) return;
+  if (el.closest('input:not([type="checkbox"]), select, textarea, video, audio, canvas, [contenteditable="true"]')) return;
+  if (e.key === " " && el.closest("button, summary, a, input")) return;
+  for (let b = el; b && d.contains(b); b = b.parentElement) if (scrollsDown(b)) return;  // the browser does it
+  const box = [d, ...d.querySelectorAll("*")].filter(b => b.getClientRects().length && scrollsDown(b)).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!box) return;
+  e.preventDefault();
+  box.scrollBy({ top: SCROLLS[e.key](box) * (e.key === " " && e.shiftKey ? -1 : 1), behavior: "instant" });
+}
+// The band of a silent server is on top of all: what sticks to the top sticks under it (--band).
+const overBand = () => {
+  const el = document.querySelector('.main > [role="status"]');
+  document.documentElement.style.setProperty("--band", (getComputedStyle(el).position === "sticky" ? el.offsetHeight : 0) + "px");
+};
+new ResizeObserver(overBand).observe(document.querySelector('.main > [role="status"]'));
+addEventListener("resize", overBand);
+addEventListener("keydown", e => { if (e.key.length > 1) overEdges(); }, true);
+addEventListener("keydown", layerScroll);
 // An empty list says why it is empty and what fills it.
 function emptyState(title, body, ...actions) {
   return h("div", { class: "empty" }, h("b", null, title), body ? h("p", null, body) : null, actions);
@@ -146,6 +246,34 @@ function failureWords(raw) {
   return hit ? { text: hit[1], next: hit[2], raw: said } : { text: said, next: "", raw: null };
 }
 
+// ---- what is said ------------------------------------------------------------------------------------------
+// said("85건 중 1건"): one short sentence for a screen reader, once the typing pauses; the same words are not
+// said twice. Call it where a search or a filter is drawn: what the 30 s refresh draws says nothing (load()).
+// The one region is there from the start, since many readers miss one that comes with its text, and lives in
+// the topmost dialog, as everything outside it is inert.
+const SAID = { ms: 700, last: "", timer: 0, mute: false };
+function said(text) {
+  if (SAID.mute) return;
+  clearTimeout(SAID.timer);
+  SAID.timer = setTimeout(() => {
+    SAID.timer = 0;
+    if (text === SAID.last) return;
+    SAID.last = text;
+    $("said").textContent = text;
+  }, SAID.ms);
+}
+function saidForget() {  // another view: what was to be said is over
+  clearTimeout(SAID.timer);
+  SAID.timer = 0;
+  SAID.last = "";
+  $("said").textContent = "";
+}
+// The dialog on top, or null. Not only of layer(): whatever is modal makes the rest inert.
+function topDialog() {
+  const top = HIST.open.at(-1);
+  return top && top.dialog.open ? top.dialog : [...document.querySelectorAll("dialog:modal")].pop() || null;
+}
+
 // ---- toasts ----------------------------------------------------------------------------------------------
 // Over every open layer: the box is a popover, which the browser draws above the dialogs, and it lives in
 // the topmost one, because everything outside an open dialog is inert and no screen reader speaks it.
@@ -156,9 +284,9 @@ function toast(text) {
   setTimeout(() => { el.remove(); toastsUp(); }, 2600);
 }
 function toastsUp() {  // after a toast, and after a dialog opened or closed
-  const box = $("toasts"), shown = box.matches(":popover-open");
+  const box = $("toasts"), shown = box.matches(":popover-open"), home = topDialog() || document.body, say = $("said");
+  if (say.parentNode !== home) { say.textContent = ""; home.append(say); }
   if (!box.children.length) { if (shown) box.hidePopover(); return; }
-  const top = HIST.open.at(-1), home = (top && top.dialog.open ? top.dialog : [...document.querySelectorAll("dialog:modal")].pop()) || document.body;
   if (box.parentNode !== home) home.append(box); else if (shown) box.hidePopover();
   if (box.showPopover) box.showPopover();
 }
@@ -211,9 +339,9 @@ function layerWire(dialog) {
   if (layerWired.has(dialog)) return;
   layerWired.add(dialog);
   dialog.addEventListener("close", () => { layersReap(); histSync(); });  // Esc
-  dialog.addEventListener("cancel", e => {  // Esc in a step inside the dialog goes back that one step
-    const [under, top] = HIST.open.slice(-2);
-    if (e.target !== dialog || !top || top.dialog !== dialog || under.dialog !== dialog) return;
+  dialog.addEventListener("cancel", e => {  // Esc: one step back, here and now and not with the late "close" event
+    const top = HIST.open.at(-1);
+    if (e.defaultPrevented || e.target !== dialog || !top || top.dialog !== dialog) return;
     e.preventDefault();
     layerClose(top);
   });
@@ -239,11 +367,14 @@ function layerEnd(l) {
   if (f) f();
 }
 function layerRefocus(l) {
-  if (document.activeElement && document.activeElement !== document.body) return;  // the dialog gave it back
+  const now = document.activeElement, top = topDialog();
+  // the dialog gave it back; until the next frame it may still stand on what was closed with it
+  if (now && now !== document.body && !focusGone(now) && (!top || top.contains(now))) return;
   const had = l.had, find = q => document.querySelector(q);
-  const el = l.focus ? l.focus() : !had ? null : had.el.isConnected ? had.el
+  const el = l.focus ? l.focus() : !had ? null : !focusGone(had.el) ? had.el
     : had.id ? $(had.id) : had.f ? find(`[data-f="${CSS.escape(had.f)}"]`) : null;
-  if (el) el.focus({ preventScroll: true });
+  const to = el && !focusGone(el) ? el : top ? nearStop(top, 0) : had ? $("view-title") : null;
+  if (to) to.focus({ preventScroll: true });
 }
 function layersReap() {  // the layers whose dialog was closed directly
   const gone = HIST.open.filter(l => !l.dialog.open);
@@ -323,6 +454,7 @@ function histEnter(state, first = false) {
   if (stayed) while (same < HIST.open.length && same < stack.length && HIST.open[same].k === stack[same].k) same++;
   else HIST.page = { ...page, keep: { ...page.keep } };
   layersDown(same);
+  if (!stayed) saidForget();
   if (first || VIEW !== HIST.page.view) showTab(HIST.page.view);
   if (!stayed) dispatchEvent(new CustomEvent("viewentry", { detail: { view: HIST.page.view, keep: HIST.page.keep } }));
   HIST.wait = route ? [{ k: null, hash }] : stack.slice(same);
@@ -335,6 +467,7 @@ function histTurn(view) {  // the reader goes to a view: a new entry. A layer st
   histSync();
   const left = HIST.open.length > 0 && !HIST.moving;
   layersDown(0);
+  saidForget();
   HIST.page = { v: histKey(), view, base: viewBase(view), keep: {} };
   if (left) histWrite("pushState", HIST.page, []); else histSync();
 }
@@ -382,8 +515,11 @@ function pref(key, fallback) {
 function setPref(key, value) {
   try { localStorage.setItem("trabec-ui." + key, JSON.stringify(value)); } catch (e) { /* private mode */ }
 }
-// What the command palette and the shortcut sheet list. A view registers its own at load:
-// command({ id: "runs.search", label: "실행 검색", view: "runs", key: "/", run: () => ... }).
-// `key` works only while its `view` is shown (every view without one), never while typing.
+// What the command palette lists, the shortcut sheet lists and the key handler runs: registered once, at load.
+//   command({ id: "runs.search", label: "실행 찾기", view: "runs", key: "/", run: () => ... })
+//   command({ id: "lb.step", label: "앞뒤 그림", layer: "lb", key: ["ArrowLeft", "ArrowRight"], run: key => ... })
+// `view`: works while that view is shown; `layer` (a dialog's id): while that dialog is on top, and not in the
+// palette; neither: in every view. `key` is what keyName() gives, or several; run() gets the one pressed. Never
+// while typing. Without `run` it is only listed: the control that has the focus handles it (the 3D canvas).
 const COMMANDS = [];
 function command(c) { COMMANDS.push(c); }

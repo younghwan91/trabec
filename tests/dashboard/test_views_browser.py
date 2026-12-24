@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ pytestmark = [
 # What fails here; the tool's other checks are for the design review.
 HARD = {"broken", "unsettled", "console", "request", "sideways", "nameless", "duplicate-id"}
 HARD |= {"touch", "field"}  # measured on the phone only
+HARD |= {"spoken"}
 
 
 # Opens every run's drawer in turn: what lies outside the window, a J/J0 on two lines, and what
@@ -88,16 +90,16 @@ UNDER_THE_NOTCH = """(async () => {
 
 
 # ---- layers and the browser's Back ---------------------------------------------------------------
-# What opens over a view: {name: (its view, js that opens it, the dialog)}.
+# What opens over a view: {name: (its view, the control that opens it, the dialog)}.
 LAYERS = {
-    "run": ("runs", "document.querySelector('.runs-row .ttl').click()", "drawer"),
-    "comparison": ("runs", "openCompare()", "drawer"),
-    "3d": ("runs", "document.querySelector('.runs-row .v3d-btn').click()", "v3d"),
-    "picture": ("gallery", "GALLERY_OPEN", "lb"),
-    "palette": ("runs", "$('palette-open').click()", "palette"),
-    "shortcuts": ("runs", "$('keys-open').click()", "keys"),
-    "more": ("runs", "openMore()", "more"),
-}  # fmt: skip
+    "run": ("runs", ".runs-row .ttl", "drawer"),
+    "comparison": ("runs", ".runs-bar .btn.primary", "drawer"),
+    "3d": ("runs", ".runs-row .v3d-btn", "v3d"),
+    "picture": ("gallery", "#media .g-pic", "lb"),
+    "palette": ("runs", "#palette-open", "palette"),
+    "shortcuts": ("runs", "#keys-open", "keys"),
+    "more": ("runs", "#tab-runs", "more"),  # its own button shows on a phone only
+}
 # Forward, and the browser has landed: what follows may be true before it moves at all.
 FORWARD = (
     "window.landed = 0; addEventListener('popstate', () => landed = 1, { once: true });"
@@ -128,21 +130,30 @@ layerAddress(/^#t=gone$/, x => false);
 def flows() -> dict[str, list[list[str]]]:
     """{name: [[what, js to do, js that must come true], ...]}, each on a page of its own."""
     out = {}
-    for name, (view, act, dialog) in LAYERS.items():
+    for name, (view, opener, dialog) in LAYERS.items():
         at = f"location.hash === '#/{view}' && VIEW === '{view}'"
         still = f"{at} && {SHUT} && Math.abs(scrollY - window.y) < 2"
         shown = f"$('{dialog}').open"
         pick = "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id);" * (name == "comparison")
-        act = act.replace("GALLERY_OPEN", "document.querySelector('#media .g-pic').click()")
+        back = f"document.activeElement.matches('{opener}')"
+        act = f"document.querySelector('{opener}').focus({{ preventScroll: true }}); "
+        act += "openMore();" if name == "more" else "document.activeElement.click();"
         go = f"scrollTo(0, 60); window.y = scrollY; {act}"
         out[name] = [
             ["the view", f"document.body.style.minHeight = '2000px'; goTo('{view}'); {pick}", at],
             ["it opens", go, shown],
-            ["Back closes it and nothing else", "history.back()", still],
+            ["Back closes it and nothing else", "history.back()", f"{still} && {back}"],
             ["Forward leaves a whole page", FORWARD, f"{LANDED} && ({shown} || {SHUT})"],
             ["its X closes it", f"{LATE} if (!{shown}) {{ {act} }} "
-             f"setTimeout(() => $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(), 50)",
-             f"{at} && {SHUT}"],
+             f"setTimeout(() => {{ $('{dialog}').querySelector('[aria-label=\"닫기\"]').click(); "
+             "window.had = document.activeElement }, 50)",
+             f"{at} && {SHUT} && had.matches('{opener}') && {back}"],
+            ["the late event changes nothing", "window.t0 = Date.now()",
+             f"Date.now() - t0 > 1600 && {at} && {SHUT} && {back}"],
+            ["open again", f"{LATE} {act}", shown],
+            ["Esc, and the focus is back at once", "addEventListener('keyup', () => "
+             "window.had = document.activeElement, { capture: true, once: true })", shown],
+            ["", "key:Escape", f"{at} && {SHUT} && had.matches('{opener}') && {back}"],
             ["Back then leaves the view: no dead entry", "history.back()", "VIEW === 'overview'"],
         ]  # fmt: skip
     base = "location.hash === '#/runs' && VIEW === 'runs' && up() === '|'"
@@ -284,6 +295,82 @@ def flows() -> dict[str, list[list[str]]]:
     return out
 
 
+def focus_flows() -> dict[str, list[list[str]]]:
+    """Like flows(): where the keyboard's focus stands after an act, and after a refresh took away
+    what it was on. Never on the page's body, from which the next Tab starts at the top."""
+    draw = "render()"  # the refresh, with other data
+    ask = "D.state.data.decisions_pending"
+    asks = "[1, 2].map(i => ({ id: 'q' + i, title: 'Q' + i, options: ['a', 'b'] }))"
+    scenes = (
+        "D.scenes = { scenes: ['a', 'b'].map(n => ({ name: n, root: 'lab', path: n + '.yaml', "
+        "state: 'unconfirmed', needs_confirmation: true, command: 'confirm ' + n })) }"
+    )
+    on = "document.activeElement"
+    silent = "!document.querySelector(':is([role=status], [aria-live=polite]) .ago')"
+    title = f"{on} === $('view-title')"
+    press = (
+        "window.press = (...keys) => { for (const key of keys) document.activeElement"
+        ".dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) }; "
+        "window.shown = () => [...document.querySelectorAll('nav [aria-current=page]')]"
+        ".map(b => b.id.slice(4)).join(); window.stops = () => stopsIn($('tabs').parentElement)"
+        ".map(b => b.id.slice(4)).join()"
+    )
+    return {
+        "the views as a nav": [
+            ["one stop, the shown view", f"{press}; goTo('runs'); goTo('overview')",
+             "shown() === 'overview' && stops() === 'overview'"],
+            ["three arrows open nothing and add no history entry",
+             "window.n = history.length; $('tab-overview').focus(); "
+             "press('ArrowDown', 'ArrowDown', 'ArrowDown')",
+             f"{on} === $('tab-gallery') && stops() === 'gallery' && VIEW === 'overview' && "
+             "shown() === 'overview' && history.length === n && !HIST.moving"],
+            ["the stop is the shown view again once the focus has left", "$('refresh').focus()",
+             "stops() === 'overview'"],
+            ["Home and End", "$('tab-runs').focus(); press('Home'); window.first = "
+             "document.activeElement.id; press('End')",
+             f"first === 'tab-overview' && {on} === $('tab-research') && VIEW === 'overview'"],
+            ["a press opens it, one entry", f"{on}.click()",
+             "VIEW === 'research' && shown() === 'research' && history.length === n + 1"],
+            ["one Back undoes it", "history.back()",
+             f"VIEW === 'overview' && shown() === 'overview' && stops() === {on}.id.slice(4)"],
+        ],
+        "the focus in the shell and the overview": [
+            ["two questions wait", f"goTo('overview'); {ask} = {asks}; {draw}",
+             f"document.querySelectorAll('[data-f^=\"wait:q\"]').length === 2 && {silent}"],
+            ["the counts say what they count", "",
+             "$('say-inbox').textContent.startsWith('질문 2건') && !$('tab-inbox').title"],
+            ["the skip link leads into the view", "document.querySelector('.skip').click()",
+             f"$('view-overview').contains({on}) && {on}.tabIndex === 0"],
+            ["a question answered elsewhere: its neighbour",
+             "document.querySelector('[data-f=\"wait:q2\"]').focus(); "
+             f"{ask} = {asks}.slice(0, 1); {draw}",
+             f"$('health').contains({on})"],
+            ["a title leads to its view", "const b = document.querySelector('.ov-h button'); "
+             "b.focus(); b.click()", f"VIEW !== 'overview' && {title}"],
+        ],
+        "the focus in the inbox": [
+            ["two questions wait", f"goTo('inbox'); {ask} = {asks}; {scenes}; {draw}",
+             "document.querySelectorAll('[data-ask]').length === 2"],
+            ["a copied answer keeps no age where it is said",
+             f"inboxMark({ask}[1], 'a'); INBOX.drawn.asks = null; {draw}",
+             f"!!document.querySelector('.inbox-copied .ago') && {silent}"],
+            ["a question answered elsewhere: the one in its place",
+             "document.querySelector('[data-ask=q2] button').focus(); "
+             f"{ask} = {asks}.slice(0, 1); {draw}", f"{on}.dataset.ask === 'q1'"],
+            ["the last one: the words that none is left",
+             f"document.querySelector('[data-ask=q1] button').focus(); {ask} = []; {draw}",
+             f"{on}.matches('.inbox-noask')"],
+            ["a scene confirmed while its drawer is open",
+             "const b = document.querySelector('.inbox-row'); b.focus(); b.click(); "
+             "D.scenes.scenes = D.scenes.scenes.filter(s => inboxKey(s) !== INBOX.key); "
+             f"{ask} = {asks}; {draw}; closeDrawer()",
+             f"{SHUT} && $('decide').contains({on})"],
+            ["no scene left", "INBOX.el.search.querySelector('input').focus(); "
+             f"D.scenes.scenes = []; {draw}", f"{on}.dataset.ask === 'q1'"],
+        ],
+    }  # fmt: skip
+
+
 # The names of the runs that are cut, whatever columns the width leaves.
 NAMES_WHOLE = (
     "document.querySelectorAll('.runs-row .ttl').length > 3 && "
@@ -345,12 +432,113 @@ def phone_flows() -> dict[str, list[list[str]]]:
     }  # fmt: skip
 
 
+def key_flows() -> dict[str, list[list[str]]]:
+    """Like flows(), with real keys: "key:PageDown" is what a keyboard sends."""
+    still = "scrollY === 60"
+    out = {}
+    for name, act, box in (
+        ("run", "openRun(D.runs.runs.find(r => r.design))", "drawer-body"),
+        ("comparison", "for (const r of D.runs.runs.slice(0, 3)) runsPick(r.id); openCompare()",
+         "drawer-body"),
+        ("shortcuts", "openKeys()", "keys-body"),
+        ("a layer to come", "const d = document.createElement('dialog'); "
+         "d.append(h('button', {}, 'x'), h('div', { id: 'own', style: "
+         "'height:100px;overflow:auto' }, h('p', { style: 'height:900px' }, 'long'))); "
+         "document.body.append(d); layer({ dialog: d })", "own"),
+    ):  # fmt: skip
+        top = f"Math.round($('{box}').scrollTop)"
+        out[f"the scroll keys: {name}"] = [
+            ["the page is scrolled", "goTo('runs'); document.body.style.minHeight = '3000px'; "
+             "scrollTo(0, 60)", still],
+            ["it opens", act, "!!document.querySelector('dialog[open]')"],
+            ["Page Down moves it and not the page", "key:PageDown", f"{top} > 40 && {still}"],
+            ["again, past its end", "key:PageDown*40", f"{top} > 40 && {still}"],
+            ["Home", "key:Home", f"{top} === 0 && {still}"],
+            ["Down", "key:ArrowDown", f"{top} > 0 && {still}"],
+            ["End", "key:End", f"{top} > 40 && {still}"],
+            ["Esc leaves the page where it was", "key:Escape", f"{SHUT} && {still}"],
+        ]  # fmt: skip
+    kept = "document.activeElement !== document.body"
+    button = "[...document.querySelectorAll('{} button')].find(b => b.textContent.includes('{}'))"
+    many = ("const more = n => Array.from({ length: n }, (_, i) => ({ ...D.runs.runs[0], "
+            "id: 'x' + i, out_dir: 'x' + i, copies: [] })); "
+            "D.runs = { ...D.runs, runs: [...D.runs.runs, ...more(60)] }; "
+            "renderRuns(); ")  # fmt: skip
+    row = "document.activeElement.closest('.runs-row')"
+    out["the focus after a press in 실행"] = [
+        ["a long list", f"goTo('runs'); {many} window.n = "
+         "document.querySelectorAll('.runs-row').length; "
+         + button.format("#runs", "나머지") + ".focus()", "n > 5"],
+        ["more rows: the first new one", "key:Enter",
+         f"{row} && [...document.querySelectorAll('.runs-row')].indexOf({row}) === n"],
+        ["a filter and its token", "const box = "
+         "document.querySelector('.runs-menu input[type=checkbox]'); box.click(); "
+         "document.querySelector('#runs .runs-token').focus()",
+         "document.activeElement.matches('.runs-token')"],
+        ["the token goes away", "key:Enter",
+         f"!document.querySelector('.runs-tokens .runs-token') && {kept}"],
+        ["two picked", "for (const r of D.runs.runs.slice(0, 2)) runsPick(r.id); "
+         "document.querySelector('.runs-bar .runs-token').focus()",
+         "document.activeElement.matches('.runs-bar .runs-token')"],
+        ["one taken out", "key:Enter", f"RUNS_UI.picked.length === 1 && {kept}"],
+        ["all taken out", button.format(".runs-bar", "비우기") + ".focus()",
+         "document.activeElement.textContent === '비우기'"],
+        ["the bar is gone", "key:Enter", f"RUNS_UI.picked.length === 0 && {kept}"],
+        ["nothing found", "runsFind('no such run'); "
+         + button.format("#runs", "조건 모두") + ".focus()",
+         "document.activeElement.textContent === '조건 모두 지우기'"],
+        ["all conditions cleared", "key:Enter", f"RUNS_UI.q === '' && {kept}"],
+    ]  # fmt: skip
+    say = "$('said').textContent"
+    out["a search box"] = [
+        ["over the page", "window.hits = [1, 2].map(n => h('button', { onclick: () => "
+         "window.hit = n }, 'hit' + n)); const box = searchBox('t', '', v => { window.q = v; "
+         "said(v ? 'left ' + v.length : 'all') }, () => hits); "
+         "$('runs').prepend(box, ...hits); goTo('runs'); box.querySelector('input').focus()",
+         "document.activeElement.type === 'search'"],
+        ["typed", "key:a", "q === 'a'"],
+        ["said once it pauses", "", f"{say} === 'left 1'"],
+        ["Enter opens none of two", "key:Enter", "!window.hit"],
+        ["Down goes to the first", "key:ArrowDown", "document.activeElement === hits[0]"],
+        ["Enter opens the only one", "hits.pop(); document.querySelector('#runs input').focus()",
+         "document.activeElement.type === 'search'"],
+        ["", "key:Enter", "window.hit === 1"],
+        ["Esc clears and stays", "key:Escape", "q === '' && document.activeElement.value === ''"],
+        ["the refresh says nothing", "SAID.mute = true; said('poll'); SAID.mute = false; "
+         "window.t0 = Date.now()", f"Date.now() - t0 > 900 && {say} === 'all'"],
+        ["a layer has the region", "openDrawer('t', 'b'); said('in it')",
+         f"$('said').parentNode === $('drawer') && {say} === 'in it'"],
+        ["? lists the keys over it", "key:?", "$('keys').open && $('drawer').open"],
+        ["and closes again", "key:?", "!$('keys').open && $('drawer').open"],
+        ["the keys of a view rest under it", "key:/",
+         "$('drawer').contains(document.activeElement)"],
+    ]  # fmt: skip
+    return out
+
+
+# Every size at which something stands at the page's foot or top: 200 % and 400 % zoom.
+STOP_VIEWS = ("overview", "inbox", "runs", "gallery", "spend", "research")
+STOP_SIZES = ((720, 500), (360, 250))
+
+
+# The server has been silent for a while: its band stands over the page's top.
+SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
     page = {"scenario": "normal", "width": 1200, "height": 420, "scale": 1, "phone": False}
     page |= {"dark": False, "focus": False, "wait": None, "hash": ""}
     jobs = [{"key": name, "steps": steps, **page} for name, steps in flows().items()]
+    keyed = {**page, "width": 1200, "height": 360}
+    jobs += [{"key": name, "steps": steps, **keyed} for name, steps in key_flows().items()]
+    jobs += [{**page, "key": f"stops of {v} at {w}", "stops": 80, "width": w, "height": h,
+              "hash": "" if v == "overview" else f"#/{v}"}
+             for w, h in STOP_SIZES for v in STOP_VIEWS]  # fmt: skip
+    jobs += [{**page, "key": f"stops of {v}, no server", "stops": 80, "width": 720, "height": 500,
+              "hash": f"#/{v}", "before": SILENT} for v in ("inbox", "runs")]  # fmt: skip
+    jobs += [{"key": name, "steps": steps, **page} for name, steps in focus_flows().items()]
     small = {**page, "width": 390, "height": 844, "phone": True}
     jobs += [{"key": name, "steps": steps, **small} for name, steps in phone_flows().items()]
     names = [["every name whole", "goTo('runs'); RUNS_UI.all = true; renderRuns()", NAMES_WHOLE]]
@@ -370,7 +558,8 @@ def walk(base: str) -> dict[str, dict]:
     jobs.append({"key": "under the notch", **page, **side})
     # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
     limit = 480.0 if os.environ.get("CI") else 170.0
-    pages = shots.visit(base, jobs, feeds, None, browsers=1, timeout=limit)
+    browsers = 1 if os.environ.get("CI") else 2
+    pages = shots.visit(base, jobs, feeds, None, browsers=browsers, timeout=limit)
     return {p["key"]: p for p in pages}
 
 
@@ -388,11 +577,36 @@ def test_the_run_list_under_a_finger_and_at_every_width(report, name):
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
+@pytest.mark.parametrize("name", key_flows())
+def test_the_keyboard(report, name):
+    """With a layer open Page Down once ran the list under it away, and a pressed control that went
+    away took the focus along to the top of the page."""
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
+
+
+STOP_PAGES = [f"{v} at {w}" for v in STOP_VIEWS for w, _ in STOP_SIZES]
+STOP_PAGES += ["inbox, no server", "runs, no server"]
+
+
+@pytest.mark.parametrize("name", STOP_PAGES)
+def test_no_stop_is_covered(report, name):
+    page = report["flows"][f"stops of {name}"]
+    assert page["stops"] > 3
+    assert not page["findings"], "\n".join(
+        f'{f["element"]} "{f["text"]}": {f["detail"]}' for f in page["findings"]
+    )
+
+
 @pytest.mark.parametrize("name", [*LAYERS, *OTHERS])
 def test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name):
     page = report["flows"][name]
     wrong = [f"{f['element']}: {f['detail']} ({f['text']})" for f in page["findings"]]
     assert page["steps"] and not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("name", list(focus_flows()))
+def test_the_keyboard_never_loses_its_place(report, name):
+    test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
 @pytest.fixture(scope="module")
@@ -401,9 +615,19 @@ def report(tmp_path_factory):
     with shots.serve(roots, state) as base:
         # one theme per size is enough: none of these checks depends on colour
         feeds = ("normal", "empty", "failing")
-        pc = shots.run(base, None, names=feeds, sizes=(1440,), themes=("light",))
-        phone = shots.run(base, None, names=("normal", "failing"), sizes=(390,), themes=("dark",))
-        flows = walk(base)
+        # three passes, each in browsers of its own over the same read-only server: side by side on
+        # a PC, one after the other on a CI runner, whose few cores draw the 3D views, too
+        n = shots.BROWSERS if os.environ.get("CI") else 1
+        with ThreadPoolExecutor(1 if os.environ.get("CI") else 3) as pool:
+            pc = pool.submit(
+                shots.run, base, None, names=feeds, sizes=(1440,), themes=("light",), browsers=n
+            )
+            small = {"sizes": (390,), "themes": ("dark",)}
+            phone = pool.submit(
+                shots.run, base, None, names=("normal", "failing"), browsers=n, **small
+            )
+            flows = pool.submit(walk, base)
+            pc, phone, flows = pc.result(), phone.result(), flows.result()
     return {
         "flows": flows,
         "pages": pc["pages"] + phone["pages"],
@@ -464,9 +688,11 @@ BAD = (
 <span id="under" style="white-space:nowrap;width:40px">long words here</span>
 <span>after</span></div>
 <div id="wide" style="width:1600px;height:4px"></div>
+<p id="tells" role="status">all well</p>
 <div id="grows">list</div><p id="after">after the list</p>
 <script>
 setInterval(() => { document.getElementById("grows").style.height = "90px"; }, 30000);
+setInterval(() => { document.getElementById("tells").textContent = "all well"; }, 1000);
 console.error("planted error"); fetch("/missing.json");
 setTimeout(() => { throw new Error("planted throw"); });
 </script>"""
@@ -543,7 +769,8 @@ def test_planted_defects_are_found(planted):
         ("touch", "button#squeezed"), ("field", "input#tiny"),
         ("contrast", "p#pale"), ("contrast", "p#faded"), ("contrast", "p#mixed"),
         ("cut", "div#cutoff"), ("duplicate-id", "p#twice"), ("overlap", "span#under"),
-        ("sideways", "div#wide"), ("shift", "div#grows"), ("request", "/missing.json"),
+        ("sideways", "div#wide"), ("shift", "div#grows"), ("spoken", "p#tells"),
+        ("request", "/missing.json"),
     }  # fmt: skip
     assert found - {f for f in found if f[0] == "console"} == want
     console = " ".join(f["detail"] for f in planted["bad"] if f["check"] == "console")

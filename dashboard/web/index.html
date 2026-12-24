@@ -30,40 +30,40 @@
   <aside class="rail">
     <div class="brand">
       <svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 2h7v7H2zM10.5 2h7v7h-7zM19 2h7v7h-7zM10.5 10.5h7v7h-7zM10.5 19h7v7h-7z"/><path class="void" d="M2 10.5h7v7H2zM19 10.5h7v7h-7zM2 19h7v7H2zM19 19h7v7h-7z"/></svg>
-      <h1>trabec <small>연구 현황</small></h1>
+      <p>trabec <small>연구 현황</small></p>
     </div>
-    <!-- one tab per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
+    <!-- one button per view (shell.js VIEWS); 문제 편집 shows only when GET /api/editor/whoami answers 200 -->
     <nav aria-label="화면">
-      <div class="tabs" id="tabs" role="tablist" aria-label="화면" aria-orientation="vertical">
-        <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="view-overview"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span><span class="n bad num" id="n-overview" hidden></span></button>
-        <button type="button" role="tab" id="tab-inbox" aria-selected="false" aria-controls="view-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="q num" id="n-scenes" hidden></span><span class="n ask num" id="n-inbox" hidden></span></button>
-        <button type="button" role="tab" id="tab-runs" aria-selected="false" aria-controls="view-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
-        <button type="button" role="tab" id="tab-gallery" aria-selected="false" aria-controls="view-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
-        <button type="button" role="tab" id="tab-spend" aria-selected="false" aria-controls="view-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
-        <button type="button" role="tab" id="tab-research" aria-selected="false" aria-controls="view-research" tabindex="-1"><span class="gl" data-glyph="research"></span><span class="lab">연구</span></button>
-        <button type="button" role="tab" id="tab-editor" aria-selected="false" aria-controls="editor" tabindex="-1" hidden><span class="gl" data-glyph="editor"></span><span class="lab">문제 편집</span></button>
+      <div class="tabs" id="tabs">
+        <button type="button" id="tab-overview" aria-current="page"><span class="gl" data-glyph="overview"></span><span class="lab">개요</span><span class="n bad num" id="n-overview" aria-hidden="true" hidden></span><span class="sr" id="say-overview"></span></button>
+        <button type="button" id="tab-inbox" tabindex="-1"><span class="gl" data-glyph="inbox"></span><span class="lab"><span class="wide">내가 </span>정할 것</span><span class="q num" id="n-scenes" aria-hidden="true" hidden></span><span class="n ask num" id="n-inbox" aria-hidden="true" hidden></span><span class="sr" id="say-inbox"></span></button>
+        <button type="button" id="tab-runs" tabindex="-1"><span class="gl" data-glyph="runs"></span><span class="lab">실행</span></button>
+        <button type="button" id="tab-gallery" tabindex="-1"><span class="gl" data-glyph="gallery"></span><span class="lab">그림·영상</span></button>
+        <button type="button" id="tab-spend" tabindex="-1"><span class="gl" data-glyph="spend"></span><span class="lab">지출</span></button>
+        <button type="button" id="tab-research" tabindex="-1"><span class="gl" data-glyph="research"></span><span class="lab">연구</span></button>
+        <button type="button" id="tab-editor" tabindex="-1" hidden><span class="gl" data-glyph="editor"></span><span class="lab">문제 편집</span></button>
       </div>
       <!-- phones: the views that have no place in the bar (shell.js SHELL_REST) -->
-      <button type="button" class="more-tab" id="more-open" aria-haspopup="dialog"><span class="gl" data-glyph="more"></span><span class="lab">더보기</span></button>
+      <button type="button" class="more-tab" id="more-open" aria-haspopup="dialog" tabindex="-1"><span class="gl" data-glyph="more"></span><span class="lab">더보기</span></button>
     </nav>
     <button type="button" class="rail-foot" id="keys-open" aria-haspopup="dialog"><span class="gl" data-glyph="keyboard"></span><span class="lab">단축키</span><kbd aria-hidden="true">?</kbd></button>
   </aside>
   <div class="main">
     <header class="top">
-      <h2 class="view-title" id="view-title" tabindex="-1">개요</h2>
+      <h1 class="view-title" id="view-title" tabindex="-1">개요</h1>
       <div class="fresh" id="fresh-box"><div id="fresh"></div></div>
       <button type="button" class="btn quiet-btn icon" id="refresh" aria-label="새로 고침" title="새로 고침"><span class="gl" data-glyph="reset"></span></button>
       <button type="button" class="btn find" id="palette-open" aria-haspopup="dialog" aria-label="찾기"><span class="gl" data-glyph="search"></span><span class="lab">찾기</span><kbd id="palette-key" aria-hidden="true">Ctrl K</kbd></button>
       <!-- the 3D views redraw their ground on a click inside #theme -->
       <div class="theme" id="theme">
-        <button type="button" class="btn quiet-btn icon" id="theme-open" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu"></button>
+        <button type="button" class="btn quiet-btn icon" id="theme-open" aria-description="" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu"></button>
         <div class="menu" id="theme-menu" role="menu" aria-label="테마" hidden></div>
       </div>
     </header>
     <div role="status"><div class="offline" id="offline" hidden></div></div>
-    <main id="research">
-      <section class="view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <section id="health" aria-label="지금 상황" aria-live="polite">
+    <main id="research" aria-labelledby="view-title">
+      <section class="view" id="view-overview">
+        <section id="health" aria-label="지금 상황">
           <div class="ov-head"><span class="skel"></span></div>
           <p class="ov-lead">기록을 읽고 있습니다.</p>
         </section>
@@ -75,30 +75,31 @@
           <section id="ov-verdicts" aria-label="판정"></section>
         </div>
       </section>
-      <section class="view" id="view-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden>
+      <section class="view" id="view-inbox" hidden>
         <div class="decide" id="decide"><p class="muted">불러오는 중입니다.</p></div>
       </section>
-      <section class="view" id="view-runs" role="tabpanel" aria-labelledby="tab-runs" hidden>
+      <section class="view" id="view-runs" hidden>
         <div id="runs-best" role="group" aria-label="문제별 최저 J/J0" hidden></div>
         <section id="runs" aria-label="최근 실행"><p class="muted">실행 기록을 불러오는 중입니다.</p></section>
       </section>
-      <section class="view" id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+      <section class="view" id="view-gallery" hidden>
         <section id="media" aria-label="그림·영상">
           <div class="g-wait" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
         </section>
       </section>
-      <section class="view" id="view-spend" role="tabpanel" aria-labelledby="tab-spend" hidden>
+      <section class="view" id="view-spend" hidden>
         <section id="spend" aria-label="Modal 지출"></section>
         <section class="spend-detail" id="spend-detail" aria-label="실행별 지출" hidden></section>
       </section>
-      <section class="view" id="view-research" role="tabpanel" aria-labelledby="tab-research" hidden>
+      <section class="view" id="view-research" hidden>
         <section id="verdicts" aria-label="연구 질문"><span class="skel"></span></section>
         <section id="lanes" aria-label="작업 갈래"><span class="skel"></span></section>
       </section>
     </main>
-    <section id="editor" class="editor" role="tabpanel" aria-labelledby="tab-editor" data-state="idle" hidden></section>
+    <section id="editor" class="editor" role="main" aria-labelledby="view-title" data-state="idle" hidden></section>
   </div>
 </div>
+<div class="sr" id="said" role="status"></div>
 <div class="toasts" id="toasts" popover="manual" aria-live="polite"></div>
 <dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
   <div class="drawer-head"><h2 id="drawer-title"></h2><button type="button" class="btn quiet-btn icon" id="drawer-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button></div>
@@ -111,8 +112,8 @@
     <input type="text" id="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="화면, 실행, 장면, 명령 찾기"
       placeholder="화면, 실행, 장면, 명령" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
     <button type="button" class="btn quiet-btn icon" id="pal-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>
-  <div class="pal-list" id="pal-list" role="listbox" aria-label="찾은 것"></div>
-  <p class="pal-none" id="pal-none" role="status"></p>
+  <div class="pal-list" id="pal-list" role="listbox" tabindex="-1" aria-label="찾은 것"></div>
+  <p class="pal-none" id="pal-none"></p>
 </dialog>
 <dialog id="keys" class="keys" tabindex="-1" aria-labelledby="keys-title">
   <div class="drawer-head"><h2 id="keys-title">단축키</h2><button type="button" class="btn quiet-btn icon" id="keys-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>
@@ -124,7 +125,7 @@
 <dialog id="tools" class="sheet" tabindex="-1" aria-label="더보기"><div id="tools-body"></div></dialog>
 <dialog id="lb" class="lb" aria-label="그림 크게 보기">
   <div class="lb-top">
-    <div class="lb-cap" id="lb-cap" aria-live="polite"></div>
+    <div class="lb-cap" id="lb-cap"></div>
     <div class="lb-tools" id="lb-tools"></div>
   </div>
   <div class="lb-mid">
@@ -132,47 +133,22 @@
     <aside class="lb-info" id="lb-info" aria-label="자세히"></aside>
   </div>
   <div class="lb-ctl" id="lb-ctl"></div>
-  <div class="lb-strip" id="lb-strip" role="group" aria-label="그림 목록"></div>
+  <div class="lb-strip" id="lb-strip" role="toolbar" aria-label="그림 목록"></div>
 </dialog>
-<!-- the 3D view (view3d.js, live.js): the stage fills the window, the tools float over it -->
+<!-- the 3D view (view3d.js, live.js): the stage fills the window, the tools float over it. They stand here in
+     the order the keys walk: picture, views, section, layers, legend, the rest, 닫기. The legend and, on a
+     phone, the layers move with the layout (view3d.js v3dOrder). -->
 <dialog id="v3d" class="v3d" aria-label="3D 보기" tabindex="-1">
   <div class="v3d-frame" id="v3d-frame">
     <div class="v3d-stage" id="v3d-stage"></div>
-    <div class="v3d-side" id="v3d-side">
-      <div class="v3d-head" id="v3d-head">
-        <div class="v3d-title"><b id="v3d-title"></b> <span id="v3d-badges"></span></div>
-        <p class="v3d-line num" id="v3d-line"></p>
-        <button type="button" class="v3d-run" id="v3d-run" title="이 실행의 수치와 기록" hidden></button>
-        <details class="v3d-more" id="v3d-more">
-          <summary><span class="num" id="v3d-size"></span><span class="lab">파일 정보</span></summary>
-          <dl id="v3d-foot"></dl>
-        </details>
-        <div class="v3d-live" id="v3d-live" hidden>
-          <span id="v3d-live-badge"><span class="vbadge live">결과 아님</span></span>
-          <div class="stat num" id="v3d-live-stat" aria-live="polite"></div>
-          <div class="v3d-curve" id="v3d-curve" hidden></div>
-          <label class="v3d-dens" for="v3d-thr"><span>밀도 기준 <output id="v3d-thr-v" class="num" for="v3d-thr">0.50</output></span>
-            <input type="range" id="v3d-thr" min="0.05" max="0.95" step="0.05" value="0.5"></label>
-          <p class="hint">이 값 이상으로 찬 칸만 그립니다. <span>낮추면 아직 흐린 칸도 보이고, 높이면 거의 굳은 칸만 남습니다. 색이 옅을수록 덜 찬 칸입니다.</span></p>
-        </div>
-      </div>
-      <div class="v3d-layers" id="v3d-layers" role="toolbar" aria-label="표시">
-        <button type="button" class="tog" id="v3d-loads" data-layer="loads" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6h9M10 2l7 4-7 4z"/></svg><span>하중</span></button>
-        <button type="button" class="tog" id="v3d-supports" data-layer="supports" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 3h16v6H1z"/></svg><span>지지</span></button>
-        <button type="button" class="tog" id="v3d-uncertainty" data-layer="uncertainty" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6L17 1v10z"/></svg><span>불확실성</span></button>
-        <button type="button" class="tog" id="v3d-solid" data-layer="solid" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>고체</span></button>
-        <button type="button" class="tog" id="v3d-void" data-layer="void" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>비움</span></button>
-        <button type="button" class="tog" id="v3d-heat" data-layer="heat" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>열</span></button>
-      </div>
-    </div>
-    <div class="v3d-top" id="v3d-top" role="toolbar" aria-label="보기 도구">
-      <button type="button" class="btn icon" id="v3d-full" aria-label="전체 화면" title="전체 화면"><span data-glyph="expand"></span><span class="lab">전체 화면</span></button>
-      <button type="button" class="btn icon" id="v3d-png" aria-label="그림으로 저장" title="그림으로 저장 (PNG)"><span data-glyph="camera"></span><span class="lab">그림으로 저장</span></button>
-      <button type="button" class="btn icon" id="v3d-link" aria-label="링크 복사" title="지금 보는 시점의 링크 복사"><span data-glyph="link"></span><span class="lab">링크 복사</span></button>
-      <button type="button" class="btn icon" id="v3d-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
-    </div>
     <div class="v3d-bottom" id="v3d-bottom">
-      <div class="v3d-cut" id="v3d-cut-box" hidden>
+      <div class="v3d-views" role="group" aria-label="시점과 단면">
+        <span id="v3d-presets"></span>
+        <button type="button" class="btn icon" id="v3d-spin" aria-pressed="false" aria-label="천천히 돌리기" title="천천히 돌리기"></button>
+        <button type="button" class="btn icon" id="v3d-reset" title="처음 시점으로, 단면 없이 (0)"><span data-glyph="reset"></span><span class="sr">시점 초기화</span></button>
+        <button type="button" class="btn" id="v3d-cut" aria-expanded="false" aria-controls="v3d-cut-box" title="잘라서 안을 봅니다">단면</button>
+      </div>
+      <div class="v3d-cut" id="v3d-cut-box" role="group" aria-label="단면" hidden>
         <span id="v3d-cut-axis"></span>
         <span class="v3d-cut-move">
           <button type="button" class="btn icon" id="v3d-cut-less">−</button>
@@ -182,18 +158,47 @@
         <output class="num" id="v3d-cut-v" for="v3d-cut-at"></output>
         <button type="button" class="btn quiet-btn" id="v3d-cut-flip">반대쪽</button>
       </div>
-      <div class="v3d-views" role="toolbar" aria-label="시점">
-        <span id="v3d-presets"></span>
-        <button type="button" class="btn" id="v3d-cut" aria-pressed="false" aria-controls="v3d-cut-box" title="잘라서 안을 봅니다">단면</button>
-        <button type="button" class="btn icon" id="v3d-spin" aria-pressed="false" aria-label="천천히 돌리기" title="천천히 돌리기"></button>
-        <button type="button" class="btn icon" id="v3d-reset" title="처음 시점으로, 단면 없이 (0)"><span data-glyph="reset"></span><span class="sr">시점 초기화</span></button>
+    </div>
+    <div class="v3d-side" id="v3d-side">
+      <div class="v3d-head" id="v3d-head">
+        <div class="v3d-title"><b id="v3d-title"></b> <span id="v3d-badges"></span></div>
+        <p class="v3d-line num" id="v3d-line"><span id="v3d-who"></span><span id="v3d-size"></span></p>
+        <div class="v3d-live" id="v3d-live" hidden>
+          <span id="v3d-live-badge"><span class="vbadge live">결과 아님</span></span>
+          <div class="stat num" id="v3d-live-stat"></div>
+          <div class="v3d-curve" id="v3d-curve" hidden></div>
+          <label class="v3d-dens" for="v3d-thr"><span>밀도 기준 <output id="v3d-thr-v" class="num" for="v3d-thr">0.50</output></span>
+            <input type="range" id="v3d-thr" min="0.05" max="0.95" step="0.05" value="0.5"></label>
+          <p class="hint">이 값 이상으로 찬 칸만 그립니다. <span>낮추면 아직 흐린 칸도 보이고, 높이면 거의 굳은 칸만 남습니다. 색이 옅을수록 덜 찬 칸입니다.</span></p>
+        </div>
+      </div>
+      <div class="v3d-layers" id="v3d-layers" role="group" aria-label="표시">
+        <button type="button" class="tog" id="v3d-loads" data-layer="loads" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6h9M10 2l7 4-7 4z"/></svg><span>하중</span></button>
+        <button type="button" class="tog" id="v3d-supports" data-layer="supports" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 3h16v6H1z"/></svg><span>지지</span></button>
+        <button type="button" class="tog" id="v3d-uncertainty" data-layer="uncertainty" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 6L17 1v10z"/></svg><span>불확실성</span></button>
+        <button type="button" class="tog" id="v3d-solid" data-layer="solid" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>고체</span></button>
+        <button type="button" class="tog" id="v3d-void" data-layer="void" aria-pressed="false"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>비움</span></button>
+        <button type="button" class="tog" id="v3d-heat" data-layer="heat" aria-pressed="true"><svg class="key" viewBox="0 0 18 12" aria-hidden="true"><path d="M3 1h10v10H3z"/></svg><span>열</span></button>
+      </div>
+      <div class="v3d-rest">
+        <button type="button" class="v3d-run" id="v3d-run" title="이 실행의 수치와 기록" hidden></button>
+        <details class="v3d-more" id="v3d-more">
+          <summary>파일 정보</summary>
+          <dl id="v3d-foot"></dl>
+        </details>
       </div>
     </div>
     <!-- a phone's tools, in words, under the thumb; the desk has them as v3d-layers, v3d-run and v3d-top -->
-    <div class="v3d-bar" id="v3d-bar" role="toolbar" aria-label="도구">
+    <div class="v3d-bar" id="v3d-bar" role="group" aria-label="도구">
       <button type="button" class="btn" id="v3d-show" aria-controls="v3d-layers" aria-expanded="false" hidden></button>
       <button type="button" class="btn" id="v3d-go" hidden>실행</button>
       <button type="button" class="btn" id="v3d-etc" aria-haspopup="dialog">더보기</button>
+    </div>
+    <div class="v3d-top" id="v3d-top" role="group" aria-label="보기 도구">
+      <button type="button" class="btn icon" id="v3d-full" aria-label="전체 화면" title="전체 화면"><span data-glyph="expand"></span><span class="lab">전체 화면</span></button>
+      <button type="button" class="btn icon" id="v3d-png" aria-label="그림으로 저장" title="그림으로 저장 (PNG)"><span data-glyph="camera"></span><span class="lab">그림으로 저장</span></button>
+      <button type="button" class="btn icon" id="v3d-link" aria-label="링크 복사" title="지금 보는 시점의 링크 복사"><span data-glyph="link"></span><span class="lab">링크 복사</span></button>
+      <button type="button" class="btn icon" id="v3d-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
     </div>
   </div>
 </dialog>
@@ -207,7 +212,8 @@
     <span class="muted" id="cf-what"></span>
     <button type="button" class="btn quiet-btn icon" id="cf-close" aria-label="닫기" title="닫기 (Esc)"><span data-glyph="close"></span></button>
   </div>
-  <!-- the money and the time limit stay in sight while the conditions below are read -->
+  <!-- the money and the time limit stay in sight while the conditions below are read; a window too small
+       for both has them at the head of the conditions (editor.js wireConfirm) -->
   <dl class="cf-sum num" id="cf-sum"></dl>
   <div class="cf-scroll" id="cf-scroll" tabindex="0" autofocus role="region" aria-label="실행할 조건">
     <p class="cf-lead">아래 조건 그대로 Modal에서 한 번 실행합니다.</p>

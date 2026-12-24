@@ -80,7 +80,7 @@ function palEntries() {
       names: [runName(r), r.out_dir, r.case, shape ? "3d" : null].filter(Boolean), glyph: shape ? "cube" : "runs", kind: shape ? "3D" : null, weight: 3,
       marks: () => [nr ? verChip(nr, true) : runMarkPair(r, true)[0], r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r)], run: () => openRun(r) });
   }
-  for (const c of COMMANDS) if (!(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
+  for (const c of COMMANDS) if (c.run && !c.layer && !(c.id === "shell.keys" && PAL_TOUCH.matches) && (!c.view || (VIEWS[c.view] && !$("tab-" + c.view).hidden)))
     out.push({ id: "cmd:" + c.id, group: "명령", label: c.label, detail: c.view ? VIEWS[c.view] : "", glyph: c.glyph || "right", key: c.key, weight: 5,
       run: () => { if (c.view && c.view !== VIEW) goTo(c.view); c.run(); } });
   for (const t of THEMES) out.push({ id: "theme:" + t, group: "테마", label: PAL_THEMES[t], names: ["theme " + t, THEME_LAB[t]], glyph: THEME_GLYPH[t], run: () => setTheme(t) });
@@ -127,6 +127,7 @@ function palDraw(keep) {
   fill($("pal-list"), groups.filter(g => g[1].length).map(([name, list]) => h("div", { role: "group", "aria-label": name || "찾은 것" },
     name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))));
   shellText($("pal-none"), palShown.length ? "" : palMiss(q.trim(), PAL_DATA.filter(k => !D[k]), PAL_DATA.some(k => !D[k] && FAILED[k])));
+  if (q.trim()) said(palShown.length ? `${palShown.length}건을 찾았습니다` : $("pal-none").textContent);
   palMove(Math.max(0, at), true);
 }
 function palRow(e, i) {
@@ -135,13 +136,16 @@ function palRow(e, i) {
       e.detail ? h("span", { class: "pal-detail", title: e.detail }, e.detail) : null),
     e.key ? palKbd(e.key) : e.kind ? h("span", { class: "pal-kind", title: "모양이 있는 실행" }, e.kind) : null);
 }
-const palKbd = key => h("span", { class: "pal-kbd" }, key.split(" ").map(k => h("kbd", null, k)));
+const PAL_KEYS = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: "Esc", " ": "Space" };
+// "g o" and ["ArrowLeft", "ArrowRight"] are two keys each
+const palKbd = key => h("span", { class: "pal-kbd" }, (Array.isArray(key) ? key : key.split(" ")).map(k => h("kbd", null, PAL_KEYS[k] || k)));
 function palMove(i, scroll) {
   const old = $("pal-" + palAt), el = $("pal-" + i);
   if (old) old.setAttribute("aria-selected", "false");
   palAt = i;
   if (el) { el.setAttribute("aria-selected", "true"); $("pal-q").setAttribute("aria-activedescendant", el.id); }
   else $("pal-q").removeAttribute("aria-activedescendant");
+  $("pal-q").setAttribute("aria-expanded", String(!!el));
   if (scroll) i === 0 ? $("pal-list").scrollTop = 0 : el && el.scrollIntoView({ block: "nearest" });
 }
 function palGo(i) {
@@ -204,43 +208,49 @@ function setupPalette() {
 // ---- shortcuts -------------------------------------------------------------------------------------
 const PAL_G_MS = 2000;  // how long "g" waits for its letter
 let palG = 0;
-const palTyping = el => !!el && !!el.closest && !!el.closest('textarea, select, [contenteditable=""], [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])');
-// The key as COMMANDS names it. A Hangul layout or Caps Lock types another character: the letter
-// on the key counts.
-function palKeyName(e) {
-  const m = /^Key([A-Z])$/.exec(e.code || "");
-  if (m && (e.key === "Process" || /^[^\x00-\x7f]$/.test(e.key))) return e.shiftKey ? m[1] : m[1].toLowerCase();
-  return /^[A-Z]$/.test(e.key) && !e.shiftKey ? e.key.toLowerCase() : e.key;
+const palTyping = el => !!el && !!el.closest && !!el.closest('textarea, select, [contenteditable=""], [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="range"])');
+// The command of a key: the shown view's own first, then one of every view. With a dialog on top (`layer`, its
+// id) only that dialog's own, and the list of keys. A command without run() is only listed.
+function palCommand(key, view, list, layer = null) {
+  const of = list.filter(c => c.run && [].concat(c.key).includes(key)), any = of.find(c => !c.view && !c.layer) || null;
+  return layer ? of.find(c => c.layer === layer) || (key === "?" ? any : null) : of.find(c => c.view === view) || any;
 }
-// The command of a key: the shown view's own first, then one of every view.
-const palCommand = (key, view, list) => list.find(c => c.key === key && c.view === view) || list.find(c => c.key === key && !c.view) || null;
+// A control that reads the arrows itself keeps them.
+const palOwnKeys = el => !!el && !!el.closest && !!el.closest('input[type="range"], input[type="radio"], video, audio, [role="radiogroup"], [role="slider"]');
 function palWaitG(on) {
   clearTimeout(palG);
   palG = on ? setTimeout(() => palWaitG(false), PAL_G_MS) : 0;
   document.body.toggleAttribute("data-go", on);  // the rail shows its letters meanwhile
 }
 document.addEventListener("keydown", e => {
-  const key = palKeyName(e);
+  const key = keyName(e), on = topDialog();
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key.toLowerCase() === "k") { e.preventDefault(); openPalette(); return; }
-  if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || palTyping(e.target) || document.querySelector("dialog[open]")) return;
-  if (palG && key !== "Shift") {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || palTyping(e.target)) return;
+  if (e.repeat && /^[a-z/?]$/i.test(key)) return;  // a held letter acts once, a held arrow or + goes on
+  if (key.length > 1 && palOwnKeys(e.target)) return;
+  if (palG && !on && key !== "Shift") {
     palWaitG(false);
     const v = Object.keys(VIEW_KEYS).find(x => VIEW_KEYS[x] === key);
     if (v && !$("tab-" + v).hidden) { e.preventDefault(); goTo(v); $("view-title").focus({ preventScroll: true }); }
     return;
   }
-  if (key === "g") { palWaitG(true); return; }
-  const c = palCommand(key, VIEW, COMMANDS);
-  if (c) { e.preventDefault(); c.run(); }
+  if (key === "g" && !on) { palWaitG(true); return; }
+  const c = palCommand(key, VIEW, COMMANDS, on && on.id);
+  if (c) { e.preventDefault(); c.run(key); }
 });
+// The keys of what lies open, by dialog: their heading in the list, where the dialog's own name may be a run's.
+const KEY_LAYERS = { drawer: "실행 창", lb: "그림 크게 보기", v3d: "3D 보기" };
 function openKeys() {
-  const mac = $("palette-key").textContent === "⌘K", d = $("keys");
+  const mac = $("palette-key").textContent === "⌘K", d = $("keys"), on = topDialog();
+  if (d.open && !HIST.redraw) { layerShut(d); return; }  // "?" again
   const list = (name, rows) => rows.length ? h("section", null, h("h3", null, name), h("dl", null, rows.map(([k, t]) => h("div", null, h("dt", null, t), h("dd", null, palKbd(k)))))) : null;
-  const of = v => COMMANDS.filter(c => c.key && (c.view || null) === v).map(c => [c.key, c.label]);
+  const of = v => COMMANDS.filter(c => c.key && (c.layer || c.view || null) === v).map(c => [c.key, c.label]);
+  const layers = Object.keys(KEY_LAYERS), here = on && layers.includes(on.id) ? on.id : null;
   const views = Object.keys(VIEWS).filter(v => !$("tab-" + v).hidden);
-  fill($("keys-body"), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
+  fill($("keys-body"), h("div", { class: "keys-cols" }, here && list(KEY_LAYERS[here], of(here)), list("어디서나", [[mac ? "⌘ K" : "Ctrl K", "찾기"], ...of(null)]),
     list("화면 이동", views.map(v => ["g " + VIEW_KEYS[v], VIEWS[v]])),
-    [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))));
+    [VIEW, ...views.filter(v => v !== VIEW)].map(v => list(VIEWS[v], of(v))),
+    layers.filter(l => l !== here).map(l => list(KEY_LAYERS[l], of(l)))));
   layer({ dialog: d, again: openKeys });
   d.focus();
 }
@@ -250,7 +260,8 @@ function setupKeys() {
   $("keys-close").addEventListener("click", () => layerShut(d));
   d.addEventListener("click", e => { if (e.target === d) layerShut(d); });
 }
-command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshNow() });
+command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshByHand() });
 command({ id: "shell.keys", label: "단축키 보기", key: "?", glyph: "keyboard", run: () => openKeys() });
+command({ id: "shell.close", label: "맨 위 창 닫기", key: "Escape" });
 setupPalette();
 setupKeys();

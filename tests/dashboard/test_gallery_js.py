@@ -154,3 +154,23 @@ def test_a_swipe_turns_the_page_over_a_film_too():
     box = "{ top: 100, bottom: 600 }"
     assert _js(f"[120, 500, 540].map(y => lbSwipes(true, y, {box}))") == [True, True, False]
     assert _js(f"lbSwipes(false, 590, {box})") is True  # a picture has no such strip
+
+
+def test_a_picture_has_one_name_with_its_run_folder_and_state():
+    """R4-24: pictures of two runs of one problem differ by the folder, and no result is one in the
+    name. The tile, the strip, the film, the picture and what is said all take the one name."""
+    media, box = ((WEB / n).read_text() for n in ("media.js", "lightbox.js"))
+    name = re.search(r"window\.galleryName = .*?\n  \};", media, re.S).group(0)
+    assert "runName(e.run)" in name and "VER[e.m.verification]" in name
+    assert media.count('"aria-label": galleryName(') == 2  # the picture and its [비교]
+    for use in ('h("video", { "aria-label": galleryName(e)', "alt: galleryName(e)",
+                "said(galleryName(entry))", "LB.on.map(galleryName)"):  # fmt: skip
+        assert use in box, use
+
+
+def test_letters_are_read_by_key_in_the_lightbox():
+    """R4-14: no handler of its own that reads a letter from e.key; the shared one reads the key."""
+    box = (WEB / "lightbox.js").read_text()
+    assert re.findall(r"e\.key === (\S+)", box) == ['"="']
+    for k in ('"c"', '"i"', '["ArrowLeft", "ArrowRight"]', '["Home", "End"]'):
+        assert re.search(r'\bkey\("\w+", "[^"]+", ' + re.escape(k), box), k

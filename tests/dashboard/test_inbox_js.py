@@ -129,7 +129,7 @@ def test_an_answer_is_text_and_its_button_says_it_copies():
 
 def test_the_page_never_fills_in_who_confirms_or_posts():
     assert not re.search(r"\.replace\([^)]*이름", SRC)
-    assert "fetch(" not in SRC and "copyButton(s.command)" in SRC
+    assert "fetch(" not in SRC and "copyButton(s.command," in SRC
 
 
 @needs_node

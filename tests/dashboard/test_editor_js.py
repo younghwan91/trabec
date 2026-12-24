@@ -279,6 +279,47 @@ def test_undo_and_redo_walk_the_drafts_forms():
 
 
 @needs_node
+def test_undo_says_in_one_sentence_what_came_back():
+    def form(loads, **more):
+        base = {"physics": "elasticity", "constraint": {"volume_fraction": 0.3}, "roles": {},
+                "supports": [{"region": "root", "fix": ["x"], "cooled": False}], "sigma_deg": 30,
+                "delta_T_K": None, "temperature_K": None}  # fmt: skip
+        return {**base, "loads": loads, **more}
+
+    def load(mag, az, plane=None):
+        force = {"magnitude_N": mag, "azimuth_deg": az, "elevation_deg": 0}
+        return {"region": "tip", "force": force, "power_W": None, "plane": plane}
+
+    a, turned = form({"1": load(100, 0)}), form({"1": load(100, 90)})
+    two = form({"1": load(100, 0), "tip": load(5, 0, "xy")})  # its plane brings the σ along
+    free = {**a, "supports": [{"region": "root", "fix": [], "cooled": False}]}
+    both = {**turned, "constraint": {"volume_fraction": 0.4}}
+    cases = {
+        "하중 1 방향을 +x로 되돌렸습니다.": [turned, a],
+        "하중 1 방향을 +y로 다시 바꿨습니다.": [a, turned, False],
+        "하중 1 크기를 100 N으로 되돌렸습니다.": [form({"1": load(250, 0)}), a],
+        "하중 tip을 되살렸습니다.": [a, two],
+        "하중 tip 추가를 되돌렸습니다.": [two, a],
+        "지지 1 고정 축을 x로 되돌렸습니다.": [free, a],
+        "부피 분율 등 2곳을 되돌렸습니다.": [both, a],
+    }
+    got = _many([("stepText", args) for args in cases.values()])
+    assert [g["ok"] for g in got] == list(cases)
+
+
+def test_one_change_is_said_once_after_the_preview_answered():
+    """The steps on the way are seen, not said: tell() says the outcome through ui.js's one region.
+    What still speaks by itself: a new passkey's band and what a finger holds."""
+    src = (WEB / "editor.js").read_text()
+    assert "aria-live" not in src and 'role: "alert"' not in src
+    spoken = [line for line in src.splitlines() if 'role: "status"' in line]
+    assert len(spoken) == 2 and any("ed-banner" in x for x in spoken), spoken
+    assert any("ed-hold" in x for x in spoken), spoken
+    css = (WEB / "css" / "editor.css").read_text()
+    assert not re.search(r"[{;]\s*order:|reading-flow", css)  # the page's order is the one seen
+
+
+@needs_node
 def test_a_form_row_finds_its_place_in_the_view():
     """A row's place comes from the preview's node count and the force's direction; equal places
     all come back (the screen says there are several), and nothing is guessed."""

@@ -97,7 +97,9 @@ function when(iso) {  // relative time; the ticker keeps it current without a re
   if (!iso || Number.isNaN(t)) return "—";
   return h("span", { class: "ago", "data-iso": iso, title: KST.format(new Date(t)) + " KST" }, ago(iso));
 }
-function tickAges() { for (const el of document.querySelectorAll(".ago[data-iso]")) el.textContent = ago(el.dataset.iso); }
+function tickAges() {  // an age that did not change is not written again: a live region around it would speak
+  for (const el of document.querySelectorAll(".ago[data-iso]")) { const t = ago(el.dataset.iso); if (el.textContent !== t) el.textContent = t; }
+}
 const est = on => on ? [" ", h("span", { class: "est" }, "추정")] : null;
 
 function more(key, items, fn, label) {
@@ -121,7 +123,7 @@ async function fetchJson(k) {
   return r.json();
 }
 async function load() {
-  const got = await Promise.allSettled(ENDPOINTS.map(fetchJson));
+  const got = await Promise.allSettled(ENDPOINTS.map(fetchJson)), had = new Set(Object.keys(FAILED));
   got.forEach((g, i) => {
     const k = ENDPOINTS[i];
     if (g.status === "fulfilled" && g.value && typeof g.value === "object") { D[k] = g.value; GOT_AT[k] = Date.now(); delete FAILED[k]; delete FAILED_AT[k]; return; }
@@ -129,14 +131,17 @@ async function load() {
     FAILED[k] = g.status === "rejected" ? (g.reason && g.reason.message) || String(g.reason) : "빈 응답";
   });
   if (got.some(g => g.status === "fulfilled")) lastOk = Date.now();
-  render();
+  SAID.mute = true;  // the refresh is nobody's act (ui.js)
+  try { render(); } finally { SAID.mute = false; }
+  const lost = Object.keys(FAILED).filter(k => !had.has(k));
+  if (lost.length && lost.length < ENDPOINTS.length) said(`${lost.map((k, i) => i < lost.length - 1 ? SOURCE_KO[k].slice(0, -1) : SOURCE_KO[k]).join(", ")} 불러오지 못했습니다.`);  // all of them: the band says it
   layerFollow();
 }
 
 // A section shows its own quiet error; one broken section never stops the others.
 function section(id, title, sub, body) {
   const el = $(id);
-  el.replaceChildren(h("h2", null, title, sub ? h("span", { class: "muted num" }, sub) : null));
+  el.replaceChildren(h("h2", null, title, sub ? " " : null, sub ? h("span", { class: "muted num" }, sub) : null));
   add(el, [body]);
   return el;
 }
@@ -153,10 +158,10 @@ function quiet(k) {
     `${SOURCE_KO[k]} 새로 불러오지 못해 ${GOT_AT[k] ? clockOf(GOT_AT[k]) + "에" : "앞서"} 받은 내용을 보여 줍니다. ${RETRY_KO}`);
 }
 // A view whose main data never came, at the size of an empty state: what failed, since when, what
-// happens next, and the raw error.
+// happens next, and the raw error. No live region: every refresh draws it again. load() says a new failure once.
 function lostData(k) {
   const since = clockOf(FAILED_AT[k]);
-  return h("div", { class: "empty lost", role: "status" }, h("b", null, `${SOURCE_KO[k]} 불러오지 못했습니다`),
+  return h("div", { class: "empty lost" }, h("b", null, `${SOURCE_KO[k]} 불러오지 못했습니다`),
     h("p", null, since ? `${since}부터 받지 못했습니다. ` : null, RETRY_KO),
     FAILED[k] ? h("p", { class: "why" }, `받은 오류: ${FAILED[k]}`) : null);
 }

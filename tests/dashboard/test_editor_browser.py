@@ -140,7 +140,7 @@ def test_editor_tab_draws_the_conditions_preview(repo, tmp_path):
     assert attrs.get("state") == "ready", (attrs, dom[-3000:])
     assert attrs["rev"] == "1" and json.loads(attrs["arrow"]) == [0, 0, -1]
     assert "hidden" not in _tag(dom, "tab-editor") and "hidden" not in _tag(dom, "editor")
-    assert 'aria-selected="true"' in _tag(dom, "tab-editor")
+    assert 'aria-current="page"' in _tag(dom, "tab-editor")
     assert "조건 미리보기 — 계산 전" in dom and 'class="v3d-canvas"' in dom
     assert (
         "격자 24×8×8 = 1,536 셀" in dom and "하중 절점 tip 25" in dom and "지지 절점 root 81" in dom
@@ -332,7 +332,12 @@ def test_editor_usability_and_access(repo, tmp_path):
     order = s["phoneOrder"]
     # a phone shows the preview over the fields it answers, then the run button
     assert order["stage"] < order["form"] < order["run"], order
-    assert order["domOrder"], order  # the keyboard's order: the fields, the view, the run button
+    assert order["domOrder"] and s["deskOrder"], order  # the keyboard's order is the one seen
+    stops = s[
+        "formStops"
+    ]  # each control can be found again after a redraw, and told from the others
+    for kind in ("keys", "names"):
+        assert all(stops[kind]) and len(set(stops[kind])) == len(stops[kind]), stops[kind]
     swipes = s["swipes"]  # the preview, two dials and four sliders: scrolled over, never changed
     assert len(swipes) == 7 and all(w["same"] and abs(w["moved"]) > 60 for w in swipes), swipes
     end = s["viewEnd"]  # 900 px high, summary open: the view's last line can be reached
@@ -371,15 +376,14 @@ def test_editor_usability_and_access(repo, tmp_path):
         copy
     )
     assert copy["text"] == "복사했습니다", copy
-    left, right = s["tabLeft"], s["tabRight"]
+    moved, left, right = s["navMoved"], s["tabLeft"], s["tabRight"]
+    assert moved["focus"] == "tab-research" and not moved["editorHidden"], moved  # not opened yet
     assert (
-        left["research"] == "true" and left["editorHidden"] and left["focus"] == "tab-research"
+        left["research"] == "page" and left["editorHidden"] and left["focus"] == "tab-research"
     ), left
-    assert left["tabIndex"] == [0, -1], left  # one tab stop per tab list
+    assert left["tabIndex"] == [0, -1], left  # one tab stop in the rail
     assert (
-        right["research"] == "false"
-        and not right["editorHidden"]
-        and right["focus"] == "tab-editor"
+        right["research"] is None and not right["editorHidden"] and right["focus"] == "tab-editor"
     )
     m = s["media"]
     assert m["n"] > 0 and set(m["controls"]) == {"media-panel"} and m["panelRole"] == "tabpanel", m

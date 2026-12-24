@@ -200,7 +200,8 @@ class Node { constructor() { this.childNodes = []; } append(...k) { this.childNo
 class Text extends Node { constructor(t) { super(); this.t = t; }
   get textContent() { return this.t; } }
 class El extends Node {
-  constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.className = ""; }
+  constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.className = "";
+    this.classList = { contains: c => this.className.split(" ").includes(c) }; }
   setAttribute(k, v) { this.attrs[k] = v; } addEventListener() {}
   append(...k) { super.append(...k.map(x => x instanceof Node ? x : new Text(String(x)))); } }
 const ids = {};
@@ -211,6 +212,7 @@ const runTitle = r => r.id;
 const runRow = r => h("tr", { class: "run", "data-id": r.id }, r.id);
 // the controls and the drawings around the rows, which this list does not test
 El.prototype.querySelector = () => null;
+El.prototype.querySelectorAll = () => [];
 const btn = () => null, glyph = () => null, emptyState = () => null;
 const keepFocus = (el, draw) => draw();
 const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
@@ -221,7 +223,7 @@ const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"
   rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
   p.editor.setAttribute("data-group", "editor"); p.table.append(p.head, p.rows, p.editor);
   p.root = [p.quiet, p.table]; return p; };
-const D = {};
+const D = {}, FAILED = {}, GOT_AT = {}, runsNear = null, runsHome = null;
 """
 
 
@@ -284,8 +286,10 @@ console.log(JSON.stringify({{ rows: walk(sec, false, []), title: sec.childNodes[
     got = _node(probe)
     assert got["rows"] == [["research-ok", False], ["old-research", False], ["editor-failed", True]]
     # research only: the editor run's failure is not in the section's counts
-    assert got["title"] == "최근 실행 24시간 2건 · 실패 0"
-    assert got["groupTag"] == "h3" and got["group"] == "편집기 24시간 1건 · 실패 1"
+    assert " ".join(got["title"].split()) == "최근 실행 24시간 2건 · 실패 0"
+    assert (
+        got["groupTag"] == "h3" and " ".join(got["group"].split()) == "편집기 24시간 1건 · 실패 1"
+    )
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")

@@ -125,6 +125,21 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
   .cf-say { min-height: 0; padding: 0; }
   .cf-say:not(:has(.cf-msg:not(:empty), .btn:not([hidden]))) { display: none; }
 }
+/* 400 % zoom: one line of head, one line of the step at hand, the conditions between them */
+@media (max-width: 560px) and (max-height: 420px) {
+  dialog.confirm { max-height: calc(100dvh - 8px); }
+  .cf-head { padding-top: var(--s-1); }
+  .cf-head h2 { flex: none; font-size: var(--fs-3); }
+  .cf-head #cf-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cf-scroll { padding-block: var(--s-2); border-top: 1px solid var(--line); }
+  .cf-scroll > .cf-sum { flex-wrap: wrap; justify-content: flex-start; min-height: 0; margin-bottom: var(--s-3); padding: 0 0 var(--s-3); }
+  .cf-foot { flex: none; max-height: 75%; overflow-y: auto; padding-block: var(--s-1); }
+  .cf-steps { min-height: 0; gap: var(--s-1); }
+  .cf-steps li, .cf-steps li[data-s="type"] .cf-type { gap: var(--s-1); }
+  .cf-steps li[data-s="read"] { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); }
+  .cf-say { min-height: 0; padding-top: var(--s-1); }
+  .cf-say:not(:has(.cf-msg:not(:empty), .btn:not([hidden]))) { display: none; }
+}
 /* a finger on the small picture scrolls the conditions instead of turning it */
 @media (pointer: coarse) { .cf-stage { touch-action: auto; } .cf-stage canvas { pointer-events: none; } }
 
@@ -147,9 +162,9 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
 .en-cmd code span { white-space: nowrap; }
 .en-cmd code { flex: 1; min-width: 0; font-size: var(--fs-2); }
 .en-fields { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: flex-start; }
-.en-fields label { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
+.en-field { display: grid; gap: var(--s-1); font-size: var(--fs-2); color: var(--muted); }
 .en-fields .ferr { max-width: 32ch; }
-.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: max(var(--fs-3), var(--fs-field)); }
+.en-input { min-height: max(40px, var(--control)); width: 17em; max-width: 100%; border: 1px solid var(--line-control); border-radius: var(--r-2); padding: 0 var(--s-3); background: var(--card); color: var(--fg); font-size: max(var(--fs-3), var(--fs-field)); }
 .en-code { width: 11em; font: 600 var(--fs-4)/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
 .en-input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
 .en-input:disabled { opacity: .6; }
@@ -180,7 +195,7 @@ dialog.confirm[data-step="again"] .cf-steps { opacity: .5; }
   .en-step { padding-left: 0; }
   .en-step h2 { padding-left: 36px; }
   .en-cmd { flex-wrap: wrap; }
-  .en-fields label, .en-input { width: 100%; }
+  .en-field, .en-input { width: 100%; }
   .en-step .btn { justify-self: stretch; }
   .en-devices { padding: var(--s-3) var(--s-1); }
 }
