@@ -21,8 +21,33 @@ function device(r) {
 // 1 at the top. Linear would press every converged tail flat against the floor.
 const CURVE_FLOOR = 0.005;
 const curveHeight = v => Math.max(0, Math.min(1, 1 - Math.log(Math.max(v, CURVE_FLOOR)) / Math.log(CURVE_FLOOR)));
-// A run's curve, small: every row on the same scale, so two rows compare by eye. A run that is no result is grey with an open end mark. Hover or the arrow
-// keys read it (runsRead).
+// Reading a chart with a pointer: at(clientX) while it reads, end() once it does not. A mouse reads where it
+// hovers. A finger on a chart mostly wants to scroll the page: it reads when it moves sideways or rests, and
+// the reading ends with it, lifted or taken over by the scroll (pointercancel).
+const READ_REST_MS = 250, READ_SLOP = 6;
+function readCurve(el, at, end) {
+  let from = null, rest = 0, on = false, read = false;  // read: this press was a reading, so its click opens nothing
+  const start = x => { clearTimeout(rest); on = read = true; at(x); };
+  const stop = () => { clearTimeout(rest); from = null; if (on) { on = false; end(); } };
+  el.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse") { start(e.clientX); return; }
+    stop();
+    read = false;
+    if (e.isPrimary === false) return;
+    from = { x: e.clientX, y: e.clientY };
+    rest = setTimeout(() => start(from.x), READ_REST_MS);
+  });
+  el.addEventListener("pointermove", e => {
+    if (on || e.pointerType === "mouse") { start(e.clientX); return; }
+    if (!from) return;
+    const dx = Math.abs(e.clientX - from.x), dy = Math.abs(e.clientY - from.y);
+    if (dx > READ_SLOP && dx > dy) start(e.clientX); else if (dy > READ_SLOP) stop();
+  });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, e => { if (e.pointerType !== "mouse" || t === "pointerleave") stop(); });
+  el.addEventListener("click", e => { if (read) e.stopPropagation(); });
+}
+// A run's curve, small: every row on the same scale, so two rows compare by eye. A run that is no result is grey with an open end mark. A pointer or the
+// arrow keys read it (runsRead).
 function spark(curve, { result = true } = {}) {
   const pts = (curve || []).filter(p => p && isNum(p.j_ratio));
   if (pts.length < 2) return h("span", { class: "muted" }, "—");
@@ -37,6 +62,7 @@ function spark(curve, { result = true } = {}) {
     svg("rect", { x: W - 2.5, y: y(last.j_ratio) - 2.5, width: 5, height: 5, class: "end" }),
     svg("rect", { width: W, height: H, fill: "transparent" }));
   s._curve = pts;
+  readCurve(s, px => { const b = s.getBoundingClientRect(); runsRead(s, Math.round((px - b.left) / b.width * (pts.length - 1))); }, runsReadEnd);
   return s;
 }
 // A run's own J/J0: the FEM value of its 0/1 design when it has one (`j_ratio_of` "design"), else J of
@@ -177,31 +203,41 @@ function run3dButton(r) {
   return h("button", { type: "button", class: "v3d-btn", "data-f": r.id + "|3d", onclick: () => open3d(r), "aria-label": `${runTitle(r)} 3D 보기`,
     title: r.scene ? "설계 형상과 하중·지지 조건" : "설계 형상 (조건 기록 없음)" }, "3D");
 }
+// While a phone's list is choosing (RUNS_UI.choosing), the row is one target that picks: no name, curve or 3D in
+// it takes the tap, and the tick is the row's state. Else the row opens its run.
 function runRow(r) {
-  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id);
+  const v = runVerdict(r), [state, chip] = runMarkPair(r, true), why = runWhy(r), j = runJ(r), end = (r.curve || []).at(-1), title = runTitle(r), at = RUNS_UI.picked.findIndex(p => p.id === r.id), choosing = RUNS_UI.choosing, key = RUNS_UI.sort.key;
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   const ids = r.copies && r.copies.length ? "같은 실행의 다른 사본 포함:\n" + runIds(r).join("\n") : r.id;
   const box = h("input", { type: "checkbox", "data-f": r.id + "|pick", "aria-label": `${title} ${runName(r)} 비교에 담기`,
-    checked: at >= 0, disabled: at < 0 && RUNS_UI.picked.length >= RUNS_PICK_MAX, onchange: () => runsPick(r.id) });
+    checked: at >= 0, disabled: at < 0 && RUNS_UI.picked.length >= RUNS_PICK_MAX, onchange: choosing ? null : () => runsPick(r.id) });
+  const figure = () => [h("span", { class: "jn" }, "J/J0 "),
+    h("span", { class: "v num" + (v === "result" ? "" : " no"), title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
+    ofDesign(r) ? null : h("span", { class: "step" }, "마지막 반복")];
+  const usd = isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `묶음 ${r.batch_cases}건` : null, r.batch_usd_estimate ? null : "확정"].filter(Boolean).join(" · ")) : null;
+  const by = key === "j" ? j == null ? null : figure() : key === "usd" ? isNum(r.batch_usd) ? [`${fmtMoney(r.batch_usd)} USD`, usd] : "비용 기록 없음"
+    : key === "secs" ? isNum(r.seconds) ? fmtSecs(r.seconds) : "시간 기록 없음" : when(r.started_at);
   return h("tr", { class: "runs-row" + (at >= 0 ? " picked" : ""), role: "row", "data-id": r.id,
-    onclick: e => { if (!e.target.closest("button, input, label, svg.runs-curve")) openRun(r); } },
-    cell("pick", h("label", null, box)),
+    onclick: e => { if (choosing) runsPick(r.id); else if (!e.target.closest("button, input, label")) openRun(r); } },
+    cell("pick", choosing ? box : h("label", null, box)),
     cell("state", state),
     cell("what",
-      h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", onclick: () => openRun(r) }, runLabel(r)),
+      runsLine(choosing ? h("span", { class: "ttl" }, runLabel(r)) : h("button", { type: "button", class: "ttl", "data-f": r.id + "|open", onclick: () => openRun(r) }, runLabel(r)), by,
         RUNS_UI.best.has(r.id) ? h("span", { class: "runs-low", title: "문제, h, J0가 같고 FEM으로 확인한 실행 가운데 J/J0가 가장 낮습니다." }, "최저") : null,
         r.editor ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null, flagBadges(r), chip),
-      h("div", { class: "l2", title: ids }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null)),
+      h("div", { class: "l2", title: ids }, why ? h("span", { class: r.refused ? "why" : null, title: r.refused || r.error_tail || null }, why) : null,
+        isNum(r.seconds) ? h("span", { class: "took" }, `${fmtSecs(r.seconds)} 걸림`) : null)),
     cell("spark" + (v === "result" ? "" : " no"), j != null && !end ? null : spark(runCurve(r), { result: v === "result" }),
-      j == null ? null : h("span", { class: "v num", title: !ofDesign(r) ? STEP_TITLE : "0/1 설계의 FEM 값입니다." + (end && end.j_ratio.toFixed(3) !== j.toFixed(3) ? ` 곡선은 자르기 전 중간 밀도의 값이라 ${end.j_ratio.toFixed(3)}에서 끝납니다.` : "") }, j.toFixed(3)),
-      j == null || ofDesign(r) ? null : h("span", { class: "step" }, "마지막 반복")),
+      j == null ? null : figure()),
     cell("dev", h("span", { title: device(r) }, r.source === "local" ? "로컬 · " : null, device(r))),
     cell("r num at", when(r.started_at)),
     cell("r num secs", fmtSecs(r.seconds)),
-    cell("r num cost", fmtMoney(r.batch_usd),
-      isNum(r.batch_usd) && (r.batch_cases > 1 || !r.batch_usd_estimate) ? h("span", { class: "sub" }, [r.batch_cases > 1 ? `묶음 ${r.batch_cases}건` : null, r.batch_usd_estimate ? null : "확정"].filter(Boolean).join(" · ")) : null),
-    cell("d3", run3dButton(r)), cell("go", chevron()));
+    cell("r num cost", fmtMoney(r.batch_usd), usd && usd.cloneNode(true)),
+    cell("d3", choosing ? null : run3dButton(r)), cell("go", chevron()));
 }
+// A row's first line: the name and its marks, and, where the columns are folded (runs.css), the value the list is
+// ordered by at its end, with its unit.
+const runsLine = (name, by, ...marks) => h("div", { class: "l0" }, h("div", { class: "l1" }, name, marks), h("div", { class: "by num" }, by));
 // Neighbours in the list with the same name and outcome take one row that opens, when there is nothing to
 // compare in them: a run with a J/J0, a curve or a design keeps its own row. -> [{key, runs}]
 function runsFold(rs) {
@@ -235,7 +271,8 @@ function runsGroup({ runs }) {
   const cell = (cls, ...kids) => h("td", { class: cls, role: "cell" }, kids);
   return [h("tr", { class: "runs-row fold", role: "row", onclick: e => { if (!e.target.closest("button")) toggle(); } },
     cell("pick", h("span", { class: "chev" }, glyph(open ? "down" : "right"))), cell("state", runMarkPair(r, true)[0]),
-    cell("what", h("div", { class: "l1" }, h("button", { type: "button", class: "ttl", "data-f": id, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))), flagBadges(r)),
+    cell("what", runsLine(h("button", { type: "button", class: "ttl", "data-f": id, "aria-expanded": String(open), onclick: toggle }, h("span", { class: "run-id", title: runTitle(r) }, h("b", null, runTitle(r)), h("span", { class: "dir num" }, `${runs.length}회`))),
+      { at: () => when(r.started_at), usd: () => [`${fmtMoney(runsCost(runs))} USD`, h("span", { class: "sub" }, "합계")] }[RUNS_UI.sort.key]?.(), flagBadges(r)),
       h("div", { class: "l2", title: names.join("\n") }, h("span", null, why || names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "")))),
     cell("spark no"), cell("dev"), cell("r num at", when(r.started_at)), cell("r num secs"),
     cell("r num cost", fmtMoney(runsCost(runs)), h("span", { class: "sub" }, "합계")), cell("d3"), cell("go", h("span", { class: "chev" }, glyph(open ? "down" : "right")))),
@@ -257,6 +294,7 @@ const RUN_PLACES = { local: "로컬", modal: "Modal" };
 // What the list can be ordered by -> [value, the direction a first click gives, the group that comes
 // first either way]: the last step's J/J0 stays below every design's.
 const RUN_KEYS = { at: [r => Date.parse(r.started_at) || null, -1], j: [r => runJ(r), 1, r => ofDesign(r) ? 0 : 1], secs: [r => r.seconds, -1], usd: [r => r.batch_usd, -1] };
+const RUN_ORDERS = { at: ["최신순", "오래된순"], j: ["J/J0 높은순", "J/J0 낮은순"], secs: ["오래 걸린순", "짧게 걸린순"], usd: ["추정 비용 큰순", "추정 비용 작은순"] };  // [falling, rising]
 function runTrait(r, dim) {
   if (dim === "state") return runVerdict(r);
   if (dim === "place") return r.source === "local" ? "local" : "modal";
@@ -357,12 +395,12 @@ function runsSortBy(key) {
 // A picked run keeps its letter and colour (slot) while others come and go.
 function runsPick(id) {
   const p = RUNS_UI.picked, on = p.some(x => x.id === id);
-  if (!on && p.length >= RUNS_PICK_MAX) return;
+  if (!on && p.length >= RUNS_PICK_MAX) { toast(`${RUNS_PICK_MAX}건까지 비교할 수 있습니다.`); return; }
   const slot = [0, 1, 2, 3].find(k => !p.some(x => x.slot === k));
   RUNS_UI.picked = on ? p.filter(x => x.id !== id) : [...p, { id, slot }];
   renderRuns();
 }
-// A phone's list has no ticks: this turns its rows into choices, and back. The picks stay.
+// A phone's list has no ticks: this turns its rows into choices (runRow), and back. The picks stay.
 function runsChoosing(on) {
   RUNS_UI.choosing = on;
   renderRuns();
@@ -398,21 +436,29 @@ function runsMenu(dim) {
   });
   return { box, list };
 }
-document.addEventListener("pointerdown", e => {
-  for (const d of document.querySelectorAll("details.runs-menu[open]")) if (!d.contains(e.target)) d.open = false;
-});
+// A press beside an open menu closes it and does nothing else: no run under it opens. Another menu's button is
+// let through, so one press changes menus; so is the keyboard (detail 0), which acts where its focus is.
+document.addEventListener("click", e => {
+  const open = [...document.querySelectorAll("details.runs-menu[open]")].filter(d => !d.contains(e.target));
+  for (const d of open) d.open = false;
+  if (!open.length || !e.detail || e.target.closest(".runs-menu")) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 function buildRuns() {
   const p = { quiet: h("div"), tokens: h("div", { class: "runs-tokens" }), head: h("thead", { role: "rowgroup" }), rows: h("tbody", { role: "rowgroup" }),
     rest: h("div", { class: "runs-rest" }), editor: h("tbody", { role: "rowgroup", "data-group": "editor" }), bar: h("div", { class: "compare-bar runs-bar", role: "region", "aria-label": "비교할 실행" }), menus: {} };
   for (const dim of Object.keys(RUN_DIMS)) p.menus[dim] = runsMenu(dim);
-  const order = [["at", "최신순"], ["j", "J/J0 낮은순"], ["secs", "오래 걸린순"], ["usd", "비용 큰순"]];
   p.select = h("select", { "aria-label": "정렬", onchange: e => runsChoose({ sort: { key: e.target.value, dir: RUN_KEYS[e.target.value][1] } }) },
-    order.map(([v, t]) => h("option", { value: v }, t)));
+    Object.keys(RUN_ORDERS).map(v => h("option", { value: v })));
   p.order = h("span", { class: "runs-order" }, p.select, glyph("down"));
   p.choose = btn("비교", () => runsChoosing(!RUNS_UI.choosing), { icon: "compare", class: "runs-choose", "aria-pressed": "false" });
+  // a phone keeps the filters behind one button; what is chosen in them stands below as tokens
+  p.filters = h("div", { class: "runs-filters", id: "runs-filters" }, Object.values(p.menus).map(m => m.box));
+  p.more = btn("필터", () => p.more.setAttribute("aria-expanded", String(p.filters.classList.toggle("open"))), { icon: "filter", class: "runs-more", "aria-expanded": "false", "aria-controls": "runs-filters" });
   p.table = h("table", { class: "runs-table", role: "table", "aria-label": "실행 목록" }, p.head, p.rows, p.editor);
-  p.root = [p.quiet,
-    h("div", { class: "toolbar runs-tools" }, searchBox("이름, 인자, 멈춘 이유로 찾기", RUNS_UI.q, q => runsChoose({ q })), p.choose, Object.values(p.menus).map(m => m.box), p.order),
+  p.root = [p.order, p.quiet,
+    h("div", { class: "toolbar runs-tools" }, searchBox("이름, 인자, 이유로 찾기", RUNS_UI.q, q => runsChoose({ q })), p.more, p.choose, p.filters),
     p.tokens, h("div", { class: "card runs-list" }, p.table), p.bar];
   return p;
 }
@@ -423,7 +469,9 @@ function drawRunsTools(p, rs, shown) {
       h("input", { type: "checkbox", "data-f": dim + "|" + v, checked: RUNS_UI[dim].includes(v), onchange: () => runsToggle(dim, v) }),
       h("span", null, runTraitWord(dim, v)), h("span", { class: "num muted" }, n)))));
   }
+  for (const o of p.select.options) fill(o, RUN_ORDERS[o.value][(o.value === RUNS_UI.sort.key ? RUNS_UI.sort.dir : RUN_KEYS[o.value][1]) < 0 ? 0 : 1]);
   p.select.value = RUNS_UI.sort.key;
+  p.more.classList.toggle("on", Object.keys(RUN_DIMS).some(dim => RUNS_UI[dim].length));
   const on = Object.keys(RUN_DIMS).flatMap(dim => RUNS_UI[dim].map(v => [dim, v]));
   keepFocus(p.tokens, () => fill(p.tokens, on.length || RUNS_UI.q ? [
     on.map(([dim, v]) => h("button", { type: "button", class: "runs-token", "aria-label": `${runTraitWord(dim, v)} 조건 지우기`, onclick: () => runsToggle(dim, v) }, runTraitWord(dim, v), glyph("close"))),
@@ -471,7 +519,8 @@ function renderRuns() {
   renderRunsBest(rs);
   const hits = sortRuns(rs.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.sort), ed = sortRuns(editor.filter(r => runMatches(r, RUNS_UI)), RUNS_UI.sort);
   const rows = RUNS_UI.q ? hits.map(r => ({ runs: [r] })) : runsFold(hits), cut = RUNS_UI.all ? rows.length : RUNS_PAGE, wide = { colspan: RUNS_COLS.length, role: "cell" };
-  p.table.className = "runs-table" + (hits.length || ed.length ? "" : " nil");
+  p.table.className = `runs-table by-${RUNS_UI.sort.key}` + (hits.length || ed.length ? "" : " nil");
+  runsReadEnd();  // the curve that is read may be drawn over
   keepFocus(p.table, () => {
     fill(p.head, runsHead());
     fill(p.rows, rows.slice(0, cut).map(runsGroup),
@@ -500,15 +549,17 @@ function renderRunsBest(rs) {
     for (const r of g.runs) n.set(runVerdict(r), (n.get(runVerdict(r)) || 0) + 1);
     return Object.keys(RUN_ST).filter(v => n.has(v)).sort((a, b) => (b === "result") - (a === "result")).map(v => `${RUN_ST[v][3]} ${n.get(v)}`).join(" · ");
   };
-  // a problem without a result to show is one line, not a figure
+  // a problem without a result to show is one line, not a figure; a phone folds them into one
   keepFocus(box, () => fill(box, top.length ? h("div", { class: "runs-tops" }, top.map(g =>
     h("button", { type: "button", class: "runs-top", "data-f": "best|" + g.title, onclick: () => openRun(g.best[0]),
       title: g.title + "\nJ/J0가 가장 낮은 실행 열기" + (g.otherJ0 ? `. J0가 다른 FEM 확인 실행 ${g.otherJ0}건은 견주지 않았습니다.` : "") },
-      h("span", { class: "name" }, runLabelShort(g.best[0]), chevron()),
+      runLabelShort(g.best[0]), chevron(),
       h("span", { class: "fig" }, h("b", null, g.low.toFixed(3)), h("span", null, "최저 J/J0")),
       bestCurves(g), h("span", { class: "counts num" }, counts(g))))) : null,
-    none.length ? h("div", { class: "runs-none" }, h("span", { class: "muted" }, "아직 결과 없음"), none.map(g =>
-      h("button", { type: "button", "data-f": "best|" + g.title, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(g.runs[0]), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
+    none.length ? h("div", { class: "runs-none" + (RUNS_UI.none ? " open" : "") }, h("span", { class: "muted word" }, "아직 결과 없음"),
+      h("button", { type: "button", class: "fold", "data-f": "best|none", "aria-expanded": String(!!RUNS_UI.none), onclick: () => { RUNS_UI.none = !RUNS_UI.none; renderRunsBest(rs); } },
+        h("span", { class: "muted" }, `아직 결과 없는 문제 ${none.length}개`), h("span", { class: "chev" }, glyph(RUNS_UI.none ? "down" : "right"))), none.map(g =>
+      h("button", { type: "button", class: "one", "data-f": "best|" + g.title, title: g.title + "\n가장 최근 실행 열기", onclick: () => openRun(newest(g)) }, runLabelShort(g.runs[0]), h("span", { class: "muted num" }, counts(g)), chevron()))) : null));
 }
 // Problem and h alone: the problem's name is what gives way.
 const runLabelShort = r => h("span", { class: "run-id", title: runTitle(r) }, h("b", null, r.example), r.h_mm != null ? h("b", { class: "h" }, runTitle(r).slice(r.example.length)) : null);
@@ -524,6 +575,7 @@ function bestCurves(g) {
 
 // ---- reading a small curve: iteration and J/J0 under the pointer or at the arrow keys -----------------
 function runsRead(s, i) {
+  runsReadEnd();
   const tip = $("tip"), pts = s._curve, b = s.getBoundingClientRect(), k = Math.max(0, Math.min(pts.length - 1, i));
   const x = k / (pts.length - 1);
   s._at = k;
@@ -538,15 +590,6 @@ function runsReadEnd() {
   for (const el of document.querySelectorAll("svg.runs-curve .at[d^=M]")) el.setAttribute("d", "");
 }
 const curveAt = e => { const s = e.target.closest && e.target.closest("svg.runs-curve"); return s && s._curve ? s : null; };
-document.addEventListener("pointermove", e => {
-  const s = curveAt(e);
-  if (s !== runsReadOn) runsReadEnd();
-  runsReadOn = s;
-  if (!s) return;
-  const b = s.getBoundingClientRect();
-  runsRead(s, Math.round((e.clientX - b.left) / b.width * (s._curve.length - 1)));
-});
-let runsReadOn = null;
 document.addEventListener("focusin", e => { const s = curveAt(e); if (s && s.matches(":focus-visible")) runsRead(s, s._curve.length - 1); });
 document.addEventListener("focusout", e => { if (curveAt(e)) runsReadEnd(); });
 document.addEventListener("scroll", runsReadEnd, { passive: true });

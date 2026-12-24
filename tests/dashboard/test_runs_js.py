@@ -354,3 +354,35 @@ def test_a_curve_counts_iterations_as_the_record_does():
         ("isNum", "runCurve"), f"{json.dumps(rows)}.map(r => runCurve(r).map(p => p.iteration))"
     )
     assert got == [[1, 534], [0, 533], [0, 533], []]
+
+
+def test_a_scroll_over_a_chart_reads_nothing_and_a_reading_ends_with_the_finger():
+    """A finger that goes up or down, or only taps, never changes a figure. One that moves
+    sideways or rests reads, until it is lifted or the browser takes it for a scroll. A mouse
+    reads on hover."""
+    code = """(() => {
+      const run = (type, ...events) => {
+        const on = {}, seen = []; let timer = null;
+        globalThis.setTimeout = f => { timer = f; return 1; };
+        globalThis.clearTimeout = () => { timer = null; };
+        readCurve({ addEventListener: (t, f) => { on[t] = f; } }, x => seen.push(x), () => seen.push("end"));
+        for (const [t, x, y] of events) {
+          if (t === "rest") { if (timer) timer(); }
+          else on["pointer" + t]({ pointerType: type, clientX: x, clientY: y });
+        }
+        return seen;
+      };
+      return {
+        scroll: run("touch", ["down", 50, 50], ["move", 52, 70], ["rest"], ["cancel", 52, 70]),
+        tap: run("touch", ["down", 50, 50], ["up", 50, 50], ["rest"]),
+        side: run("touch", ["down", 50, 50], ["move", 60, 51], ["move", 80, 90], ["up", 80, 90], ["leave", 80, 90]),
+        rest: run("touch", ["down", 50, 50], ["rest"], ["cancel", 50, 50]),
+        mouse: run("mouse", ["move", 5, 5], ["down", 6, 5], ["up", 6, 5], ["move", 7, 5], ["leave", 9, 5]),
+      };
+    })()"""  # noqa: E501
+    got = _js(("READ_REST_MS", "readCurve"), code)
+    assert got == {"scroll": [], "tap": [], "side": [60, 80, "end"], "rest": [50, "end"],
+                   "mouse": [5, 6, 7, "end"]}  # fmt: skip
+    src = page_js()
+    for chart in ("readCurve(s, ", "readCurve(box, ", "readCurve(plot, "):
+        assert chart in src  # the small curves, a run's chart and the spend over time

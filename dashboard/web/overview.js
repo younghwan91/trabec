@@ -111,7 +111,7 @@ function ovSentence(waits, health) {
 // The notes above 작업 갈래 in 연구 (research.js): the dropped lanes' first, the pull requests' last. The page
 // goes to that note, or to the panel when it holds none.
 function ovLine(which) {
-  const notes = document.querySelectorAll("#lanes .rs-body > .quiet"), el = (which === "last" ? notes[notes.length - 1] : notes[0]) || $("lanes");
+  const el = (which === "last" ? $("rs-noprs") : document.querySelector("#lanes .rs-body > .quiet")) || $("lanes");
   el.tabIndex = -1;
   el.scrollIntoView({ block: "center" });
   el.focus({ preventScroll: true });

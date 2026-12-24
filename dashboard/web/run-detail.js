@@ -123,10 +123,6 @@ function runChart(host, lines, onread) {
       svg("path", { d: `M${X(ends[edge[k]].iteration) + 6} ${Y(ends[edge[k]].j_ratio)}L${W - R + 12} ${y}`, class: "lead" }), text(W - R + 16, y + 4, "start", name(edge[k]))));
     mark = svg("g", {});
     el.append(mark);
-    const near = e => { const b = el.getBoundingClientRect(), it = (e.clientX - b.left - L) / (W - L - R) * far; read(stops.reduce((m, v, i) => Math.abs(v - it) < Math.abs(stops[m] - it) ? i : m, 0)); };
-    el.addEventListener("pointermove", near);
-    el.addEventListener("pointerdown", near);
-    el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") read(null); });
     el.addEventListener("blur", () => read(null));
     el.addEventListener("keydown", e => {
       const n = stops.length, step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -n, End: n }[e.key];
@@ -139,6 +135,7 @@ function runChart(host, lines, onread) {
     read(at);
   };
   const box = h("div", { class: "plot" });
+  readCurve(box, px => { const it = (px - box.getBoundingClientRect().left - L) / (W - L - R) * far; read(stops.reduce((m, v, i) => Math.abs(v - it) < Math.abs(stops[m] - it) ? i : m, 0)); }, () => read(null));
   fill(host, h("div", { class: "runs-scale" }, h("span", { class: "muted" }, "세로 J/J0, 가로 반복"),
     segmented("세로축", [["log", "로그"], ["lin", "선형"]], log ? "log" : "lin", v => { log = v === "log"; setPref("runs.log", log); draw(); })), box);
   const watch = new ResizeObserver(() => { const w = Math.round(box.clientWidth); if (w && w !== W) { W = w; draw(); } });
@@ -291,6 +288,15 @@ function compareCaveat(rs) {
 }
 // A compared run's state, and 결과 아님 beside every state that does not say so itself.
 const runMarks = (r, small = false) => [runMarkPair(r, small)[0], small ? null : flagBadges(r), ["result", "unconverged"].includes(runVerdict(r)) ? null : mark("결과 아님", "warn", { small })];
+// What differs, a column per run. The letters stay at the drawer's top; on a phone three or four runs leave no room
+// for a column of names, so each name stands over its row. Never wider than the drawer. The roles outlive the grid.
+function compareTable(lines, differs) {
+  const row = (name, kids, mono) => h("tr", { role: "row" }, h("th", { role: "rowheader", scope: "row", class: mono ? "mono" : null }, name), kids);
+  return h("table", { class: "runs-diff" + (lines.length > 2 ? " many" : ""), role: "table", "aria-label": "다른 점", style: `--n:${lines.length}` },
+    h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, h("td", { role: "cell" }), lines.map(l => h("th", { role: "columnheader", scope: "col", "aria-label": "ABCD"[l.slot] }, runKey(l.slot))))),
+    h("tbody", { role: "rowgroup" }, row("상태", lines.map(l => h("td", { role: "cell" }, h("div", { class: "marks" }, runMarks(l.r, true))))),
+      differs.map(([k, v]) => row(k, v.map(x => h("td", { role: "cell", class: "num" }, x)), k.startsWith("--")))));
+}
 // picks: the runs with their letters, the list's own by default; missing: how many of an address were not found
 function openCompare(picks = RUNS_UI.picked, missing = 0) {
   const lines = picks.map(p => ({ slot: p.slot, r: D.runs.runs.find(r => r.id === p.id) })).filter(l => l.r).sort((a, b) => a.slot - b.slot), rs = lines.map(l => l.r);
@@ -316,9 +322,7 @@ function openCompare(picks = RUNS_UI.picked, missing = 0) {
     drawn.length && lines.some(l => runVerdict(l.r) !== "result") ? h("p", { class: "foot" }, "점선은 결과가 아닌 실행입니다.") : null,
     drawn.some(l => ofDesign(l.r)) ? h("p", { class: "foot" }, "곡선은 0/1로 자르기 전 중간 밀도의 값이라 끝이 0/1 설계의 값과 다릅니다.") : null,
     h("div", { class: "runs-sub" }, h("h3", null, "다른 점")),
-    h("div", { class: "scroll", tabindex: 0, role: "group", "aria-label": "다른 점 표" }, h("table", { class: "runs-diff", style: `--n:${lines.length}` }, h("thead", null, h("tr", null, h("td"), lines.map(l => h("th", { scope: "col" }, runKey(l.slot))))),
-      h("tbody", null, h("tr", null, h("th", { scope: "row" }, "상태"), rs.map(r => h("td", null, h("div", { class: "marks" }, runMarks(r, true))))),
-        differs.map(([k, v]) => h("tr", null, h("th", { scope: "row", class: k.startsWith("--") ? "mono" : null }, k), v.map(x => h("td", { class: "num" }, x))))))),
+    compareTable(lines, differs),
     same.length ? h("p", { class: "foot" }, "같은 점: ", same.map(([k, v]) => `${k} ${v[0]}`).join(", ")) : null),
     { address: runsHash("compare", rs.map(r => r.id)), again: () => openCompare(picks, missing) });
   read(null);
