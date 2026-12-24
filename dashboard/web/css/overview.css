@@ -56,18 +56,12 @@
 #home:empty + .ov-figures { display: none; }  /* they come with it, in their place */
 /* on their way: the plates of the designs (their height follows from the width), and the room of the runs' rows */
 .ov-coming + .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
-.ov-coming .ov-pic { height: auto; }
+.ov-coming .part-pic { height: auto; }
 .ov-runs:has([data-wait]) { min-height: 260px; }
 .ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .ov-designs li { min-width: 0; }
 .ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.ov-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); margin-bottom: 6px; }
-/* the whole picture, until overview.js has found the part in it: then the part fills the plate, whose
-   ground is the render's own (.pic, parts.css) */
-.ov-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
-.ov-pic img.in { opacity: 1; }
-.ov-pic.cut img { inset: auto; height: auto; }
-.ov-pic .g-none { position: absolute; inset: 0; align-content: center; }
+.ov-tile > .part-pic, .ov-coming .part-pic { margin-bottom: 6px; }
 .ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
 @media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }

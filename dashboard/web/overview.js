@@ -259,7 +259,7 @@ const OV_DESIGNS = 3, OV_RUNS = 5;
 const OV_TILELIST = h("ul"), OV_RUNROWS = h("ul");  // they stay, and in them every tile (ovTile) and every row (keptRows, runs.js) whose run is the same
 // The new designs until their list is here: as many plates, and the line that waits where their words will stand,
 // so that what lies under them has its place.
-const ovPlates = () => [h("ul", { class: "ov-coming", "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "ov-pic skel" })))), waitLine("media")];
+const ovPlates = () => [h("ul", { class: "ov-coming", "aria-hidden": "true" }, Array.from({ length: OV_DESIGNS }, () => h("li", null, h("span", { class: "part-pic skel" })))), waitLine("media")];
 const ovDir = p => String(p || "").replace(/[^/]*$/, "");
 // A run writes its shape as design.png; its folder's comparison.png and reference.png show others,
 // and a picture elsewhere may show only conditions. One per picture, newest first, each with the
@@ -290,82 +290,6 @@ function ovRunRows(runs) {
     }
   }
   return out.slice(0, OV_RUNS);
-}
-// ---- the part in a render ----------------------------------------------------------------------------
-// A render is a matplotlib figure: the part in blue on grey axes, drawn twice side by side when it is
-// about 2:1. The tile shows the part, cut out of the left view: ovCrop finds it by its colour.
-// px: RGBA of a w x h copy; view: how much of the width to look at; aspect: the plate's, width / height.
-// -> {box: the cut {x, y, w, h}, clip: the sides {l, t, r, b} of the picture to hide so that no axis
-// number shows, whole or cut}, all in the copy's pixels; null when no part is found (the picture stays whole).
-function ovCrop(px, w, h, view, aspect) {
-  const x1 = Math.round(w * view), P = { l: w, t: h, r: -1, b: -1 };
-  let n = 0;
-  for (let y = 0; y < h; y++) for (let x = 0, i = 4 * y * w; x < x1; x++, i += 4) {
-    if (px[i + 3] <= 128 || Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) < 50) continue;
-    n++;
-    if (x < P.l) P.l = x; if (x > P.r) P.r = x; if (y < P.t) P.t = y; if (y > P.b) P.b = y;
-  }
-  if (n < w * h * 0.0005) return null;
-  const pw = P.r - P.l + 1, ph = P.b - P.t + 1, pad = 0.07 * Math.max(pw, ph);
-  const bw = Math.max(pw + 2 * pad, (ph + 2 * pad) * aspect), bh = bw / aspect;
-  const box = { x: P.l + pw / 2 - bw / 2, y: P.t + ph / 2 - bh / 2, w: bw, h: bh };
-  // how far each side may reach beyond the part before it meets a number. One straight beside the part
-  // can only be hidden from its own side; one in a corner from the side that loses less.
-  const far = { l: P.l, t: P.t, r: x1 - 1 - P.r, b: h - 1 - P.b };
-  const room = { l: P.l - box.x, t: P.t - box.y, r: box.x + bw - P.r, b: box.y + bh - P.b };
-  const seen = ovNumbers(px, w, h, x1).filter(t => t.r >= box.x && t.l <= box.x + bw && t.b >= box.y && t.t <= box.y + bh)
-    .map(t => { const d = { l: P.l - t.r, t: P.t - t.b, r: t.l - P.r, b: t.t - P.b }; return [d, Object.keys(d).filter(k => d[k] > 0)]; })
-    .filter(([, out]) => out.length).sort((a, b) => a[1].length - b[1].length);
-  for (const [d, out] of seen) {
-    if (out.some(k => d[k] > far[k])) continue;  // hidden already
-    const side = out.reduce((a, k) => room[k] - d[k] < room[a] - d[a] ? k : a);
-    far[side] = Math.max(0, d[side] - 1 - Math.ceil(w / 400));  // with its soft edge
-  }
-  return { box, clip: { l: P.l - far.l, t: P.t - far.t, r: w - 1 - P.r - far.r, b: h - 1 - P.b - far.b } };
-}
-// The boxes {l, t, r, b} of the small dark grey shapes: the figures and letters of the axes. The axis
-// lines are dark too, but long, and may show.
-function ovNumbers(px, w, h, x1) {
-  const dark = new Uint8Array(w * h), out = [], long = w * 0.05;
-  for (let y = 0; y < h; y++) for (let x = 0; x < x1; x++) {
-    const i = 4 * (y * w + x), max = Math.max(px[i], px[i + 1], px[i + 2]);
-    if (px[i + 3] > 128 && max < 170 && max - Math.min(px[i], px[i + 1], px[i + 2]) < 40) dark[y * w + x] = 1;
-  }
-  for (let s = 0; s < dark.length; s++) {
-    if (!dark[s]) continue;
-    const t = { l: w, t: h, r: 0, b: 0 }, todo = [s];
-    dark[s] = 0;
-    while (todo.length) {
-      const k = todo.pop(), x = k % w, y = (k - x) / w;
-      t.l = Math.min(t.l, x); t.r = Math.max(t.r, x); t.t = Math.min(t.t, y); t.b = Math.max(t.b, y);
-      for (let v = Math.max(0, y - 1); v <= Math.min(h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(w - 1, x + 1); u++)
-        if (dark[v * w + u]) { dark[v * w + u] = 0; todo.push(v * w + u); }
-    }
-    if (Math.max(t.r - t.l, t.b - t.t) < long && t.b - t.t + t.r - t.l > 1) out.push(t);
-  }
-  return out;
-}
-const OV_PLATE = 4 / 3, OV_CUTS = new Map();  // picture and its time -> the styles of its cut, or null
-function ovCut(img) {
-  const W = img.naturalWidth, H = img.naturalHeight, r = W / H, w = Math.min(1500, W), hh = Math.round(w / r);
-  let c = null;
-  try {
-    const cv = h("canvas", { width: w, height: hh }), g = cv.getContext("2d", { willReadFrequently: true });
-    g.drawImage(img, 0, 0, w, hh);
-    c = ovCrop(g.getImageData(0, 0, w, hh).data, w, hh, r >= 1.8 && r <= 2.05 ? 0.5 : 1, OV_PLATE);
-  } catch (e) { /* unreadable: the whole picture */ }
-  if (!c) return null;
-  const pc = (v, of) => (v / of * 100).toFixed(2) + "%", { box, clip } = c;
-  return { width: pc(w, box.w), left: pc(-box.x, box.w), top: pc(-box.y, box.h), clipPath: `inset(${pc(clip.t, hh)} ${pc(clip.r, w)} ${pc(clip.b, hh)} ${pc(clip.l, w)})` };
-}
-function ovPicture(url, m) {
-  const key = url + "|" + m.file_mtime;
-  return galleryPlate(m, { eager: true, onload: img => {  // media.js: a picture that does not come says so and is asked for again
-    if (!OV_CUTS.has(key)) OV_CUTS.set(key, ovCut(img));
-    const cut = OV_CUTS.get(key);
-    if (cut) { Object.assign(img.style, cut); img.parentElement.classList.add("cut"); }
-    img.classList.add("in");
-  } });
 }
 // A design leads to its 3D view, else to its run, else to the picture in 그림·영상.
 function ovShow(m, run, d3) {
@@ -403,7 +327,7 @@ function ovFacts(run) {
 function ovTileMade({ m, run }) {
   const url = mediaUrl(m.url), d3 = run && mediaUrl(run.design.url) && !run.design.too_large;
   return h("li", null, h("button", { type: "button", class: "ov-tile opens", "data-f": "tile:" + galleryKey(m), title: `${m.root}/${m.path}`, onclick: () => ovShow(m, run, d3) },
-    h("span", { class: "ov-pic pic" }, url ? ovPicture(url, m) : null),
+    url ? partPicture(url, m) : h("span", { class: "part-pic pic" }),
     h("span", { class: "ov-chips" }, window.trabecVer.chipFor(m, true), m.editor || (run && run.editor) ? h("span", { class: "vbadge ed", title: EDITOR_TITLE }, "편집기") : null,
       run ? flagBadges(run) : null, h("span", { class: "ov-open" }, d3 ? sign3d() : run ? "실행 기록" : [glyph("gallery", true), "그림"])),
     run ? runLabel(run) : D.runs ? h("span", { class: "run-id" }, h("b", null, ovDir(m.path).replace(/\/$/, "").split("/").pop() || "설계")) : galleryFolder(ovDir(m.path).replace(/\/$/, "")),

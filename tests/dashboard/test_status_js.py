@@ -448,9 +448,9 @@ def test_the_part_is_cut_out_of_its_plot():
       rect(71, 45, 74, 50, [20, 20, 20, 255]);      // a number beside the part
       if (PART) rect(30, 40, 70, 60, [60, 120, 190, 255]);
       rect(130, 40, 170, 60, [60, 120, 190, 255]);  // the second view
-      return ovCrop(px, w, h, 0.5, 4 / 3);
+      return partCrop(px, w, h, 0.5, 4 / 3);
     })()"""
-    names = ("ovNumbers", "ovCrop")
+    names = ("partNumbers", "partCrop")
     got = _js(names, draw.replace("PART", "true"))
     box, clip = got["box"], got["clip"]
     assert abs(box["w"] / box["h"] - 4 / 3) < 1e-9 and 40 < box["w"] < 50
@@ -459,6 +459,41 @@ def test_the_part_is_cut_out_of_its_plot():
     assert clip["l"] <= box["x"] and clip["t"] <= box["y"]  # nothing else is
     assert 100 - clip["b"] >= box["y"] + box["h"]
     assert _js(names, draw.replace("PART", "false")) is None
+
+
+def test_both_plots_of_a_wide_figure_fill_their_half():
+    """partCuts (cut.js) on a picture 200 x 100 with a part in each half: "both" gives two cuts,
+    each ending where the other half of the plate begins; "right" shows the second plot; a figure of
+    another shape is one plot; a half without a part leaves the picture whole."""
+    stub = """
+      globalThis.OffscreenCanvas = class {
+        constructor(w, h) { Object.assign(this, { w, h }); }
+        getContext() {
+          const px = new Uint8ClampedArray(4 * this.w * this.h).fill(255);
+          return { drawImage: (pic, off) => {
+            for (const [x0, y0, x1, y1] of pic.parts) for (let y = y0; y < y1; y++)
+              for (let x = Math.max(0, x0 + off); x < Math.min(this.w, x1 + off); x++)
+                px.set([60, 120, 190, 255], 4 * (y * this.w + x));
+          }, getImageData: () => ({ data: px }) };
+        }
+      }"""
+    left, right = [20, 40, 60, 60], [130, 30, 170, 70]
+    ask = f"""(() => {{ {stub}
+      const pic = (parts, height = 100) => ({{ width: 200, height, parts }});
+      const two = pic([{left}, {right}]), square = pic([{left}, {right}], 150);
+      return [partCuts(two, 2, "both"), partCuts(two, 1, "right"), partCuts(two, 1, "left"),
+        partCuts(square, 2, "both"), partCuts(pic([{left}]), 2, "both")]; }})()"""
+    names = ("partNumbers", "partCrop", "PART_WIDE", "partStyles", "partCut", "partCuts")
+    both, second, first, tall, bare = _js(names, ask)
+    share = lambda c, k: float(c[k].rstrip("%")) / 100  # noqa: E731
+    # where the middle of the part (as a share of the picture's width) comes to stand on the plate
+    at = lambda c, x: share(c, "left") + x * share(c, "width")  # noqa: E731
+    assert [round(at(both[0], 0.2), 2), round(at(both[1], 0.75), 2)] == [0.25, 0.75]
+    assert round(at(second[0], 0.75), 2) == round(at(first[0], 0.2), 2) == 0.5
+    sides = [[float(v) / 100 for v in re.findall(r"([\d.]+)%", c["clipPath"])] for c in both]
+    assert abs(at(both[0], 1 - sides[0][1]) - 0.5) < 0.01  # the first ends at the middle
+    assert abs(at(both[1], sides[1][3]) - 0.5) < 0.01  # and the second begins there
+    assert [len(both), len(second), len(first), len(tall), bare] == [2, 1, 1, 1, None]
 
 
 def test_the_live_strip_keeps_its_rows():
