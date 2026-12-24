@@ -226,8 +226,9 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
      solid        고장, 주의, FEM 확인, 확인 필요, 진행 중 — 결과 아님, 보조 결과(연결 보정), UNVERIFIED, SYNTHETIC, 편집기
      tint         미수렴, 실패, 0/1 거부 and the other "— 결과 아님"
      border only  미상, 실행 끝, 기록만
+   A mark is one line, whatever stands around it: its column is as wide as the longest mark it may hold.
    mark() in ui.js draws the first two by tone, with { solid: true } for the first. */
-.st-mark, .ver, .vbadge, .vchip, .chip, .est { display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--line-strong);
+.st-mark, .ver, .vbadge, .vchip, .chip, .est { display: inline-flex; flex: none; align-items: center; min-height: 24px; padding: 0 var(--s-2); border: 1px solid var(--line-strong);
   border-radius: var(--r-1); font-size: var(--fs-2); font-weight: var(--fw-strong); line-height: 1.3; color: var(--muted); white-space: nowrap; vertical-align: middle; }
 .st-mark.sm, .ver.sm, .vbadge, .est { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
 .est { border-color: var(--line); font-weight: var(--fw-text); }
@@ -256,7 +257,6 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
 .run-id { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
 .run-id b { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-strong); }
 .run-id b.h { flex: none; min-width: 0; white-space: pre; }
-.run-id .vol { font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 .run-id .dir { flex: 0 1 auto; min-width: 0; margin-left: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); font-weight: var(--fw-text); color: var(--muted); }
 /* on a phone the name may take a second line, which starts at the edge of the first; the folder takes a
    line of its own before the name is cut */
@@ -266,6 +266,13 @@ dialog.drawer[open] { display: grid; grid-template: auto 1fr / minmax(0, 1fr); a
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id b:has(+ .dir) { margin-right: var(--s-2); }
   :is(.runs-row, .runs-wide, .spend-table, .lb-cap, .lb-who) .run-id .dir { display: inline-block; max-width: 100%; margin-left: 0; vertical-align: bottom; }
 }
+/* a render cut to the part in it (cut.js partPicture); its ground is the render's own (.pic, css/parts.css) */
+.part-pic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-2); }
+.part-pic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
+.part-pic > img.in { opacity: 1; }
+.part-pic.cut > img { inset: auto; height: auto; }
+.part-pic > [data-lost] ~ .part-two { display: none; }
+.part-pic > .g-none { position: absolute; inset: 0; align-content: center; }
 .chip { border-color: transparent; background: color-mix(in srgb, var(--c, var(--muted)) 16%, transparent); color: var(--fg); }
 .spark { display: flex; align-items: center; gap: 8px; }
 .spark svg { display: block; overflow: visible; }
