@@ -13,18 +13,22 @@ from tests.dashboard.test_status_js import RUN, _js
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 
-WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runWhy",
-         "runName", "runEnd")  # fmt: skip
+WORDS = (*RUN, "isNum", "fmtUsd", "failed", "STOP", "runTitle", "device", "refusedText", "runCut",
+         "runTimeout", "runReason", "runWhy", "runName", "runJ", "ofDesign", "jWords")  # fmt: skip
 LIST = (*WORDS, "RUN_DIMS", "RUN_PLACES", "RUN_KEYS", "runTrait", "runMatches", "runCounts",
         "sortRuns")  # fmt: skip
 
 
 def _run(rid: str, end: float | None = None, **over) -> dict:
-    """A converged drone_frame run with FEM evidence whose curve ends at `end`."""
-    curve = [{"iteration": 0, "j_ratio": 1.0}, {"iteration": 9, "j_ratio": end}] if end else []
+    """A converged drone_frame run with FEM evidence whose 0/1 design has J/J0 `end`; its curve,
+    of grey steps, ends 0.01 higher."""
+    curve = (
+        [{"iteration": 0, "j_ratio": 1.0}, {"iteration": 9, "j_ratio": end + 0.01}] if end else []
+    )
     return {"id": rid, "source": "modal", "example": "drone_frame", "h_mm": 3, "J0": 7.666,
             "status": "ok", "returncode": 0, "converged": True, "verification": "fem",
-            "design": {}, "curve": curve, "started_at": "2026-12-20T10:00:00Z", **over}  # fmt: skip
+            "design": {}, "j_ratio": end, "j_ratio_of": "design" if end else None,
+            "curve": curve, "started_at": "2026-12-20T10:00:00Z", **over}  # fmt: skip
 
 
 def _best(runs: list[dict]) -> list[dict]:
@@ -86,6 +90,70 @@ def test_runs_without_a_value_sort_last_either_way():
     assert _js(LIST, expr) == [["lo", "hi", "none"], ["hi", "lo", "none"]]
 
 
+def test_a_step_value_never_ranks_against_a_design_value():
+    """The last step's J/J0 is of a grey density: never a problem's best, and sorted after every
+    design value whichever way the list runs, though it may read lower."""
+    runs = [_run("step", 0.01, j_ratio_of="step"), _run("lo", 0.1),
+            _run("old", 0.02, j_ratio_of=None), _run("hi", 0.4), _run("none")]  # fmt: skip
+    expr = (f"[1, -1].map(dir => sortRuns({json.dumps(runs)}, {{key: 'j', dir}})"
+            ".map(r => r.id))")  # fmt: skip
+    assert _js(LIST, expr) == [
+        ["lo", "hi", "step", "old", "none"],
+        ["hi", "lo", "old", "step", "none"],
+    ]
+    (group,) = _best(runs)
+    assert group["best"] == ["lo"] and group["low"] == 0.1
+    (group,) = _best([runs[0]])
+    assert group["best"] == [] and group["low"] is None
+    pair = _js(("isNum", "runTitle", "ofDesign", "compareCaveat"),
+               f"compareCaveat({json.dumps(runs[:2])})")  # fmt: skip
+    assert "마지막 단계" in pair and "우열을 가릴 수 없습니다" in pair
+
+
+def test_every_view_says_what_a_ratio_measures():
+    runs = [_run("d", 0.041), _run("s", 0.054, j_ratio_of="step"), _run("none")]
+    got = _js(WORDS, f"{json.dumps(runs)}.map(jWords)")
+    assert got == ["0.041", "0.054 (마지막 단계, 설계 값 아님)", None]
+    src = page_js()
+    for view in ("runRow", "openRun", "ovTile"):
+        body = re.search(rf"^function {view}\(.*?^\}}", src, re.M | re.S).group(0)
+        assert "ofDesign(" in body, view
+    assert "runEnd" not in src  # the curve's end is no run's figure
+
+
+def test_a_failure_gives_its_reason_in_a_few_words():
+    fail = {"status": "failed", "returncode": 1}
+    tails = [
+        ("timed out after 520.0 s", None),
+        (
+            "FAILED a.py::b - x\n19 failed, 1054 passed, 19 skipped in 585.19s (0:09:45)",
+            1,
+        ),
+        ("===== 1 failed, 2 passed, 320 deselected in 64.00s =====", 1),
+        (
+            "E   ModuleNotFoundError: No module named 'dashboard'\n8 deselected, 1 error in 7.18s",
+            2,
+        ),
+        ("  raise ValueError(x)\nValueError: problem: missing keys ['a']", 1),
+        ("torch.OutOfMemoryError: CUDA out of memory", 1),
+        ("one line\ntrabec: it broke", 1),
+        ("ValueError: " + "x" * 200, 1),
+        (None, 1),
+        (None, None),
+    ]
+    runs = [_run("f", **{**fail, "returncode": code, "error_tail": t}) for t, code in tails]
+    got = _js(WORDS, f"{json.dumps(runs)}.map(runWhy)")
+    assert got[:7] == [
+        "시간 초과 520초", "19 failed, 1054 passed", "1 failed, 2 passed",
+        "ModuleNotFoundError: No module named 'dashboard'",
+        "ValueError: problem: missing keys ['a']",
+        "OutOfMemoryError: CUDA out of memory", "trabec: it broke"]  # fmt: skip
+    assert got[7].endswith("…") and len(got[7]) <= 80
+    assert got[8:] == ["종료 코드 1", "종료 코드 없음"]
+    ok = _run("ok", 0.05, error_tail="timed out after 1 s", converged_by="objective")
+    assert _js(WORDS, f"runWhy({json.dumps(ok)})") == "수렴: 목적함수"
+
+
 def test_a_stored_choice_is_checked():
     """What the browser stored may be stale or damaged: unknown states, places and orders go."""
     stored = {"runs.filter": {"state": ["failed", "gone", 3], "place": "modal", "problem": ["x"]},
@@ -144,7 +212,10 @@ def test_a_comparison_says_when_j_over_j0_cannot_rank():
     runs = [_run("a", 0.05), _run("b", 0.06)]
     pairs = [runs, [runs[0], _run("h", 0.1, h_mm=6)], [runs[0], _run("j", 0.1, J0=5.8)],
              [runs[0], _run("n", 0.1, J0=None)]]  # fmt: skip
-    got = _js(("isNum", "runTitle", "compareCaveat"), f"{json.dumps(pairs)}.map(compareCaveat)")
+    got = _js(
+        ("isNum", "runTitle", "ofDesign", "compareCaveat"),
+        f"{json.dumps(pairs)}.map(compareCaveat)",
+    )
     assert got[0] is None and all("우열을 가릴 수 없습니다" in t for t in got[1:])
 
 

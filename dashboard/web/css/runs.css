@@ -59,8 +59,8 @@
 .run .ttl { padding: 0; border: 0; background: none; font-size: var(--fs-3); font-weight: 600; text-align: left; cursor: pointer; }
 .run .l2 { display: flex; font-size: var(--fs-1); color: var(--muted); }
 .run .l2 > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run .l2 .name { flex: 0 1 auto; min-width: 0; }
-.run .l2 > :first-child:not(:last-child) { flex: none; }
+.run .l2 > * { min-width: 0; }
+.run .l2 .name { flex: 0 1000 auto; }  /* a long reason shortens only once the name is gone */
 .run .l2 .name:not(:first-child)::before { content: "\00a0· "; }
 .run .why { color: var(--warn-ink); }
 .run .dev { color: var(--muted); }
@@ -70,6 +70,7 @@
 .run .spark svg { display: inline-block; vertical-align: middle; margin-right: var(--s-2); }
 .run .spark .v { font-size: var(--fs-2); }
 .run .spark.no .v { color: var(--muted); font-weight: 500; }
+.run .spark .step { display: block; font-size: var(--fs-1); color: var(--muted); text-align: right; }
 .runs-low { padding: 0 5px; border-radius: var(--r-1); background: var(--accent-fill); color: #fff; font-size: 11px; font-weight: 600; }
 .curve .line { stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .curve .end { fill: var(--accent); }
@@ -91,7 +92,9 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
 .runs-detail .marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .runs-detail .say { display: grid; gap: var(--s-2); }
 .runs-detail .say p { margin: 0; font-size: var(--fs-4); }
-.runs-detail .say pre { margin: 0; white-space: pre-wrap; color: var(--muted); }
+.runs-detail .say pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.runs-detail .say h3 { margin: var(--s-2) 0 0; font-size: var(--fs-2); font-weight: 600; }
+.runs-detail .say pre.out { color: var(--fg); }
 .runs-detail .acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .runs-detail .fig { display: flex; align-items: baseline; gap: var(--s-2); }
 .runs-detail .fig b { font-size: var(--fs-7); line-height: 1; font-weight: 650; letter-spacing: -.03em; }
@@ -123,6 +126,7 @@ dialog.drawer.runs-wide { width: min(760px, 100%); }
 .runs-legend td { padding: 6px var(--s-2) 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .runs-legend .val { text-align: right; white-space: nowrap; padding-right: 0; }
 .runs-legend td.val { font-size: var(--fs-5); font-weight: 650; }
+.runs-legend .val .of { display: block; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
 .runs-legend td:first-child { width: 28px; }
 .runs-legend .stroke { width: 40px; }
 .runs-legend .stroke i { display: block; width: 28px; margin-top: 9px; border-top: 2px solid var(--k); }
