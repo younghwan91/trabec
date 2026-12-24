@@ -402,29 +402,57 @@ def test_a_run_that_is_no_result_is_drawn_as_none():
 
 
 def test_neighbours_with_nothing_to_compare_take_one_row():
-    """Failed test runs side by side fold; a run with a J/J0, another outcome or another run between
-    them does not. A batch is billed once, however many of its cases are in the fold."""
+    """Test runs side by side are one row whatever their names and outcomes, others only with the
+    same of both; a run with a J/J0, a flag or another run between them ends the row. A batch is
+    billed once, however many of its cases are in the fold."""
 
-    def bare(rid, batch, **over):
-        over = {"status": "failed", **over}
-        return _run(rid, example=None, kind="tests", args=["pytest"], design=None,
-                    out_dir=batch, batch_usd=0.1, **over)  # fmt: skip
+    def bare(rid, batch, kind="tests", **over):
+        over = {"status": "failed", "kind": kind, "task": kind, "args": [rid], **over}
+        return _run(rid, example=None, design=None, out_dir=batch, batch_usd=0.1, **over)
+
+    def slow(rid, **over):
+        return bare(rid, "m", "measurement", args=["bench.py"], **over)
 
     runs = [
         bare("a", "x"),
-        bare("b", "x"),
+        bare("b", "x", status="ok"),
         bare("c", "y"),
         _run("d", 0.05),
         _run("e", 0.05),
         bare("f", "z"),
-        bare("g", "z", status="ok"),
-        bare("h", "z", synthetic=True),
+        bare("g", "z", synthetic=True),
+        slow("h"),
+        slow("i"),
+        slow("j", status="ok"),
     ]
-    names = (*LIST, "runsFold", "runsCost")
-    got = _js(names, f"runsFold({json.dumps(runs)}).map(g => g.runs.map(r => r.id).join(''))")
-    assert got == ["abc", "d", "e", "f", "g", "h"]
+    names = (*LIST, "isTest", "runsFold", "runsCost")
+    got = _js(names, f"runsFold({json.dumps(runs)})")
+    assert ["".join(r["id"] for r in g["runs"]) for g in got] == [
+        "abc", "d", "e", "f", "g", "hi", "j"]  # fmt: skip
+    assert [g["key"] for g in got] == ["fold|c", "d", "e", "f", "g", "fold|i", "j"]
+    assert [g["tests"] for g in got] == [True, False, False, True, True, False, False]
+    # a newer run that joins leaves the fold its key, so an open one stays open
+    newer = _js(names, f"runsFold({json.dumps([bare('n', 'w'), *runs])})")
+    assert newer[0]["key"] == "fold|c" and len(newer[0]["runs"]) == 4
     assert _js(names, f"runsCost({json.dumps(runs[:3])})") == pytest.approx(0.2)
     assert _js(names, f"runsCost({json.dumps(runs[3:4])})") is None
+
+
+def test_a_fold_is_told_by_its_count_its_failures_and_its_worst_state():
+    def told(*runs):
+        names = (*WORDS, "runsWhy", "isTest", "FOLD_WORST", "foldTold")
+        return _js(names, f"(t => [t.title, t.note, t.worst.id])(foldTold({json.dumps(runs)}))")
+
+    def test(rid, status, **over):
+        return _run(rid, example=None, kind="tests", design=None, status=status, **over)
+
+    ok, bad, silent = test("ok", "ok"), test("bad", "failed"), test("silent", "unknown")
+    assert told(ok, bad, silent, {**bad, "id": "older"}) == ["테스트 4회", "실패 2", "bad"]
+    assert told(ok, ok) == ["테스트 2회", "실패 없음", "ok"]
+    assert told(ok, silent) == ["테스트 2회", None, "silent"]  # nothing says how it ended
+    slow = _run("m", example=None, task="measurement", args=["bench.py"], design=None,
+                status="failed", returncode=None, error_tail="timed out after 130.0 s")  # fmt: skip
+    assert told(slow, slow) == ["측정 bench.py 2회", "제한 시간 130초 초과", "m"]
 
 
 def test_a_sum_says_for_how_many_runs_it_stands():
