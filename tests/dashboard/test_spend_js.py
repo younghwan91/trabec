@@ -38,8 +38,8 @@ def _alerts(total: dict, rows: list[dict]) -> list[dict]:
 
 
 def test_a_cap_gets_a_sentence_from_80_percent():
-    """79.9 % says nothing; just under the cap never reads as 100 %; over comes before nearly; an
-    estimate says so; a ledger that names another cap is quoted."""
+    """79.9 % says nothing; just under the cap never reads as 100 %; over comes before nearly; at
+    the cap is not over; an estimate says so; a ledger that names another cap is quoted."""
     total = {"used": 7.99, "cap": 10.0, "estimate": False}
     rows = [
         {"phase": "P1", "used": 4.97, "cap": 5.0, "estimate": True, "ledgerCap": 5.0},
@@ -51,8 +51,8 @@ def test_a_cap_gets_a_sentence_from_80_percent():
     assert _alerts(total, rows) == [
         {"level": "bad", "text": "P0 지출이 상한 3.30 USD를 2.28 USD 넘었습니다. "
                                  "원장에는 상한이 5.60 USD로 적혀 있습니다."},
-        {"level": "bad", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
         {"level": "warn", "text": "P1 지출이 상한의 99 %입니다. 0.03 USD 남았습니다 (추정)."},
+        {"level": "warn", "text": "P2 지출이 상한 3.00 USD에 닿았습니다."},
     ]  # fmt: skip
     assert _alerts({**total, "used": 8.0}, [])[0]["text"].startswith("전체 지출이 상한의 80 %")
 
