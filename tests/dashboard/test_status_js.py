@@ -212,3 +212,103 @@ def test_the_editor_row_and_the_chip_colours():
     css = page_css()
     assert ".ver.unconverged { border-color: var(--warn); color: var(--warn-ink); }" in css
     assert not re.search(r"\.ver\.unconverged,", css)
+
+
+# ---- the overview (overview.js) ----------------------------------------------------------------
+
+PROBLEMS = ("ENDPOINTS", "OV_SOURCE", "ovDown", "problems", "runProblems")
+STUBS = "const D = {}, FAILED = {}; let lastOk = null; const runGroups = () => ({ research: [] });"
+
+
+def _problems(setup: str):
+    src = page_js()
+    code = "\n".join([STUBS, *(_decl(src, n) for n in PROBLEMS)])
+    code += f"\n{setup}\nconsole.log(JSON.stringify(problems()));"
+    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_lost_server_is_one_fault():
+    """No endpoint answers: one 고장 with the time of the last answer, not one per endpoint (the
+    rail and the tab title count them). Some fail: each keeps its own line, prs only as 주의."""
+    lost = "for (const k of ENDPOINTS) FAILED[k] = 'Failed to fetch';"
+    [p] = _problems(lost + " lastOk = Date.parse('2026-12-24T10:00:00Z');")
+    assert (p["level"], p["title"]) == ("bad", "서버가 응답하지 않습니다")
+    assert p["at"] == "2026-12-24T10:00:00.000Z"
+    assert [p["at"] for p in _problems(lost)] == [None]  # it never answered
+    some = _problems("FAILED.runs = 'HTTP 500'; FAILED.prs = 'HTTP 502';")
+    assert [(p["level"], p["title"]) for p in some] == [
+        ("bad", "실행 기록을 불러오지 못했습니다"),
+        ("warn", "PR 목록을 불러오지 못했습니다"),
+    ]
+
+
+def test_the_overview_sentence_and_its_rows():
+    """정할 것 counts every decision and scene; the rows fold the rest, and an unreadable state.json
+    never reads as "nothing to decide"."""
+    names = ("OV_ROWS", "ovWaits", "ovSentence", "healthHead")
+    say = "((d, s, b, w) => ovSentence(ovWaits(d, s), healthHead(b, w)).map(x => x[0]).join(''))"
+    d = "[{title: 'a'}, {title: 'b'}, {title: 'c'}, {title: 'e'}]"
+    got = _js(
+        names,
+        f"[{say}({d}, [], 1, 2), {say}([], [], 0, 0), {say}([], [], 0, 3), {say}(null, [], 1, 0)]",
+    )
+    assert got == [
+        "정할 것 4건, 고장 1건",
+        "정할 것도 고장도 없습니다",
+        "정할 것 없음, 고장 없음 · 주의 3건",
+        "정할 것 알 수 없음, 고장 1건",
+    ]
+    rows = _js(names, f"ovWaits({d}, [{{name: 's'}}, {{name: 's'}}])")
+    assert rows["n"] == 6
+    assert [r["title"] for r in rows["rows"]] == [
+        "a",
+        "결정할 것이 3건 더 있습니다",
+        "장면 2건의 조건을 확인해 주세요",
+    ]
+
+
+def test_the_newest_designs_are_the_runs_own_pictures():
+    """Only a run's design.png is a new design (never its comparison, its reference or a picture of
+    conditions), newest first, with the verification of the picture and the run that made it, also
+    through a copy in another worktree."""
+    names = ("OV_DESIGNS", "ovDir", "ovDesigns")
+
+    def item(path, t, root="a", **kw):
+        return {
+            "root": root,
+            "path": path,
+            "kind": "design",
+            "media": "image",
+            "file_mtime": f"2026-12-2{t}T00:00:00Z",
+            "verification": "unconverged",
+            **kw,
+        }
+
+    items = [
+        item("build/x/design.png", 1),
+        item("build/x/comparison.png", 4),
+        item("build/e/part.edit.png", 5),
+        item("build/z/design.png", 3),
+        item("build/y/design.png", 2, copies=[{"root": "b", "path": "build/y/design.png"}]),
+    ]
+    runs = [
+        {"id": "rx", "root": "a", "design": {"path": "build/x/design.stl"}},
+        {"id": "ry", "root": "b", "design": {"path": "build/y/design.stl"}},
+        {"id": "none"},
+    ]
+    media = {"projects": [{"runs": [{"items": items}]}]}
+    got = _js(
+        names,
+        f"ovDesigns({json.dumps(media)}, {json.dumps(runs)})"
+        ".map(d => [d.m.path, d.run && d.run.id, d.ids])",
+    )
+    assert got == [
+        ["build/z/design.png", None, []],
+        ["build/y/design.png", "ry", ["ry"]],
+        ["build/x/design.png", "rx", ["rx"]],
+    ]
+    tile = _decl(page_js(), "ovTile")
+    assert "trabecVer.chip(m.verification" in tile and "flagBadges(run)" in tile
+    assert _js(names, "ovDesigns(undefined, null)") == []
