@@ -22,12 +22,15 @@ dialog.confirm[open] { display: flex; flex-direction: column; }
 .cf-changes { list-style: none; margin: 0; padding: 0; font-size: var(--fs-3); }
 .cf-changes li { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
 .cf-changes li:last-child { border-bottom: 1px solid var(--line); }
-.cf-changes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); }
-.cf-changes .name { font-weight: var(--fw-strong); }
+/* the values go below the name, whole, where the two do not fit beside each other */
+.cf-changes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.cf-changes .name { font-weight: var(--fw-strong); overflow-wrap: anywhere; }
+.cf-changes .what { margin-left: auto; text-align: right; }
 .cf-changes li.muted { display: block; }
-.cf-changes .mono { grid-column: 1 / -1; color: var(--muted); }
+.cf-changes .mono { flex-basis: 100%; color: var(--muted); }
 .cf-changes .was { color: var(--muted); }
-.cf-changes b { font-size: var(--fs-4); font-weight: var(--fw-strong); }
+/* the new value is never broken between two lines where it fits on one */
+.cf-changes b { display: inline-block; font-size: var(--fs-4); font-weight: var(--fw-strong); }
 .cf-run dd { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-strong); }
 .cf-run { display: grid; margin: 0; grid-template-columns: max-content 1fr; gap: 2px var(--s-4); align-items: baseline; }
 .cf-stage { height: 260px; border-radius: var(--r-2); outline: 1px solid var(--line); outline-offset: -1px; }
