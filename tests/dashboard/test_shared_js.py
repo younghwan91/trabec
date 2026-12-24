@@ -161,6 +161,22 @@ def test_lost_data_says_what_since_when_and_what_next():
     ]
 
 
+def test_a_server_that_answers_with_an_error_is_not_silent():
+    """serverLost: null while one endpoint gives data; an HTTP error is an answer, but the proxy's
+    502 and 504 speak for a server that gives none."""
+    got = _js(
+        ("ENDPOINTS", "serverLost"),
+        """const all = (...t) => { ENDPOINTS.forEach((k, i) => { FAILED[k] = t[i % t.length]; }); return serverLost(); };
+        const out = [serverLost(), all("Failed to fetch"), all("HTTP 500"), all("Failed to fetch", "HTTP 404", "HTTP 503"), all("HTTP 502")];
+        delete FAILED.runs; out.push(serverLost());
+        console.log(JSON.stringify(out));""",  # noqa: E501
+    )
+    silent = {"silent": True, "code": None, "text": "서버가 응답하지 않습니다."}
+    error = {"silent": False, "code": 500, "text": "서버가 오류로 답했습니다(HTTP 500)."}
+    other = {"silent": False, "code": 503, "text": "서버가 오류로 답했습니다(HTTP 503)."}
+    assert got == [None, silent, error, other, silent, None]
+
+
 def test_a_verified_run_is_the_only_green_mark():
     """runState: one word and one tone per state, no icon; the green one is FEM evidence alone, and
     a run that only ended is neutral, without a tick."""
