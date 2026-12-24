@@ -127,6 +127,7 @@ function palDraw(keep) {
   fill($("pal-list"), groups.filter(g => g[1].length).map(([name, list]) => h("div", { role: "group", "aria-label": name || "찾은 것" },
     name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))));
   shellText($("pal-none"), palShown.length ? "" : palMiss(q.trim(), PAL_DATA.filter(k => !D[k]), PAL_DATA.some(k => !D[k] && FAILED[k])));
+  if (q.trim()) said(palShown.length ? `${palShown.length}건을 찾았습니다` : $("pal-none").textContent);
   palMove(Math.max(0, at), true);
 }
 function palRow(e, i) {
@@ -259,7 +260,7 @@ function setupKeys() {
   $("keys-close").addEventListener("click", () => layerShut(d));
   d.addEventListener("click", e => { if (e.target === d) layerShut(d); });
 }
-command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshNow() });
+command({ id: "shell.refresh", label: "새로 고침", key: "u", glyph: "reset", run: () => refreshByHand() });
 command({ id: "shell.keys", label: "단축키 보기", key: "?", glyph: "keyboard", run: () => openKeys() });
 command({ id: "shell.close", label: "맨 위 창 닫기", key: "Escape" });
 setupPalette();

@@ -59,7 +59,8 @@ async function loadLive() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     LIVE = await r.json();
   } catch (e) { LIVE = LIVE || null; }  // the list is a bonus: a failed poll keeps the last one
-  guarded("live", "실시간", renderLive);
+  // a row that ends with the focus on its button leaves it to the next one, else to what follows the strip
+  keepFocus($("live"), () => guarded("live", "실시간", renderLive), near => near || $("home").querySelector("button") || $("view-title"));
   layerFollow();
 }
 // The strip on 개요. It is asked every 5 s, so a run's row is built once and only words that changed are
@@ -81,7 +82,6 @@ function renderLive() {
     fill(box, h("h2", null, "실시간 ", LIVE_HEAD.n), LIVE_HEAD.ul);
   }
   shellText(LIVE_HEAD.n, `${list.length}건 · 결과 아님`);
-  const held = [...LIVE_ROWS.values()].findIndex(x => x.open === document.activeElement);
   for (const id of LIVE_ROWS.keys()) if (!list.some(r => r.id === id)) { LIVE_ROWS.get(id).el.remove(); LIVE_ROWS.delete(id); }
   list.forEach((r, i) => {
     if (!LIVE_ROWS.has(r.id)) LIVE_ROWS.set(r.id, liveRow(r));
@@ -93,9 +93,6 @@ function renderLive() {
     shellText(row.meta, `${liveStat(r)} · ${r.live && !r.final ? `${Math.round(r.age_seconds)}초 전 갱신` : liveState(r)}`);
     if (LIVE_HEAD.ul.children[i] !== row.el) LIVE_HEAD.ul.insertBefore(row.el, LIVE_HEAD.ul.children[i] || null);
   });
-  if (held < 0 || document.activeElement !== document.body) return;  // the reader's row ended: the next one, else what follows the strip
-  const next = [...LIVE_HEAD.ul.querySelectorAll("button")];
-  (next[Math.min(held, next.length - 1)] || $("home").querySelector("button") || $("view-title")).focus({ preventScroll: true });
 }
 function stopLive() {
   LIVE_TOKEN++;

@@ -12,13 +12,8 @@ const OV_DRAWN = {};  // id -> {sig, first}: `first` is gone once guarded() wrot
 function ovDraw(id, model, build) {
   const el = $(id), sig = JSON.stringify(model), was = OV_DRAWN[id];
   if (was && was.sig === sig && was.first && was.first === el.firstChild) return;
-  const at = document.activeElement, stops = () => [...el.querySelectorAll("[data-f]")];
-  const key = at && el.contains(at) ? at.dataset.f : null, i = key ? stops().indexOf(at) : -1;
-  fill(el, build(model));
+  keepFocus(el, () => fill(el, build(model)), near => near || $("view-title"));
   OV_DRAWN[id] = { sig, first: el.firstChild };
-  if (!key) return;
-  const now = stops(), again = now.find(x => x.dataset.f === key) || now[Math.min(i, now.length - 1)] || $("view-title");
-  again.focus({ preventScroll: true });
 }
 // A part's title is the way to its view.
 function ovTitle(text, view) {

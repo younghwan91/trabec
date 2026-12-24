@@ -98,6 +98,7 @@ function inboxCopy(text, label, attrs, source, done) {
       const code = source(b);
       if (code) { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
     }
+    if (!ok) said("복사할 글을 골라 두었습니다. Ctrl+C를 누르세요.");
     fill(b, face(ok ? "복사했습니다" : "Ctrl+C를 누르세요"));
     setTimeout(() => fill(b, face(label)), 2500);
   });
@@ -105,7 +106,7 @@ function inboxCopy(text, label, attrs, source, done) {
 }
 // The confirm command. Its <이름> placeholder stays: the person who confirms types their own name
 // (--by), which no page fills in for them.
-const copyButton = text => inboxCopy(text, "복사", { class: "btn copy", "aria-label": "명령 복사", title: "명령 복사 (c)", "data-f": "copy" }, b => b.parentElement && b.parentElement.querySelector("code"));
+const copyButton = (text, attrs) => inboxCopy(text, "복사", { class: "btn copy", "aria-label": "명령 복사", ...attrs }, b => b.parentElement && b.parentElement.querySelector("code"), () => said("명령을 복사했습니다."));
 
 // ---- one scene ----
 // The request, whole. A long one shows its first lines and folds the rest away behind one tap; how long it is
@@ -149,13 +150,13 @@ function sceneDetail(s, inDrawer) {
       h(inDrawer ? "h3" : "h4", null, "확인하는 방법"),
       h("p", null, h("b", null, s.root), " 폴더의 터미널에서 ", h("code", null, "<이름>"), "을 본인 이름으로 바꿔 실행하면 조건이 모두 나옵니다. 맞으면 끝에 ",
         h("code", null, "--yes"), "를 붙여 한 번 더 실행합니다."),
-      h("div", { class: "inbox-cmd" }, h("code", { class: "cmd" }, s.command.split(/(<[^>]*>)/).map(t => t.startsWith("<") ? h("span", { class: "who" }, t) : t)), copyButton(s.command))) : null];
+      h("div", { class: "inbox-cmd" }, h("code", { class: "cmd" }, s.command.split(/(<[^>]*>)/).map(t => t.startsWith("<") ? h("span", { class: "who" }, t) : t)), copyButton(s.command, { "data-f": "copy:" + inboxKey(s), title: inDrawer ? null : "명령 복사 (c)" }))) : null];
 }
 
 // ---- the list ----
 function inboxRow(s, { member = false } = {}) {
   const said = inboxSaid(s).text;
-  return h("li", null, h("button", { type: "button", class: "inbox-row" + (member ? " member" : ""), "data-key": inboxKey(s), tabindex: "-1" },
+  return h("li", null, h("button", { type: "button", class: "inbox-row" + (member ? " member" : ""), "data-key": inboxKey(s), "data-f": "scene:" + inboxKey(s), tabindex: "-1" },
     h("span", { class: "t" }, member ? said || h("span", { class: "muted" }, "요청 문장 없음") : s.name, sceneMark(s.state)),
     h("span", { class: "at num" }, when(s.modified_at)),
     h("span", { class: "d", title: member ? s.path : said }, member ? h("span", { class: "mono" }, s.path.split("/").slice(-2).join("/")) : said || inboxFile(s.path)),
@@ -163,7 +164,7 @@ function inboxRow(s, { member = false } = {}) {
 }
 function inboxGroupRow(g, open) {
   const odd = ["stale", "unknown"].map(st => [st, g.items.filter(s => s.state === st).length]).filter(([, n]) => n);
-  return h("li", null, h("button", { type: "button", class: "inbox-row group", "data-group": g.name, "aria-expanded": String(open), tabindex: "-1" },
+  return h("li", null, h("button", { type: "button", class: "inbox-row group", "data-group": g.name, "data-f": "group:" + g.name, "aria-expanded": String(open), tabindex: "-1" },
     h("span", { class: "t" }, g.name, odd.map(([st, n]) => sceneMark(st, n))),
     h("span", { class: "at num" }, when(g.at)),
     h("span", { class: "d", title: inboxSaid(g.items[0]).text }, inboxSaid(g.items[0]).text || inboxFile(g.items[0].path)),
@@ -185,15 +186,9 @@ function drawInboxList() {
   fill(sum, filtered ? [h("span", { class: "num" }, `${shown.length}건만 보입니다`), btn("필터 지우기", clearInbox, { quiet: true, icon: "close" })] : null);
   split.classList.toggle("no-rows", !shown.length);
   if (!groups.some(g => g.items.some(s => inboxKey(s) === INBOX.key))) INBOX.key = groups.length ? inboxKey(groups[0].items[0]) : null;
-  const had = list.contains(document.activeElement) ? document.activeElement.closest(".inbox-row") : null;
-  const was = had && { ...had.dataset };
-  fill(list, groups.length ? groups.map(g => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, !!f.q || INBOX.open.has(g.name)))
-    : h("li", null, emptyState("찾는 장면이 없습니다", "찾는 말을 줄이거나 필터를 지우면 다시 나옵니다.")));
-  markInbox();
-  if (was) {
-    const rows = inboxRows(), now = rows.find(r => was.key ? r.dataset.key === was.key : r.dataset.group === was.group) || rows.find(r => r.tabIndex === 0);
-    if (now) { inboxStop(now); now.focus({ preventScroll: true }); }
-  }
+  keepFocus(list, () => { fill(list, groups.length ? groups.map(g => g.items.length === 1 ? inboxRow(g.items[0]) : inboxGroupRow(g, !!f.q || INBOX.open.has(g.name)))
+    : h("li", null, emptyState("찾는 장면이 없습니다", "찾는 말을 줄이거나 필터를 지우면 다시 나옵니다."))); markInbox(); });
+  if (list.contains(document.activeElement)) inboxStop(document.activeElement);
   const s = inboxSelected(), sig = JSON.stringify(s);
   if (sig !== INBOX.drawn.detail) { INBOX.drawn.detail = sig; fill(detail, s ? sceneDetail(s) : null); }
 }
@@ -236,7 +231,8 @@ function clickInbox(e) {
   if (!inboxWide()) { const s = inboxSelected(); openInboxDrawer(s); }
 }
 // Closed, it gives the focus to the scene's row, or to the one in its place when the scene waits no more.
-const openInboxDrawer = s => openDrawer(s.name, sceneDetail(s, true), null, { focus: inboxHere });
+// (The X that closed it still has the focus then, when the row it came from was drawn anew.)
+const openInboxDrawer = s => openDrawer(s.name, sceneDetail(s, true), () => { if ($("drawer").contains(document.activeElement)) document.activeElement.blur(); }, { focus: inboxHere });
 function keyInbox(e) {
   const row = e.target.closest(".inbox-row");
   if (!row || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -263,6 +259,11 @@ function setInbox(k, v) {
   INBOX[k] = v;
   if (k !== "q") setPref("inbox." + k, v);
   drawInboxList();
+  inboxSay();
+}
+function inboxSay() {  // what the reader's own search or filter left
+  const all = pendingScenes(), f = inboxFilter(all), n = all.filter(s => inboxMatch(s, f)).length;
+  said(!n ? "찾는 장면이 없습니다." : n < all.length ? `장면 ${all.length}건 중 ${n}건` : `장면 ${n}건 모두`);
 }
 function resetInbox() {
   INBOX.el.search.querySelector("input").value = "";
@@ -273,6 +274,7 @@ function resetInbox() {
 function clearInbox() {
   resetInbox();
   drawInboxList();
+  inboxSay();
   INBOX.el.search.querySelector("input").focus();
 }
 // For the command palette, which shows this view first: the waiting scene "<root>/<path>", its
@@ -328,14 +330,14 @@ function drawInboxFilters(scenes) {
 // ---- the two parts ----
 function buildInboxScenes() {
   const el = INBOX.el = {
-    n: h("span", { class: "muted num" }), quiet: h("div"), states: h("div", { class: "inbox-states" }), sum: h("div", { class: "inbox-sum", role: "status" }),
-    search: searchBox("이름, 요청, 파일 찾기", "", v => setInbox("q", v)),
+    n: h("span", { class: "muted num" }), quiet: h("div"), states: h("div", { class: "inbox-states" }), sum: h("div", { class: "inbox-sum" }),
+    search: searchBox("이름, 요청, 파일 찾기", "", v => setInbox("q", v), inboxRows),
     folder: h("select", { class: "inbox-folder", "aria-label": "폴더", onchange: e => setInbox("folder", e.target.value) }),
     list: h("ul", { class: "inbox-list", "aria-label": "확인할 장면", onclick: clickInbox, onkeydown: keyInbox }),
     detail: h("div", { class: "inbox-detail", role: "region", "aria-label": "고른 장면" }),
   };
   el.search.addEventListener("keydown", e => {
-    if (e.key === "ArrowDown" && inboxRows().length) { e.preventDefault(); moveInbox(inboxRows()[0]); }
+    if (e.key === "ArrowDown" && e.defaultPrevented) moveInbox(inboxRows()[0]);  // beside the list the first hit's conditions show, too
   });
   el.split = h("div", { class: "inbox-split" },
     h("div", null, el.list, h("p", { class: "inbox-keys" }, h("kbd", null, "↑"), h("kbd", null, "↓"), h("span", null, "이동"), h("kbd", null, "c"), h("span", null, "명령 복사"))), el.detail);
@@ -365,17 +367,17 @@ function inboxOption(d, o, done, i) {
     if (!p) li.append(p = h("code", { class: "sunken", oncopy: done }, text));
     return p;
   };
-  li.append(inboxCopy(text, "답 복사", { class: "btn", "data-f": `answer:${d.id}:${i}`, "aria-label": `${o}: 이 답 복사`, title: "질문과 이 답을 복사합니다" }, shown, done));
+  li.append(inboxCopy(text, "답 복사", { class: "btn", "data-f": `answer:${d.id}:${i}`, "aria-label": `${o}: 이 답 복사`, "aria-describedby": `ask-${d.id}`, title: "질문과 이 답을 복사합니다" }, shown, done));
   return li;
 }
 function askItem(d) {
-  const href = safeHref(d.link), note = h("div", { class: "inbox-copied", role: "status" }, inboxCopiedNote(d));
-  const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); };
+  const href = safeHref(d.link), note = h("div", { class: "inbox-copied" }, inboxCopiedNote(d));
+  const done = o => () => { inboxMark(d, o); fill(note, inboxCopiedNote(d)); said(`답을 복사했습니다: ${o}. 에이전트에 붙여 넣으세요.`); };
   return h("li", { "data-ask": d.id, "data-f": `ask:${d.id}`, tabindex: "-1" },
-    h("div", null, h("h3", null, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
-    d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": `답: ${d.title}` }, d.options.map((o, i) => inboxOption(d, o, done(o), i))), note) : null,
+    h("div", null, h("h3", { id: `ask-${d.id}` }, unparted(d.title)), d.detail ? h("p", { class: "d" }, unparted(d.detail)) : null),
+    d.options && d.options.length ? h("div", { class: "inbox-ans" }, h("ul", { class: "inbox-opts", "aria-label": "답" }, d.options.map((o, i) => inboxOption(d, o, done(o), i))), note) : null,
     h("div", { class: "inbox-since" }, d.since ? h("span", null, when(d.since), "부터 기다립니다") : null,
-      href ? h("a", { class: "go", "data-f": `more:${d.id}`, "aria-label": `자세히 보기: ${d.title} (새 탭)`, href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ↗") : null));
+      href ? h("a", { class: "go", "data-f": `more:${d.id}`, "aria-describedby": `ask-${d.id}`, href, target: "_blank", rel: "noopener noreferrer" }, "자세히 보기 ", h("span", { "aria-hidden": "true" }, "↗"), h("span", { class: "sr" }, "새 탭")) : null));
 }
 function drawAsks(el, scenes) {
   const st = D.state, items = st && st.data ? st.data.decisions_pending || [] : null;
@@ -398,30 +400,28 @@ function drawAsks(el, scenes) {
 // The poll takes away what was answered or confirmed elsewhere. A control that goes with it leaves the focus on
 // the question in its place (then the last one, then the words that none is left), or on the scenes' list: never
 // on another scene's copy button, which looks the same.
-function inboxNext({ f, ask, key }) {
-  const all = [...INBOX.asks.querySelectorAll("[data-ask]")];
-  if (ask >= 0) return all[Math.min(ask, all.length - 1)] || INBOX.asks.querySelector("[tabindex]") || inboxHere();
-  const same = f && key === INBOX.key && !INBOX.el.box.hidden && INBOX.el.detail.querySelector(`[data-f="${f}"]`);
-  return same || inboxHere();
-}
 function renderDecisions() {
-  const el = $("decide"), scenes = pendingScenes(), at = document.activeElement, held = el.contains(at);
-  const li = held && at.closest("[data-ask]");
-  const was = held && { f: at.dataset.f, ask: li ? [...li.parentElement.children].indexOf(li) : -1, key: INBOX.key };
-  if (!INBOX.asks || !el.contains(INBOX.asks)) {
-    INBOX.asks = h("section", { class: "inbox-asks", "aria-label": "질문" });
-    INBOX.drawn = {};
-    fill(el, INBOX.asks, sceneBlock(scenes));
-  }
-  drawAsks(INBOX.asks, scenes);
-  sceneBlock(scenes);
-  if (!held || (at.isConnected && !at.closest("[hidden]"))) return;
-  const again = li && was.f && [...INBOX.asks.querySelectorAll("[data-f]")].find(x => x.dataset.f === was.f);
-  if (again || !el.contains(document.activeElement) || document.activeElement === at) (again || inboxNext(was)).focus({ preventScroll: true });
+  const el = $("decide"), scenes = pendingScenes(), at = document.activeElement;
+  const li = at && at.closest("[data-ask]"), i = li ? [...li.parentElement.children].indexOf(li) : INBOX.asks && INBOX.asks.contains(at) ? 0 : -1;
+  keepFocus(el, () => {
+    if (!INBOX.asks || !el.contains(INBOX.asks)) {
+      INBOX.asks = h("section", { class: "inbox-asks", "aria-label": "질문" });
+      INBOX.drawn = {};
+      fill(el, INBOX.asks, sceneBlock(scenes));
+    }
+    drawAsks(INBOX.asks, scenes);
+    sceneBlock(scenes);
+  }, () => {
+    if (i < 0) return inboxHere();
+    const all = INBOX.asks.querySelectorAll("[data-ask]");
+    return all[Math.min(i, all.length - 1)] || INBOX.asks.querySelector("[tabindex]") || inboxHere();
+  });
 }
 
 command({ id: "inbox.copy", label: "확인 명령 복사", view: "inbox", key: "c", run: () => {
-  const b = document.querySelector("#drawer[open] .copy") || document.querySelector("#decide .copy");
+  const b = document.querySelector("#decide .copy");
   if (b) b.click();
 } });
 command({ id: "inbox.search", label: "장면 찾기", view: "inbox", key: "/", run: () => { if (INBOX.el) INBOX.el.search.querySelector("input").focus(); } });
+command({ id: "inbox.move", label: "장면 옮겨 가기", view: "inbox", key: ["ArrowUp", "ArrowDown"] });  // keyInbox reads these
+command({ id: "inbox.group", label: "장면 묶음 접기, 펼치기", view: "inbox", key: ["ArrowLeft", "ArrowRight"] });

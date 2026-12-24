@@ -112,8 +112,8 @@
     <input type="text" id="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="화면, 실행, 장면, 명령 찾기"
       placeholder="화면, 실행, 장면, 명령" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
     <button type="button" class="btn quiet-btn icon" id="pal-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>
-  <div class="pal-list" id="pal-list" role="listbox" aria-label="찾은 것"></div>
-  <p class="pal-none" id="pal-none" role="status"></p>
+  <div class="pal-list" id="pal-list" role="listbox" tabindex="-1" aria-label="찾은 것"></div>
+  <p class="pal-none" id="pal-none"></p>
 </dialog>
 <dialog id="keys" class="keys" tabindex="-1" aria-labelledby="keys-title">
   <div class="drawer-head"><h2 id="keys-title">단축키</h2><button type="button" class="btn quiet-btn icon" id="keys-close" aria-label="닫기" title="닫기"><span class="gl" data-glyph="close"></span></button></div>

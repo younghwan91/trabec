@@ -71,6 +71,10 @@ async function refreshNow() {
   setTimeout(free, 10000);
   try { await Promise.all([load(), loadLive()]); } finally { free(); }
 }
+async function refreshByHand() {
+  await refreshNow();
+  if (shellNow().key === "ok") said(`${shellTime(lastOk)}에 새로 고쳤습니다.`);
+}
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || (lastOk && Date.now() - lastOk < REFRESH_MS)) return;
   shellTick = shellWoke = Date.now();
@@ -132,10 +136,8 @@ function goTo(name) {  // a reader's move to a view: a step of the browser's his
   scrollTo(0, 0);
 }
 // The skip link: the first control of the shown view's content, else the content itself.
-const SHELL_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex="0"]';
 function skipToView() {
-  const view = $(VIEW === "editor" ? "editor" : "view-" + VIEW);
-  const first = [...view.querySelectorAll(SHELL_STOPS)].find(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+  const view = $(VIEW === "editor" ? "editor" : "view-" + VIEW), first = stopsIn(view)[0];
   if (!first) view.tabIndex = -1;
   (first || view).focus();
 }
@@ -165,7 +167,7 @@ async function setupTabs() {
     $("tab-" + v).append(h("kbd", { class: "go", "aria-hidden": "true" }, VIEW_KEYS[v]));
   }
   SHELL_PHONE.addEventListener("change", () => { layerShut($("more")); showTab(VIEW); });
-  $("refresh").addEventListener("click", refreshNow);
+  $("refresh").addEventListener("click", refreshByHand);
   $("more-open").addEventListener("click", openMore);
   $("more").addEventListener("click", e => { if (e.target === $("more")) layerShut($("more")); });
   // its "#view-title" is no address of a view: following it would open 개요
