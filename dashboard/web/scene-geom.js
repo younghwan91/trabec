@@ -72,9 +72,9 @@ function obj(v, where) {
 const opt = (o, key) => (key in o ? o[key] : []);  // Python's d.get(key, [])
 export function validateScene(doc) {
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("scene.json: 객체가 아닙니다");
-  if (doc.schema !== SCHEMA) throw new Error(`schema: ${SCHEMA} 여야 합니다 (${doc.schema})`);
+  if (doc.schema !== SCHEMA) throw new Error(`schema: ${SCHEMA}이어야 합니다 (${doc.schema})`);
   const u = doc.units || {};
-  if (u.length !== "mm" || u.force !== "N") throw new Error("units: mm 와 N 이어야 합니다");
+  if (u.length !== "mm" || u.force !== "N") throw new Error("units: mm와 N이어야 합니다");
   const g = doc.grid || {};
   if (!Array.isArray(g.shape) || g.shape.length !== 3 || !g.shape.every(n => Number.isInteger(n) && n > 0)) throw new Error("grid.shape: 양의 정수 3개가 아닙니다");
   if (!finite(g.h) || g.h <= 0) throw new Error("grid.h: 양수가 아닙니다");
@@ -100,7 +100,7 @@ export function validateScene(doc) {
     obj(s, w);
     for (const key of ["centroid", "lo", "hi"]) vec3(s[key], `${w}.${key}`);
     if (![0, 1, 2].includes(s.normal_axis)) throw new Error(`${w}.normal_axis: 0, 1, 2 중 하나여야 합니다`);
-    if (![-1, 1].includes(s.side)) throw new Error(`${w}.side: -1 또는 1 이어야 합니다`);
+    if (![-1, 1].includes(s.side)) throw new Error(`${w}.side: -1 또는 1이어야 합니다`);
   };
   capped(doc.supports, "supports").forEach(patch("supports"));
   capped(opt(doc, "heat"), "heat").forEach((q, i) => {
@@ -276,7 +276,7 @@ export function sceneItems(scene) {
 const cellCount = scene => scene.grid.shape[0] * scene.grid.shape[1] * scene.grid.shape[2];
 function maskBytes(scene, name) {
   const m = scene.masks;
-  if (!m || m.encoding !== "packbits-base64" || typeof m[name] !== "string") throw new Error(`masks.${name}: packbits-base64 가 아닙니다`);
+  if (!m || m.encoding !== "packbits-base64" || typeof m[name] !== "string") throw new Error(`masks.${name}: packbits-base64가 아닙니다`);
   const raw = atob(m[name]), need = (cellCount(scene) + 7) >> 3;
   // a short mask would silently lose cells (SceneSpec.from_json refuses it too)
   if (raw.length !== need) throw new Error(`masks.${name}: ${raw.length}바이트로 격자에 필요한 ${need}바이트와 다릅니다`);
@@ -383,7 +383,7 @@ export function legend(scene, layers, has = null) {
     if ((scene.cooled || []).length) rows.push({ kind: "cooled", text: "냉각면", colour: COOLED });
   }
   const present = k => has ? !!has[k] : maskAny(scene, k);
-  if (layers.solid && present("solid")) rows.push({ kind: "solid", text: "고체(유지)", colour: KEEP_IN });
+  if (layers.solid && present("solid")) rows.push({ kind: "solid", text: "고체", colour: KEEP_IN });
   if (layers.void && present("void")) rows.push({ kind: "void", text: "비움", colour: KEEP_OUT });
   const notes = [];
   if (layers.loads && fmax > 0) {
