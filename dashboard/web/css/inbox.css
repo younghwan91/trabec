@@ -75,6 +75,10 @@
 .inbox-facts ul { list-style: none; margin: 0; padding: 0; line-height: 1.6; }
 .inbox-facts details.more { margin: 0; }
 .inbox-facts details.more > summary { padding: 0; }
+.inbox-assumed details.more > summary { color: var(--fg); }
+.inbox-assumed li { padding: 6px 0; border-top: 1px solid var(--line); line-height: 1.5; overflow-wrap: anywhere; }
+.inbox-assumed ul { margin: var(--s-1) 0; }
+.inbox-assumed p { margin: 0; }
 .inbox-do { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--line); }
 .inbox-do :is(h3, h4) { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-strong); }
 .inbox-do p { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-2); }

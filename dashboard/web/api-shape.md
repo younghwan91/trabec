@@ -452,6 +452,12 @@ scene keeps its state and command, but it does not wait: `pending` leaves it out
 lists it last, in a group of its own.
 `said` is the request the scene was written from, whole: the reader checks the conditions against it.
 Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_cut` is true.
+`provenance.assumed` holds the lines of two writers, which are never mixed: `assumed` counts what the
+agent assumed, `engine_notes` what the engine noted itself (`[engine] …`: grid, regions), of which
+`engine_warnings` are warnings.
+`assumed_lines` are the agent's, as they are written: the first 40 (`scenes.MAX_ASSUMED`), so there are
+fewer than `assumed` when some are left out; `assumed_cut` of them were over 600 characters
+(`scenes.MAX_ASSUMED_LINE`) and end in " …", between two words and never inside a number with its unit.
 
 ```jsonc
 {
@@ -462,7 +468,8 @@ Only one over 4000 characters (`scenes.MAX_SAID`) is cut there, and then `said_c
      "of_ended_run": false, "confirmed_by": null, "confirmed_at": null,
      "confirmation_says": null, "written_after": [], "said": "A bracket to hold a shelf ...",
      "said_cut": false,
-     "assumed": 7, "command": "uv run trabec scene confirm problems/scenes/shelf_bracket.yaml --by <이름>",
+     "assumed": 7, "assumed_lines": ["the board weighs 2 kg", "…"], "assumed_cut": 0,
+     "engine_notes": 0, "engine_warnings": 0, "command": "uv run trabec scene confirm problems/scenes/shelf_bracket.yaml --by <이름>",
      "modified_at": "2026-12-20T16:00:00+00:00"}
   ],
   "pending": 1,

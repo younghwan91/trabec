@@ -175,3 +175,17 @@ def test_inputs_of_ended_runs_stand_last_and_are_not_counted():
     code += "console.log(openScenes().length, pendingScenes().length)"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.stdout.split() == ["6", "4"], out.stderr
+
+
+@needs_node
+def test_the_lines_say_when_they_are_not_all_and_whose_notes_are_not_counted():
+    """The count is the agent's. What is missing below it, or shortened, is said,
+    with where the rest is; the engine's notes are named once, with the warnings among them."""
+    of = lambda **s: _js(f"((s) => [assumedLeft(s), engineNotes(s)])({json.dumps(s)})")  # noqa: E731
+    whole = {"assumed": 2, "assumed_lines": ["a", "b"], "assumed_cut": 0}
+    assert of(**whole, engine_notes=0, engine_warnings=0) == [None, None]
+    left, notes = of(
+        **{**whole, "assumed": 9, "assumed_cut": 1}, engine_notes=30, engine_warnings=1
+    )
+    assert "7개" in left and "긴 줄 1개" in left and left.endswith("전체는 파일에 있습니다.")
+    assert notes == "엔진이 적은 메모 30개는 세지 않았습니다. 그중 1개는 경고입니다."
