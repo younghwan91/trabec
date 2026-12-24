@@ -54,7 +54,7 @@ def test_the_page_says_when_the_server_is_silent():
         ("ok", False),
         ("lost", False),
         ("lost", True),
-        ("ok", False),
+        ("wait", False),  # just woke: its content is old, so it is connecting and not connected
         ("wait", False),
         ("lost", True),
         ("lost", True),

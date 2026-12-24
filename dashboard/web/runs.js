@@ -599,7 +599,7 @@ function renderRuns() {
   if (!D.runs || !Array.isArray(D.runs.runs)) {
     RUNS_UI.parts = null;
     renderRunsBest([]);
-    section("runs", "최근 실행", null, quiet("runs") || quietNote("실행 기록의 형식이 맞지 않습니다. 대시보드 서버를 다시 시작하세요.", { lost: true }));
+    section("runs", "최근 실행", null, quiet("runs"));
     return;
   }
   const { research: rs, editor } = runGroups(D.runs.runs);
@@ -610,8 +610,8 @@ function renderRuns() {
     RUNS_UI.drawn = null;
     p.title = section("runs", "최근 실행", dayCounts(rs), p.root).childNodes[0];
   } else fill(p.title, ...secTitle("최근 실행", dayCounts(rs)).childNodes);
-  const note = JSON.stringify([FAILED.runs, GOT_AT.runs && FAILED.runs ? GOT_AT.runs : null, RUNS_UI.lost]);
-  if (p.noted !== note) { p.noted = note; fill(p.quiet, quiet("runs"), RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null); }
+  const note = JSON.stringify(RUNS_UI.lost || null);
+  if (p.noted !== note) { p.noted = note; fill(p.quiet, RUNS_UI.lost ? quietNote(RUNS_UI.lost, { lost: true }) : null); }
   runsKeep();
   // the same answer and the same choices: nothing to draw, so a reader's place is never disturbed
   const now = JSON.stringify([D.runs.runs, RUNS_UI.q, RUNS_UI.state, RUNS_UI.problem, RUNS_UI.place, RUNS_UI.sort, RUNS_UI.picked, RUNS_UI.choosing, RUNS_UI.all, [...RUNS_UI.open]]);
