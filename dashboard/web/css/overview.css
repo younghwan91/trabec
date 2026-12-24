@@ -81,6 +81,7 @@
 .ov-figures { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5) var(--s-6); }
 .ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
 .ov-figures > section:empty { border: 0; }
+.ov-figures:not(:has(> section:not(:empty))) { display: none; }  /* nothing in it yet: no box that could jump into sight */
 .ov-figures p { margin: 0; }
 .ov-fig { margin-bottom: var(--s-2); }
 .ov-phases b, .ov-caps b, .ov-qs b { font-weight: var(--fw-strong); }

@@ -11,7 +11,12 @@ const PAL_JONG = ["", ..."ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄ
 const PAL_PAIR = { ㄳ: "ㄱㅅ", ㄵ: "ㄴㅈ", ㄶ: "ㄴㅎ", ㄺ: "ㄹㄱ", ㄻ: "ㄹㅁ", ㄼ: "ㄹㅂ", ㄽ: "ㄹㅅ", ㄾ: "ㄹㅌ", ㄿ: "ㄹㅍ", ㅀ: "ㄹㅎ", ㅄ: "ㅂㅅ",
   ㅘ: "ㅗㅏ", ㅙ: "ㅗㅐ", ㅚ: "ㅗㅣ", ㅝ: "ㅜㅓ", ㅞ: "ㅜㅔ", ㅟ: "ㅜㅣ", ㅢ: "ㅡㅣ" };
 // -> {keys: the key strokes, at: where each character starts in them, first: each character's first key}
+const PAL_SEEN = new Map();  // text -> its keys: every letter typed asks for the same names again
 function palKeys(text) {
+  if (!PAL_SEEN.has(text)) PAL_SEEN.set(text, palSpell(text));
+  return PAL_SEEN.get(text);
+}
+function palSpell(text) {
   const out = { keys: "", at: [], first: "" };
   for (const ch of String(text).normalize("NFC").toLowerCase()) {
     const c = ch.charCodeAt(0) - 0xac00;
@@ -109,27 +114,34 @@ function palMiss(q, missing, lost) {
 }
 
 // ---- the palette ---------------------------------------------------------------------------------
+const PAL_MAX = 30;  // hits drawn: more than the window shows; the last line says how many there are beside them
 let palAll = [], palShown = [], palAt = 0;
 function palDraw(keep) {
   const q = $("pal-q").value, recent = pref("shell.recent", []);
-  let groups;
-  if (q.trim()) groups = [[null, palRank(q, palAll, recent)]];
+  let groups, rest = 0;
+  if (q.trim()) {
+    const hits = palRank(q, palAll, recent);
+    groups = [[null, hits.slice(0, PAL_MAX)]];
+    rest = hits.length - groups[0][1].length;
+  }
   else {
     const here = new Set(["view:" + VIEW, "theme:" + themeNow()]);  // where the reader already is
     const last = recent.map(id => palAll.find(e => e.id === id)).filter(e => e && !here.has(e.id)).slice(0, PAL_RECENT);
-    const rest = g => palAll.filter(e => e.group === g && !last.includes(e) && !here.has(e.id));
-    groups = [["최근", last], ["화면", rest("화면")], ["정할 것", rest("정할 것").slice(0, 3)], ["실행", rest("실행").slice(0, 3)],
-      ["명령", rest("명령")], ["테마", rest("테마")]];
+    const of = g => palAll.filter(e => e.group === g && !last.includes(e) && !here.has(e.id));
+    groups = [["최근", last], ["화면", of("화면")], ["정할 것", of("정할 것").slice(0, 3)], ["실행", of("실행").slice(0, 3)],
+      ["명령", of("명령")], ["테마", of("테마")]];
   }
   palShown = groups.flatMap(g => g[1]);
   const at = keep ? palShown.findIndex(e => e.id === keep) : 0;
   let n = 0;
   fill($("pal-list"), groups.filter(g => g[1].length).map(([name, list]) => h("div", { role: "group", "aria-label": name || "찾은 것" },
-    name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))));
+    name ? h("div", { class: "pal-group", "aria-hidden": "true" }, name) : null, list.map(e => palRow(e, n++)))),
+    rest ? h("p", { class: "pal-more", "aria-hidden": "true" }, palRest(rest)) : null);
   shellText($("pal-none"), palShown.length ? "" : palMiss(q.trim(), PAL_DATA.filter(k => !D[k]), PAL_DATA.some(k => !D[k] && FAILED[k])));
-  if (q.trim()) said(palShown.length ? `${palShown.length}건을 찾았습니다` : $("pal-none").textContent);
+  if (q.trim()) said(palShown.length ? `${palShown.length + rest}건을 찾았습니다${rest ? `. 앞의 ${PAL_MAX}건만 보여 줍니다. 더 입력하면 좁혀집니다` : ""}` : $("pal-none").textContent);
   palMove(Math.max(0, at), true);
 }
+const palRest = n => `${n}건이 더 있습니다. 더 입력하면 좁혀집니다.`;
 function palRow(e, i) {
   return h("div", { role: "option", id: "pal-" + i, class: "pal-row", "aria-selected": "false", onclick: () => palGo(i), onpointermove: ev => { if (ev.pointerType === "mouse" && palAt !== i) palMove(i); } },
     glyph(e.glyph), h("div", { class: "pal-text" }, h("span", { class: "pal-label", title: e.face ? null : e.label }, e.face ? e.face() : e.label), e.marks ? h("span", { class: "pal-marks" }, e.marks()) : null,
@@ -146,7 +158,10 @@ function palMove(i, scroll) {
   if (el) { el.setAttribute("aria-selected", "true"); $("pal-q").setAttribute("aria-activedescendant", el.id); }
   else $("pal-q").removeAttribute("aria-activedescendant");
   $("pal-q").setAttribute("aria-expanded", String(!!el));
-  if (scroll) i === 0 ? $("pal-list").scrollTop = 0 : el && el.scrollIntoView({ block: "nearest" });
+  if (!scroll) return;
+  const list = $("pal-list");
+  if (i === 0) list.scrollTop = 0; else if (i === palShown.length - 1) list.scrollTop = list.scrollHeight;  // with the line under it
+  else if (el) el.scrollIntoView({ block: "nearest" });
 }
 function palGo(i) {
   const e = palShown[i];
@@ -173,6 +188,7 @@ function openPalette() {
   if (d.open) { layerShut(d); return; }
   if ([...document.querySelectorAll("dialog[open]")].some(x => !PAL_OVER.includes(x.id))) return;
   for (const id of ["keys", "more"]) layerShut($(id));
+  PAL_SEEN.clear();
   palAll = palEntries();
   $("pal-q").value = "";
   layer({ dialog: d, again: openPalette });

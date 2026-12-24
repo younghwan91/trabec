@@ -1,9 +1,5 @@
 /* The page's design tokens, base styles and shared parts. One stylesheet per view sits in css/;
    a view's file uses these tokens and parts and never restyles them. */
-@font-face {
-  font-family: "Pretendard Variable"; font-weight: 45 920; font-style: normal; font-display: swap;
-  src: url("/vendor/pretendard/PretendardVariable.woff2") format("woff2-variations");
-}
 /* The colours a script reads by name (getComputedStyle: the 3D view, the saved picture) are registered: an
    unregistered property gives back "light-dark(...)" as text (test_web.py holds the list). */
 @property --bg { syntax: "<color>"; inherits: true; initial-value: #eef1f3; }
@@ -94,7 +90,9 @@ html { transition-property: none; }  /* else reduced motion (above: every change
 html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: auto; padding-right: var(--bar-w); }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: var(--fw-text) var(--fs-3)/1.5 "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  /* the typeface comes in parts (vendor/pretendard); until one is here a "Fitted" family stands in, the computer's own
+     typeface at the widths of this one (index.html). Std holds what the parts leave out, the minus sign before all */
+  font: var(--fw-text) var(--fs-3)/1.5 "Pretendard Variable", "Pretendard", "Fitted Apple", "Fitted Malgun", "Fitted Noto", "Pretendard Std Variable", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p { text-wrap: pretty; }
 button, input, select, textarea { font: inherit; color: inherit; }

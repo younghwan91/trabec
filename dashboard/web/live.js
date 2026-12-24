@@ -13,7 +13,7 @@ const LIVE_IDLE_MS = 10000;
 const LIVE_LABEL = "진행 중 — 결과 아님";
 const LIVE_LIMIT_MS = 10000;  // a request without an answer for this long has failed
 const LIVE_UNHEARD_S = 60;    // a run nobody has heard of for this long is no longer called 진행 중
-let LIVE_AT = 0, LIVE_ASKED = 0;  // when the list was last answered (ms); which question was the last
+let LIVE_AT = 0, LIVE_ASKED = 0, LIVE_ASKED_AT = 0;  // when the list was last answered (ms); which question was the last, and when
 let LIVE = null, LIVE_RUN = null, LIVE_TIMER = null, LIVE_RHO = null, LIVE_LAST = null;
 let LIVE_CURVE_STEP = null, LIVE_CURVE_AT = 0;  // the step the curve was read at, and when
 const LIVE_CURVE_MS = 2000;  // the curve is read at most this often while steps come in
@@ -83,6 +83,7 @@ function liveState(f) {
 }
 async function loadLive() {
   const asked = ++LIVE_ASKED;
+  LIVE_ASKED_AT = Date.now();
   const got = await askServer("/api/live", { limit: LIVE_LIMIT_MS });
   if (got.ok && got.body && Array.isArray(got.body.live)) {  // else the last list stays, and its age goes on
     if (asked < LIVE_ASKED && LIVE_AT > Date.now() - LIVE_LIST_MS) return;  // a newer one was answered already
@@ -253,6 +254,12 @@ onServerBack(() => {
   clearTimeout(LIVE_TIMER);
   LIVE_NEXT();
 });
+// Nobody looks at a hidden page: no list and no frame is read (main.js, liveTick). Looked at again, both are at once.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (LIVE && Date.now() - LIVE_AT > LIVE_LIST_MS) { guarded("live", "실시간", renderLive); loadLive(); }  // first how old the list is
+  if (LIVE_RUN && LIVE_NEXT) { clearTimeout(LIVE_TIMER); LIVE_NEXT(); }
+});
 const LIVE_GONE = 3;  // 404 this often in a row: the folder is gone, not just written anew
 async function liveTick(r, token, fails = 0, gone = 0) {  // fails: failed reads in a row before this one; gone: how many of them a 404
   const mine = () => LIVE_RUN === r && token === LIVE_TOKEN;
@@ -262,7 +269,7 @@ async function liveTick(r, token, fails = 0, gone = 0) {  // fails: failed reads
     if (!mine()) return;
     const every = $("v3d-every");
     if (every) every.textContent = LIVE_FAIL && wait == null ? "더 읽지 않음" : liveEvery(wait);
-    if (wait != null) LIVE_TIMER = setTimeout(LIVE_NEXT = () => { LIVE_NEXT = null; liveTick(r, token, misses, lost); }, wait);
+    if (wait != null) LIVE_TIMER = setTimeout(LIVE_NEXT = () => { if (document.hidden) return; LIVE_NEXT = null; liveTick(r, token, misses, lost); }, wait);
   };
   if (!mine()) return;
   const read = async (url, as) => {

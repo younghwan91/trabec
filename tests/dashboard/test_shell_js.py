@@ -26,10 +26,10 @@ def _decl(src: str, name: str) -> str:
     return m.group(0)
 
 
-def _js(names: tuple[str, ...], expr: str):
+def _js(names: tuple[str, ...], expr: str, pre: str = ""):
     src = page_js()
     jamo = re.search(r"^const PAL_CHO = .*?;$", src, re.M).group(0)  # with PAL_JUNG
-    code = "\n".join([jamo, *(_decl(src, n) for n in names)])
+    code = "\n".join([jamo, pre, *(_decl(src, n) for n in names)])
     code += f"\nconsole.log(JSON.stringify({expr}));"
     out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -48,6 +48,8 @@ def test_the_page_says_when_the_server_is_silent():
         {**base, "lastOk": None, "since": 999_000},
         {**base, "lastOk": None, "since": 999_000, "failed": True},
         {**base, "lastOk": None},
+        {**base, "lastOk": 700_000, "every": 300_000},  # hidden: it asks every 5 min only
+        {**base, "lastOk": 600_000, "every": 300_000},
     ]
     got = _js(("STALE_S", "SHELL_WAKE_S", "freshState"), f"{json.dumps(cases)}.map(freshState)")
     assert [(g["key"], g["band"]) for g in got] == [
@@ -57,6 +59,8 @@ def test_the_page_says_when_the_server_is_silent():
         ("wait", False),  # just woke: its content is old, so it is connecting and not connected
         ("wait", False),
         ("lost", True),
+        ("lost", True),
+        ("ok", False),
         ("lost", True),
     ]
 
@@ -123,7 +127,7 @@ def test_the_title_counts_what_waits_or_is_broken():
     assert got == ["(3) 실행 · trabec", "개요 · trabec", "끊김 · 개요 · trabec"]
 
 
-MATCH = ("PAL_JONG", "PAL_PAIR", "palKeys", "palScore", "palRank")
+MATCH = ("PAL_JONG", "PAL_PAIR", "PAL_SEEN", "palKeys", "palSpell", "palScore", "palRank")
 
 
 def test_a_word_matches_while_it_is_typed():
@@ -222,7 +226,8 @@ def test_every_run_is_found_and_opens_as_a_run():
     entries = _decl(page_js(), "palEntries")
     runs = entries[entries.index("D.runs.runs") : entries.index("COMMANDS")]
     assert "continue" not in runs and "openRun(r)" in runs and "open3d" not in runs
-    assert "r.out_dir" in runs and "r.case" in runs and "PAL_MAX" not in page_js()
+    assert "r.out_dir" in runs and "r.case" in runs
+    assert "PAL_MAX" not in entries  # every run can be found; only the drawing of the hits ends
 
 
 def test_nothing_is_called_missing_before_the_data_is_here():
@@ -268,3 +273,34 @@ def test_no_part_of_the_overview_is_left_out_when_the_headline_s_time_runs_out()
     assert out.returncode == 0, out.stderr
     every = ["health", "progress", "home", "decide", "lanes"]
     assert json.loads(out.stdout) == [["decide", "lanes"], every, ["health", "home", *every[3:]]]
+
+
+def test_a_hidden_page_asks_seldom_and_only_for_its_title():
+    """Twenty minutes in the background: state and scenes every 5 minutes, nothing else. Looked at
+    again, the line says how old the other parts are until an answer comes."""
+    names = ("QUIET_MS", "QUIET", "quietTurn", "shellSeen")
+    out = _js(
+        names,
+        """(() => {
+          const asked = [], old = [];
+          const turn = s => { for (let i = 0; i < s / 30; i++) { now += 30000; quietTurn(now); } };
+          load = o => { asked.push([(now - T) / 1000, o ? o.only : "all"]); lastOk = now; };
+          turn(60); document.hidden = true; turn(1200);
+          old.push(shellSeen() === lastOk);
+          document.hidden = false; shellWoke = now; old.push((now - shellSeen()) / 1000);
+          now += 100; lastOk = now; old.push(now - shellSeen());
+          return [asked, old];
+        })()""",
+        pre="const T = 1e9, SHELL_T0 = T, document = { hidden: false };"
+        " let now = T, lastOk = T, shellWoke = 0, load;",
+    )
+    quiet = ["state", "scenes"]
+    assert out[0] == [[30, "all"], [60, "all"], *([60 + 300 * i, quiet] for i in (1, 2, 3, 4))]
+    assert out[1] == [True, 1200, 0]
+
+
+def test_a_long_search_draws_what_can_be_seen():
+    """The hits beyond PAL_MAX are counted in the last line and in what is said."""
+    src = page_js()
+    assert "hits.slice(0, PAL_MAX)" in _decl(src, "palDraw")
+    assert _js(("palRest",), "palRest(541)") == "541건이 더 있습니다. 더 입력하면 좁혀집니다."

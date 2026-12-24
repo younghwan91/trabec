@@ -53,3 +53,13 @@ async function askServer(url, { limit = ASK_LIMIT_MS, as = "json", have = null, 
   }
 }
 if (!globalThis.askServer) globalThis.askServer = askServer;
+
+// The page's first script asks for its sources (data-early in index.html) before the other scripts are here.
+// askEarly(url, init) takes such an answer over, once; it asks anew when there is none or it was asked for long ago.
+const EARLY = new Map(), EARLY_MS = 10000;
+for (const k of ((typeof document === "object" && document.currentScript && document.currentScript.dataset.early) || "").split(" ").filter(Boolean)) EARLY.set("/api/" + k, { at: Date.now(), got: askServer("/api/" + k) });
+function askEarly(url, init) {
+  const e = EARLY.get(url);
+  EARLY.delete(url);
+  return e && Date.now() - e.at < EARLY_MS ? e.got : askServer(url, init);
+}
