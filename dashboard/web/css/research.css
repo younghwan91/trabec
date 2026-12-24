@@ -86,6 +86,8 @@
 .rs-meta a { color: var(--accent); }
 
 @media (pointer: coarse) {
+  .rs-body :is(.rs-ev, .rs-past) th button { position: relative; }
+  .rs-body :is(.rs-ev, .rs-past) th button::after { content: ""; position: absolute; inset: -12px 0; }  /* 44 px to the finger; the rest of the row opens it too */
   .rs-cells button { min-height: 44px; min-width: 44px; }
   .rs-body summary { display: flex; align-items: center; gap: 6px; min-height: 44px; }
   .rs-meta a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; }
