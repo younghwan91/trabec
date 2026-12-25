@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -845,6 +847,29 @@ def test_restart_reattaches_a_live_pid(jobs_fake, make_jobs, tmp_path):
     v = run(go())
     assert v["usd"] == pytest.approx(FAKE_USD) and v["out_dir"].startswith(f"editor-{jid}-")
     assert jobs_fake.reserved() == []
+
+
+def test_the_fake_runner_can_speak_while_it_is_speaking(monkeypatch):
+    """Its SIGINT handler speaks. With print, a signal during a print ended the run with 1."""
+    spec = importlib.util.spec_from_file_location("fake_modal_alone", FAKE_CMD[-1])
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+
+    class Interrupted(io.RawIOBase):
+        def writable(self):
+            return True
+
+        def write(self, data):
+            os.kill(os.getpid(), signal.SIGUSR1)
+            return len(data)
+
+    before = signal.signal(signal.SIGUSR1, lambda *_: fake.say("inner"))
+    try:
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(Interrupted())))
+        fake.say("outer")
+    finally:
+        monkeypatch.undo()
+        signal.signal(signal.SIGUSR1, before)
 
 
 def test_restart_can_stop_an_adopted_job(jobs_fake, make_jobs, tmp_path):

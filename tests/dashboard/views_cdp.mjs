@@ -2,7 +2,8 @@
 // own WebSocket, no packages), photographs them and checks each. tools/dashboard_shots.py writes
 // the plan and reads the answer. usage: node views_cdp.mjs <chromium> <plan.json>
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
-//     {status, body}}, fail: ["part of a path answered 500"], late: {"/api/x": ms until it answers}}}, jobs: [{ key, hash, scenario,
+//     {status, body}}, fail: ["part of a path answered 500"], late: {"/api/x": ms until it answers},
+//     first: {"/api/x": ms until its first answer; the later ones come at once}}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
 //     wait (a dialog id whose data-state must settle),
 //     open (js that opens a layer over the view before the checks),
@@ -491,6 +492,12 @@ function install() {
       const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
       return part && !late.length ? "the part " + name(part) : "";
     },
+    // What the page says of its server before a check, in words, or "": it is lost, or it came back a moment ago.
+    // Only for the start of the refresh check: said during that refresh, it is a finding.
+    offline: () => {
+      if (typeof BAND === "undefined") return "";
+      return serverLost() || BAND.key.startsWith("lost") ? "the server, which is lost" : BAND.key === "back" ? "the word that the server is back" : "";
+    },
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -549,6 +556,7 @@ async function visit(browser, job) {
   };
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
+  const first = { ...rules.first };
   const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
   const path = u => { const x = new URL(u); return x.pathname + x.search; };
   browser.listeners.set(sessionId, (method, p) => {
@@ -557,9 +565,11 @@ async function visit(browser, job) {
       const status = (rules.fail || []).some(f => at.includes(f)) ? 500 : answer ? answer.status : null;
       if (status == null) { send("Fetch.continueRequest", { requestId: p.requestId }).catch(() => {}); return; }
       if (status >= 400) planned.add(at);  // asked for by the scenario, or the page's own probe
+      const wait = late[at] || first[at] || 0;
+      delete first[at];
       const body = status === 500 ? "Internal Server Error" : JSON.stringify(answer.body);
       setTimeout(() => send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: status, body: Buffer.from(body).toString("base64"),
-        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {}), late[at] || 0);
+        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {}), wait);
     } else if (method === "Network.requestWillBeSent") {
       urls.set(p.requestId, p.request.url);
       if (p.type !== "Media" && /^https?:/.test(p.request.url) && !answered.has(path(p.request.url)) && !late[path(p.request.url)]) { flying.add(p.requestId); busy = Date.now(); }
@@ -598,12 +608,12 @@ async function visit(browser, job) {
     }
   };
   let opened = !job.open;  // what job.wait names is there only once it is open
-  const settle = async what => {
+  const settle = async (what, connected = false) => {
     const held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
     const waited = new Set([""]);
     let waits = "", step = Date.now();
     const still = async () => !flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
-      && !(waits = await evaluate(`__t.waits(${held})`))
+      && !(waits = await evaluate(`__t.waits(${held})${connected ? " || __t.offline()" : ""}`))
       && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`));
     for (;;) {
       // looked at again two frames later: what has just been drawn may ask for a typeface or a picture
@@ -695,6 +705,9 @@ async function visit(browser, job) {
       const r = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: "function () { return this.isConnected && !(this.getRootNode() instanceof ShadowRoot) ? __t.describe(this) : null; }", returnByValue: true });
       if (r.result.value) found("nameless", r.result.value.element, `role ${n.role.value}, no accessible name`);
     }
+    // A page whose first requests passed its own limit has rightly said that the server is lost. It asks again by
+    // itself; the check's refresh would bring the server back, and the page's word of that is not the refresh's.
+    await settle("connection", true);
     // what the first load has to say comes after a pause: it is not the refresh's
     for (let i = 0; i < 40 && await evaluate("typeof SAID !== 'undefined' && !!SAID.timer"); i++) await sleep(50);
     await evaluate("__t.mark(); __t.listen()");

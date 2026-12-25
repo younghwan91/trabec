@@ -65,7 +65,9 @@ TETRA_STL = (
 
 
 def say(msg: str) -> None:
-    print(msg, flush=True)
+    """Unbuffered: the SIGINT handlers speak too, and a print inside an interrupted print raises
+    "reentrant call", which ended the run with 1 and not 130."""
+    os.write(1, f"{msg}\n".encode())
 
 
 def parse(argv: list[str]) -> argparse.Namespace:

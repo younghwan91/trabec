@@ -2283,83 +2283,6 @@ wheels = [
 ]
 
 [[package]]
-name = "trabec"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "lxml" },
-    { name = "mapbox-earcut" },
-    { name = "matplotlib" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "pyyaml" },
-    { name = "rtree" },
-    { name = "scikit-image" },
-    { name = "scipy" },
-    { name = "shapely" },
-    { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version < '3.15' and sys_platform == 'darwin') or (platform_python_implementation != 'PyPy' and sys_platform == 'darwin')" },
-    { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version >= '3.15' and platform_python_implementation == 'PyPy') or sys_platform != 'darwin'" },
-    { name = "trimesh" },
-]
-
-[package.optional-dependencies]
-agent = [
-    { name = "anthropic" },
-]
-cloud = [
-    { name = "modal" },
-]
-dashboard = [
-    { name = "httpx2" },
-    { name = "starlette" },
-    { name = "uvicorn" },
-    { name = "webauthn" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "jsonschema" },
-    { name = "pytest" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-]
-viz = [
-    { name = "vtk" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "anthropic", marker = "extra == 'agent'", specifier = ">=2.24" },
-    { name = "httpx2", marker = "extra == 'dashboard'", specifier = ">=2.0" },
-    { name = "lxml", specifier = ">=6.2.1" },
-    { name = "mapbox-earcut", specifier = ">=2.1.0" },
-    { name = "matplotlib", specifier = ">=3.11.2" },
-    { name = "modal", marker = "extra == 'cloud'", specifier = ">=1.6" },
-    { name = "numpy" },
-    { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pyyaml" },
-    { name = "rtree", specifier = ">=1.4.1" },
-    { name = "scikit-image" },
-    { name = "scipy" },
-    { name = "shapely", specifier = ">=2.2.0" },
-    { name = "starlette", marker = "extra == 'dashboard'", specifier = ">=1.0" },
-    { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "trimesh" },
-    { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.30" },
-    { name = "webauthn", marker = "extra == 'dashboard'", specifier = ">=2.0" },
-]
-provides-extras = ["cloud", "dashboard", "agent"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "jsonschema" },
-    { name = "pytest" },
-    { name = "pytest-xdist", specifier = ">=3.9.0" },
-    { name = "ruff" },
-]
-viz = [{ name = "vtk", specifier = ">=9.4" }]
-
-[[package]]
 name = "rich"
 version = "15.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2771,6 +2694,15 @@ wheels = [
 ]
 
 [[package]]
+name = "threadpoolctl"
+version = "3.8.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/97/b4748951a683e369513691c8eea33d100298d556308dcb0ab66b132a67f0/threadpoolctl-3.8.0.tar.gz", hash = "sha256:01080674ad7ac6182429c918a79de92da789bb448acc02fc0b620b1abd6b6137", size = 39424, upload-time = "2026-11-05T11:08:51.112Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/1b/831f2de4840a25db1dd7b1afea433ccafe6bb10aca07e13264f2079462d0/threadpoolctl-3.8.0-py3-none-any.whl", hash = "sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da", size = 32091, upload-time = "2026-11-05T11:08:49.773Z" },
+]
+
+[[package]]
 name = "tifffile"
 version = "2026.12.12"
 source = { registry = "https://pypi.org/simple" }
@@ -2855,6 +2787,85 @@ wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:3f8df00ad9012a93dbf88a063a11a49b36050ab6c4739621e0ea7436e7e4eabe", upload-time = "2026-12-16T14:44:51Z" },
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp315-cp315t-win_amd64.whl", hash = "sha256:fc6a184f7e39c7e06755d4a41947cd355207e9d604f8176c75def760c3cd431a", upload-time = "2026-12-16T14:44:59Z" },
 ]
+
+[[package]]
+name = "trabec"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "lxml" },
+    { name = "mapbox-earcut" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "pyyaml" },
+    { name = "rtree" },
+    { name = "scikit-image" },
+    { name = "scipy" },
+    { name = "shapely" },
+    { name = "threadpoolctl" },
+    { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version < '3.15' and sys_platform == 'darwin') or (platform_python_implementation != 'PyPy' and sys_platform == 'darwin')" },
+    { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version >= '3.15' and platform_python_implementation == 'PyPy') or sys_platform != 'darwin'" },
+    { name = "trimesh" },
+]
+
+[package.optional-dependencies]
+agent = [
+    { name = "anthropic" },
+]
+cloud = [
+    { name = "modal" },
+]
+dashboard = [
+    { name = "httpx2" },
+    { name = "starlette" },
+    { name = "uvicorn" },
+    { name = "webauthn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "jsonschema" },
+    { name = "pytest" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+]
+viz = [
+    { name = "vtk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anthropic", marker = "extra == 'agent'", specifier = ">=2.24" },
+    { name = "httpx2", marker = "extra == 'dashboard'", specifier = ">=2.0" },
+    { name = "lxml", specifier = ">=6.2.1" },
+    { name = "mapbox-earcut", specifier = ">=2.1.0" },
+    { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "modal", marker = "extra == 'cloud'", specifier = ">=1.6" },
+    { name = "numpy" },
+    { name = "pillow", specifier = ">=13.0.0" },
+    { name = "pyyaml" },
+    { name = "rtree", specifier = ">=1.4.1" },
+    { name = "scikit-image" },
+    { name = "scipy" },
+    { name = "shapely", specifier = ">=2.2.0" },
+    { name = "starlette", marker = "extra == 'dashboard'", specifier = ">=1.0" },
+    { name = "threadpoolctl", specifier = ">=3.5" },
+    { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "trimesh" },
+    { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.30" },
+    { name = "webauthn", marker = "extra == 'dashboard'", specifier = ">=2.0" },
+]
+provides-extras = ["cloud", "dashboard", "agent"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "jsonschema" },
+    { name = "pytest" },
+    { name = "pytest-xdist", specifier = ">=3.9.0" },
+    { name = "ruff" },
+]
+viz = [{ name = "vtk", specifier = ">=9.4" }]
 
 [[package]]
 name = "trimesh"
