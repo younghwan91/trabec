@@ -2182,6 +2182,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--run", type=Path, default=None, metavar="RUN_DIR", help="a finished p0 run to learn from"
     )
     edit.add_argument("--photo", type=Path, default=None, help="a photo that shows what you mean")
+    bench = groups.add_parser("agent-bench", help="does the agent set up the physics it was asked?")
+    bench.add_argument("--repeats", type=int, default=3, help="answers per item (default 3)")
+    bench.add_argument("--item", action="append", default=[], metavar="ID", help="only this item")
+    bench.add_argument("--out", type=Path, default=None, help="JSON lines file to write (new)")
+    bench.add_argument("--live", action="store_true", help="ask the agent (costs money or usage)")
     photo = groups.add_parser("from-photo", help="measure a flat part in a photo, to upgrade it")
     photo.add_argument("photo", type=Path, help="a top-down photo of the part, plain background")
     photo.add_argument(
@@ -2370,6 +2375,17 @@ def cmd_edit(args) -> int:
     build = build_scene({"name": path.stem} | raw, path.parent)  # name: as for the file
     print(sc.conditions_summary(build, raw, path))
     print(f"written to {path}; if the conditions are right: {sc.confirm_command(path)} --yes")
+    return EXIT_OK
+
+
+def cmd_agent_bench(args) -> int:
+    """Print how many agent calls the benchmark needs; with --live make them and report."""
+    from trabec.agent.bench import bench_command
+
+    try:
+        print(bench_command(args.repeats, args.item, args.out, args.live))
+    except ValueError as err:
+        raise UsageError(str(err)) from None
     return EXIT_OK
 
 
@@ -2610,6 +2626,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_draft(args)
         if args.group == "edit":
             return cmd_edit(args)
+        if args.group == "agent-bench":
+            return cmd_agent_bench(args)
         if args.group == "from-photo":
             return cmd_from_photo(args)
         if args.group == "scene":
