@@ -15,6 +15,7 @@ import yaml
 from dashboard import scenes as ds
 from dashboard.config import DEFAULT_EXCLUDE_DIRS
 from dashboard.files import Guard, Root
+from tests.dashboard.client import client_of
 from tests.dashboard.page_src import page_css, page_js
 from trabec.problem import scene_confirm as sc
 from trabec.problem.scene_schema import CONFIRMED_BLOCKS, CONFIRMED_IF_GIVEN
@@ -232,7 +233,6 @@ def test_the_page_shows_the_badge():
 
 def test_api_scenes(roots, tmp_path):
     pytest.importorskip("starlette")
-    from starlette.testclient import TestClient
 
     from dashboard.app import build
     from dashboard.config import parse
@@ -240,7 +240,7 @@ def test_api_scenes(roots, tmp_path):
     from dashboard.service import Service
 
     config = parse({"paths": {"roots": [str(tmp_path / "wt-*")], "state": str(tmp_path / "s")}})
-    client = TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
+    client = client_of(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
     body = client.get("/api/scenes").json()
     assert body["pending"] == 2 and "generated_at" not in body
 

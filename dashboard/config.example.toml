@@ -7,6 +7,12 @@
 # `tailscale serve`.
 host = "127.0.0.1"
 port = 8770
+# The page answers only when it is opened as 127.0.0.1:<port>, localhost:<port>, the host of
+# [editor] origin or a name in this list; any other Host is refused (403), so that no website can
+# read the page by pointing its own name at 127.0.0.1. To open it through `tailscale serve` while
+# [editor] origin is not set, name this machine as its address bar does: <host>.ts.net, or with the
+# port serve listens on when that is not 443. No scheme or path, and no other domain.
+# allowed_hosts = ["<host>.<tailnet>.ts.net"]
 
 [paths]
 # Directories the dashboard reads under (worktrees and checkouts; `~` and globs expand). Files are

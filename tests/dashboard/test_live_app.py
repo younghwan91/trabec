@@ -16,13 +16,14 @@ from dashboard.app import build  # noqa: E402
 from dashboard.config import parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import Service  # noqa: E402
+from tests.dashboard.client import client_of  # noqa: E402
 from tests.dashboard.conftest import LIVE_NOW as NOW  # noqa: E402
 from tests.dashboard.test_viewer import scene_doc  # noqa: E402
 
 
 def make_client(root_glob: str, clock=time.time) -> TestClient:
     config = parse({"paths": {"roots": [root_glob], "ledger": []}})
-    return TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"), clock=clock)))
+    return client_of(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"), clock=clock)))
 
 
 def test_app_serves_live_list_frame_and_density(tree, lives):

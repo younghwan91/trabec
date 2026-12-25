@@ -138,6 +138,27 @@ def test_origin_must_be_https_ts_net():
             parse({"editor": _on(origin=bad)})
 
 
+def test_allowed_hosts_are_as_strict_as_the_origin():
+    """Each is what stands after https:// in an origin: a name of the tailnet, with its port."""
+    good = ["x.ts.net", "host.tail1234.ts.net:8443", "xn--bcher-kva.tail1.ts.net"]
+    c = parse({"server": {"allowed_hosts": good}})
+    assert c.allowed_hosts == tuple(good) and c.hosts == set(good)
+    assert parse({}).hosts == load(EXAMPLE).hosts == set()
+    both = parse({"server": {"allowed_hosts": good}, "editor": {"origin": "https://y.ts.net:1"}})
+    assert both.hosts == {*good, "y.ts.net:1"}
+    for bad in ["https://x.ts.net", "x.example.com", "*", "*.ts.net", ".ts.net", "ts.net", "",
+                "x.ts.net/", "x.ts.net/path", "x.ts.net?q", "x.ts.net#f", "user@x.ts.net",
+                "X.TS.NET", "x.ts.net.", "x.ts.net.evil.com", "x.ts.net\n", " x.ts.net",
+                "x.ts.net:", "x.ts.net:0", "x.ts.net:443", "x.ts.net:08443", "x.ts.net:65536",
+                "localhost", "localhost:8770", "127.0.0.1:8770", "100.64.0.1", "[::1]:8443",
+                "bücher.tail1.ts.net", None, 1]:  # fmt: skip
+        with pytest.raises(ConfigError, match="server.allowed_hosts"):
+            parse({"server": {"allowed_hosts": ["x.ts.net", bad]}})
+    for bad in ("x.ts.net", None, {"x.ts.net": 1}):  # a list, also for one name
+        with pytest.raises(ConfigError, match="server.allowed_hosts"):
+            parse({"server": {"allowed_hosts": bad}})
+
+
 @pytest.mark.parametrize(
     "origin, rp_id",
     [
