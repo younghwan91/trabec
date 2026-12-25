@@ -388,7 +388,16 @@ def _config(args):
     return OptConfig() if args.max_iter is None else OptConfig(max_iter=args.max_iter)
 
 
+def _tolerances(args) -> tuple:
+    """(name, `TolSchedule`) of --tol-schedule; q4 has no such option and runs the default."""
+    from trabec.topopt.optimize import TOL_SCHEDULES
+
+    name = getattr(args, "tol_schedule", "default")
+    return name, TOL_SCHEDULES[name]
+
+
 def _options(args, problem, record: dict) -> dict:
+    tol_name, tol = _tolerances(args)
     return {
         "problem": str(args.problem),
         "name": problem.name,
@@ -399,6 +408,7 @@ def _options(args, problem, record: dict) -> dict:
         "threads": record["threads"],
         "threads_requested": args.threads,
         "max_iter": _config(args).max_iter,
+        "tol_schedule": {"name": tol_name, **asdict(tol)},
         "cut": args.cut,
     }
 
@@ -668,12 +678,15 @@ def _optimize(
 
     from trabec.topopt.optimize import FemEvaluator, OptSession
 
+    _, tol = _tolerances(args)
     ev = FemEvaluator(
         problem.domain,
         problem.basis,
         problem.cases if cases is None else cases,
         problem.settings,
         precond=args.precond,
+        tol_schedule=tol.steps,
+        stop_tol=tol.stop_tol,
         device=args.device,
         dtype=getattr(torch, _dtype_name(args)),
         scales=scales,
@@ -2086,6 +2099,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run = commands.add_parser("run", parents=[common], help="one design")
     run.add_argument("--init", default=None, help="'reference' or an x.pt (default: uniform)")
+    run.add_argument(
+        "--tol-schedule",
+        choices=("default", "relaxed"),
+        default="default",
+        help="solver tolerance while optimising: default (1e-2, then 1e-5 from step 20) or relaxed "
+        "(1e-2, 1e-3 from step 120, 1e-5 to confirm the stop); final.json is always solved at 1e-8",
+    )
     run.add_argument(
         "--checkpoint-every",
         type=int,

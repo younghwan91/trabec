@@ -18,6 +18,7 @@ from trabec.problem.reference import compare_to_reference
 from trabec.problem.spec import Case, Material, RunSettings
 from trabec.topopt.density import physical_density, volume_fraction
 from trabec.topopt.optimize import (
+    TOL_SCHEDULES,
     DesignRefused,
     Evaluation,
     FemEvaluator,
@@ -189,6 +190,57 @@ def test_tolerance_schedule_switches(small):
     rows = [s.step() for _ in range(2)]
     assert [r["info"]["tol"] for r in rows] == [1e-2, 1e-4]
     assert all(r["info"]["preconditioner"] == "jacobi" for r in rows)
+
+
+QUICK = OptConfig(beta_schedule=((0, 1.0),), obj_tol=0.05, obj_window=4, obj_change_cap=1.0)
+
+
+def _stop_tol_session(stop_tol):
+    p = load_problem(CANTILEVER, h_mm=5.0)
+    ev = FemEvaluator(p.domain, p.basis, p.cases, p.settings, tol_schedule=LOOSE, stop_tol=stop_tol)
+    return OptSession(p.domain, p.settings, ev, QUICK)
+
+
+def _finish(session):
+    while not session.converged and session.iteration < 100:
+        session.step()
+    return session
+
+
+def test_a_loose_step_never_satisfies_the_stop_rule():
+    """With `stop_tol`, the rule firing on loose solves only switches to tight ones; the run stops
+    when the rule is met again counting those alone."""
+    fired = _finish(_stop_tol_session(None)).converged_at
+    s = _finish(_stop_tol_session(1e-5))
+    assert s.converged and s.converged_by == "objective"
+    tols = [r["info"]["tol"] for r in s.history]
+    assert tols[: fired + 1] == [1e-2] * (fired + 1) and set(tols[fired + 1 :]) == {1e-5}
+    assert s.converged_at - fired >= QUICK.obj_window + 1  # a whole window of tight steps
+    assert not any(r["converged"] for r in s.history[:-1])
+    assert all(r["info"]["rel_res_max"] <= 1e-5 for r in s.history[fired + 1 :])
+
+
+def test_a_stop_tol_run_restores_while_confirming(tmp_path):
+    """A session saved after the rule fired goes on with tight solves, not loose ones; new
+    conditions start loose again."""
+    fired = _finish(_stop_tol_session(None)).converged_at
+    a = _stop_tol_session(1e-5)
+    for _ in range(fired + 1):
+        a.step()
+    torch.save(a.state(), tmp_path / "s.pt")
+    b = _stop_tol_session(1e-5)
+    b.restore(torch.load(tmp_path / "s.pt", weights_only=True))
+    assert b.step()["info"]["tol"] == 1e-5
+    assert _finish(b).converged_at - fired >= QUICK.obj_window + 1
+    b.update_conditions(b.settings, b.evaluator)
+    assert b.step()["info"]["tol"] == 1e-2
+
+
+def test_the_relaxed_schedule_tightens_in_the_final_beta_stage():
+    last = OptConfig().beta_schedule[-1][0]
+    assert TOL_SCHEDULES["default"].stop_tol is None
+    r = TOL_SCHEDULES["relaxed"]
+    assert r.steps == ((0, 1e-2), (last, 1e-3)) and r.stop_tol == 1e-5
 
 
 def test_multigrid_evaluator_runs_and_records_it(small):
