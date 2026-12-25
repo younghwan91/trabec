@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -287,12 +288,17 @@ def flows() -> dict[str, list[list[str]]]:
       const r = t.getBoundingClientRect();
       return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;
     })()"""
+    # Its 2.6 s are held here: a busy page once froze for longer, and the toast had gone unseen.
+    held = (
+        "{ const wait = window.setTimeout; "
+        "window.setTimeout = (f, ms, ...a) => ms === 2600 ? 0 : wait(f, ms, ...a); } "
+    )
+    word = "document.querySelectorAll('.toast').forEach(t => t.remove()); toast('word')"
     out["toast"] = [
-        ["over the page", "toast('word')", top],
-        ["over an open drawer", "openDrawer('t', 'b'); toast('word')",
-         f"$('drawer').open && {top}"],
+        ["over the page", held + word, top],
+        ["over an open drawer", f"openDrawer('t', 'b'); {word}", f"$('drawer').open && {top}"],
         ["and once it is closed", "$('drawer-close').click()", f"{SHUT} && {top}"],
-        ["under a drawer opened after it", "toast('word'); openDrawer('t', 'b')", top],
+        ["under a drawer opened after it", f"{word}; openDrawer('t', 'b')", top],
     ]  # fmt: skip
     return out
 
@@ -869,6 +875,14 @@ def renew(x) -> None:
 SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
 
 
+# For one pass over the pages on a CI runner, which may take 20 s for one 3D frame (STEP_MS of
+# views_cdp.mjs). The default of 170 s leaves the driver 100.
+CI_LIMIT_S = 480.0
+
+
+LOST_FIRST = "first answers past the page's limit"
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
@@ -905,10 +919,12 @@ def walk(base: str) -> dict[str, dict]:
         "document.querySelector('#media", "goTo('gallery'); document.querySelector('#media"
     )
     probe = UNDER_THE_NOTCH.replace("INSETS", json.dumps(INSETS)).replace("OPEN", acts)
+    late = {f"/api/{k}": 21000 for k in shots.API}  # past ASK_LIMIT_MS of ask.js
+    feeds["first answers late"] = {**feeds["normal"], "first": late}
+    jobs.append({**page, "key": LOST_FIRST, "scenario": "first answers late", "hash": "#/inbox"})
     side = {"width": 844, "height": 390, "phone": True, "insets": INSETS, "probe": probe}
     jobs.append({"key": "under the notch", **page, **side})
-    # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
-    limit = 480.0 if os.environ.get("CI") else 170.0
+    limit = CI_LIMIT_S if os.environ.get("CI") else 170.0
     browsers = 1 if os.environ.get("CI") else 2
     pages = shots.visit(base, jobs, feeds, None, browsers=browsers, timeout=limit)
     return {p["key"]: p for p in pages}
@@ -995,6 +1011,14 @@ def test_the_keyboard_never_loses_its_place(report, name):
     test_back_closes_the_top_layer_and_a_toast_lies_over_it(report, name)
 
 
+def test_the_refresh_check_waits_until_the_page_is_connected(report):
+    """On a starved machine every first request passed the page's limit. The page said that the
+    server was lost, the check's own refresh brought it back, and the word of that was a finding."""
+    page = report["flows"][LOST_FIRST]
+    assert page["timers"] and not page.get("broken")
+    assert [f for f in page["findings"] if f["check"] in HARD] == []
+
+
 @pytest.fixture(scope="module")
 def report(tmp_path_factory):
     roots, state = shots.made_up_site(tmp_path_factory.mktemp("views"))
@@ -1004,11 +1028,13 @@ def report(tmp_path_factory):
         # three passes, each in browsers of its own over the same read-only server: side by side on
         # a PC, one after the other on a CI runner, whose few cores draw the 3D views, too
         n = shots.BROWSERS if os.environ.get("CI") else 1
+        limit = CI_LIMIT_S if os.environ.get("CI") else None
         with ThreadPoolExecutor(1 if os.environ.get("CI") else 3) as pool:
             pc = pool.submit(
-                shots.run, base, None, names=feeds, sizes=(1440,), themes=("light",), browsers=n
-            )
-            small = {"sizes": (390,), "themes": ("dark",)}
+                shots.run, base, None, names=feeds, sizes=(1440,), themes=("light",), browsers=n,
+                timeout=limit
+            )  # fmt: skip
+            small = {"sizes": (390,), "themes": ("dark",), "timeout": limit}
             phone = pool.submit(
                 shots.run, base, None, names=("normal", "failing"), browsers=n, **small
             )
@@ -1141,13 +1167,33 @@ load(); setInterval(load, 30000);
 )
 
 
-@contextlib.contextmanager
-def static(folder: Path):
-    class Quiet(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
+# A connected page that loses its server in the refresh and gets it back: both are said, and heard.
+LOSES = (
+    STYLE
+    + """<body>
+<p id="tells" role="status"></p>
+<script>
+const ENDPOINTS = ["runs"], LOADED = {}, BAND = { key: "" };
+let loadRound = 0, drawTimer = 0;
+const serverLost = () => BAND.key === "lost";
+const say = (key, text) => { BAND.key = key; document.getElementById("tells").textContent = text; };
+const load = () => { const n = ++loadRound; setTimeout(() => {
+  LOADED.runs = n;
+  if (n > 1) { say("lost", "lost"); setTimeout(() => say("back", "back"), 300); }
+}, 300); };
+load(); setInterval(load, 30000);
+</script>"""
+)
 
-    handler = functools.partial(Quiet, directory=str(folder))
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+@contextlib.contextmanager
+def static(folder: Path, handler=Quiet):
+    handler = functools.partial(handler, directory=str(folder))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -1163,9 +1209,11 @@ def planted(tmp_path_factory):
     (folder / "bad.html").write_text(BAD)
     (folder / "good.html").write_text(GOOD)
     (folder / "slow.html").write_text(SLOW)
+    (folder / "loses.html").write_text(LOSES)
     phone = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
     phone |= {"dark": False, "focus": True, "wait": None}
-    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in ("bad", "good", "slow")]
+    names = ("bad", "good", "slow", "loses")
+    jobs = [{"key": name, "hash": f"{name}.html", **phone} for name in names]
     with static(folder) as base:
         pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1)
     return {p["key"]: p["findings"] for p in pages}
@@ -1195,6 +1243,53 @@ def test_near_misses_are_not_reported(planted):
 def test_what_a_slow_refresh_does_is_seen(planted):
     found = {(f["check"], f["element"]) for f in planted["slow"]}
     assert found == {("shift", "div#grows"), ("spoken", "p#tells")}
+
+
+def test_a_loss_during_the_refresh_of_a_connected_page_is_seen(planted):
+    assert ("spoken", "p#tells") in {(f["check"], f["element"]) for f in planted["loses"]}
+
+
+LIMIT_MS, STEP_S, STEPS = 5000, 1, 8
+
+
+@pytest.fixture(scope="module")
+def paced(tmp_path_factory):
+    """Two pages under a limit of LIMIT_MS: one whose files come a second apart, for longer than
+    the limit in all, and one that waits for an answer that never comes."""
+    folder, over = tmp_path_factory.mktemp("paced"), threading.Event()
+
+    class Slow(Quiet):
+        def do_GET(self):
+            if self.path.startswith("/step"):
+                time.sleep(STEP_S)
+            elif self.path == "/never":
+                over.wait(120)
+            super().do_GET()
+
+    page = "<body><main>t</main><script>{}</script>"
+    chain = f"(async () => {{ for (let i = 0; i < {STEPS}; i++) await fetch('/step' + i); }})()"
+    (folder / "moves.html").write_text(STYLE + page.format(chain))
+    (folder / "hangs.html").write_text(STYLE + page.format("fetch('/never')"))
+    for i in range(STEPS):
+        (folder / f"step{i}").write_text("")
+    one = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
+    one |= {"dark": False, "focus": False, "wait": None, "probe": "[]"}
+    jobs = [{"key": name, "hash": f"{name}.html", **one} for name in ("moves", "hangs")]
+    with pytest.MonkeyPatch.context() as env, static(folder, Slow) as base:
+        env.setenv("CDP_SETTLE_MS", str(LIMIT_MS))
+        try:
+            pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1)
+        finally:
+            over.set()
+    return {p["key"]: p for p in pages}
+
+
+def test_a_page_that_still_moves_is_waited_for_and_one_that_hangs_is_not(paced):
+    """The limit counts from a page's last step. From the start of its load it was a speed limit,
+    and a busy CI runner failed pages whose files were still coming in (2026-12-25)."""
+    assert paced["moves"]["findings"] == [] and paced["moves"]["loaded_ms"] > LIMIT_MS
+    (stuck,) = paced["hangs"]["findings"]
+    assert stuck["check"] == "unsettled" and stuck["detail"].endswith("/never")
 
 
 def test_one_state_in_two_forms_is_found():

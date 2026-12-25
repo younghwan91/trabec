@@ -36,6 +36,10 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 `--h`(격자 크기, mm), `--device`, `--precond`, `--threads`, `--max-iter` 로 실행 조건을 바꿉니다.
 모든 시간 기록에는 실행 환경(스레드 수, torch 버전, 장치)이 함께 저장됩니다.
 
+`--tol-schedule relaxed` 를 주면 최적화하는 동안 해석을 덜 정밀하게 풉니다. 작은 문제 다섯 개에서 해석 반복 계산이
+기본값의 28~44 % 로 줄었고, [측정되는 손해는 없었습니다](results/README.md#can-the-solves-be-looser-while-optimizing).
+보고하는 수치는 그대로 1e-8 로 다시 풉니다. `--resume` 으로 이어 갈 때도 같은 옵션을 줘야 합니다.
+
 한 번에 끝나지 않는 긴 `run` 은 `--max-seconds` 로 끊고 `--resume` 으로 이어 갑니다. `session.pt` 에
 최적화 상태가 남아 있어, 같은 인자로 다시 부르면 끊긴 반복부터 이어서 돌립니다. 코드나 조건이 다르면
 이어 가지 않고 거부합니다. 단 `--max-iter` 는 반복 상한일 뿐이라, 저장된 반복 수 이상으로 바꿔 이어 갈 수

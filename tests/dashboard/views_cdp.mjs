@@ -2,7 +2,8 @@
 // own WebSocket, no packages), photographs them and checks each. tools/dashboard_shots.py writes
 // the plan and reads the answer. usage: node views_cdp.mjs <chromium> <plan.json>
 //   plan: { base, out (folder for PNGs, or null), tabs, scenarios: {name: {bodies: {"/api/x":
-//     {status, body}}, fail: ["part of a path answered 500"], late: {"/api/x": ms until it answers}}}, jobs: [{ key, hash, scenario,
+//     {status, body}}, fail: ["part of a path answered 500"], late: {"/api/x": ms until it answers},
+//     first: {"/api/x": ms until its first answer; the later ones come at once}}}, jobs: [{ key, hash, scenario,
 //     width, height, scale, phone, dark, focus (check it),
 //     wait (a dialog id whose data-state must settle),
 //     open (js that opens a layer over the view before the checks),
@@ -27,8 +28,10 @@ const profile = process.env.CDP_PROFILE;
 const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
 // These limits only end what has failed; none says how quick a page must be (a busy machine is no fault).
-// A page still loading after this long is reported, not waited for.
-const SETTLE_MS = 40000;
+// A page still loading this long after its last step (an address asked for or answered for the first time, or
+// something else to wait for) is reported, not waited for. Counted from the start of the load it was a speed limit:
+// ten pages that open side by side on two busy cores took 58 s, never more than 9 s from one step to the next.
+const SETTLE_MS = Number(process.env.CDP_SETTLE_MS) || 40000;
 // A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
 // tests: one frame took 20 s there, and the page answers nothing meanwhile.
 const STEP_MS = process.env.CI ? 90000 : 20000;
@@ -489,6 +492,12 @@ function install() {
       const part = [...document.querySelectorAll("[data-wait],.skel")].find(el => seen(el) && !late.includes(el.dataset.wait));
       return part && !late.length ? "the part " + name(part) : "";
     },
+    // What the page says of its server before a check, in words, or "": it is lost, or it came back a moment ago.
+    // Only for the start of the refresh check: said during that refresh, it is a finding.
+    offline: () => {
+      if (typeof BAND === "undefined") return "";
+      return serverLost() || BAND.key.startsWith("lost") ? "the server, which is lost" : BAND.key === "back" ? "the word that the server is back" : "";
+    },
     drawn: () => document.fonts.status === "loaded" && [...document.images].every(i => i.complete || i.loading === "lazy"),
   };
 }
@@ -547,6 +556,7 @@ async function visit(browser, job) {
   };
   const answered = new Set();  // an address asked again is the page's own poll, not a page still loading
   let busy = Date.now();
+  const first = { ...rules.first };
   const late = rules.late || {}, LATE_LOOK_MS = 4600;  // app.js says after 4 s that a source takes long
   const path = u => { const x = new URL(u); return x.pathname + x.search; };
   browser.listeners.set(sessionId, (method, p) => {
@@ -555,9 +565,11 @@ async function visit(browser, job) {
       const status = (rules.fail || []).some(f => at.includes(f)) ? 500 : answer ? answer.status : null;
       if (status == null) { send("Fetch.continueRequest", { requestId: p.requestId }).catch(() => {}); return; }
       if (status >= 400) planned.add(at);  // asked for by the scenario, or the page's own probe
+      const wait = late[at] || first[at] || 0;
+      delete first[at];
       const body = status === 500 ? "Internal Server Error" : JSON.stringify(answer.body);
       setTimeout(() => send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: status, body: Buffer.from(body).toString("base64"),
-        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {}), late[at] || 0);
+        responseHeaders: [{ name: "content-type", value: status === 500 ? "text/plain" : "application/json" }] }).catch(() => {}), wait);
     } else if (method === "Network.requestWillBeSent") {
       urls.set(p.requestId, p.request.url);
       if (p.type !== "Media" && /^https?:/.test(p.request.url) && !answered.has(path(p.request.url)) && !late[path(p.request.url)]) { flying.add(p.requestId); busy = Date.now(); }
@@ -581,7 +593,13 @@ async function visit(browser, job) {
   });
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
   const VK = { Tab: 9, Enter: 13, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, "/": 191, "?": 191 };
-  const press = async (key, n = 1) => {  // as a keyboard sends it: the browser's own answer (scroll, click, focus) included
+  // As a keyboard sends it: the browser's own answer (scroll, click, focus) included. A key that scrolls acts on the
+  // page last shown: on one that just grew it does nothing until that is on screen, whatever scrollHeight says. 16 of
+  // 200 were lost so (2026-12-25), and some after two animation frames too. A picture waits for the screen (0 of 200
+  // lost); it takes no clip, which would set the size of the view.
+  const SCROLL_KEYS = /^(Arrow|Page|Home|End| )/;
+  const press = async (key, n = 1) => {
+    if (SCROLL_KEYS.test(key)) await send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
     const one = key.length === 1, text = one ? key : key === "Enter" ? "\r" : undefined, vk = VK[key] || key.toUpperCase().charCodeAt(0);
     const code = /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : { " ": "Space", "/": "Slash", "?": "Slash" }[key] || key;
     for (let i = 0; i < n; i++) {
@@ -590,16 +608,18 @@ async function visit(browser, job) {
     }
   };
   let opened = !job.open;  // what job.wait names is there only once it is open
-  const settle = async what => {
-    const until = Date.now() + SETTLE_MS, held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
-    let waits = "";
+  const settle = async (what, connected = false) => {
+    const held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
+    const waited = new Set([""]);
+    let waits = "", step = Date.now();
     const still = async () => !flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
-      && !(waits = await evaluate(`__t.waits(${held})`))
+      && !(waits = await evaluate(`__t.waits(${held})${connected ? " || __t.offline()" : ""}`))
       && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`));
     for (;;) {
       // looked at again two frames later: what has just been drawn may ask for a typeface or a picture
       if (await still()) { await frames(); if (await still()) break; }
-      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
+      if (!waited.has(waits)) { waited.add(waits); step = Date.now(); }
+      if (Date.now() - Math.max(step, busy) > SETTLE_MS) { found("unsettled", what, `still loading, and nothing came for ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
       await sleep(40);
     }
   };
@@ -685,6 +705,9 @@ async function visit(browser, job) {
       const r = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: "function () { return this.isConnected && !(this.getRootNode() instanceof ShadowRoot) ? __t.describe(this) : null; }", returnByValue: true });
       if (r.result.value) found("nameless", r.result.value.element, `role ${n.role.value}, no accessible name`);
     }
+    // A page whose first requests passed its own limit has rightly said that the server is lost. It asks again by
+    // itself; the check's refresh would bring the server back, and the page's word of that is not the refresh's.
+    await settle("connection", true);
     // what the first load has to say comes after a pause: it is not the refresh's
     for (let i = 0; i < 40 && await evaluate("typeof SAID !== 'undefined' && !!SAID.timer"); i++) await sleep(50);
     await evaluate("__t.mark(); __t.listen()");
