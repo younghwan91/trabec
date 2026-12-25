@@ -33,6 +33,13 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # time per ph
 
 Cut a long run into parts with `--max-seconds`, then call it again with the same arguments and `--resume`. It continues from `session.pt`, and refuses if the code or the conditions changed. `--max-iter` may change between parts.
 
+**Coarse start (opt-in).** `--coarse-start` does the first 80 steps at twice the cell size, then continues from that design at the size you asked for. `--coarse-start 40` sets another number of steps.
+
+- The objective, volume fraction and filter radius of the fine run are those of a normal run. The coarse steps and their time are recorded under `coarse_start` in `history.json` and `runtime.json`.
+- It refuses, with the reason, when the grid has an odd number of cells along an edge, or when a load, support, solid part or keep-out is lost at twice the cell size.
+- `--resume` works; `--init` cannot be combined with it.
+- It is **not recommended**: in our test it missed the cost target on all three problems, and the designs were worse than the allowed spread on two ([results](results/README.md#does-a-coarse-start-save-work)).
+
 A run that stops before it converges says so in its status: do not read its numbers as a result.
 
 ## Bring your own part

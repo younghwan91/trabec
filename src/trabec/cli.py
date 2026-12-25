@@ -2167,7 +2167,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="STEPS",
         help="opt-in: do the first STEPS steps (80) at twice --h and go on from that design; "
-        "refused when the problem does not halve",
+        "refused when the problem does not halve; not recommended (docs/results/README.md)",
     )
     run.add_argument(
         "--checkpoint-every",
