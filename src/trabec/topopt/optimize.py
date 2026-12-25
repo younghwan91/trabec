@@ -72,7 +72,7 @@ from trabec.problem.domain import Domain
 from trabec.problem.loads import LoadBasis
 from trabec.problem.problem import Penalty
 from trabec.problem.reference import design_volume_fraction
-from trabec.problem.spec import Case, RunSettings
+from trabec.problem.spec import Case, RunSettings, ThermalMaterial
 from trabec.topopt.density import physical_density, volume_fraction
 from trabec.topopt.mma import MMAState, mma_update
 from trabec.topopt.robust import (
@@ -85,6 +85,7 @@ from trabec.topopt.robust import (
     uniform_case_scales,
     void_removed_solve,
 )
+from trabec.topopt.stress import not_computed, stress_report
 
 CONVERGED_STREAK = 3
 BINARY_TOL = 1e-8
@@ -935,6 +936,17 @@ class DesignRefused(ValueError):
     are plain ValueError or RuntimeError, never this."""
 
 
+def _stress(u, kept, domain, basis, cases, settings, used: list[int]) -> dict:
+    """`stress_report` of a void-removed solution u, or why its physics has no stress."""
+    m = settings.material
+    if isinstance(m, ThermalMaterial):
+        return not_computed("not applicable: heat conduction has no stress")
+    loaded = {basis.names[i]: basis.loaded_nodes(i) for i in used}
+    touching = {n: _cells_touching(x.cpu()) for n, x in loaded.items() if x is not None}
+    touching["supports"] = _cells_touching(basis.fixed.cpu())
+    return stress_report(u, kept.to(u.device), domain, basis.names, touching, cases, m.E0, m.nu)
+
+
 def evaluate_binary(
     design: torch.Tensor,
     domain: Domain,
@@ -991,7 +1003,9 @@ def evaluate_binary(
      "volume_fraction": design_volume_fraction(kept material, domain)}
     so overall.J is the robust objective sum w (mean + k std) / scale (as `robust_objective`
     without its 1e-12 std regulariser). Also "void": "removed", the three removal fields above,
-    "scales", "k", "gram" (R x R), "names", "solved_loads", "connectivity" and "solver".
+    "scales", "k", "gram" (R x R), "names", "solved_loads", "connectivity", "solver" and "stress":
+    the von Mises stress under the same loads (`trabec.topopt.stress.stress_report`, from the same
+    solution; it enters no objective), or the reason there is none.
     """
     if design.shape != domain.design.shape:
         raise ValueError(
@@ -1067,4 +1081,5 @@ def evaluate_binary(
             "rel_res_max": float(r.rel_res.max()),
             "seconds": seconds,
         },
+        "stress": _stress(r.u, kept, domain, basis, cases, settings, used),
     }
