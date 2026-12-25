@@ -26,7 +26,7 @@ Started from a reference frame, h = 3 mm, 141 g of PETG, one converged run. The 
 |---|---|---|
 | Mean compliance over the load cases (each divided by its uniform-design value), ± spread over the load samples | 1.87 ± 0.48 | 0.25 ± 0.06 |
 
-That is about 1/7.4 of the reference. It was a single run, so the run-to-run spread is unknown.
+That is about 1/7.4 of the reference. The result does not rest on the crash loads: over the other five cases alone (hover, roll, pitch, yaw, landing; same scales, equal weights) the sum falls from 1.22 to 0.17, about 1/7.1. It was a single run, so the run-to-run spread is unknown.
 
 The objective is stiffness, not strength, so a drop in compliance says nothing by itself about stress. The von Mises stress of the same two 0/1 bodies (4112 cells each), in MPa, reference → optimized:
 
