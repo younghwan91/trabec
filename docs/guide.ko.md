@@ -4,6 +4,7 @@
 
 <!-- toc -->
 - [설치와 테스트](#설치와-테스트)
+- [GPU 쓰기](#gpu-쓰기)
 - [명령줄](#명령줄)
 - [내 문제 넣기](#내-문제-넣기)
 - [Modal 에서 돌리기](#modal-에서-돌리기)
@@ -13,6 +14,7 @@
 
 ## 설치와 테스트
 
+trabec 은 저장소를 내려받아 씁니다. 예제와 장면 파일은 파이썬 패키지에 들어 있지 않고, PyPI 에도 없습니다. Linux 에서만 시험했습니다.
 [uv](https://docs.astral.sh/uv/) 로 Python 3.12 환경을 만들고 빠른 테스트를 돌립니다. 테스트는
 스레드 1개로 고정되며, `TRABEC_THREADS=<n>` 으로 바꿀 수 있습니다.
 
@@ -20,6 +22,17 @@
 uv sync --extra dashboard --extra cloud --extra agent --group viz
 uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not fem and not gpu and not slow"
 ```
+
+## GPU 쓰기
+
+`uv sync` 는 CPU용 PyTorch 를 설치합니다. NVIDIA GPU 를 쓰려면 CUDA 빌드로 바꾸고, uv 가 CPU 빌드로 되돌리지 않게 합니다.
+
+```bash
+uv pip install --index-url https://download.pytorch.org/whl/cu132 "torch==2.16.0+cu132"
+uv run --no-sync trabec p0 run problems/cantilever.yaml --out build/run --device cuda
+```
+
+기록된 GPU 계산이 쓴 빌드입니다(Modal, Tesla T4).
 
 ## 명령줄
 
@@ -65,7 +78,13 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 
 ## 내 문제 넣기
 
-문제는 3D 복셀 격자이고, 드론 프레임은 예제 가운데 하나일 뿐입니다. 새 문제는 세 가지로 이루어집니다.
+**코드 없이.** 상자, 원기둥, 구, 닫힌 메시로 나타낼 수 있는 부품이면 [장면 파일](../problems/scenes/)을 복사해 고친 뒤 확인합니다.
+
+```bash
+uv run python tools/scene_check.py my_part.yaml
+```
+
+**코드로.** 전용 벌점이나 기준 설계가 필요하면 세 가지를 더합니다.
 
 1. `src/trabec/examples/` 의 모듈: 설계 영역, 고정면, 하중 조건, 그 문제에만 필요한 벌점과 기준 설계
 2. `src/trabec/examples/__init__.py` 의 `EXAMPLES` 항목
@@ -78,16 +97,17 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 ## Modal 에서 돌리기
 
 오래 걸리는 CPU 작업(몇 분 넘는 최적화, 느린 테스트, 벤치마크)은 `cloud/modal_p0.py` 로 Modal 에서 돌립니다.
-`modal` 은 `cloud` 선택 의존성에 있습니다.
+`cloud` 선택 의존성과 Modal 로그인(`uv run --extra cloud modal setup`)이 필요합니다.
 
 ```bash
-modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
-    --gpu none --spent-usd <ledger total>
-modal run cloud/modal_p0.py --entry "-m pytest" --common "-m slow -rfE" --gpu none --cpu 8 \
+uv run --extra cloud modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
+    --gpu none --timeout 540 --spent-usd <ledger total>
+uv run --extra cloud modal run cloud/modal_p0.py --entry "-m pytest" --common "-m slow -rfE" --gpu none --cpu 8 \
     --timeout 540 --spent-usd <ledger total>
 ```
 
-`--spent-usd` 에는 [진행 기록](ledger.md)의 누적 지출을 넣습니다. 실행기는 모든 경우가 시간 제한까지 돌았을 때의
+`--spent-usd` 에는 [진행 기록](ledger.md)의 누적 지출을 넣습니다. 이 기록은 `tools/test_remote.py` 만 자동으로 고치므로,
+위 명령의 비용(`build/modal/spend.jsonl`)은 직접 옮겨 적습니다. 기본 제한 시간 10분이면 최악 비용이 기본 한도 0.10 USD 를 조금 넘어서 `--timeout 540` 을 줍니다. 실행기는 모든 경우가 시간 제한까지 돌았을 때의
 최악 비용을 먼저 계산해서 `--max-usd` 나 누적 예산(`--budget-usd`)을 넘으면 시작하지 않습니다. 결과는
 `build/modal/<tag>-<UTC 시각>/` 에 경우별 JSON 과 출력 파일로 돌아옵니다. 자세한 규칙은 `cloud/modal_p0.py` 머리말에 있습니다.
 
@@ -98,7 +118,7 @@ modal run cloud/modal_p0.py --entry "-m pytest" --common "-m slow -rfE" --gpu no
 libopenh264, libvpx-vp9 만 스스로 고르며 둘 다 없으면 PNG 프레임을 씁니다.
 
 ```bash
-uv run --group viz python tools/demo_video.py   # 합성 기록으로 만든 5초 영상: build/video/demo.mp4
+uv run --group viz python tools/demo_video.py   # 합성 기록으로 만든 8초 영상 두 개: build/video/scene_demo_*.webm
 ```
 
 합성 기록에는 모든 프레임에 SYNTHETIC 표시가 붙고, 대리모델만 거친 형상에는 UNVERIFIED 표시가 붙습니다.

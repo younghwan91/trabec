@@ -2,7 +2,7 @@
 
 # trabec
 
-**힘이 예상과 다른 방향에서 와도 버티는 3D 부품을 키워 냅니다.**
+**힘이 예상과 다른 방향에서 와도 덜 휘는 3D 부품을 키워 냅니다.**
 
 하중의 불확실성을 처음부터 계산에 넣는 복셀 위상 최적화 엔진입니다. 말로 설명하면 에이전트가 물리 조건을 잡아 줍니다.
 이름은 하중을 따라 자라는 뼈 속 그물 조직, *trabecula*(뼈잔기둥)에서 따왔습니다.
@@ -16,10 +16,10 @@
 </div>
 
 <p align="center">
-  <img alt="드론 프레임이 될 블록에 아홉 가지 하중이 차례로 걸린 뒤, 315단계에 걸쳐 프레임 모양이 잡히는 과정. 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-loads-to-shape.gif" width="720">
+  <img alt="드론 프레임이 될 블록에 아홉 가지 하중이 차례로 걸린 뒤, 315단계에 걸쳐 납작한 기준 프레임이 최적화된 프레임으로 바뀌는 과정. 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-loads-to-shape.gif" width="720">
 </p>
 
-<p align="center"><sub>하중에서 형상까지, 실제 계산입니다. 315단계 모두 FEM으로 풀었습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 추락 하중은 평균 각도로 계산했습니다.<br>
+<p align="center"><sub>실제 계산이며 315단계 모두 FEM으로 풀었습니다. 두께 6 mm의 납작한 프레임에서 시작해, 높이 24 mm의 블록 전체를 쓸 수 있습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 추락 하중은 평균 각도로 계산했습니다.<br>
 이 페이지의 그림은 표면을 매끄럽게 다듬어 그렸습니다.<br>
 Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub></p>
 
@@ -32,7 +32,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
 외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU에서 40초쯤 걸립니다.
-`design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다. [uv](https://docs.astral.sh/uv/)가 필요합니다.
+`design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다. [uv](https://docs.astral.sh/uv/)가 필요합니다. 지금까지는 Linux에서만 시험했습니다.
 
 <p align="center">
   <img alt="왼쪽은 벽에 고정된 상자와 좌우로 흔들릴 수 있는 끝단 하중, 오른쪽은 그 상자에서 깎아 낸 속이 빈 보" src="docs/media/cantilever-fem-design.png" width="720">
@@ -44,11 +44,13 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 - **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 표준편차를 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
 - **세 가지 물리.** 탄성, 정상 상태 열전도, 단방향 열탄성을 풉니다.
-- **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다.
+- **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다([설정](docs/guide.ko.md#gpu-쓰기)).
 - **공중에 뜬 부품.** 날고 있는 드론에는 고정된 벽이 없습니다. 입력한 질량의 관성력으로 하중을 평형시킵니다.
 - **고유 진동수.** 같은 요소 행렬로 모드 해석을 합니다.
 - **최종 형상의 응력.** 탄성 문제에서는 잘라 낸 형상의 폰 미제스 응력을 하중 조건마다 알려 줍니다.
 - **3D 프린트용 출력.** `trabec export`가 매끄러운 STL이나 3MF를 만듭니다.
+
+바탕이 되는 방법은 이미 알려진 것들입니다. 밀도 필터와 투영을 쓰는 SIMP, [MMA](https://doi.org/10.1002/nme.1620240207), 불확실한 하중에서 컴플라이언스의 평균과 분산을 다루는 방법([Guest와 Igusa, 2008](https://doi.org/10.1016/j.cma.2008.04.009), [Dunning과 Kim, 2013](https://doi.org/10.2514/1.J052183))을 씁니다.
 
 ## 얼마나 좋아지나
 
@@ -67,7 +69,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 | 외팔보 | −23 % [−29, −17] | −51 % [−62, −40] |
 | 벽 브래킷 | −38 % [−40, −37] | −62 % [−64, −60] |
 
-무작위 시작점 9개에서 2.5 mm 격자로 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. σ = 30°의 이득은 [네 배 촘촘한 격자에서도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
+무작위 시작점 9개에서 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. 격자는 2.5 mm 셀로 24 × 8 × 8개와 24 × 16 × 24개인 작은 문제입니다. σ = 30°의 이득은 [같은 형상을 네 배 촘촘한 격자에서 다시 풀어도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
 
 ## 갤러리
 
@@ -136,7 +138,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 
 ## 기여
 
-이슈나 `develop`으로 보내는 PR을 환영합니다. 먼저 `uv run ruff check .`와 `uv run pytest -m "not fem and not gpu and not slow"`를 돌려 주세요.
+이슈나 `develop`으로 보내는 PR을 환영합니다. 먼저 `uv run ruff check .`와 `uv run pytest -n auto -m "not fem and not gpu and not slow"`를 돌려 주세요.
 
 ## 라이선스
 

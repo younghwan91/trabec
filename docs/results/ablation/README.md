@@ -20,7 +20,7 @@ The arms, metrics, noise rule and what would count as "adds nothing useful" were
 | Cantilever, σ 45°, k = 1 | +4.8 % [+0.7, +8.9] | −25 % [−48, −3] | +1.5 % [−4.0, +7.0] | 5.4 % | null |
 | Wall bracket, σ 30°, k = 1 | −1.5 % [−3.0, −0.0] | −31 % [−35, −26] | **−7.2 %** [−8.1, −6.3] | 1.0 % | useful |
 | Cantilever, σ 30°, k = 3 | +13.5 % [+8.5, +18.5] | −76 % [−84, −67] | −2.1 % [−6.7, +2.5] | 4.9 % | undecided |
-| Cantilever, σ 45°, k = 3 | +13.5 % [+8.4, +18.5] | −78 % [−98, −57] | +3.7 % [−2.0, +9.4] | 5.5 % | null |
+| Cantilever, σ 45°, k = 3 | +13.5 % [+8.4, +18.5] | −78 % [−99, −57] | +3.7 % [−2.0, +9.4] | 5.5 % | null |
 | Wall bracket, σ 30°, k = 3 | +6.6 % [+5.0, +8.2] | −65 % [−69, −61] | **−7.5 %** [−8.4, −6.6] | 1.0 % | useful |
 
 The values behind it (compliance over that of the uniform design, summed over the two load cases; mean ± stdev over 9 starts):
@@ -30,7 +30,7 @@ The values behind it (compliance over that of the uniform design, summed over th
 | Deterministic | 0.203 ± 0.011 / 0.068 ± 0.015 / 0.391 ± 0.053 | 0.245 ± 0.020 / 0.094 ± 0.021 / 0.430 ± 0.062 | 0.120 ± 0.002 / 0.052 ± 0.002 / 0.262 ± 0.007 |
 | Three fixed directions | 0.172 ± 0.003 / 0.014 ± 0.002 / 0.212 ± 0.006 | 0.176 ± 0.003 / 0.011 ± 0.002 / 0.197 ± 0.005 | 0.087 ± 0.001 / 0.010 ± 0.001 / 0.115 ± 0.004 |
 | k = 0 | 0.173 ± 0.002 / 0.013 ± 0.001 / 0.209 ± 0.006 | 0.177 ± 0.004 / 0.010 ± 0.001 / 0.197 ± 0.006 | 0.087 ± 0.001 / 0.008 ± 0.000 / 0.108 ± 0.001 |
-| k = 1 | 0.173 ± 0.004 / 0.007 ± 0.001 / 0.192 ± 0.004 | 0.185 ± 0.008 / 0.008 ± 0.002 / 0.200 ± 0.011 | 0.085 ± 0.001 / 0.005 ± 0.000 / 0.100 ± 0.001 |
+| k = 1 | 0.173 ± 0.003 / 0.007 ± 0.001 / 0.191 ± 0.004 | 0.185 ± 0.008 / 0.008 ± 0.002 / 0.200 ± 0.011 | 0.085 ± 0.001 / 0.005 ± 0.000 / 0.100 ± 0.001 |
 | k = 3 | 0.196 ± 0.011 / 0.003 ± 0.001 / 0.204 ± 0.010 | 0.201 ± 0.009 / 0.002 ± 0.002 / 0.204 ± 0.011 | 0.092 ± 0.002 / 0.003 ± 0.000 / 0.100 ± 0.001 |
 
 - **Refused, unconverged or failed designs: 0 of 126**, in every arm.
@@ -57,7 +57,7 @@ Raw records: [`ablation.json`](ablation.json). To repeat: `tools/variance_ablati
 
 ## Does knowing σ help?
 
-**Undecided, in all four conditions.** The k = 1 design was compared with a design that is never told σ: its swing load is two plain load cases, half on the nominal direction and half on the direction orthogonal to it, mean only. The question, margin and reading were [committed before the runs](../../../experiments/sigma_free/prereg.yaml). Same 9 starts, evaluation and exclusions as above.
+**Undecided, in all four conditions.** The k = 1 design was compared with a design that is never told σ: its swing load is two plain load cases, half on the nominal direction and half on the direction orthogonal to it, mean only. The question, margin and reading were [committed before the runs](../../../experiments/sigma_free/prereg.yaml) (commit [2e404e8](https://github.com/younghwan91/trabec/commit/2e404e8); the record names the local commit 673351e, which holds the same file). Same 9 starts, evaluation and exclusions as above.
 
 The claim "knowing the distribution helps" would have been withdrawn if all eight intervals lay inside ±5 %, and kept for a condition if both of its intervals lay wholly above +5 %. Neither happened.
 
@@ -65,7 +65,7 @@ The claim "knowing the distribution helps" would have been withdrawn if all eigh
 |---|---|---|---|---|---|---|
 | Cantilever, σ 15° | −0.6 % [−6.0, +4.8] | +7.1 % [+2.9, +11.3] | +11.3 % [+7.0, +15.6] | −70 % [−101, −39] | 5.9 % / 6.0 % | undecided |
 | Cantilever, σ 30° | +3.0 % [−2.3, +8.4] | +3.1 % [−1.3, +7.6] | +3.2 % [−0.8, +7.2] | +1 % [−21, +24] | 7.1 % / 6.3 % | undecided |
-| Wall bracket, σ 15° | −3.6 % [−5.1, −2.2] | −0.9 % [−2.2, +0.4] | +0.6 % [−0.8, +1.9] | −32 % [−40, −24] | 2.1 % / 2.0 % | undecided |
+| Wall bracket, σ 15° | −3.6 % [−5.1, −2.1] | −0.9 % [−2.2, +0.4] | +0.6 % [−0.8, +1.9] | −32 % [−40, −24] | 2.1 % / 2.0 % | undecided |
 | Wall bracket, σ 30° | +4.3 % [+2.4, +6.1] | +2.2 % [+0.1, +4.2] | +0.8 % [−1.4, +2.9] | +25 % [+22, +27] | 2.5 % / 2.2 % | undecided |
 
 - **σ 15° is the informative condition.** At 30° the k = 1 objective is itself close to a 55:45 mix of the same two loads. At 15° it is 85:15, so the sigma-free design spends too much on the sideways load: lower std, and on the cantilever a higher mean. That costs it mean + 1 std there, by an amount not resolved from 5 %, with no resolved cost in the tail. On the bracket its tail is better than that of k = 1, which minimises mean + 1 std and not the tail.
