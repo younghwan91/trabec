@@ -72,7 +72,7 @@ import torch
 from trabec import runtime
 from trabec.hybrid.cost import RunCost, WorkModel, fem_seconds
 from trabec.problem.problem import Problem
-from trabec.topopt.density import physical_density
+from trabec.topopt.coarse_start import cold_J0, stage_beta
 from trabec.topopt.optimize import (
     DesignRefused,
     Evaluation,
@@ -214,13 +214,7 @@ class _Stage:
         self.ev = _Charged(inner)
         J0 = None
         if x_init is not None:  # the cold run's J0 (module docstring); charged on the first step
-            design = p.domain.design
-            uniform = torch.where(design, p.settings.volume_fraction, 0.0).to(torch.float64)
-            radius = max(opt.radius_mm, 2.0 * p.domain.h_mm)  # as OptSession
-            with torch.no_grad():
-                rho = physical_density(uniform, p.domain, radius, opt.beta_schedule[0][1])
-            J0 = float(self.ev.evaluate(rho, 0).J)
-            inner.u = None  # the first step solves cold, as after the session's own J0
+            J0 = float(cold_J0(p.domain, p.settings, self.ev, opt).J)
         self.session = OptSession(p.domain, p.settings, self.ev, opt, x_init,
                                   penalties=p.penalties, beta_start=beta_start, J0=J0)  # fmt: skip
         self.fem_s, self.n_fem, self.overhead_s = 0.0, 0, 0.0
@@ -279,8 +273,7 @@ def run_baseline(
         coarse_fem, coarse_n_fem = stage.fem_s, stage.n_fem
         coarse_overhead = stage.overhead_s
         x = prolong_design(stage.session.x, coarse_p.domain, p.domain)
-        beta = [v for start, v in opt.beta_schedule if start <= len(coarse_rows)][-1]
-        fine_session = {"x_init": x, "beta_start": beta}
+        fine_session = {"x_init": x, "beta_start": stage_beta(opt, len(coarse_rows))}
 
     fine = _Stage(p, b, opt, fine_model, **fine_session)
     scales = fine.ev.inner.scales  # the quality checks' case scales (solved here, not charged)
