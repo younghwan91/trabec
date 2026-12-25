@@ -5,12 +5,13 @@ POST routes are the problem editor's under `/api/editor/` (dashboard/editor), re
 when `[editor] enabled = true` and each passing `editor.guard.checked_post` (content type, size,
 Origin, Sec-Fetch-Site, the Tailscale login) first; with the editor off every `/api/editor/*`
 path is 404. With the editor on, the server also runs the editor's job queue (editor/jobs.py)
-from startup to shutdown. No route sends CORS headers. Every /api answer names the
-page it belongs to (`x-trabec-page`: a hash of web/ at the server's start), so a page left open
-over an update can say that it is old. Files are served only by
-`files.resolve_served` (allowlisted roots, resolved paths, served types only): an STL over its cap
-is answered 413 and a run's scene.json is validated first (`scene.validate_scene`), 422 with the
-reason when it is malformed.
+from startup to shutdown. No route sends CORS headers, and a request whose Host is none of the
+dashboard's own names is refused before any route (`_Headers`: DNS rebinding). Every /api answer
+names the page it belongs to (`x-trabec-page`: a hash of web/ at the server's start), so a page left
+open over an update can say that it is old. Files are served only by `files.resolve_served`
+(allowlisted roots, resolved paths, served types only): an STL over its cap is answered 413 and a
+run's scene.json is validated first (`scene.validate_scene`), 422 with the reason when it is
+malformed.
 
 What has not changed is not sent again. The sources and `/api/live` answer with a tag of their
 content (`Service.answer`; `x-trabec-at` says when it was made) and a file with one of its version
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -49,6 +51,7 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .config import host_ok
 from .editor.budget import Budget, NoJobs
 from .editor.jobs import Jobs
 from .editor.routes import editor_routes
@@ -57,11 +60,17 @@ from .live import live_rho
 from .scene import SceneError, validate_scene
 from .service import PACK_LEVEL, PACK_MIN_BYTES, SOURCES, Service, pack
 
+log = logging.getLogger(__name__)  # a warning goes to the server's stderr
+
 SECURITY_HEADERS = {
     b"x-content-type-options": b"nosniff",
     b"referrer-policy": b"no-referrer",
     b"x-frame-options": b"DENY",
 }
+# For what a lab holds (/api, /files): no other site's page may embed it. The page's own files are
+# public code, and a second visit asks for each of them again.
+OWN_SITE_ONLY = (b"cross-origin-resource-policy", b"same-origin")
+MOST_TOLD = 100  # refused Hosts logged, each once
 
 
 ASK_AGAIN = "private, no-cache"  # keep it, and ask each time whether it is still the same
@@ -198,23 +207,56 @@ class _Page(StaticFiles):
         return False  # _send_file decides, by the version and not by a time in whole seconds
 
 
+def _host_of(scope) -> str:
+    """The Host a request names, in lower case; "" when it names none or more than one."""
+    named = [v for k, v in scope["headers"] if k == b"host"]
+    return named[0].decode("latin-1").lower() if len(named) == 1 else ""
+
+
 class _Headers:
-    """Adds security headers to every response, the id of the server's page to the API, and
+    """Answers only under the dashboard's own names: its address on this machine and `hosts`
+    (`Config.hosts`). A website can point its own name at 127.0.0.1 (DNS rebinding) and is then of
+    one origin with every answer here, but the browser still sends that name as Host.
+
+    Adds security headers to every response, the id of the server's page to the API, and
     `no-store` to whatever does not say how it may be kept (the editor, a live run's frames, a
     refusal). The page's own files are asked for again at each load (`no-cache`), so a reload after
     an update never mixes old scripts with new ones. What the API makes anew for each asker (the
     editor's JSON, a live run's curve) is compressed on its way out."""
 
-    def __init__(self, app, page: str = ""):
+    def __init__(self, app, page: str = "", hosts: frozenset[str] = frozenset()):
         self.app = app
+        self.hosts = hosts
+        self.told: set[str] = set()
         self.packed = GZipMiddleware(app, PACK_MIN_BYTES, PACK_LEVEL)
         self.page = page.encode()
+
+    def _refusal(self, scope) -> Response | None:
+        """The answer to a Host that is none of the dashboard's names; None for one that is."""
+        host, port = _host_of(scope), scope["server"][1]  # the port this socket listens on
+        own = [n if port == 80 else f"{n}:{port}" for n in ("127.0.0.1", "localhost")]
+        if host in own or host in self.hosts:
+            return None
+        if host.partition(":")[0].endswith(".ts.net"):
+            # repeated only in the exact form the key takes, never as whoever asks wrote it
+            name = host if host_ok(host) else "<host>.<tailnet>.ts.net"
+            way = (f'설정 파일의 [server]에 allowed_hosts = ["{name}"]를 넣고 '
+                   "대시보드를 다시 시작하세요.")  # fmt: skip
+        else:
+            way = f"http://{own[0]}/ 주소로 여세요."
+        if host not in self.told and len(self.told) < MOST_TOLD:
+            self.told.add(host)
+            log.warning("dashboard: 허용하지 않은 Host %s의 요청을 거부했습니다. %s",
+                        ascii(host[:100]), way)  # fmt: skip
+        return PlainTextResponse(f"이 주소로는 대시보드를 열 수 없습니다. {way}", status_code=403,
+                                 headers={"cache-control": "no-store"})  # fmt: skip
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         api = scope["path"].startswith("/api/")
-        kept = b"no-store" if api or scope["path"].startswith("/files/") else b"no-cache"
+        data = api or scope["path"].startswith("/files/")
+        kept = b"no-store" if data else b"no-cache"
 
         async def wrapped(message):
             if message["type"] == "http.response.start":
@@ -223,13 +265,16 @@ class _Headers:
                 headers += [(k, v) for k, v in SECURITY_HEADERS.items() if k not in names]
                 if b"cache-control" not in names:
                     headers.append((b"cache-control", kept))
+                if data:
+                    headers.append(OWN_SITE_ONLY)
                 if api:
                     headers.append((b"x-trabec-page", self.page))
                 message = {**message, "headers": headers}
             await send(message)
 
         packs = api and scope["path"] not in OWN_FORMS
-        await (self.packed if packs else self.app)(scope, receive, wrapped)
+        app = self._refusal(scope) or (self.packed if packs else self.app)
+        await app(scope, receive, wrapped)
 
 
 def _editor_off(request: Request) -> Response:
@@ -375,4 +420,5 @@ def create_app(service: Service, web_dir: Path | None = None) -> Starlette:
 
 def build(service: Service, web_dir: Path | None = None):
     """The ASGI app with the header middleware around it."""
-    return _Headers(create_app(service, web_dir), page_id(web_dir or service.config.web_path))
+    page = page_id(web_dir or service.config.web_path)
+    return _Headers(create_app(service, web_dir), page, service.config.hosts)

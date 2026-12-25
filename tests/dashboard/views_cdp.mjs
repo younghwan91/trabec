@@ -41,8 +41,11 @@ const MAX_FULL_PX = 12000;  // a longer full-page picture is cut here (and says 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const out = { pages: [], error: null };
 let log = "";
+// No smooth scrolling: a key's scroll is then done when the key is answered. Smooth, it is an animation of 150 ms from
+// the key on, and Chromium drops it when the page's next frame comes later than that and draws at once: the page gets
+// the key and "scrollend", and stays where it was. Another tab's 3D view holds the frames of all tabs for that long.
 const args = ["--no-sandbox", `--user-data-dir=${profile}`, "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
-  "--hide-scrollbars", "--mute-audio", "--remote-debugging-port=0", "about:blank"];
+  "--hide-scrollbars", "--disable-smooth-scrolling", "--mute-audio", "--remote-debugging-port=0", "about:blank"];
 if (!chrome.includes("headless-shell")) args.unshift("--headless=new");
 const proc = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"] });  // same process group
 proc.stderr.setEncoding("utf8");
@@ -593,13 +596,8 @@ async function visit(browser, job) {
   });
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
   const VK = { Tab: 9, Enter: 13, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, "/": 191, "?": 191 };
-  // As a keyboard sends it: the browser's own answer (scroll, click, focus) included. A key that scrolls acts on the
-  // page last shown: on one that just grew it does nothing until that is on screen, whatever scrollHeight says. 16 of
-  // 200 were lost so (2026-12-25), and some after two animation frames too. A picture waits for the screen (0 of 200
-  // lost); it takes no clip, which would set the size of the view.
-  const SCROLL_KEYS = /^(Arrow|Page|Home|End| )/;
+  // As a keyboard sends it: the browser's own answer (scroll, click, focus) included.
   const press = async (key, n = 1) => {
-    if (SCROLL_KEYS.test(key)) await send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
     const one = key.length === 1, text = one ? key : key === "Enter" ? "\r" : undefined, vk = VK[key] || key.toUpperCase().charCodeAt(0);
     const code = /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : { " ": "Space", "/": "Slash", "?": "Slash" }[key] || key;
     for (let i = 0; i < n; i++) {

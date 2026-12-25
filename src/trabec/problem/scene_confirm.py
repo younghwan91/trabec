@@ -49,6 +49,7 @@ __all__ = [
     "content_digest",
     "confirmation_state",
     "needs_confirmation",
+    "printable",
     "require_confirmed",
     "write_confirmation",
 ]
@@ -186,6 +187,15 @@ def require_confirmed(raw: dict, path: str | Path) -> None:
 # the summary a person reads before confirming
 
 
+def printable(text: str) -> str:
+    """`text` on one line, every character that does not print (a newline, a terminal's control
+    codes, a mark that reorders text) shown as its escape: what a scene file says can never look
+    like a line the engine wrote. Letters of any script stay as they are."""
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in text
+    )
+
+
 def _flow(v: object) -> str:
     return json.dumps(_canonical(v), ensure_ascii=False).replace('"', "")
 
@@ -200,7 +210,8 @@ def conditions_summary(
     """Plain text of everything a person confirms: what was asked, the units, the geometry, every
     region (its definition and cells / nodes), the roles, the supports, the loads, the cases and
     what the author assumed; then the rest of the scene for context, the confirmation state and
-    `digest` (default: computed from `raw`), the one a confirmation must then be written with."""
+    `digest` (default: computed from `raw`), the one a confirmation must then be written with.
+    Each line goes through `printable`, so no value of the file can add or rewrite one."""
     path = Path(path)
     digest = digest or conditions_digest(raw, path.parent)
     p, d = build.problem, build.problem.domain
@@ -361,7 +372,7 @@ def conditions_summary(
         }[state]
     )
     lines.append(f"digest of these conditions: {digest}")
-    return "\n".join(lines)
+    return "\n".join(printable(line) for line in lines)
 
 
 # writing the confirmation into the file

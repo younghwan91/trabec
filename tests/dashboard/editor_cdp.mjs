@@ -269,7 +269,7 @@ try {
   // slow page took to look.
   const endJob = () => writeFileSync(process.env.FAKE_MODAL_UNTIL, "");
   // Before a real key, wheel or finger: the page as it is now is on screen. The browser scrolls the page last shown, so
-  // an input that comes earlier is lost (press() of views_cdp.mjs has the counts), and it is sent only once.
+  // an input that comes earlier is lost, and it is sent only once.
   const drawn = () => send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
   const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("서버가 응답하지 않습니다"));
 

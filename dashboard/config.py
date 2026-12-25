@@ -1,7 +1,8 @@
 """Dashboard configuration: one TOML file (see dashboard/config.example.toml).
 
 Every key has a default, so an empty file works. The bind address is not configurable: the
-server always binds 127.0.0.1 (tailnet access goes through `tailscale serve`). The problem editor
+server always binds 127.0.0.1 (tailnet access goes through `tailscale serve`, under a name that
+`[editor] origin` or `[server] allowed_hosts` gives: `Config.hosts`). The problem editor
 (`[editor]`, `EditorConfig`) is off by default; turning it on requires its tailnet origin, the
 allowed logins and a repo that is one of the configured roots.
 """
@@ -68,6 +69,11 @@ def _origin_ok(origin) -> bool:
     return port is None or 0 < int(port) <= 65535 and int(port) != HTTPS_PORT
 
 
+def host_ok(host) -> bool:
+    """Whether `host` is what a browser sends as Host for an origin `_origin_ok` takes."""
+    return isinstance(host, str) and _origin_ok(f"https://{host}")
+
+
 EDITOR_KEYS = {"enabled", "origin", "allowed_logins", "repo", "max_running", "budget_usd",
                "job_default_usd", "max_cells", "passkey_dir"}  # fmt: skip
 
@@ -112,7 +118,15 @@ class Config:
     prs_limit: int = 30
     prs_ttl_seconds: float = 60.0
     web_dir: str | None = None  # default: dashboard/web next to this file
+    allowed_hosts: tuple[str, ...] = ()  # more names the page is opened under (`hosts`)
     editor: EditorConfig = field(default_factory=EditorConfig)
+
+    @property
+    def hosts(self) -> frozenset[str]:
+        """The Host values answered beside the server's own address, ports included: the editor
+        origin's, whether or not the editor is on, and `server.allowed_hosts`."""
+        origin = self.editor.origin
+        return frozenset(self.allowed_hosts) | ({urlsplit(origin).netloc} if origin else set())
 
     @property
     def state_path(self) -> Path:
@@ -222,6 +236,12 @@ def parse(data: dict, path: Path | None = None) -> Config:
     host = server.get("host", HOST)
     if host != HOST:
         raise ConfigError(f"server.host must be {HOST} (got {host!r}); use tailscale serve")
+    allowed_hosts = server.get("allowed_hosts", [])
+    if not isinstance(allowed_hosts, list) or not all(map(host_ok, allowed_hosts)):
+        raise ConfigError(
+            "server.allowed_hosts must be a list of <host>.ts.net or <host>.ts.net:<port> exactly"
+            f" (no scheme or path; port 1-65535, not 443), got {allowed_hosts!r}"
+        )
     paths = data.get("paths", {})
     budget = data.get("budget", {})
     spend = data.get("spend", {})
@@ -261,6 +281,7 @@ def parse(data: dict, path: Path | None = None) -> Config:
         prs_limit=int(prs.get("limit", 30)),
         prs_ttl_seconds=_num(prs.get("ttl_seconds", 60.0), "prs.ttl_seconds"),
         web_dir=paths.get("web") or None,
+        allowed_hosts=tuple(allowed_hosts),
         editor=_editor(data.get("editor", {}), roots),
     )
 

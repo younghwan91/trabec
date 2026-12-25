@@ -14,6 +14,7 @@ from dashboard.files import MAX_STL_BYTES, Refused, resolve_served
 from dashboard.runs import collect_runs, provenance
 from dashboard.scene import SCHEMA, SceneError, validate_scene
 
+from .client import client_of
 from .lab_files import address
 
 PKG = Path(__file__).resolve().parents[2] / "dashboard"
@@ -150,7 +151,6 @@ def test_oversize_stl_is_refused_in_korean(roots, guard, monkeypatch):
 @pytest.fixture
 def client(tree, tmp_path):
     pytest.importorskip("starlette")
-    from starlette.testclient import TestClient
 
     from dashboard.app import build
     from dashboard.config import parse
@@ -162,7 +162,7 @@ def client(tree, tmp_path):
     (web / "index.html").write_text("<!doctype html><title>t</title>")
     config = parse({"paths": {"roots": [str(tree / "roots" / "*")], "state": str(tmp_path / "s"),
                               "web": str(web)}})  # fmt: skip
-    return TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 def test_app_serves_the_urls_the_runs_api_names(client, roots):

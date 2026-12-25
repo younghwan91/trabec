@@ -634,8 +634,11 @@ def key_flows() -> dict[str, list[list[str]]]:
         ["Down is the first run", "key:ArrowDown",
          f"{on} === document.querySelector('.runs-table tbody .ttl')"],
         ["a view without a list", "goTo('overview'); document.body.style.minHeight = '3000px'; "
-         "$('view-title').focus()", title],
+         "$('view-title').focus(); addEventListener('keydown', () => setTimeout(() => "
+         "{ window.y0 = scrollY; }), { once: true })", title],
         ["scrolls", "key:ArrowDown", f"{title} && scrollY > 0"],
+        # an animated scroll starts at 0, and is lost when the next frame is late (views_cdp.mjs)
+        ["at once, not with a later frame", "", "y0 > 0 && y0 === scrollY"],
         ["the palette knows a state", "window.word = RUN_ST[runVerdict(D.runs.runs[0])][3]; "
          "$('palette-open').click(); $('pal-q').value = word; "
          "$('pal-q').dispatchEvent(new Event('input', { bubbles: true }))",

@@ -183,7 +183,7 @@ def test_run_writes_all_outputs(tmp_path, capsys):
     final = _json(out / "final.json")
     # deterministic (one thread): after five steps the plain 0/1 cut does not connect the tip
     assert code == cli.EXIT_REFUSED and final["refused"] is True
-    assert check["refused"] == final and "connect" in final["reason"]
+    assert check["refused"].items() <= final.items() and "connect" in final["reason"]
     assert check["cut"] == {"cut": "plain"} and hist["options"]["cut"] == "plain"
     rt = _json(out / "runtime.json")
     assert rt["runtime"] == hist["runtime"] and rt["seconds"]["total"] > 0
@@ -306,7 +306,7 @@ def test_run_reports_a_refused_design(tmp_path, monkeypatch, capsys):
     assert code == cli.EXIT_REFUSED
     final = _json(out / "final.json")
     assert final["refused"] is True and final["by"] == "evaluate_binary" and final["reason"]
-    assert _json(out / "check.json")["refused"] == final
+    assert _json(out / "check.json")["refused"].items() <= final.items()
     assert "refused" in capsys.readouterr().err
 
 

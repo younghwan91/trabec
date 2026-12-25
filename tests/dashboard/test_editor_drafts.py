@@ -20,6 +20,7 @@ from dashboard.editor.drafts import DRAFT_ID, Conflict, DraftStore, NotFound
 from dashboard.editor.form import FormError, apply_form, form_from_scene
 from dashboard.editor.preview import LABEL, PREVIEW_COMMAND, Previewer
 from dashboard.files import Guard, Root
+from tests.dashboard.client import client_of
 
 REPO = Path(__file__).resolve().parents[2]
 SCENES = REPO / "problems" / "scenes"
@@ -123,7 +124,6 @@ def calls(monkeypatch):
 
 def _app(repo: Path, monkeypatch, command=REAL):
     pytest.importorskip("starlette")
-    from starlette.testclient import TestClient
 
     from dashboard.app import build
     from dashboard.config import parse
@@ -136,7 +136,7 @@ def _app(repo: Path, monkeypatch, command=REAL):
         "editor": {"enabled": True, "origin": ORIGIN, "allowed_logins": [LOGIN],
                    "repo": str(repo)},
     }  # fmt: skip
-    return TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 @pytest.fixture

@@ -37,6 +37,7 @@ from dashboard.editor.passkey import (  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import Service  # noqa: E402
 
+from .client import client_of  # noqa: E402
 from .softauthn import SoftAuthenticator  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -69,7 +70,7 @@ def client(tree, keys) -> TestClient:
             "passkey_dir": str(keys),
         },
     }
-    return TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 @pytest.fixture
@@ -620,7 +621,7 @@ def test_the_routes_under_a_port_refuse_a_passkey_made_for_another(tree, keys):
         "editor": {"enabled": True, "origin": PORTED, "allowed_logins": [LOGIN],
                    "repo": str(tree / "roots" / "wt-a"), "passkey_dir": str(keys)},
     }  # fmt: skip
-    c = TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    c = client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
     headers = {**GOOD, "origin": PORTED}
 
     def post(url, body):

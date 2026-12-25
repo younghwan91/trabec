@@ -15,6 +15,7 @@ from dashboard.config import EditorConfig, parse  # noqa: E402
 from dashboard.editor.guard import MAX_BODY, Denied, checked_post  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import Service  # noqa: E402
+from tests.dashboard.client import client_of  # noqa: E402
 
 ORIGIN = "https://trabec.tail1234.ts.net"
 LOGIN = "owner@github"
@@ -34,7 +35,7 @@ def _client(tree, editor: dict | None) -> TestClient:
     data = {"paths": {"roots": [str(tree / "roots" / "*")], "state": str(tree / "none.json")}}
     if editor is not None:
         data["editor"] = editor
-    return TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 @pytest.fixture

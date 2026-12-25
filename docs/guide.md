@@ -3,6 +3,7 @@
 New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 - [Install and test](#install-and-test)
+- [Use a GPU](#use-a-gpu)
 - [Command line](#command-line)
 - [Bring your own part](#bring-your-own-part)
 - [Use the agent](#use-the-agent)
@@ -11,14 +12,25 @@ New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 ## Install and test
 
-[uv](https://docs.astral.sh/uv/) sets up Python 3.12. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
+Use trabec from a clone of the repository: the examples and sample scenes are not in the Python package, and it is not on PyPI. [uv](https://docs.astral.sh/uv/) sets up Python 3.12. Only Linux is tested. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
 
 ```bash
 uv sync --extra dashboard --extra cloud --extra agent --group viz
 uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not fem and not gpu and not slow"
 ```
 
-`fem` tests compare against CalculiX (`tools/install_calculix.sh`), `gpu` tests need CUDA, and `slow` tests take minutes each.
+`fem` tests compare against CalculiX (`tools/install_calculix.sh`, for Debian or Ubuntu on x86-64), `gpu` tests need CUDA, and `slow` tests take minutes each.
+
+## Use a GPU
+
+`uv sync` installs the CPU build of PyTorch. For an NVIDIA GPU, replace it with the CUDA build, and keep uv from putting the CPU build back:
+
+```bash
+uv pip install --index-url https://download.pytorch.org/whl/cu132 "torch==2.16.0+cu132"
+uv run --no-sync trabec p0 run problems/cantilever.yaml --out build/run --device cuda
+```
+
+This is the build the recorded GPU runs used (on Modal, Tesla T4).
 
 ## Command line
 
@@ -93,21 +105,21 @@ uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # ask
 
 ## Run on Modal
 
-`cloud/modal_p0.py` runs the same commands on [Modal](https://modal.com) CPUs or GPUs (`cloud` extra).
+`cloud/modal_p0.py` runs the same commands on [Modal](https://modal.com) CPUs or GPUs. It needs the `cloud` extra and a Modal login (`uv run --extra cloud modal setup`).
 
 ```bash
-modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
-    --gpu none --spent-usd <total so far>
+uv run --extra cloud modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
+    --gpu none --timeout 540 --spent-usd <total so far>
 ```
 
-It works out the worst-case cost first and does not start if that passes `--max-usd` or `--budget-usd`. Results come back to `build/modal/`. [`ledger.md`](ledger.md) keeps the running total.
+It works out the worst-case cost and runs nothing if that passes `--max-usd` (default 0.10) or `--budget-usd`. With the default 10-minute timeout the worst case is just above 0.10, hence `--timeout 540`. Results and the running total (`spend.jsonl`) go to `build/modal/`. Note the total in [`ledger.md`](ledger.md) yourself: only `tools/test_remote.py` writes there.
 
 ## Make a video
 
 `trabec p0 run --record` stores the densities of a run, and `trabec.viz.video.render_video` turns them into MP4 or WebM.
 
 ```bash
-uv run --group viz python tools/demo_video.py   # a 5-second clip from a synthetic record
+uv run --group viz python tools/demo_video.py   # two 8-second clips from synthetic records: build/video/scene_demo_*.webm
 ```
 
 Synthetic records are marked SYNTHETIC on every frame, and shapes that only a surrogate has seen are marked UNVERIFIED.

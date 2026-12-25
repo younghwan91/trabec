@@ -15,7 +15,6 @@ import pytest
 
 pytest.importorskip("starlette")
 
-from starlette.testclient import TestClient  # noqa: E402
 
 from dashboard.app import build  # noqa: E402
 from dashboard.config import parse  # noqa: E402
@@ -24,6 +23,7 @@ from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import SOURCES, Service  # noqa: E402
 from dashboard.state import load_example  # noqa: E402
 
+from .client import client_of  # noqa: E402
 from .conftest import LIVE_NOW, write_live  # noqa: E402
 from .lab_files import opened, settle  # noqa: E402
 
@@ -57,7 +57,7 @@ def no_constant(name):
 
 def ask(root: Path) -> dict[str, dict]:
     """Every source at once, as the page asks; each has to answer 200 with strict JSON."""
-    with TestClient(build(service(root)), raise_server_exceptions=False) as client:
+    with client_of(build(service(root)), raise_server_exceptions=False) as client:
         with ThreadPoolExecutor(len(SOURCES)) as pool:
             got = dict(
                 zip(SOURCES, pool.map(lambda k: client.get(f"/api/{k}"), SOURCES), strict=False)
@@ -256,7 +256,7 @@ def test_every_source_answers_names_what_it_lacks_and_keeps_the_good_records(lab
 
 def test_the_page_can_ask_for_every_picture_whatever_its_name(lab):
     damage(lab)
-    with TestClient(build(service(lab)), raise_server_exceptions=False) as client:
+    with client_of(build(service(lab)), raise_server_exceptions=False) as client:
         body = client.get("/api/media").json()
         urls = [u for u in rows_of("media", body) if "/build/odd/" in u]
         assert len(urls) == len(NAMES)

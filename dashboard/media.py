@@ -114,6 +114,7 @@ RECORDS = ("final.json", "check.json", "q4.json", "profile.json", "runtime.json"
 RUN_OPTIONS = (*HISTORIES, "runtime.json")  # the CLI records that carry the run's `options`
 RECORD_MAX_BYTES = MAX_READ_BYTES  # one cap for a record, whoever reads it
 NPZ_META_MAX_BYTES = 32 * 1024 * 1024
+NPZ_HEADER_MAX_BYTES = 10_000  # of its .npy header, a Python literal: numpy's own limit
 MEMO = 16_384  # paths whose parts are remembered, more than the pictures of ten labs
 REASONS = ("pytest_temp", "partial", "empty", "thumbnail_cache", "outside_root", "link_in_root",
            "secret", "unreadable", "truncated")  # fmt: skip
@@ -623,6 +624,8 @@ def _read_npz_meta(path: Path) -> dict | None:
         hlen, start = int.from_bytes(raw[8:10], "little"), 10
     else:
         hlen, start = int.from_bytes(raw[8:12], "little"), 12
+    if hlen > NPZ_HEADER_MAX_BYTES:  # a small literal can take the parser very much memory
+        return None
     try:
         header = ast.literal_eval(raw[start : start + hlen].decode("latin1"))
         descr = header["descr"]

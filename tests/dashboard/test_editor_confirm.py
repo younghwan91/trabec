@@ -39,6 +39,7 @@ from dashboard.service import Service  # noqa: E402
 from trabec.problem import scene_confirm as sc  # noqa: E402
 from trabec.problem.scene import read_yaml  # noqa: E402
 
+from .client import client_of  # noqa: E402
 from .softauthn import SoftAuthenticator, b64url  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -478,7 +479,7 @@ def test_the_app_serves_the_confirmation_routes(tree, tmp_path):
         "editor": {"enabled": True, "origin": ORIGIN, "allowed_logins": [LOGIN],
                    "repo": str(tree / "roots" / "wt-a"), "passkey_dir": str(tmp_path / "k")},
     }  # fmt: skip
-    c = TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    c = client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
     r = c.post("/api/editor/jobs", content=json.dumps({}), headers=headers())
     assert r.status_code == 422 and r.json()["field"] == "draft"  # a handler, not the 404
     r = c.post("/api/editor/drafts/d20261222T120000-abcdef/revisions/1/challenge",
