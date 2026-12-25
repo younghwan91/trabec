@@ -104,3 +104,14 @@ uv run trabec p0 run build/heavier.yaml --out build/heavier
 - `ANTHROPIC_API_KEY` 가 있으면 Claude API(`uv sync --extra agent`)를, 없으면 Claude Code 명령줄을 씁니다. `TRABEC_AGENT_RUNNER=api|claude-code` 와 `TRABEC_AGENT_MODEL` 로 고릅니다.
 - `scene confirm` 은 조건을 모두 보여 준 뒤, 직접 터미널에서 다이제스트 앞 8자리를 입력해야 확인을 기록합니다. 조건이 바뀌면 다시 확인해야 합니다.
 - 기존 부품을 고치는 데는 쓸 만하지만, 말만으로 만든 새 부품은 고정 방식이나 나사 공간을 빠뜨릴 때가 있습니다. 그림과 조건을 꼭 읽으세요.
+
+**시킨 대로 물리를 세웠나요?** 엔진은 장면이 만들어지는지만 확인합니다. 물리가 맞는지는 `trabec agent-bench` 가 채점합니다.
+
+```bash
+uv run trabec agent-bench                                                  # 에이전트를 몇 번 부르는지만 보여 줍니다
+uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # 실제로 부릅니다: 비용이나 구독 사용량이 듭니다
+```
+
+- [문항](../src/trabec/agent/bench_items.yaml)은 초안 14개와 수정 8개입니다. 단위와 방향 함정, 값이 빠진 요청, 엔진이 다루지 않는 물리를 포함합니다. 기댓값은 AI 에이전트가 계산했고 사람이 검토하지 않았습니다. 계산 과정은 문항마다 적혀 있습니다.
+- YAML 이 아니라 조립된 문제로 채점합니다. 전체 하중과 작용 위치, 고정면, 재료, 불확실성을 보고, 수정 문항에서는 그대로 두어야 할 것도 모두 확인합니다. 가정을 적었는지, 못 하는 요청을 거절했는지는 낱말로 찾으므로 가장 약한 검사입니다.
+- 결과는 분류별 통과율과 95 % 구간으로 나오며, "만들어지지 않음"과 "만들어졌지만 틀림"을 나눠 셉니다. **실제 에이전트로는 아직 돌리지 않아서 성공률은 없습니다.**

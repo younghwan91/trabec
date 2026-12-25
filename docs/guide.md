@@ -71,6 +71,17 @@ uv run trabec p0 run build/heavier.yaml --out build/heavier
 - `scene confirm` prints every condition. At an interactive terminal you type the first 8 digits of the digest to record it. If a condition changes, the scene needs a new confirmation.
 - Edits of an existing part work well. Drafts of new parts sometimes miss how the part is held or where a screw goes, so read the picture and the conditions.
 
+**Does it set up what was asked?** The engine only proves that a scene builds. `trabec agent-bench` scores the physics:
+
+```bash
+uv run trabec agent-bench                                                  # only prints how many agent calls a run needs
+uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # asks the agent: costs money or subscription usage
+```
+
+- The [items](../src/trabec/agent/bench_items.yaml) are 14 briefs and 8 edits: unit and direction traps, missing values, and requests outside the physics. An AI agent derived the expected values and no person has checked them; each item shows its derivation.
+- An answer is judged by the problem it assembles (total load and where it acts, supports, material, uncertainty, and for edits everything that had to stay), not by its YAML. Whether it lists an assumption or refuses a request is found by keywords, the weakest check.
+- The report gives a pass rate with a 95 % interval per category and keeps "does not build" apart from "builds but wrong". **No live run has been made yet, so there is no success rate to quote.**
+
 ## Run on Modal
 
 `cloud/modal_p0.py` runs the same commands on [Modal](https://modal.com) CPUs or GPUs (`cloud` extra).
