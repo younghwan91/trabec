@@ -31,6 +31,8 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # time per ph
 
 `--h` (cell size in mm), `--device`, `--precond`, `--threads` and `--max-iter` change the run.
 
+`--tol-schedule relaxed` solves less accurately while optimizing. It needed 28 to 44 % of the solver iterations on five small problems, with [no measurable loss](results/README.md#can-the-solves-be-looser-while-optimizing). The reported numbers are still solved at 1e-8. Use the same option again with `--resume`.
+
 Cut a long run into parts with `--max-seconds`, then call it again with the same arguments and `--resume`. It continues from `session.pt`, and refuses if the code or the conditions changed. `--max-iter` may change between parts.
 
 A run that stops before it converges says so in its status: do not read its numbers as a result.

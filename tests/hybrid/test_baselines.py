@@ -114,6 +114,10 @@ def test_family_and_jacobi_versions():
     assert all(b.precond == "jacobi" for b in jac) and jac[-1].coarse_factor == 2
     by = {b.name: b for b in BASELINE_FAMILY}
     assert jac[0].tol_schedule == by["loose"].tol_schedule
+    # frozen: recorded experiments ran with these schedules
+    assert by["tuned-mg"].tol_schedule == ((0, 1e-2), (20, 1e-5))
+    assert by["loose"].tol_schedule == ((0, 1e-2), (120, 1e-4))
+    assert by["looser"].tol_schedule == ((0, 3e-2), (80, 1e-2), (120, 1e-3))
 
 
 def test_missing_work_model_is_refused_before_any_work():

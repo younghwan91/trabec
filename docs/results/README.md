@@ -18,6 +18,26 @@ The question was fixed before the runs: is the design that knows about the load'
 
 ![Cantilever: deterministic and uncertainty-aware designs](p0/cantilever_q4_s30.png)
 
+## Can the solves be looser while optimizing?
+
+`p0 run --tol-schedule relaxed` solves at tolerance 1e-2 in steps 0 to 119 and 1e-3 from step 120 (the final β). When a stop rule fires it goes to 1e-5, and the run ends only when a rule is met again on those steps alone. The default is 1e-2 in steps 0 to 19, then 1e-5. The rule was [fixed before the runs](../../experiments/looser_solves/rule.yaml): 9 random starts per problem, each run with both schedules. It passes if the median work ratio is at most 0.7 and the upper end of the 95 % interval of the mean change in J is at most the default's own start-to-start spread. **It passes on all five problems.**
+
+| Problem | Work ratio, median (range) | Change in J, % (95 % interval) | Start-to-start sd of J, % | Pairs that changed by more than the sd | Steps, median | IoU, median (lowest) | Uniform start: work ratio, change in J (%) |
+|---|---|---|---|---|---|---|---|
+| Cantilever, h 2.5 | 0.44 (0.40 to 0.72) | -2.11 (-4.60 to +0.39) | 4.17 | 3 | 193 → 215 | 0.986 (0.929) | 0.45, +0.00 |
+| Wall bracket, h 2.5 | 0.35 (0.32 to 0.39) | -0.13 (-0.20 to -0.05) | 1.21 | 0 | 168 → 179 | 0.995 (0.982) | 0.35, -0.03 |
+| Heat sink (conduction), h 2 | 0.34 (0.34 to 0.36) | -0.09 (-0.14 to -0.03) | 0.07 | 5 | 154 → 164 | 0.992 (0.987) | 0.33, -0.10 |
+| Heated bracket (thermoelastic), h 3 | 0.28 (0.27 to 0.30) | -0.32 (-0.71 to +0.06) | 2.68 | 0 | 162 → 173 | 1.000 (0.979) | 0.28, +0.31 |
+| Bridge deck, h 5 | 0.42 (0.39 to 0.59) | -0.29 (-0.96 to +0.38) | 3.33 | 0 | 225 → 235 | 0.990 (0.894) | 0.43, -0.61 |
+
+- Work is PCG iterations × cells × unknowns per node over the whole run, so it does not depend on machine load. It leaves out multigrid setup, residual checks and everything that is not a solve, so the time saved is smaller: the median wall-time ratio was 0.54 to 0.79. Read that as indicative only, because the machine was busy and the workers used 2 to 3 cores instead of the one the rule asked for.
+- J is the 0/1 design solved again at 1e-8. Negative is better. No run was refused or left unconverged under either schedule. The upper end of every interval is also below +1 %, which was not part of the rule.
+- Relaxed runs take about 10 more steps, for the confirmation. Those steps may explain part of the small gains in J, so this does not show that looser solves give better designs.
+- A single run can still end in a different design: on the cantilever 3 of 9 pairs moved by more than the start-to-start sd, all three to a better J. The heat sink's 5 are at most 0.2 %, because its sd is only 0.07 %.
+- Not tested: larger grids, the drone frame, penalties, `--precond jacobi`, float32 and GPUs. The result does not carry over to 1e-2 all the way to the end.
+
+By the rule `relaxed` may become the default. It is still an option for now, because the change would alter every design slightly and the drone frame has not been run with it. Record: [`p0/looser_solves.json`](p0/looser_solves.json).
+
 ## Does a coarse start save work?
 
 **Not reliably: tested as an option, not added.** The idea is to do the first 80 steps at twice the cell size and continue from that design at full resolution. The rule was committed before the runs: per problem, the median work ratio is at most 0.7, and the mean J is worse by no more than the standard deviation of the normal runs. All three problems had to pass; none did.
