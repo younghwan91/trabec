@@ -67,7 +67,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 | 외팔보 | −23 % [−29, −17] | −51 % [−62, −40] |
 | 벽 브래킷 | −38 % [−40, −37] | −62 % [−64, −60] |
 
-무작위 시작점 9개에서 한 가지 격자 크기로 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
+무작위 시작점 9개에서 2.5 mm 격자로 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. σ = 30°의 이득은 [네 배 촘촘한 격자에서도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
 
 ## 말로 부품 고치기
 

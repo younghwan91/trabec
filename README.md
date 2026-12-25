@@ -67,7 +67,7 @@ The table compares trabec with a design made for the expected direction only. It
 | Cantilever | −23 % [−29, −17] | −51 % [−62, −40] |
 | Wall bracket | −38 % [−40, −37] | −62 % [−64, −60] |
 
-These are FEM solves from 9 random starts at one mesh size, with 95 % intervals. **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
+These are FEM solves from 9 random starts at h = 2.5 mm, with 95 % intervals. The σ = 30° gains [hold on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
 ## Change a part by asking
 
