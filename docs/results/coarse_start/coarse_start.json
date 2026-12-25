@@ -1,0 +1,783 @@
+{
+ "criterion": {
+  "max_cost_ratio": 0.7,
+  "min_pairs": 3,
+  "text": ", fixed before any evaluation run (committed with this script), per problem over the\nrandom pairs:\n\n* cost: the median over pairs of work(coarse) / work(cold) is at most 0.7;\n* quality: mean J(coarse) - mean J(cold) is at most the sample standard deviation of J(cold);\n* validity: every coarse run converges and its 0/1 design is accepted wherever the cold run's is,\n  and at least 3 pairs have both sides valid.\n\nA coarse start is worth recommending only if every problem meets all three. Nothing (steps, stage,\ntolerances) is changed after seeing these numbers."
+ },
+ "recommend": false,
+ "problems": {
+  "cantilever": {
+   "h_mm": 2.5,
+   "verdict": {
+    "pairs": 5,
+    "valid_pairs": 5,
+    "coarse_only_failures": 0,
+    "cost_ratio_median": 0.7462962962962963,
+    "cost_ratio_range": [
+     0.668353576248313,
+     1.0384802136440883
+    ],
+    "J_cold_mean": 0.18039216343713582,
+    "J_cold_stdev": 0.006661301339512042,
+    "J_coarse_mean": 0.17277184106212615,
+    "J_coarse_stdev": 0.002134751196937684,
+    "J_change": -0.042243089887134995,
+    "J_spread_allowed": 0.0369267778188902,
+    "cost_ok": false,
+    "quality_ok": true,
+    "valid_ok": true,
+    "pass": false
+   },
+   "iou_median": 0.690522243713733,
+   "iou_between_cold_starts_median": 0.7462973165025908,
+   "wall_ratio_median": 0.669194698756847,
+   "cpu_ratio_median": 0.908560245580322,
+   "pairs": [
+    {
+     "problem": "cantilever",
+     "h_mm": 2.5,
+     "seed": 1000,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      8,
+      8
+     ],
+     "cold": {
+      "work": 18662400.0,
+      "wall_s": 206.05154320015572,
+      "cpu_s": 86.734832714,
+      "fine_steps": 185,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23143810770812595,
+      "J": 0.18749860729477288,
+      "volume_fraction": 0.3001373626373626
+     },
+     "coarse": {
+      "work": 13927680.0,
+      "wall_s": 89.35507839801721,
+      "cpu_s": 78.80382091099999,
+      "fine_steps": 113,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.230941627411066,
+      "coarse_steps": 80,
+      "coarse_work": 94464.0,
+      "coarse_wall_s": 14.17294811620377,
+      "J": 0.17180229497679123,
+      "volume_fraction": 0.3001373626373626
+     },
+     "iou": 0.6397748592870544
+    },
+    {
+     "problem": "cantilever",
+     "h_mm": 2.5,
+     "seed": 1001,
+     "order": [
+      "coarse",
+      "cold"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      8,
+      8
+     ],
+     "coarse": {
+      "work": 13692672.0,
+      "wall_s": 88.25802456820384,
+      "cpu_s": 101.224573168,
+      "fine_steps": 114,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23054759189403795,
+      "coarse_steps": 80,
+      "coarse_work": 94464.0,
+      "coarse_wall_s": 13.658713675104082,
+      "J": 0.17145491816111105,
+      "volume_fraction": 0.3001373626373626
+     },
+     "cold": {
+      "work": 20487168.0,
+      "wall_s": 131.8869153209962,
+      "cpu_s": 122.033625461,
+      "fine_steps": 210,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.2346864297768858,
+      "J": 0.18664792115399478,
+      "volume_fraction": 0.3001373626373626
+     },
+     "iou": 0.690522243713733
+    },
+    {
+     "problem": "cantilever",
+     "h_mm": 2.5,
+     "seed": 1002,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      8,
+      8
+     ],
+     "cold": {
+      "work": 20966400.0,
+      "wall_s": 114.61378815211356,
+      "cpu_s": 124.884799372,
+      "fine_steps": 207,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.2322712379414397,
+      "J": 0.1729333872231072,
+      "volume_fraction": 0.3001373626373626
+     },
+     "coarse": {
+      "work": 14088960.0,
+      "wall_s": 73.98140819789842,
+      "cpu_s": 103.49179964800001,
+      "fine_steps": 118,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23067117608558863,
+      "coarse_steps": 80,
+      "coarse_work": 94464.0,
+      "coarse_wall_s": 9.948594022076577,
+      "J": 0.1753412168249119,
+      "volume_fraction": 0.3001373626373626
+     },
+     "iou": 0.7103718199608611
+    },
+    {
+     "problem": "cantilever",
+     "h_mm": 2.5,
+     "seed": 1003,
+     "order": [
+      "coarse",
+      "cold"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      8,
+      8
+     ],
+     "coarse": {
+      "work": 19710720.0,
+      "wall_s": 111.215434855083,
+      "cpu_s": 120.11704003,
+      "fine_steps": 162,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.22927062170926782,
+      "coarse_steps": 80,
+      "coarse_work": 94464.0,
+      "coarse_wall_s": 12.88808951410465,
+      "J": 0.17051938847684145,
+      "volume_fraction": 0.3001373626373626
+     },
+     "cold": {
+      "work": 18980352.0,
+      "wall_s": 94.67717333999462,
+      "cpu_s": 98.336880239,
+      "fine_steps": 193,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23078371483701876,
+      "J": 0.17472041995513832,
+      "volume_fraction": 0.3001373626373626
+     },
+     "iou": 0.5890909090909091
+    },
+    {
+     "problem": "cantilever",
+     "h_mm": 2.5,
+     "seed": 1004,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      8,
+      8
+     ],
+     "cold": {
+      "work": 17091072.0,
+      "wall_s": 99.74832539306954,
+      "cpu_s": 95.83546592,
+      "fine_steps": 180,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23219674982323724,
+      "J": 0.18016048155866593,
+      "volume_fraction": 0.3001373626373626
+     },
+     "coarse": {
+      "work": 13743360.0,
+      "wall_s": 87.1313355320599,
+      "cpu_s": 88.569415942,
+      "fine_steps": 115,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.038772775807554,
+      "J_opt_last": 0.23040916855245275,
+      "coarse_steps": 80,
+      "coarse_work": 94464.0,
+      "coarse_wall_s": 11.571516696130857,
+      "J": 0.17474138687097512,
+      "volume_fraction": 0.3001373626373626
+     },
+     "iou": 0.7003891050583657
+    }
+   ],
+   "uniform_start": {
+    "problem": "cantilever",
+    "h_mm": 2.5,
+    "seed": null,
+    "order": [
+     "cold",
+     "coarse"
+    ],
+    "runtime": {
+     "threads": 1,
+     "deterministic": false,
+     "torch": "2.16.0+cpu",
+     "python": "3.12.14",
+     "device": "cpu"
+    },
+    "grid": [
+     24,
+     8,
+     8
+    ],
+    "cold": {
+     "work": 17805312.0,
+     "wall_s": 77.37305861897767,
+     "cpu_s": 108.805832906,
+     "fine_steps": 196,
+     "converged": true,
+     "converged_by": "objective",
+     "J0": 2.038772775807554,
+     "J_opt_last": 0.23564786851441752,
+     "J": 0.19957212020445997,
+     "volume_fraction": 0.3001373626373626
+    },
+    "coarse": {
+     "work": 13133952.0,
+     "wall_s": 49.10412590391934,
+     "cpu_s": 89.24731942000001,
+     "fine_steps": 112,
+     "converged": true,
+     "converged_by": "change",
+     "J0": 2.038772775807554,
+     "J_opt_last": 0.23055020676965726,
+     "coarse_steps": 80,
+     "coarse_work": 93312.0,
+     "coarse_wall_s": 5.225115936016664,
+     "J": 0.170503369320558,
+     "volume_fraction": 0.3001373626373626
+    },
+    "iou": 0.787321063394683
+   }
+  },
+  "wall_bracket": {
+   "h_mm": 2.5,
+   "verdict": {
+    "pairs": 3,
+    "valid_pairs": 3,
+    "coarse_only_failures": 0,
+    "cost_ratio_median": 1.007731300051116,
+    "cost_ratio_range": [
+     0.8345148956507886,
+     1.0346214868540344
+    ],
+    "J_cold_mean": 0.09210455339528303,
+    "J_cold_stdev": 0.002000872633028563,
+    "J_coarse_mean": 0.09442459011984007,
+    "J_coarse_stdev": 0.000645623797361392,
+    "J_change": 0.025189164259883958,
+    "J_spread_allowed": 0.02172392742019456,
+    "cost_ok": false,
+    "quality_ok": false,
+    "valid_ok": true,
+    "pass": false
+   },
+   "iou_median": 0.5223880597014925,
+   "iou_between_cold_starts_median": 0.6083418107833164,
+   "wall_ratio_median": 0.8556057918147829,
+   "cpu_ratio_median": 1.0102019843406354,
+   "pairs": [
+    {
+     "problem": "wall_bracket",
+     "h_mm": 2.5,
+     "seed": 1000,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      16,
+      24
+     ],
+     "cold": {
+      "work": 162266112.0,
+      "wall_s": 874.348917291034,
+      "cpu_s": 457.46479071000005,
+      "fine_steps": 161,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.10323541533353064,
+      "J": 0.09440660534684886,
+      "volume_fraction": 0.2000253036437247
+     },
+     "coarse": {
+      "work": 163520640.0,
+      "wall_s": 710.5963671719655,
+      "cpu_s": 500.014816584,
+      "fine_steps": 116,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.10575777557794322,
+      "coarse_steps": 80,
+      "coarse_work": 8138880.0,
+      "coarse_wall_s": 56.82178040104918,
+      "J": 0.0937105287983573,
+      "volume_fraction": 0.2000253036437247
+     },
+     "iou": 0.47275267815556593
+    },
+    {
+     "problem": "wall_bracket",
+     "h_mm": 2.5,
+     "seed": 1001,
+     "order": [
+      "coarse",
+      "cold"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      16,
+      24
+     ],
+     "coarse": {
+      "work": 144827136.0,
+      "wall_s": 629.4735309439711,
+      "cpu_s": 429.060238341,
+      "fine_steps": 111,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.10397951312919745,
+      "coarse_steps": 80,
+      "coarse_work": 8135424.0,
+      "coarse_wall_s": 36.8653412591666,
+      "J": 0.09459610148349606,
+      "volume_fraction": 0.2000253036437247
+     },
+     "cold": {
+      "work": 173546496.0,
+      "wall_s": 735.7050840070006,
+      "cpu_s": 545.4842786649999,
+      "fine_steps": 166,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.1028663845499565,
+      "J": 0.09078350123674689,
+      "volume_fraction": 0.2000253036437247
+     },
+     "iou": 0.5770573566084788
+    },
+    {
+     "problem": "wall_bracket",
+     "h_mm": 2.5,
+     "seed": 1002,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      24,
+      16,
+      24
+     ],
+     "cold": {
+      "work": 182974464.0,
+      "wall_s": 725.611980102025,
+      "cpu_s": 518.929653608,
+      "fine_steps": 168,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.10337204544701123,
+      "J": 0.09112355360225335,
+      "volume_fraction": 0.2000253036437247
+     },
+     "coarse": {
+      "work": 189309312.0,
+      "wall_s": 692.8933613558766,
+      "cpu_s": 524.223765808,
+      "fine_steps": 146,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.32600038153332,
+      "J_opt_last": 0.10406741740856845,
+      "coarse_steps": 80,
+      "coarse_work": 7302528.0,
+      "coarse_wall_s": 29.91426461818628,
+      "J": 0.09496714007766684,
+      "volume_fraction": 0.2000253036437247
+     },
+     "iou": 0.5223880597014925
+    }
+   ],
+   "uniform_start": {
+    "problem": "wall_bracket",
+    "h_mm": 2.5,
+    "seed": null,
+    "order": [
+     "cold",
+     "coarse"
+    ],
+    "runtime": {
+     "threads": 1,
+     "deterministic": false,
+     "torch": "2.16.0+cpu",
+     "python": "3.12.14",
+     "device": "cpu"
+    },
+    "grid": [
+     24,
+     16,
+     24
+    ],
+    "cold": {
+     "work": 186651648.0,
+     "wall_s": 741.1979390119668,
+     "cpu_s": 563.942017886,
+     "fine_steps": 180,
+     "converged": true,
+     "converged_by": "objective",
+     "J0": 2.32600038153332,
+     "J_opt_last": 0.10134137830417528,
+     "J": 0.08902507408367225,
+     "volume_fraction": 0.2000253036437247
+    },
+    "coarse": {
+     "work": 117483264.0,
+     "wall_s": 309.28880876884796,
+     "cpu_s": 314.83330547799994,
+     "fine_steps": 90,
+     "converged": true,
+     "converged_by": "objective",
+     "J0": 2.32600038153332,
+     "J_opt_last": 0.10452454162167221,
+     "coarse_steps": 80,
+     "coarse_work": 7333632.0,
+     "coarse_wall_s": 24.77698536380194,
+     "J": 0.09544677650815997,
+     "volume_fraction": 0.2000253036437247
+    },
+    "iou": 0.630737493553378
+   }
+  },
+  "heated_bracket": {
+   "h_mm": 1.5,
+   "verdict": {
+    "pairs": 3,
+    "valid_pairs": 3,
+    "coarse_only_failures": 0,
+    "cost_ratio_median": 0.8102971201375456,
+    "cost_ratio_range": [
+     0.4541732068518392,
+     1.4418598986749804
+    ],
+    "J_cold_mean": 0.16030091947507075,
+    "J_cold_stdev": 0.0012871665060904987,
+    "J_coarse_mean": 0.1619593849923243,
+    "J_coarse_stdev": 0.002294655347310588,
+    "J_change": 0.010345951368740966,
+    "J_spread_allowed": 0.008029688852100893,
+    "cost_ok": false,
+    "quality_ok": false,
+    "valid_ok": true,
+    "pass": false
+   },
+   "iou_median": 0.7635636778983438,
+   "iou_between_cold_starts_median": 0.7595441595441595,
+   "wall_ratio_median": 0.8138298504009935,
+   "cpu_ratio_median": 0.8750894727624603,
+   "pairs": [
+    {
+     "problem": "heated_bracket",
+     "h_mm": 1.5,
+     "seed": 1000,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      40,
+      12,
+      12
+     ],
+     "cold": {
+      "work": 59120640.0,
+      "wall_s": 513.8097690450959,
+      "cpu_s": 242.790001733,
+      "fine_steps": 162,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.1830991897269491,
+      "J": 0.16048410139704813,
+      "volume_fraction": 0.2999222999222999
+     },
+     "coarse": {
+      "work": 85243680.0,
+      "wall_s": 487.5270368619822,
+      "cpu_s": 358.12977004799995,
+      "fine_steps": 203,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.18412312760965285,
+      "coarse_steps": 80,
+      "coarse_work": 2132640.0,
+      "coarse_wall_s": 32.36789330514148,
+      "J": 0.16097197505547586,
+      "volume_fraction": 0.2999222999222999
+     },
+     "iou": 0.784971098265896
+    },
+    {
+     "problem": "heated_bracket",
+     "h_mm": 1.5,
+     "seed": 1001,
+     "order": [
+      "coarse",
+      "cold"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      40,
+      12,
+      12
+     ],
+     "coarse": {
+      "work": 43434000.0,
+      "wall_s": 251.19843775499612,
+      "cpu_s": 216.983706937,
+      "fine_steps": 97,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.18716814859800499,
+      "coarse_steps": 80,
+      "coarse_work": 2480400.0,
+      "coarse_wall_s": 40.08463279809803,
+      "J": 0.16458245826505868,
+      "volume_fraction": 0.2999222999222999
+     },
+     "cold": {
+      "work": 53602560.0,
+      "wall_s": 308.66210870887153,
+      "cpu_s": 247.95602471599997,
+      "fine_steps": 158,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.18238379843720076,
+      "J": 0.1589319754297719,
+      "volume_fraction": 0.2999222999222999
+     },
+     "iou": 0.6074960957834461
+    },
+    {
+     "problem": "heated_bracket",
+     "h_mm": 1.5,
+     "seed": 1002,
+     "order": [
+      "cold",
+      "coarse"
+     ],
+     "runtime": {
+      "threads": 1,
+      "deterministic": false,
+      "torch": "2.16.0+cpu",
+      "python": "3.12.14",
+      "device": "cpu"
+     },
+     "grid": [
+      40,
+      12,
+      12
+     ],
+     "cold": {
+      "work": 84401280.0,
+      "wall_s": 484.3427265989594,
+      "cpu_s": 354.27264180099996,
+      "fine_steps": 236,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.18494441086023639,
+      "J": 0.16148668159839225,
+      "volume_fraction": 0.2999222999222999
+     },
+     "coarse": {
+      "work": 38332800.0,
+      "wall_s": 166.37642247206531,
+      "cpu_s": 158.11961237299994,
+      "fine_steps": 82,
+      "converged": true,
+      "converged_by": "objective",
+      "J0": 2.349863513595248,
+      "J_opt_last": 0.18309535464168208,
+      "coarse_steps": 80,
+      "coarse_work": 2378880.0,
+      "coarse_wall_s": 37.15714873210527,
+      "J": 0.16032372165643832,
+      "volume_fraction": 0.2999222999222999
+     },
+     "iou": 0.7635636778983438
+    }
+   ],
+   "uniform_start": {
+    "problem": "heated_bracket",
+    "h_mm": 1.5,
+    "seed": null,
+    "order": [
+     "cold",
+     "coarse"
+    ],
+    "runtime": {
+     "threads": 1,
+     "deterministic": false,
+     "torch": "2.16.0+cpu",
+     "python": "3.12.14",
+     "device": "cpu"
+    },
+    "grid": [
+     40,
+     12,
+     12
+    ],
+    "cold": {
+     "work": 48360960.0,
+     "wall_s": 324.02471458911896,
+     "cpu_s": 223.744831849,
+     "fine_steps": 159,
+     "converged": true,
+     "converged_by": "objective",
+     "J0": 2.349863513595248,
+     "J_opt_last": 0.18236527470296376,
+     "J": 0.15865675295815607,
+     "volume_fraction": 0.2999222999222999
+    },
+    "coarse": {
+     "work": 29041920.0,
+     "wall_s": 164.2910521151498,
+     "cpu_s": 162.56895186799997,
+     "fine_steps": 75,
+     "converged": true,
+     "converged_by": "objective",
+     "J0": 2.349863513595248,
+     "J_opt_last": 0.18233822329539612,
+     "coarse_steps": 80,
+     "coarse_work": 2085120.0,
+     "coarse_wall_s": 25.993677872931585,
+     "J": 0.15948728484385527,
+     "volume_fraction": 0.2999222999222999
+    },
+    "iou": 0.9794871794871794
+   }
+  }
+ }
+}

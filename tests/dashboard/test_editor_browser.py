@@ -397,9 +397,6 @@ def test_editor_usability_and_access(repo, tmp_path):
 
 
 FAKE_MODAL = (sys.executable, str(Path(__file__).with_name("fake_modal.py")))
-# How long a fake job runs. The page polls the job list every JOBS_MS = 5000 (editor.js), so a run
-# much longer than that is seen running (its row and its live view) at least once before it ends.
-FAKE_RUN_S = "12"
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -494,7 +491,8 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     passkey = _enrolled(keys)
     monkeypatch.setenv("FAKE_MODAL_MODE", "ok")
-    monkeypatch.setenv("FAKE_MODAL_SECONDS", FAKE_RUN_S)
+    # the driver ends the job once the page showed it running: no race with a slow page's polls
+    monkeypatch.setenv("FAKE_MODAL_UNTIL", str(tmp_path / "job-may-end"))
     shots = tmp_path / "shots"
     shots.mkdir()
     try:
@@ -644,7 +642,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     code = make_enroll_code(keys, datetime.now(UTC))  # the test's own folder, never the user's
     monkeypatch.setenv("FAKE_MODAL_MODE", "ok")
-    monkeypatch.setenv("FAKE_MODAL_SECONDS", FAKE_RUN_S)
+    # the driver ends the job once the page showed it running: no race with a slow page's polls
+    monkeypatch.setenv("FAKE_MODAL_UNTIL", str(tmp_path / "job-may-end"))
     SHOT.unlink(missing_ok=True)
     SHOT.parent.mkdir(parents=True, exist_ok=True)
     try:

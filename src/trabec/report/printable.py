@@ -158,10 +158,12 @@ def _blocky(voxels: Voxels) -> trimesh.Trimesh:
         vertices, faces, _, _ = measure.marching_cubes(fine.astype(float), level=0.5)
     vertices = np.asarray(voxels.origin_mm) + (vertices - 1.5) * voxels.h_mm / 2
     mesh = trimesh.Trimesh(vertices, faces, process=True)
-    mesh.fix_normals()
+    # marching cubes winds every shell with the material behind it, so at most the whole surface is
+    # inside out; judged shell by shell (trimesh's default), a cavity would be turned into a solid
+    mesh.fix_normals(multibody=False)
     if not mesh.is_watertight:
         trimesh.repair.fill_holes(mesh)
-        mesh.fix_normals()
+        mesh.fix_normals(multibody=False)
     return mesh
 
 
@@ -559,8 +561,8 @@ def export_print(
                 f"is {wall['min_mm']:.2f} mm at the thinnest, below {min_wall_mm:g} mm "
                 f"({wall['thin_area_share']:.1%} of the surface)")  # fmt: skip
             notes.append(f"wall thickness {thin}")
-        if checks["one_body"]["closed_cavities"]:
-            notes.append(f"{checks['one_body']['closed_cavities']} closed cavities inside: "
+        if cavities := checks["one_body"]["closed_cavities"]:
+            notes.append(f"{cavities} closed {'cavity' if cavities == 1 else 'cavities'} inside: "
                          "resin or powder stays trapped")  # fmt: skip
         if held is None:
             notes.append("no usable scene.json: smoothing also moved prescribed flat faces and "
