@@ -1,6 +1,6 @@
 [project]
 name = "trabec"
-version = "0.1.0"
+version = "0.1.1"
 description = "Voxel topology optimization with load uncertainty built in, and an agent that sets up the physics"
 license = "MIT"
 license-files = ["LICENSE"]
