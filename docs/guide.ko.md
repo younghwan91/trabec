@@ -29,6 +29,7 @@ uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not 
 ```bash
 uv run trabec p0 run problems/cantilever.yaml --out build/run      # 설계 한 번: design.stl, design.png, check.json, final.json
 uv run trabec export build/run                                     # 3D 프린트용 매끄러운 STL(--format 3mf 도 가능): design_smooth.stl, design_smooth.stl.print.json
+uv run trabec mesh-error build/run                                 # 선택: 셀 크기가 결과 수치를 얼마나 바꾸는가: mesh_error.json
 uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # 불확실성을 넣은 설계가 다르고 더 나은가: q4.json
 uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 시간과 이득의 상한: profile.json
 ```
@@ -54,6 +55,13 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 
 복셀 표면의 셀 중심 값이라 `h` 를 줄여도 수렴하지 않습니다. 하중, 고정부, 안쪽 모서리에서는 너무 크고, 얇은 부재가
 휘는 곳에서는 너무 작게 나옵니다. 강도 판정이 아니며 안전율도 내지 않습니다. 열전도 문제에는 응력이 없고, 파일에 그렇게 적힙니다.
+
+`mesh-error` 는 끝난 실행의 0/1 설계를 셀마다 2×2×2, 4×4×4 로 쪼개 다시 풉니다. 최적화는 다시 하지 않고,
+하중과 고정부의 크기(mm)도 그대로입니다. `mesh_error.json` 에 하중 조건별 평균과 표준편차가 격자 세 개에 대해 남습니다.
+
+- 두 번째 변화가 첫 번째의 0.7 배를 넘으면 **격자 수렴 안 됨**(`not mesh-converged`)으로 적고 오차를 내지 않습니다.
+- 그렇지 않으면 셀을 더 쪼개도 변화가 같은 비율로 줄어든다고 보고 오차를 추정합니다. 상한이 아니라 추정값입니다. 셀 크기에서 오는 오차만 다루며, 계단 모양 셀과 매끄러운 부품의 차이는 들어 있지 않습니다.
+- 메모리나 시간이 너무 많이 들 격자는 이유를 적고 건너뜁니다(`--max-gb`, `--max-seconds`). 4×4×4 격자는 셀이 64배입니다.
 
 ## 내 문제 넣기
 
