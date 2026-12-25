@@ -129,6 +129,65 @@ def test_two_pieces_are_refused_and_nothing_is_written(tmp_path, gap):
     assert [p.name for p in tmp_path.iterdir()] == ["run"]
 
 
+def _block(*cavities, size=(20, 14, 14)) -> np.ndarray:
+    """A solid block without the cells of `cavities`, each (first corner, edge) in cells."""
+    cells = np.ones(size, dtype=bool)
+    for corner, edge in cavities:
+        cells[tuple(slice(c, c + edge) for c in corner)] = False
+    return cells
+
+
+@pytest.mark.parametrize("fmt", ["stl", "3mf"])
+@pytest.mark.parametrize(
+    ("cavities", "said"),
+    [
+        ([((4, 4, 4), 6)], "1 closed cavity inside"),
+        ([((3, 4, 4), 5), ((12, 4, 4), 5)], "2 closed cavities inside"),
+    ],
+)
+def test_closed_cavities_warn_and_export_as_voids(tmp_path, fmt, cavities, said):
+    cells, out = _block(*cavities), tmp_path / f"part.{fmt}"
+    doc = export_print(_run(tmp_path / "run", cells), out, fmt)
+    assert all(c["ok"] for c in doc["checks"].values())
+    assert doc["checks"]["one_body"]["bodies"] == 1
+    assert doc["checks"]["one_body"]["closed_cavities"] == len(cavities)
+    assert any(said in note for note in doc["warnings"])
+    mesh = trimesh.load(out, force="mesh")
+    assert mesh.volume == pytest.approx(cells.sum() * 8.0, rel=2e-3)  # not block plus cavities
+    faces, normals = mesh.triangles_center, mesh.face_normals
+    inner = np.zeros(len(faces), dtype=bool)
+    for corner, edge in cavities:
+        middle = np.asarray(ORIGIN) + 2.0 * (np.asarray(corner) + edge / 2)
+        near = (np.abs(faces - middle) < edge + 1.0).all(axis=1)  # half the edge, in mm, and more
+        assert near.any()
+        # the outward side of the material is the void
+        assert (np.einsum("ij,ij->i", normals[near], middle - faces[near]) > 0).all()
+        inner |= near
+    middle = np.asarray(ORIGIN) + np.asarray(cells.shape)
+    assert (np.einsum("ij,ij->i", normals[~inner], faces[~inner] - middle) > 0).all()
+
+
+@pytest.mark.parametrize("fmt", ["stl", "3mf"])
+def test_a_loose_solid_inside_a_cavity_is_refused(tmp_path, fmt):
+    cells = _block(((3, 3, 3), 8))
+    cells[5:9, 5:9, 5:9] = True
+    with pytest.raises(NotPrintable, match="not one connected body") as refused:
+        export_print(_run(tmp_path / "run", cells), tmp_path / f"part.{fmt}", fmt)
+    body = refused.value.checks["one_body"]
+    assert (body["design_pieces"], body["bodies"], body["closed_cavities"]) == (2, 2, 1)
+    assert [p.name for p in tmp_path.iterdir()] == ["run"]
+
+
+def test_a_cavity_does_not_hide_a_second_solid(tmp_path):
+    cells = np.zeros((20, 14, 14), dtype=bool)
+    cells[:12] = _block(((3, 4, 4), 6), size=(12, 14, 14))
+    cells[15:] = True
+    with pytest.raises(NotPrintable, match="not one connected body") as refused:
+        export_print(_run(tmp_path / "run", cells), tmp_path / "part.stl")
+    body = refused.value.checks["one_body"]
+    assert (body["design_pieces"], body["bodies"], body["closed_cavities"]) == (2, 2, 1)
+
+
 def test_one_cell_members_keep_their_section(tmp_path):
     cells = _bracket()
     out = tmp_path / "part.stl"
