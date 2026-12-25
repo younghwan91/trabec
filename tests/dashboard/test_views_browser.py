@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -1141,13 +1142,14 @@ load(); setInterval(load, 30000);
 )
 
 
-@contextlib.contextmanager
-def static(folder: Path):
-    class Quiet(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
 
-    handler = functools.partial(Quiet, directory=str(folder))
+
+@contextlib.contextmanager
+def static(folder: Path, handler=Quiet):
+    handler = functools.partial(handler, directory=str(folder))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -1195,6 +1197,49 @@ def test_near_misses_are_not_reported(planted):
 def test_what_a_slow_refresh_does_is_seen(planted):
     found = {(f["check"], f["element"]) for f in planted["slow"]}
     assert found == {("shift", "div#grows"), ("spoken", "p#tells")}
+
+
+LIMIT_MS, STEP_S, STEPS = 5000, 1, 8
+
+
+@pytest.fixture(scope="module")
+def paced(tmp_path_factory):
+    """Two pages under a limit of LIMIT_MS: one whose files come a second apart, for longer than
+    the limit in all, and one that waits for an answer that never comes."""
+    folder, over = tmp_path_factory.mktemp("paced"), threading.Event()
+
+    class Slow(Quiet):
+        def do_GET(self):
+            if self.path.startswith("/step"):
+                time.sleep(STEP_S)
+            elif self.path == "/never":
+                over.wait(120)
+            super().do_GET()
+
+    page = "<!doctype html><title>t</title><main>t</main><script>{}</script>"
+    chain = f"(async () => {{ for (let i = 0; i < {STEPS}; i++) await fetch('/step' + i); }})()"
+    (folder / "moves.html").write_text(page.format(chain))
+    (folder / "hangs.html").write_text(page.format("fetch('/never')"))
+    for i in range(STEPS):
+        (folder / f"step{i}").write_text("")
+    one = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
+    one |= {"dark": False, "focus": False, "wait": None, "probe": "[]"}
+    jobs = [{"key": name, "hash": f"{name}.html", **one} for name in ("moves", "hangs")]
+    with pytest.MonkeyPatch.context() as env, static(folder, Slow) as base:
+        env.setenv("CDP_SETTLE_MS", str(LIMIT_MS))
+        try:
+            pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1)
+        finally:
+            over.set()
+    return {p["key"]: p for p in pages}
+
+
+def test_a_page_that_still_moves_is_waited_for_and_one_that_hangs_is_not(paced):
+    """The limit counts from a page's last step. From the start of its load it was a speed limit,
+    and a busy CI runner failed pages whose files were still coming in (2026-12-25)."""
+    assert paced["moves"]["findings"] == [] and paced["moves"]["loaded_ms"] > LIMIT_MS
+    (stuck,) = paced["hangs"]["findings"]
+    assert stuck["check"] == "unsettled" and stuck["detail"].endswith("/never")
 
 
 def test_one_state_in_two_forms_is_found():

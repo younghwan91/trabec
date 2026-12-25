@@ -192,7 +192,8 @@ try {
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async expr => {
     const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-    if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
+    const x = r.result.exceptionDetails;
+    if (x) throw new Error(`${(x.exception || {}).description || x.text}, in: ${expr.slice(0, 200)}`);  // which one, and what it said
     return r.result.result.value;
   };
   const must = async (method, params = {}) => {  // a command whose failure ends the run
@@ -264,6 +265,9 @@ try {
     e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); return true; })()`);
   const offline = async () => { failing = true; await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/editor/*" }] }); };
   const back = async () => { failing = false; await send("Fetch.disable"); };
+  // The fake job runs until this file is there (fake_modal.py): it ends once it was seen running, however long a
+  // slow page took to look.
+  const endJob = () => writeFileSync(process.env.FAKE_MODAL_UNTIL, "");
   const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("서버가 응답하지 않습니다"));
 
   // ---- the run path's probes (confirm, e2e) ----
@@ -456,6 +460,7 @@ try {
     out.steps.running2 = await untilRows(r => r.some(x => x.id !== firstId && x.state === "running"));
     await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     out.steps.live2 = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null && v.canvas.includes("실시간 밀도"));
+    endJob();
     out.steps.done = await untilRows(r => r.some(x => x.id !== firstId && x.state === "done"));
     const secondId = (out.steps.done.find ? out.steps.done : []).find(x => x.state === "done")?.id;
     await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D").click()`);
@@ -506,6 +511,7 @@ try {
     st.running = await untilRows(r => r.some(x => x.state === "running"), 30000);
     await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     st.live = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null, 20000);
+    endJob();
     st.done = await untilRows(r => r.some(x => x.state === "done"), 40000);
     // the shown job turns into its result by itself once it is done
     st.result = await untilView(v => v.mode === "result" && v.layers.includes("loads") && !v.msg.includes("불러오는 중"), 20000);

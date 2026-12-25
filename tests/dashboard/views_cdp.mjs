@@ -27,8 +27,10 @@ const profile = process.env.CDP_PROFILE;
 const STARTUP_MS = Number(process.env.CDP_STARTUP_MS) || 60000;
 const DEADLINE_MS = Number(process.env.CDP_DEADLINE_MS) || 180000;
 // These limits only end what has failed; none says how quick a page must be (a busy machine is no fault).
-// A page still loading after this long is reported, not waited for.
-const SETTLE_MS = 40000;
+// A page still loading this long after its last step (an address asked for or answered for the first time, or
+// something else to wait for) is reported, not waited for. Counted from the start of the load it was a speed limit:
+// ten pages that open side by side on two busy cores took 58 s, never more than 9 s from one step to the next.
+const SETTLE_MS = Number(process.env.CDP_SETTLE_MS) || 40000;
 // A step of a flow that is not true by then has failed. A CI runner draws 3D on a CPU it shares with the solver
 // tests: one frame took 20 s there, and the page answers nothing meanwhile.
 const STEP_MS = process.env.CI ? 90000 : 20000;
@@ -591,15 +593,17 @@ async function visit(browser, job) {
   };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async what => {
-    const until = Date.now() + SETTLE_MS, held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
-    let waits = "";
+    const held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
+    const waited = new Set([""]);
+    let waits = "", step = Date.now();
     const still = async () => !flying.size && Date.now() - busy >= QUIET_MS && await evaluate("document.readyState === 'complete' && __t.drawn()")
       && !(waits = await evaluate(`__t.waits(${held})`))
       && (!job.wait || !opened || await evaluate(`/^(ready|error|refused)$/.test((document.getElementById(${JSON.stringify(job.wait)}) || {dataset:{}}).dataset.state || "")`));
     for (;;) {
       // looked at again two frames later: what has just been drawn may ask for a typeface or a picture
       if (await still()) { await frames(); if (await still()) break; }
-      if (Date.now() > until) { found("unsettled", what, `still loading after ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
+      if (!waited.has(waits)) { waited.add(waits); step = Date.now(); }
+      if (Date.now() - Math.max(step, busy) > SETTLE_MS) { found("unsettled", what, `still loading, and nothing came for ${SETTLE_MS / 1000} s: ${[...flying].map(i => path(urls.get(i))).join(", ") || waits || "the view"}`); break; }
       await sleep(40);
     }
   };
