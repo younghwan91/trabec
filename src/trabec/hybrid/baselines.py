@@ -74,6 +74,7 @@ from trabec.hybrid.cost import RunCost, WorkModel, fem_seconds
 from trabec.problem.problem import Problem
 from trabec.topopt.density import physical_density
 from trabec.topopt.optimize import (
+    TOL_SCHEDULES,
     DesignRefused,
     Evaluation,
     FemEvaluator,
@@ -97,11 +98,11 @@ class BaselineSpec:
 
 
 BASELINE_FAMILY: tuple[BaselineSpec, ...] = (
-    BaselineSpec("tuned-mg", "mg", ((0, 1e-2), (20, 1e-5))),  # P0 default
-    BaselineSpec("tuned-jacobi", "jacobi", ((0, 1e-2), (20, 1e-5))),
-    BaselineSpec("loose", "mg", ((0, 1e-2), (120, 1e-4))),  # loose until the final beta stage
-    BaselineSpec("looser", "mg", ((0, 3e-2), (80, 1e-2), (120, 1e-3))),
-    BaselineSpec("coarse-to-fine", "mg", ((0, 1e-2), (20, 1e-5)), coarse_factor=2),
+    BaselineSpec("tuned-mg", "mg", TOL_SCHEDULES["default"].steps),  # P0 default
+    BaselineSpec("tuned-jacobi", "jacobi", TOL_SCHEDULES["default"].steps),
+    BaselineSpec("loose", "mg", TOL_SCHEDULES["loose"].steps),  # loose until the final beta stage
+    BaselineSpec("looser", "mg", TOL_SCHEDULES["looser"].steps),
+    BaselineSpec("coarse-to-fine", "mg", TOL_SCHEDULES["default"].steps, coarse_factor=2),
 )
 
 
