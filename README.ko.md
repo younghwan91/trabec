@@ -16,10 +16,11 @@
 </div>
 
 <p align="center">
-  <img alt="드론 프레임 최적화: 네 방향 추락 하중이 부채꼴 안에서 흔들리는 동안 팔 모양이 바뀌고, 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-stress.gif" width="720">
+  <img alt="드론 프레임이 될 블록에 아홉 가지 하중이 차례로 걸린 뒤, 315단계에 걸쳐 프레임 모양이 잡히는 과정. 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-loads-to-shape.gif" width="720">
 </p>
 
-<p align="center"><sub>실제 계산입니다. 315단계 모두 FEM으로 풀었습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력, 부채꼴은 추락 하중이 흔들리는 범위입니다.<br>
+<p align="center"><sub>하중에서 형상까지, 실제 계산입니다. 315단계 모두 FEM으로 풀었습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 추락 하중은 평균 각도로 계산했습니다.<br>
+이 페이지의 그림은 표면을 매끄럽게 다듬어 그렸습니다.<br>
 Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub></p>
 
 ## Quick start
@@ -33,6 +34,12 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU에서 40초쯤 걸립니다.
 `design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다. [uv](https://docs.astral.sh/uv/)가 필요합니다.
 
+<p align="center">
+  <img alt="왼쪽은 벽에 고정된 상자와 좌우로 흔들릴 수 있는 끝단 하중, 오른쪽은 그 상자에서 깎아 낸 속이 빈 보" src="docs/media/cantilever-fem-design.png" width="720">
+</p>
+
+<p align="center"><sub>왼쪽은 재료 블록과 고정된 벽, 흔들릴 수 있는 끝단 하중(σ = 30°)입니다. 오른쪽은 이 명령이 찾은 형상입니다.</sub></p>
+
 ## 무엇을 하나
 
 - **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 표준편차를 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
@@ -42,10 +49,6 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 - **고유 진동수.** 같은 요소 행렬로 모드 해석을 합니다.
 - **최종 형상의 응력.** 탄성 문제에서는 잘라 낸 형상의 폰 미제스 응력을 하중 조건마다 알려 줍니다.
 - **3D 프린트용 출력.** `trabec export`가 매끄러운 STL이나 3MF를 만듭니다.
-
-<p align="center">
-  <img alt="Quick start가 만드는 외팔보 설계를 두 방향에서 본 그림" src="docs/media/cantilever-fem-design.png" width="720">
-</p>
 
 ## 얼마나 좋아지나
 
@@ -73,8 +76,11 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 ```
 
 <p align="center">
-  <img alt="볼트 구멍 네 개를 받침, 고정면, 공구 공간과 함께 아래로 옮기기 전과 뒤의 벽 브래킷 장면" src="docs/media/agent-edit.png" width="720">
+  <img alt="볼트 받침 네 개와 공구 공간이 5 mm 아래로 옮겨지기 전과 뒤의 벽 브래킷 장면. 원래 자리는 회색 윤곽으로 남아 있음" src="docs/media/agent-edit.png" width="720">
 </p>
+
+<p align="center"><sub>왼쪽은 고치기 전, 오른쪽은 고친 뒤입니다. 회색 윤곽이 볼트 받침의 원래 자리이고, 주황색은 비워 둬야 하는 공간입니다.<br>
+아래쪽 받침이 들어가도록 에이전트가 블록 바닥도 5 mm 늘렸습니다.</sub></p>
 
 에이전트는 형상, 볼트 구멍, 고정면, 하중, 물리 종류까지 고칩니다. 확인은 엔진이 맡습니다.
 
