@@ -1,15 +1,22 @@
-"""What the k * std term adds on top of knowing the load distribution (experiments/ablation).
+"""Paired comparisons of objectives under an uncertain load direction, each pre-registered:
+what the k * std term adds over k = 0 (experiments/ablation, the default) and whether knowing the
+direction's spread beats two plain load cases (experiments/sigma_free).
 
     uv run python tools/variance_ablation.py pilot --out <dir>     # time only, excluded settings
     uv run python tools/variance_ablation.py run --out <dir>       # every design; resumable
     uv run python tools/variance_ablation.py judge --out <dir> --results docs/results/ablation
     uv run python tools/variance_ablation.py figure --results docs/results/ablation
 
-`run` optimises every (problem, arm, sigma, seed) of `experiments/ablation/prereg.yaml` in one
+    --prereg experiments/sigma_free/prereg.yaml   # the other study; its results: sigma_free.json
+    uv run python tools/variance_ablation.py reuse --prereg <file> --out <dir> --recorded <dir>
+
+`run` optimises every (problem, arm, sigma, seed) of the pre-registration in one
 process of one thread per job, cuts it to 0/1, solves that design once in float64 with the void
 removed and writes designs/<key>.json with its Gram matrix, from which the compliance under any
 load direction is exact. A design already there under the same conditions is kept, so a stopped run
-continues. `run` refuses a pre-registration that is not committed.
+continues. `run` refuses a pre-registration that is not committed. `reuse`, before `run`, optimises
+the check seeds of the pre-registration's `reuse` block again and takes the other recorded designs
+only if every one of those comes out bit for bit as recorded.
 
 `judge` reads those files and never optimises. Every arm sees the same held-out directions; seeds
 pair the arms (the same random start field). A design that the evaluation refused, whose
@@ -42,12 +49,14 @@ PREREG_KEYS = {
     "question", "disclosure", "problems", "arms", "seeds", "start", "optimiser",
     "evaluation", "metrics", "contrasts", "noise", "decision", "exclusions", "pilot", "cost",
 }  # fmt: skip
+OPTIONAL_KEYS = {"reuse"}
+SIGMA_FREE = ("deterministic", "nominal_orthogonal", "nominal_orthogonal_shared")  # `cases` kinds
 
 
 def load_prereg(path: Path = PREREG) -> dict:
     """The pre-registration, read strictly (ValueError on a missing or unknown top-level key)."""
     doc = yaml.safe_load(path.read_text())
-    if set(doc) != PREREG_KEYS:
+    if set(doc) - OPTIONAL_KEYS != PREREG_KEYS:
         raise ValueError(f"{path}: keys differ: {sorted(set(doc) ^ PREREG_KEYS)}")
     return doc
 
@@ -68,12 +77,14 @@ def committed(path: Path) -> str:
 
 def jobs_of(problems: dict, arms: dict, seeds) -> list[dict]:
     """Every design once, seed by seed (so a stopped run holds whole seeds). An arm that ignores
-    sigma (`cases: deterministic`) is optimised once per seed."""
+    sigma (`SIGMA_FREE`) is optimised once per seed; one with `problems` runs on those only."""
     out = []
     for seed in seeds:
         for problem, p in problems.items():
             for arm, spec in arms.items():
-                fixed = spec["cases"] == "deterministic"
+                if problem not in spec.get("problems", problems):
+                    continue
+                fixed = spec["cases"] in SIGMA_FREE
                 for sigma in [0.0] if fixed else p["sigmas_deg"]:
                     key = f"{problem}_{arm}_s{sigma:g}_r{seed}"
                     out.append(
@@ -91,12 +102,55 @@ def _args(spec: dict) -> SimpleNamespace:
     )  # fmt: skip
 
 
+def nominal_orthogonal_cases(cases, uniform=None):
+    """Each direction-uncertain case replaced by two deterministic cases of half its weight: its
+    nominal load, and a load of the same size at 90 degrees to it in the same plane. Sigma is not
+    read. The optimiser divides every case by its own compliance on the uniform design; given that
+    design's Gram matrix `uniform`, the weights undo this so that both loads are divided by the
+    mean of their two compliances instead."""
+    import torch
+
+    from trabec.problem.spec import Case
+    from trabec.topopt.robust import case_scales
+
+    out = []
+    for case in cases:
+        d = case.direction
+        if d is None:
+            out.append(case)
+            continue
+        R = case.mean.shape[0]
+        pair = []
+        for label, t in (("nominal", d.theta0), ("orthogonal", d.theta0 + math.pi / 2)):
+            mean = torch.zeros(R, dtype=torch.float64)
+            mean[d.ix], mean[d.iy] = d.magnitude * math.cos(t), d.magnitude * math.sin(t)
+            cov = torch.zeros(R, R, dtype=torch.float64)
+            pair.append(Case(f"{case.name}@{label}", mean, cov, case.weight / 2.0))
+        if uniform is not None:
+            own = [float(v) for v in case_scales(uniform, pair)]
+            shared = sum(own) / 2.0
+            pair = [
+                Case(c.name, c.mean, c.cov, c.weight * v / shared)
+                for c, v in zip(pair, own, strict=True)
+            ]
+        out += pair
+    return out
+
+
 def _problem(args, arm: dict, sigma: float):
     """(problem, cases) that an arm optimises."""
     problem = cli._load(args, direction_sigma_deg=sigma, k=float(arm.get("k", 0.0)))
     cases = problem.cases
     if arm["cases"] == "three_directions":
         cases = cli.three_direction_cases(cases)
+    elif arm["cases"] == "nominal_orthogonal":
+        cases = nominal_orthogonal_cases(cases)
+    elif arm["cases"] == "nominal_orthogonal_shared":
+        from trabec.topopt.robust import uniform_gram
+
+        s = problem.settings
+        G = uniform_gram(problem.domain, problem.basis, s, s.volume_fraction)
+        cases = nominal_orthogonal_cases(cases, G)
     return problem, cases
 
 
@@ -174,9 +228,6 @@ def optimise_all(pre: dict, plan: dict, eval_sigmas: dict, out: Path, workers: i
     """`optimise` of every job of the seeds `plan` admits, in `workers` spawned processes of one
     thread each. Jobs are handed out one at a time, so the clock is read when a seed's first job
     would really start. The clock counts from the first start, also over a stop and resume."""
-    import multiprocessing
-    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-
     out.mkdir(parents=True, exist_ok=True)
     clock = out / "started_at.json"
     if not clock.is_file():
@@ -190,7 +241,21 @@ def optimise_all(pre: dict, plan: dict, eval_sigmas: dict, out: Path, workers: i
                 return
             yield from jobs_of(pre["problems"], pre["arms"], [seed])
 
-    queue, running = todo(), set()
+    for r in _pooled(todo(), pre, eval_sigmas, out, workers):
+        records.append(r)
+        cli._say(
+            f"[{len(records)}, {time.time() - t0:.0f} s] {r['key']}: {r['status']}, "
+            f"{r['iterations']} steps, {r['seconds_optimize']:.0f} s"
+        )
+    return records
+
+
+def _pooled(queue, pre: dict, eval_sigmas: dict, out: Path, workers: int):
+    """Yields the `optimise` record of every job of the iterator `queue`, as each finishes."""
+    import multiprocessing
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+    running = set()
     ctx = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
         while True:
@@ -199,15 +264,62 @@ def optimise_all(pre: dict, plan: dict, eval_sigmas: dict, out: Path, workers: i
                 args = (j, pre["problems"][p], pre["arms"][j["arm"]], eval_sigmas[p], out)
                 running.add(pool.submit(optimise, *args))
             if not running:
-                return records
+                return
             finished, running = wait(running, return_when=FIRST_COMPLETED)
             for f in finished:
-                r = f.result()
-                records.append(r)
-                cli._say(
-                    f"[{len(records)}, {time.time() - t0:.0f} s] {r['key']}: {r['status']}, "
-                    f"{r['iterations']} steps, {r['seconds_optimize']:.0f} s"
-                )
+                yield f.result()
+
+
+def same_design(a: Path, b: Path) -> bool:
+    """Whether two saved designs (<key>.json beside <key>.pt) agree bit for bit: the 0/1 cells, the
+    Gram matrices of the cut and the uncut density, the step count and the status."""
+    import torch
+
+    x, y = (json.loads(p.read_text()) for p in (a, b))
+    fields = ("gram", "gram_grey", "iterations", "status")
+    return all(x[f] == y[f] for f in fields) and torch.equal(
+        torch.load(a.with_suffix(".pt")), torch.load(b.with_suffix(".pt"))
+    )
+
+
+def reuse(pre: dict, eval_sigmas: dict, out: Path, recorded: Path, workers: int) -> dict:
+    """Optimise the check seeds of `pre["reuse"]` again and, only if every one equals its record
+    under `recorded`, copy the arms' other recorded designs to `out`. A copy takes this code's
+    conditions, which `optimise` compares, and names its origin in "reused_from". Any condition
+    but the code digest and the evaluation sigma (the Gram matrix does not depend on it) must match,
+    or ValueError."""
+    import shutil
+
+    rule = pre["reuse"]
+    jobs = [
+        j for j in jobs_of(pre["problems"], pre["arms"], pre["seeds"]["order"])
+        if j["sigma"] in rule["arms"].get(j["arm"], ())
+    ]  # fmt: skip
+    old, new = recorded / "designs", out / "designs"
+    check = [j for j in jobs if j["seed"] in rule["check_seeds"]]
+    same = {
+        r["key"]: same_design(old / f"{r['key']}.json", new / f"{r['key']}.json")
+        for r in _pooled(iter(check), pre, eval_sigmas, out, workers)
+    }
+    result = {"checked": dict(sorted(same.items())), "reused": []}
+    if all(same.values()):
+        for j in jobs:
+            if j in check:
+                continue
+            spec, name = pre["problems"][j["problem"]], f"{j['key']}.json"
+            args = _args(spec)
+            problem, cases = _problem(args, pre["arms"][j["arm"]], j["sigma"])
+            now = {**cli._conditions(args, problem, cases), "eval_sigma": eval_sigmas[j["problem"]]}
+            record = json.loads((old / name).read_text())
+            differ = set(cli._differences(record["conditions"], now)) - {"code", "eval_sigma"}
+            if differ:
+                raise ValueError(f"{name}: recorded under other conditions: {sorted(differ)}")
+            origin = {"code": record["conditions"]["code"], "key": j["key"]}
+            shutil.copyfile((old / name).with_suffix(".pt"), (new / name).with_suffix(".pt"))
+            cli._write(new / name, {**record, "conditions": now, "reused_from": origin})
+            result["reused"].append(j["key"])
+    cli._write(out / "reuse.json", result)
+    return result
 
 
 # judging (no optimisation)
@@ -242,10 +354,10 @@ def metrics_of(G, cases, scales, z) -> dict[str, float]:
     }  # fmt: skip
 
 
-def paired(arm: dict[int, float], base: dict[int, float]) -> dict:
+def paired(arm: dict[int, float], base: dict[int, float], against: float = 0.0) -> dict:
     """Arm minus base over the seeds both have, in units of the base's mean: the mean difference,
-    its 95 % paired t interval and p, how many seeds went down, and the run-to-run spread (the
-    larger stdev of the two arms, as in q4)."""
+    its 95 % paired t interval and two-sided p (of a mean difference of `against`), how many seeds
+    went down, and the run-to-run spread (the larger stdev of the two arms, as in q4)."""
     from scipy import stats
 
     seeds = sorted(set(arm) & set(base))
@@ -255,7 +367,8 @@ def paired(arm: dict[int, float], base: dict[int, float]) -> dict:
     d = [(arm[s] - base[s]) / b for s in seeds]
     m, se = statistics.fmean(d), statistics.stdev(d) / math.sqrt(len(d))
     half = float(stats.t.ppf(0.975, len(d) - 1)) * se
-    p = float(2 * stats.t.sf(abs(m) / se, len(d) - 1)) if se > 0 else float(m == 0)
+    off = abs(m - against)
+    p = float(2 * stats.t.sf(off / se, len(d) - 1)) if se > 0 else float(off == 0)
     spread = max(statistics.stdev([v[s] for s in seeds]) for v in (arm, base)) / b
     return {
         "pairs": len(d), "diff": m, "ci95": [m - half, m + half], "p": p,
@@ -294,11 +407,33 @@ def arm_verdict(cells: list[str]) -> str:
     return "mixed"
 
 
+def margin_verdict(cs: list[dict], margin: float, min_pairs: int, alpha: float = 0.05) -> str:
+    """The reading of one condition from its contrasts, one per primary metric, when the question is
+    whether the arm is worse than the base by more than `margin` (`p_holm`: against +margin)."""
+    if any(c["pairs"] < min_pairs for c in cs):
+        return "undecided"
+    if all(c["ci95"][0] > margin and c["p_holm"] < alpha for c in cs):
+        return "kept"
+    if all(-margin < c["ci95"][0] and c["ci95"][1] < margin for c in cs):
+        return "inside"
+    return "undecided"
+
+
+def margin_headline(cells: dict[str, str]) -> str:
+    """The claim "the base is better" over all its conditions."""
+    if all(v == "inside" for v in cells.values()):
+        return "withdrawn"
+    kept = [k for k, v in cells.items() if v == "kept"]
+    return "kept for " + ", ".join(kept) if kept else "undecided"
+
+
 def judge(pre: dict, records: dict[str, dict]) -> dict:
     """Counts, per-arm metrics, contrasts and verdicts of the finished designs."""
     import torch
 
-    ev, arms = pre["evaluation"], pre["arms"]
+    ev, arms, dec = pre["evaluation"], pre["arms"], pre["decision"]
+    within = dec.get("kind") == "within_margin"
+    against = dec["margin"] if within else 0.0
     seeds = sorted({r["seed"] for r in records.values()})
     gen = torch.Generator().manual_seed(ev["held_out_seed"])
     z = torch.randn(ev["samples"], generator=gen, dtype=torch.float64)
@@ -314,7 +449,9 @@ def judge(pre: dict, records: dict[str, dict]) -> dict:
             held = cli._held(args, sigma, grams)
             values: dict[str, dict] = {"binary": {}, "grey": {}}
             for arm, a in arms.items():
-                own = 0.0 if a["cases"] == "deterministic" else sigma
+                if problem not in a.get("problems", pre["problems"]):
+                    continue
+                own = 0.0 if a["cases"] in SIGMA_FREE else sigma
                 for seed in seeds:
                     r = records[f"{problem}_{arm}_s{own:g}_r{seed}"]
                     if r["status"] != "ok":
@@ -345,7 +482,7 @@ def judge(pre: dict, records: dict[str, dict]) -> dict:
             for kind in ("binary", "grey"):
                 cell["contrasts" if kind == "binary" else "contrasts_grey"] = {
                     f"{a} - {b}": {
-                        m: paired(series(kind, a, m), series(kind, b, m)) for m in METRICS
+                        m: paired(series(kind, a, m), series(kind, b, m), against) for m in METRICS
                     }
                     for a, b in pre["contrasts"]["primary"] + pre["contrasts"]["secondary"]
                 }
@@ -361,9 +498,18 @@ def judge(pre: dict, records: dict[str, dict]) -> dict:
         ]
         for c, p in zip(family, holm([c["p"] for c in family]), strict=True):
             c["p_holm"] = p
-    dec = pre["decision"]
     verdicts = {}
     for n in names:
+        if within:
+            by_cell = {
+                label: margin_verdict(
+                    [c["contrasts"][n][m] for m in pre["metrics"]["primary"]],
+                    dec["margin"], dec["min_pairs"],
+                )
+                for label, c in cells.items()
+            }  # fmt: skip
+            verdicts[n] = {"cells": by_cell, "headline": margin_headline(by_cell)}
+            continue
         by_cell = {
             label: cell_verdict(c["contrasts"][n]["cvar95"], dec["margin"], dec["min_pairs"])
             for label, c in cells.items()
@@ -375,8 +521,25 @@ def judge(pre: dict, records: dict[str, dict]) -> dict:
 # commands
 
 
+def _results(a) -> Path:
+    """The results file, named after the pre-registration's folder."""
+    return a.results / f"{a.prereg.resolve().parent.name}.json"
+
+
+def _eval_sigmas(pre: dict) -> dict:
+    return {k: max(v["sigmas_deg"]) for k, v in pre["problems"].items()}
+
+
+def cmd_reuse(a) -> int:
+    pre = load_prereg(a.prereg)
+    committed(a.prereg)
+    result = reuse(pre, _eval_sigmas(pre), a.out, a.recorded, a.jobs)
+    print(json.dumps(result))
+    return 0
+
+
 def cmd_pilot(a) -> int:
-    pre = load_prereg()
+    pre = load_prereg(a.prereg)
     p = pre["pilot"]
     sigma = p["sigma_deg"]
     problems = {k: {**v, "sigmas_deg": [sigma]} for k, v in pre["problems"].items()}
@@ -390,18 +553,17 @@ def cmd_pilot(a) -> int:
 
 
 def cmd_run(a) -> int:
-    pre = load_prereg()
-    record = {"prereg_commit": committed(PREREG), "code": cli.code_version(), "jobs": a.jobs}
-    eval_sigmas = {k: max(v["sigmas_deg"]) for k, v in pre["problems"].items()}
+    pre = load_prereg(a.prereg)
+    record = {"prereg_commit": committed(a.prereg), "code": cli.code_version(), "jobs": a.jobs}
     t0 = time.perf_counter()
-    optimise_all(pre, pre["seeds"], eval_sigmas, a.out, a.jobs)
+    optimise_all(pre, pre["seeds"], _eval_sigmas(pre), a.out, a.jobs)
     record.update(seconds=time.perf_counter() - t0, runtime=runtime.record())
     cli._write(a.out / "run.json", record)
     return 0
 
 
 def cmd_judge(a) -> int:
-    pre = load_prereg()
+    pre = load_prereg(a.prereg)
     seeds = seeds_started(pre["seeds"]["order"], a.out)
     jobs = jobs_of(pre["problems"], pre["arms"], seeds)
     records = {
@@ -410,16 +572,18 @@ def cmd_judge(a) -> int:
     keep = ("key", "problem", "arm", "sigma", "seed", "status", "reason", "iterations",
             "converged_by", "unconverged_steps", "seconds_optimize", "volume_fraction", "removed",
             "gram", "gram_grey")  # fmt: skip
+    checked = a.out / "reuse.json"
     doc = {
-        "prereg": str(PREREG.relative_to(ROOT)),
-        "prereg_sha256": hashlib.sha256(PREREG.read_bytes()).hexdigest(),
+        "prereg": str(a.prereg.resolve().relative_to(ROOT)),
+        "prereg_sha256": hashlib.sha256(a.prereg.read_bytes()).hexdigest(),
         "run": json.loads((a.out / "run.json").read_text()),
         "code": sorted({r["conditions"]["code"] for r in records.values()}),
         "seeds": seeds,
+        **({"reuse": json.loads(checked.read_text())} if checked.is_file() else {}),
         **judge(pre, records),
         "runs": [{k: r.get(k) for k in keep} for r in records.values()],
     }
-    cli._write(a.results / "ablation.json", doc)
+    cli._write(_results(a), doc)
     print(json.dumps({"counts": doc["counts"], "verdicts": doc["verdicts"]}, indent=1))
     return 0
 
@@ -476,12 +640,13 @@ def draw(doc: dict, margin: float, path: Path) -> None:
 
 def cmd_figure(a) -> int:
     doc = json.loads((a.results / "ablation.json").read_text())
-    draw(doc, load_prereg()["decision"]["margin"], a.results / "ablation.png")
+    draw(doc, load_prereg(PREREG)["decision"]["margin"], a.results / "ablation.png")
     return 0
 
 
 COMMANDS = (
     ("pilot", cmd_pilot),
+    ("reuse", cmd_reuse),
     ("run", cmd_run),
     ("judge", cmd_judge),
     ("figure", cmd_figure),
@@ -494,11 +659,14 @@ def main(argv: list[str] | None = None) -> int:
     for name, fn in COMMANDS:
         p = sub.add_parser(name)
         p.set_defaults(fn=fn)
-        if name != "figure":
+        if name != "figure":  # the figure is the ablation's
+            p.add_argument("--prereg", type=Path, default=PREREG, help="which study")
             p.add_argument("--out", type=Path, required=True, help="folder of the designs")
         if name in ("judge", "figure"):
             p.add_argument("--results", type=Path, required=True, help="folder of ablation.json")
         else:
+            if name == "reuse":
+                p.add_argument("--recorded", type=Path, required=True, help="an earlier --out")
             p.add_argument("--jobs", type=int, default=5, help="processes of one thread each")
     a = ap.parse_args(argv)
     return a.fn(a)

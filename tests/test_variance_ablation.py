@@ -33,6 +33,38 @@ def test_jobs_cover_the_prereg_once_and_come_seed_by_seed():
     assert not set(pre["pilot"]["seeds"]) & set(order)
 
 
+def test_sigma_free_prereg_runs_a_sigma_free_arm_once_per_start():
+    pre = va.load_prereg(ROOT / "experiments/sigma_free/prereg.yaml")
+    jobs = va.jobs_of(pre["problems"], pre["arms"], [2000])
+    # k1 at two sigmas, sigma-free and deterministic once; the shared scale on the bracket only
+    assert len(jobs) == (2 + 1 + 1) + (2 + 1 + 1 + 1)
+    assert {j["sigma"] for j in jobs if j["arm"] != "k1"} == {0.0}
+    assert [j["problem"] for j in jobs if j["arm"] == "sigma_free_shared"] == ["wall_bracket"]
+
+
+def test_nominal_orthogonal_cases_do_not_depend_on_sigma():
+    from trabec.topopt.robust import robust_objective
+
+    file = ROOT / "problems/wall_bracket.yaml"
+    at = {s: load_problem(file, h_mm=5, direction_sigma_deg=s).cases for s in (0, 30)}
+    two = va.nominal_orthogonal_cases(at[30])
+    assert [c.name for c in two] == ["hang", "swing@nominal", "swing@orthogonal"]
+    assert [c.weight for c in two] == [1.0, 0.5, 0.5]
+    assert not any(c.direction or c.cov.any() for c in two)
+    for a, b in zip(two, va.nominal_orthogonal_cases(at[0]), strict=True):
+        assert torch.equal(a.mean, b.mean)
+    assert float(two[1].mean @ two[2].mean) == pytest.approx(0.0, abs=1e-9)
+    assert float(two[1].mean.norm()) == pytest.approx(float(two[2].mean.norm()))
+
+    # the shared scale: raw compliances weigh 50:50 whatever the uniform design's are
+    uniform, G = torch.diag(torch.tensor([1.0, 4.0, 2.0])).double(), torch.eye(3).double()
+    shared = va.nominal_orthogonal_cases(at[0], uniform)
+    d, L2 = at[0][1].direction, at[0][1].direction.magnitude ** 2
+    scales = [L2 * float(uniform[i, i]) for i in (d.iy, d.iy, d.ix)]
+    got = float(robust_objective(G, shared[1:], 0.0, scales[1:]))
+    assert got == pytest.approx(1.0 / 3.0)
+
+
 def test_only_the_clock_ends_the_run(tmp_path):
     plan = {"order": [1, 2, 3, 4], "minimum": 2, "no_new_seed_after_s": 10}
     assert va.admit(1, 2, plan, [], 99)  # the minimum always runs
@@ -108,6 +140,36 @@ def test_arm_verdict():
     assert va.arm_verdict(["null", "undecided", "undecided"]) == "mixed"
 
 
+@pytest.mark.parametrize(
+    ("cis", "p", "want"),
+    [
+        ([(0.06, 0.10), (0.07, 0.12)], 0.01, "kept"),
+        ([(0.06, 0.10), (0.07, 0.12)], 0.06, "undecided"),  # not after Holm
+        ([(0.06, 0.10), (0.04, 0.12)], 0.01, "undecided"),  # one metric only
+        ([(-0.04, 0.04), (0.01, 0.049)], 0.01, "inside"),
+        ([(-0.04, 0.04), (0.01, 0.051)], 0.01, "undecided"),
+        ([(-0.12, -0.06), (-0.12, -0.06)], 0.01, "undecided"),
+    ],
+)
+def test_margin_verdict(cis, p, want):
+    cs = [{"pairs": 9, "ci95": list(ci), "p_holm": p} for ci in cis]
+    assert va.margin_verdict(cs, margin=0.05, min_pairs=5) == want
+    assert va.margin_verdict([{"pairs": 2}, *cs], margin=0.05, min_pairs=5) == "undecided"
+
+
+def test_margin_headline():
+    assert va.margin_headline({"a": "inside", "b": "inside"}) == "withdrawn"
+    assert va.margin_headline({"a": "inside", "b": "kept"}) == "kept for b"
+    assert va.margin_headline({"a": "inside", "b": "undecided"}) == "undecided"
+
+
+def test_paired_p_is_against_the_given_difference():
+    base = {s: 1.0 for s in range(4)}
+    arm = {0: 1.04, 1: 1.06, 2: 1.05, 3: 1.05}
+    assert va.paired(arm, base)["p"] < 0.01
+    assert va.paired(arm, base, against=0.05)["p"] == pytest.approx(1.0)
+
+
 def test_run_refuses_an_uncommitted_prereg(tmp_path):
     (tmp_path / "prereg.yaml").write_text("x: 1\n")
     import subprocess
@@ -151,3 +213,33 @@ def test_figure_is_drawn_from_the_results_file(tmp_path):
     (tmp_path / "ablation.json").write_text(json.dumps(doc))
     assert va.main(["figure", "--results", str(tmp_path)]) == 0
     assert (tmp_path / "ablation.png").stat().st_size > 1000
+
+
+def test_recorded_designs_are_reused_only_if_the_check_reproduces(tmp_path, monkeypatch):
+    from trabec.topopt.optimize import OptConfig
+
+    monkeypatch.setattr(cli, "_config", lambda args: OptConfig(max_iter=2))
+    spec = {"file": "problems/cantilever.yaml", "h_mm": 5.0, "sigmas_deg": [30.0]}
+    pre = va.load_prereg(ROOT / "experiments/sigma_free/prereg.yaml")
+    pre.update(problems={"c": spec}, arms={"k1": pre["arms"]["k1"]})
+    pre["seeds"] = {**pre["seeds"], "order": [1, 2]}
+    pre["reuse"] = {"arms": {"k1": [30.0]}, "check_seeds": [1]}
+    old = tmp_path / "old"
+
+    def in_process(queue, pre, eval_sigmas, out, workers):  # spawned workers miss the patch
+        for j in queue:
+            p = j["problem"]
+            yield va.optimise(j, pre["problems"][p], pre["arms"][j["arm"]], eval_sigmas[p], out)
+
+    monkeypatch.setattr(va, "_pooled", in_process)
+    jobs = va.jobs_of(pre["problems"], pre["arms"], [1, 2])
+    recorded = list(in_process(jobs, pre, {"c": 30.0}, old, 1))
+    good = va.reuse(pre, {"c": 30.0}, tmp_path / "new", old, 1)
+    assert good == {"checked": {"c_k1_s30_r1": True}, "reused": ["c_k1_s30_r2"]}
+    copy = va.optimise(jobs[1], spec, pre["arms"]["k1"], 30.0, tmp_path / "new")  # resumed
+    assert copy["reused_from"]["key"] == "c_k1_s30_r2" and copy["gram"] == recorded[1]["gram"]
+
+    path = old / "designs" / "c_k1_s30_r1.json"
+    cli._write(path, {**recorded[0], "iterations": 3})
+    bad = va.reuse(pre, {"c": 30.0}, tmp_path / "other", old, 1)
+    assert bad == {"checked": {"c_k1_s30_r1": False}, "reused": []}
