@@ -780,7 +780,7 @@ def _initial_design(problem, init: str | None):
     path = Path(init)
     if not path.is_file():
         raise UsageError(f"--init {init}: no such file (expected 'reference' or an x.pt)")
-    x = torch.load(path)
+    x = torch.load(path, weights_only=True)
     want = tuple(problem.domain.design.shape)
     if not isinstance(x, torch.Tensor) or tuple(x.shape) != want:
         got = tuple(x.shape) if isinstance(x, torch.Tensor) else type(x).__name__
@@ -1556,7 +1556,7 @@ def _find_design(dirs, key: str, conditions: dict, shape: tuple):
         if diff:
             _say(f"q4 {key}: not reusing {pt}: conditions differ in {', '.join(diff)}")
             continue
-        design = torch.load(pt)
+        design = torch.load(pt, weights_only=True)
         if tuple(design.shape) != tuple(shape):
             _say(f"q4 {key}: not reusing {pt}: shape {tuple(design.shape)} != {tuple(shape)}")
             continue
