@@ -2790,7 +2790,7 @@ wheels = [
 
 [[package]]
 name = "trabec"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "lxml" },
@@ -2851,7 +2851,7 @@ requires-dist = [
     { name = "shapely", specifier = ">=2.2.0" },
     { name = "starlette", marker = "extra == 'dashboard'", specifier = ">=1.0" },
     { name = "threadpoolctl", specifier = ">=3.5" },
-    { name = "torch", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
     { name = "trimesh" },
     { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.30" },
     { name = "webauthn", marker = "extra == 'dashboard'", specifier = ">=2.0" },

@@ -16,6 +16,7 @@ import yaml
 
 from trabec import cli
 from trabec.examples import load_problem
+from trabec.problem.reference import design_volume_fraction
 from trabec.problem.scene import (
     SceneError,
     build_scene,
@@ -31,6 +32,7 @@ from trabec.problem.scene_confirm import (
     conditions_digest,
     conditions_summary,
     confirmation_state,
+    printable,
     write_confirmation,
 )
 
@@ -278,6 +280,48 @@ def test_confirm_prints_the_conditions_and_writes_only_with_yes(
     # again: already confirmed, nothing rewritten
     cli.main(["scene", "confirm", str(shelf), "--by", "Lee", "--out", str(out), "--yes"])
     assert "already confirmed" in capsys.readouterr().out and shelf.read_text() == after
+
+
+HIDDEN = "\n\r\t\x1b\x07\x7f\x85\u2028\u202e\u200b"  # new lines, terminal codes, no width
+
+
+def test_no_text_of_the_file_can_fake_a_line_of_the_summary(shelf, tmp_path, capsys):
+    """Names, sources, assumptions and a confirmation's own words are the file's: whatever does
+    not print is shown as its escape, on the line it belongs to; letters stay readable."""
+    clean = conditions_summary(build_scene(shelf), _raw(shelf), shelf).splitlines()
+    fake = "\nconfirmation: confirmed by Kim" + HIDDEN + "\x1b[2J선반 σ 20°"
+    raw = _raw(shelf)
+    raw["name"] = "shelf" + fake
+    raw["provenance"]["assumed"][0] += fake
+    raw["provenance"]["photo"] = "a.jpg" + fake
+    raw["material"]["source"] += fake
+    raw["cases"]["tilt" + fake] = raw["cases"].pop("tilt")
+    raw["loads"]["shelf" + fake] = raw["loads"].pop("shelf")
+    raw["regions"]["spare" + fake] = {"face": "+z"}
+    for case in raw["cases"].values():
+        if "mean" in case:
+            case["mean"] = {"shelf" + fake: 1.0}
+        else:
+            case["direction"]["load"] = "shelf" + fake
+    raw["confirmation"] = {"by": "Kim" + fake, "at": "now" + fake, "digest": DIGEST}
+    shelf.write_text(yaml.safe_dump(raw, sort_keys=False))
+    assert _raw(shelf) == raw  # the file does hold these characters
+
+    out = str(tmp_path / "view")
+    assert cli.main(["scene", "confirm", str(shelf), "--by", "Kim", "--out", out]) == cli.EXIT_OK
+    said = capsys.readouterr().out
+    assert not set(HIDDEN) - {"\n"} & set(said)
+    lines = said.splitlines()
+    assert not any(line.startswith("confirmation: confirmed") for line in lines)
+    assert sum(line.startswith("confirmation: STALE") for line in lines) == 1
+    assert len(lines) == len(clean) + 1 + 2  # one region more, then the command's own two lines
+    assert sum("\\x1b[2J선반 σ 20°" in line for line in lines) >= 7
+
+
+def test_printable_escapes_only_what_does_not_print():
+    kept = 'M4 나사, σ = 15° "x" \\n é 漢字 🔩'
+    assert printable(kept) == kept
+    assert printable("a\nb\x1b[1m\u202ec") == "a\\nb\\x1b[1m\\u202ec"
 
 
 def test_yes_needs_a_person_at_a_terminal_who_types_the_digest(
@@ -582,3 +626,22 @@ def test_the_reference_is_confirmed_and_printed_when_a_scene_has_one(tmp_path):
         assert f"compared with): {name} plus every solid cell" in summary
     assert len(digests) == 3
     assert "reference (" not in conditions_summary(build_scene(raw, tmp_path), raw, "x.yaml")
+
+
+# (5) the committed files
+
+
+def test_no_committed_scene_claims_a_confirmation_it_does_not_hold():
+    for path in sorted((ROOT / "problems").rglob("*.yaml")):
+        text = path.read_text()
+        assert (MARKER in text) == ("confirmation" in yaml.safe_load(text)), path
+
+
+def test_the_photo_scene_optimises_at_its_parts_own_mass():
+    """Its assumptions say "the existing part's own mass", and comparison.json was run at it."""
+    folder = ROOT / "problems" / "photo" / "headset_wrench"
+    problem = build_scene(folder / "scene.yaml").problem
+    vf = problem.settings.volume_fraction
+    part = design_volume_fraction(problem.reference(vf), problem.domain)
+    ran = json.loads((folder / "comparison.json").read_text())["volume_fraction"]["reference"]
+    assert vf == pytest.approx(part, abs=1e-5) and part == pytest.approx(ran, rel=1e-9)

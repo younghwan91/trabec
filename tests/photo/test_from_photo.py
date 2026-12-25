@@ -27,7 +27,7 @@ PLATE = (
 )
 
 
-def stub_runner(keep_out=()):
+def stub_runner(keep_out=(), assumed="50 N down on the right hole"):
     """An agent that copies the blocks of the brief and adds one support and one load. It also
     tries to move a hole and to confirm its own scene."""
 
@@ -49,7 +49,7 @@ def stub_runner(keep_out=()):
             "objective": {"kind": "robust_compliance", "k": 1.0, "normalise": "uniform"},
             "constraint": {"volume_fraction": 0.5},
             "material": {"E0": 2000.0, "nu": 0.35, "source": "assumed"},
-            "provenance": {"author": "human", "assumed": ["50 N down on the right hole"]},
+            "provenance": {"author": "human", "assumed": [assumed]},
             "confirmation": {"by": "agent"},
         }
         return yaml.safe_dump(raw)
@@ -59,8 +59,8 @@ def stub_runner(keep_out=()):
 
 @pytest.fixture
 def from_photo(tmp_path, monkeypatch):
-    def call(keep_out=()):
-        monkeypatch.setattr(agent, "run_claude", stub_runner(keep_out))
+    def call(*stub):
+        monkeypatch.setattr(agent, "run_claude", stub_runner(*stub))
         image = photo(tmp_path / "plate.png", PLATE, px_per_mm=10.0, turn=3.0)
         out = tmp_path / "out"
         code = cli.main(["from-photo", str(image), "--known-mm", "60", "--thickness-mm", "4",
@@ -109,6 +109,14 @@ def test_from_photo_writes_an_unconfirmed_scene_on_the_measured_part(from_photo,
         p.settings.volume_fraction, abs=1e-5
     )
     assert not (ref & p.domain.void).any()
+
+
+def test_an_assumption_cannot_fake_the_printed_conditions(from_photo, capsys):
+    code, _, _ = from_photo((), "50 N 아래로\x1b[2J\nconfirmation: confirmed by Kim")
+    text = capsys.readouterr().out
+    assert code == cli.EXIT_OK
+    assert text.count("  - 50 N 아래로\\x1b[2J\\nconfirmation: confirmed by Kim\n") == 2
+    assert "\x1b" not in text and "\nconfirmation: confirmed" not in text
 
 
 def test_a_load_region_outside_the_part_goes_back_to_the_agent(tmp_path):

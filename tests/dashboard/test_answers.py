@@ -12,7 +12,6 @@ import pytest
 
 pytest.importorskip("starlette")
 
-from starlette.testclient import TestClient  # noqa: E402
 
 from dashboard import app as app_module  # noqa: E402
 from dashboard.app import build  # noqa: E402
@@ -20,6 +19,7 @@ from dashboard.config import parse  # noqa: E402
 from dashboard.files import file_url, version  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import SOURCES, Service  # noqa: E402
+from tests.dashboard.client import client_of  # noqa: E402
 
 LONG_S = 30  # nothing here takes this long: a wait that reaches it has failed
 
@@ -60,7 +60,7 @@ def counted(service, name, value=None, gate=None, begun=None):
 
 def ask(url, headers=None, app=None):
     """One GET without the client undoing anything: (status, headers, body)."""
-    with TestClient(app).stream(
+    with client_of(app).stream(
         "GET", url, headers={"accept-encoding": "identity", **(headers or {})}
     ) as r:
         return r.status_code, r.headers, b"".join(r.iter_raw())
@@ -114,7 +114,7 @@ def test_a_slow_source_holds_nobody_up(lab):
     s, gate, begun = make_service(lab), threading.Event(), threading.Event()
     counted(s, "scenes", gate=gate, begun=begun)
     (lab / "build" / "a.png").write_bytes(b"png")
-    with TestClient(build(s)) as client:
+    with client_of(build(s)) as client:
         slow = threading.Thread(target=lambda: client.get("/api/scenes"))
         slow.start()
         try:
@@ -157,7 +157,7 @@ def test_a_scan_that_fails_is_told_to_all_and_tried_again(lab):
         return {"ok": 1}
 
     s._make_runs = broken
-    client = TestClient(build(s), raise_server_exceptions=False)
+    client = client_of(build(s), raise_server_exceptions=False)
     r = client.get("/api/runs")
     assert r.status_code == 500 and "etag" not in r.headers
     assert client.get("/api/runs").json() == {"ok": 1}

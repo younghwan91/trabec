@@ -3,12 +3,13 @@ verification evidence, symlink confinement and the hash cache. Each test lays ou
 
 import json
 import os
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from dashboard.files import Guard, Root
-from dashboard.media import HashCache, collect_media
+from dashboard.media import NPZ_HEADER_MAX_BYTES, HashCache, _npz_meta, collect_media
 
 from .lab_files import address, settle
 
@@ -333,6 +334,24 @@ def test_verification_from_the_recording_sidecar(lib, meta, expected):
     assert still["verification"] == ("unknown" if expected == "fem" else expected)
     if expected not in ("unknown", "fem"):
         assert video["verification_from"] == "recording"
+
+
+def test_a_recording_with_an_oversized_header_is_not_parsed(tmp_path):
+    """The header of an .npy is a Python literal, and a crafted one of a few MB (kB in the zip) can
+    take the parser all the memory there is; numpy itself refuses more than 10,000 bytes."""
+    text = json.dumps({"format": "trabec.viz.recording/3", "synthetic": True})
+    assert NPZ_HEADER_MAX_BYTES == 10_000
+
+    def recording(size: int) -> Path:
+        head = f"{{'descr': '<U{len(text)}', 'fortran_order': False, 'shape': ()}}".ljust(size)
+        path = tmp_path / f"{size}.npz"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("meta.npy", b"\x93NUMPY\x02\x00" + size.to_bytes(4, "little")
+                       + head.encode() + text.encode("utf-32-le"))  # fmt: skip
+        return path
+
+    assert _npz_meta(recording(10_000)) == json.loads(text)
+    assert _npz_meta(recording(10_001)) is None
 
 
 def test_fem_is_never_shown_without_evidence(lib):

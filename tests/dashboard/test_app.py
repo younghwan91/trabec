@@ -9,13 +9,13 @@ import pytest
 # (httpx2, in the same extra) must import: a missing one fails here instead of skipping.
 pytest.importorskip("starlette")
 
-from starlette.testclient import TestClient  # noqa: E402
 
 from dashboard.app import build, page_id  # noqa: E402
 from dashboard.config import PhaseRule, parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import SECTIONS, Service  # noqa: E402
 from dashboard.state import load_example  # noqa: E402
+from tests.dashboard.client import BASE, client_of  # noqa: E402
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def client(tree, tmp_path):
     )
     config = type(config)(**{**config.__dict__, "phase_rules": [PhaseRule("*", "P0")]})
     prs = PrCache(None, runner=lambda a: "[]")
-    return TestClient(build(Service(config, prs=prs)))
+    return client_of(build(Service(config, prs=prs)))
 
 
 def test_every_section_answers(client):
@@ -123,3 +123,73 @@ def test_nothing_writes(client):
     for method in ("post", "put", "delete", "patch"):
         for url in ("/api/live", "/api/state", "/files/wt-b/build/clip.mp4", "/"):
             assert getattr(client, method)(url).status_code == 405, (method, url)
+
+
+# ---- the Host a request names (DNS rebinding) ----------------------------------------------------
+NAME = "box.tail1234.ts.net"
+
+
+def named(tree, **data):
+    """`ask(*hosts, url)` of an app with the config `data`: `hosts` are the Host headers sent."""
+    page = {"paths": {"roots": [str(tree / "roots" / "*")], "state": str(tree / "none.json")}}
+    config = parse({**page, **data})
+    client = client_of(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
+
+    def ask(*hosts, url="/api/roots"):
+        return client.get(url, headers=[("host", h) for h in hosts])
+
+    return ask
+
+
+def test_a_host_that_is_not_the_dashboards_reads_nothing(tree):
+    """DNS rebinding: a website that points its own name at 127.0.0.1 is of one origin with every
+    answer, but the browser sends that name as Host."""
+    ask = named(tree)
+    port = BASE.rsplit(":", 1)[1]
+    for good in (f"127.0.0.1:{port}", f"localhost:{port}", f"LOCALHOST:{port}"):
+        assert ask(good).status_code == 200, good
+    for bad in ("evil.example", f"evil.example:{port}", "127.0.0.1", "localhost", "127.0.0.1:1",
+                f"127.0.0.1:{port}.evil.example", f"127.0.0.1.evil.example:{port}", "testserver",
+                f"[::1]:{port}", f"0.0.0.0:{port}", NAME, ""):  # fmt: skip
+        for url in ("/", "/app.js", "/api/state", "/api/live", "/files/wt-b/build/clip.mp4",
+                    "/api/editor/whoami", "/editor/enroll"):  # fmt: skip
+            r = ask(bad, url=url)
+            assert r.status_code == 403 and len(r.content) < 400, (bad, url)
+            assert r.headers["content-type"].startswith("text/plain"), (bad, url)
+            assert r.headers["cache-control"] == "no-store", (bad, url)
+            assert r.headers["x-content-type-options"] == "nosniff", (bad, url)
+    assert ask(f"127.0.0.1:{port}", "evil.example").status_code == 403  # two names are none
+
+
+def test_the_tailnet_names_of_the_config_are_answered(tree):
+    """`tailscale serve` hands the browser's Host on: the editor origin's, port included, or one
+    of allowed_hosts while there is no origin."""
+    listed = named(tree, server={"allowed_hosts": [NAME, "b.tail1.ts.net:8443"]})
+    for good in (NAME, NAME.upper(), "b.tail1.ts.net:8443"):
+        assert listed(good).status_code == 200, good
+    for bad in (f"{NAME}:8443", "b.tail1.ts.net", f"x.{NAME}", f"{NAME}.evil.example", f"{NAME}."):
+        assert listed(bad).status_code == 403, bad
+    origin = named(tree, editor={"origin": f"https://{NAME}:8443"})  # the editor itself is off
+    assert origin(f"{NAME}:8443").status_code == 200
+    assert origin(NAME).status_code == 403
+
+
+def test_a_refused_tailnet_name_says_which_key_to_set(tree, caplog):
+    ask = named(tree)
+    for host in (NAME, f"{NAME}:8443"):
+        caplog.clear()
+        line = f'[server]에 allowed_hosts = ["{host}"]'
+        assert line in ask(host).text and line in ask(host).text
+        assert [line in r.getMessage() for r in caplog.records] == [True]  # once, not each poll
+        assert parse({"server": {"allowed_hosts": [host]}}).hosts == {host}  # it is what works
+    caplog.clear()
+    odd = '"><b>\x1b[31m.ts.net'  # never repeated as written, nor offered as a value
+    text = ask(odd).text
+    assert "allowed_hosts" in text and "<b>" not in text
+    assert "allowed_hosts" in caplog.text and "\x1b" not in caplog.text
+    assert "allowed_hosts" not in ask("evil.example").text
+
+
+def test_no_other_site_can_embed_what_a_lab_holds(client):
+    for url in ("/api/state", "/api/roots", "/files/wt-b/build/clip.mp4", "/files/nope/x.png"):
+        assert client.get(url).headers["cross-origin-resource-policy"] == "same-origin", url

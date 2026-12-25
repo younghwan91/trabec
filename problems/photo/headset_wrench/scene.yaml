@@ -317,5 +317,4 @@ provenance:
     A first run without this left the ring of hole_2 floating and opened the back of the big jaw.'
   - 'reference: part, the measured wrench outline, used as the start and for comparison.'
 constraint:
-  volume_fraction: 0.16448
-# confirmed by a person with `trabec scene confirm`; editing the conditions voids it
+  volume_fraction: 0.08731

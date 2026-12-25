@@ -14,13 +14,13 @@ import pytest
 # (httpx2, in the same extra) must import: a missing one fails here instead of skipping.
 pytest.importorskip("starlette")
 
-from starlette.testclient import TestClient  # noqa: E402
 
 from dashboard.app import build  # noqa: E402
 from dashboard.config import PhaseRule, parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import Service  # noqa: E402
 from dashboard.state import load_example  # noqa: E402
+from tests.dashboard.client import client_of  # noqa: E402
 from tests.dashboard.page_src import page_css, page_js, scripts, styles  # noqa: E402
 
 WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
@@ -54,7 +54,7 @@ def client(tree, tmp_path):
     )
     config = type(config)(**{**config.__dict__, "phase_rules": [PhaseRule("*", "P0")]})
     assert config.web_path.resolve() == WEB
-    return TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 def test_index_loads_with_its_assets(client):

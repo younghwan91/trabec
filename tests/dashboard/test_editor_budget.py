@@ -15,6 +15,7 @@ from dashboard.editor import cost
 from dashboard.editor.budget import TOTAL_STOP_USD, Budget
 from dashboard.prs import PrCache
 from dashboard.service import Service
+from tests.dashboard.client import client_of
 
 RUNNER = Path(__file__).resolve().parents[2] / "cloud" / "modal_p0.py"
 W_DEFAULT = cost.worst_case_usd(cost.timeout_for_cap(0.05))  # ~0.04994
@@ -311,7 +312,6 @@ def test_editor_phase_rule_comes_first():
 @pytest.fixture
 def client(tree):
     pytest.importorskip("starlette")
-    from starlette.testclient import TestClient
 
     from dashboard.app import build
 
@@ -321,7 +321,7 @@ def client(tree):
         "editor": {"enabled": True, "origin": "https://trabec.tail1234.ts.net",
                    "allowed_logins": ["owner@github"], "repo": str(tree / "roots" / "wt-a")},
     }  # fmt: skip
-    return TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    return client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
 
 
 def test_api_budget_shape(client):
@@ -339,12 +339,11 @@ def test_api_budget_shape(client):
 
 def test_api_budget_is_404_when_disabled(tree):
     pytest.importorskip("starlette")
-    from starlette.testclient import TestClient
 
     from dashboard.app import build
 
     data = {"paths": {"roots": [str(tree / "roots" / "*")], "state": str(tree / "none.json")}}
-    c = TestClient(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
+    c = client_of(build(Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))))
     assert c.get("/api/editor/budget").status_code == 404
 
 

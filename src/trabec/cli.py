@@ -64,10 +64,11 @@ conditions drawn next to the design: `SceneSpec.to_json()` of `scene_from_proble
 schema tag `trabec-scene-view/1` and the units, in the STL's coordinates; written last and never
 fatal: on any error it is skipped with a warning and the summary's `scene` says "unavailable:
 <reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design, with
-its von Mises stress under "stress": `trabec.topopt.stress`, a report, no strength check) and
-runtime.json (runtime record, options, wall seconds per phase, the status and, for a resumed run,
-this call's steps and seconds per step next to the run's totals over every call). The figures are
-drawn after the evaluation and carry the run's status (`_run_status`): steps, converged or not, any
+its von Mises stress under "stress": `trabec.topopt.stress`, a report, no strength check; for a
+refused design too, `converged` and the `status` that runtime.json has) and runtime.json (runtime
+record, options, wall seconds per phase, the status and, for a resumed run, this call's steps and
+seconds per step next to the run's totals over every call). The figures are drawn after the
+evaluation and carry the run's status (`_run_status`): steps, converged or not, any
 refusal, and "not a result" for a design that did not converge or was refused. `evaluate_binary`
 solves the material alone (void removed) and refuses (by exception type, `DesignRefused`) a design
 it cannot evaluate (loads and supports not connected, solid cells floating): the structured reason
@@ -97,8 +98,11 @@ with or without it. With `--resume` it goes on from the earlier call's recording
 session file, else at PATH): refused when there is none, when it belongs to another run (a run
 id, made by a fresh call and kept in session.pt and the recording; a session or recording without
 one is an unknown run), was made under other conditions, `--record-every` or `--record-uint8`, or
-does not end at the saved step, so a recording always covers its own run from step 0. A fresh
-(non-resumed) call removes <out>/recording.npz, and the `--record` PATH when inside <out>, first.
+does not end at the saved step, so a recording always covers its own run from step 0.
+A fresh (non-resumed) call, once its arguments are accepted, first removes from <out> what an
+earlier run left there, by name (`_remove_earlier_run`): the files above, the recording (also the
+`--record` PATH when inside <out>), mesh_error.json and the files `export` wrote. Every other file
+stays, and so does a file the call itself reads.
 session.pt (`OptSession.state()`, the per-case scales, the optimisation seconds so far and the run's
 conditions; tensors and plain values, loaded with `weights_only=True`) is written with each
 checkpoint and after the optimisation; `--resume [SESSION]` continues it (<out>/session.pt, or a
@@ -153,6 +157,8 @@ Exit code 3 takes precedence over 4: when a main sigma is invalid and a control 
 exit code is 3 and the control errors show only in q4.json (`control_errors`). An exception
 outside every control's scope is written to q4.json as `error` (complete false) and propagates.
 q4 can report `q4_pass: true` with exit code 3 when one sigma passes and another is invalid.
+`unconverged_runs` counts the optimisations that stopped before a convergence rule was met, and a
+warning says so; the pass rule does not look at it.
 
 q4 saves every design as designs/<key>.pt with designs/<key>.json (run record, conditions),
 and, last, scene.json of the problem as run does (the designs share its domain and anchors).
@@ -381,11 +387,30 @@ def _dtype_name(args) -> str:
 
 
 def _load(args, **overrides):
+    """The problem of `args` with `overrides`; UsageError, on one line, for a file that cannot be
+    read or that does not describe a problem at this cell size."""
+    import yaml
+
     from trabec.examples import load_problem
+    from trabec.problem.scene_confirm import SceneUnconfirmed
 
     if args.h is not None:
+        if not (math.isfinite(args.h) and args.h > 0):
+            raise UsageError(f"--h must be positive and finite, got {args.h:g}")
         overrides["h_mm"] = args.h
-    return load_problem(args.problem, **overrides)
+    try:
+        return load_problem(args.problem, **overrides)
+    except SceneUnconfirmed:  # `main` prints it: it already says what to do
+        raise
+    except (OSError, ValueError, yaml.YAMLError) as err:  # a SceneError names the field
+        raise UsageError(f"{args.problem}: {' '.join(str(err).split())}") from err
+
+
+def _check_device(name: str) -> None:
+    import torch
+
+    if name.startswith("cuda") and not torch.cuda.is_available():
+        raise UsageError(f"--device {name}: torch {torch.__version__} finds no CUDA device here")
 
 
 def _config(args):
@@ -755,7 +780,7 @@ def _initial_design(problem, init: str | None):
     path = Path(init)
     if not path.is_file():
         raise UsageError(f"--init {init}: no such file (expected 'reference' or an x.pt)")
-    x = torch.load(path)
+    x = torch.load(path, weights_only=True)
     want = tuple(problem.domain.design.shape)
     if not isinstance(x, torch.Tensor) or tuple(x.shape) != want:
         got = tuple(x.shape) if isinstance(x, torch.Tensor) else type(x).__name__
@@ -920,6 +945,12 @@ def _comparison(
 
 
 SESSION_FILE = "session.pt"
+# what `p0 run` and, by default, `mesh-error` write in a run folder, besides the recording and live/
+RUN_FILES = (
+    "x.pt", "rho.pt", SESSION_FILE, "history.json", "design.stl", "design.png", "scene.json",
+    "check.json", "final.json", "runtime.json", "reference.json", "reference.stl",
+    "reference.png", "comparison.json", "comparison.png", "mesh_error.json",
+)  # fmt: skip
 # condition fields a resumed call may change: max_iter only bounds the loop (no step, schedule,
 # rule or move limit depends on it), so continuing under another bound is still the same run
 RESUME_MAY_CHANGE = ("config.max_iter", "options.max_iter")
@@ -1023,6 +1054,43 @@ def _render_run(problem, vf: float, mesh, ref_mesh, status: str, out: Path, foot
     )
 
 
+def _run_inputs(args) -> set[Path]:
+    """The files this run reads, resolved: the problem file, a scene's mesh and `--init`."""
+    from trabec.agent.draft import geometry_source
+    from trabec.problem.scene import is_scene, read_yaml
+
+    problem = Path(args.problem)
+    files = [problem]
+    raw = read_yaml(problem)
+    source = geometry_source(raw) if is_scene(raw) else {}
+    if source.get("kind") == "mesh":
+        files.append(problem.parent / source["path"])
+    if args.init not in (None, "reference"):
+        files.append(Path(args.init))
+    return {f.resolve() for f in files}
+
+
+def _remove_earlier_run(args, out: Path, record_path: Path | None) -> None:
+    """Remove what an earlier `p0 run` in `out`, and a `mesh-error` or `export` of it, left there,
+    so a fresh run never mixes with them: `RUN_FILES`, the live frames, a recording at this run's
+    `--record` path inside `out`, and the files `export` knows as its own. Every other file stays,
+    and so does one this run reads (`_run_inputs`)."""
+    from trabec.report.printable import exports_of
+    from trabec.viz.live import remove_live
+
+    olds = [out / name for name in RUN_FILES] + exports_of(out)
+    recordings = [out / RECORDING]
+    if record_path is not None and record_path.resolve().is_relative_to(out.resolve()):
+        recordings.append(record_path)
+    for path in recordings:
+        olds += [path, path.with_name(path.stem + ".partial.npz")]
+    inputs = _run_inputs(args)
+    for old in olds:
+        if (old.is_file() or old.is_symlink()) and old.resolve() not in inputs:
+            old.unlink()
+    remove_live(out)
+
+
 def cmd_run(args, record: dict) -> int:
     import torch
 
@@ -1043,8 +1111,6 @@ def cmd_run(args, record: dict) -> int:
         # optimises (and cuts to 0/1) at that fraction, not the problem file's
         problem = _load(args, volume_fraction=design_volume_fraction(reference, problem.domain))
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "scene.json").unlink(missing_ok=True)  # an older run's: never next to this run's files
     vf = problem.settings.volume_fraction
     options = {
         **_options(args, problem, record),
@@ -1086,18 +1152,17 @@ def cmd_run(args, record: dict) -> int:
         _say(f"trabec: resuming {source} at step {saved['state']['iteration']}")
     else:
         source = None
-        # a fresh run: no recording of an earlier run in this folder may outlive it
-        olds = [out / RECORDING]
-        if record_path is not None and record_path.resolve().is_relative_to(out.resolve()):
-            olds.append(record_path)
-        for old in olds:
-            old.unlink(missing_ok=True)
-            old.with_name(old.stem + ".partial.npz").unlink(missing_ok=True)
     # one id per run, kept in session.pt across its calls and in its recording
     run_id = saved.get("run_id") if saved else uuid.uuid4().hex
     recorder = None
     if record_path is not None:  # before any step: a refusal costs nothing
         recorder = _recorder(args, problem, out, record_path, conditions, saved, source, run_id)
+    # nothing is refused from here on, so an earlier run's outputs may go
+    out.mkdir(parents=True, exist_ok=True)
+    if saved is None:
+        _remove_earlier_run(args, out, record_path)
+    else:
+        (out / "scene.json").unlink(missing_ok=True)  # written last: not there until this call ends
     first_step = saved["state"]["iteration"] if saved else 0
     earlier_seconds = saved["optimize_seconds"] if saved else 0.0  # the earlier calls'
     last: dict = {}
@@ -1179,7 +1244,8 @@ def cmd_run(args, record: dict) -> int:
         check_out["refused"] = err.record
         code = EXIT_REFUSED
         _say(f"trabec: {err.record['by']} refused the design: {err}")
-    final = {**label, **final}
+    status = _run_status(res, stopped_by, final, cut=cut)
+    final = {**label, **final, "converged": bool(res.converged), "status": status}
     _write(out / "final.json", final)
     _write(out / "check.json", check_out)
     comparison = ref_final = None
@@ -1210,6 +1276,9 @@ def cmd_run(args, record: dict) -> int:
     t_eval = time.perf_counter()
     # the figures come last, so they can say what the evaluation found
     status = _run_status(res, stopped_by, final, comparison, ref_final, cut)
+    if status != final["status"]:  # the reference or the comparison was refused since
+        final["status"] = status
+        _write(out / "final.json", final)
     _render_run(problem, vf, mesh, ref_mesh, status, out, footer)
     t_end = time.perf_counter()
     seconds = {
@@ -1487,7 +1556,7 @@ def _find_design(dirs, key: str, conditions: dict, shape: tuple):
         if diff:
             _say(f"q4 {key}: not reusing {pt}: conditions differ in {', '.join(diff)}")
             continue
-        design = torch.load(pt)
+        design = torch.load(pt, weights_only=True)
         if tuple(design.shape) != tuple(shape):
             _say(f"q4 {key}: not reusing {pt}: shape {tuple(design.shape)} != {tuple(shape)}")
             continue
@@ -1855,9 +1924,13 @@ def cmd_q4(args, record: dict) -> int:
         runs = designs.runs if designs is not None else []
         return _supplementary(args, sum(_repaired(r.get("cut")) for r in runs), len(runs))
 
+    def unconverged() -> int:
+        return sum(not r["converged"] for r in (designs.runs if designs is not None else []))
+
     def save(**fields) -> None:
         runs = designs.runs if designs is not None else []
-        report.update(runs=runs, seconds=time.perf_counter() - t0, **cut_label(), **fields)
+        report.update(runs=runs, unconverged_runs=unconverged(), seconds=time.perf_counter() - t0,
+                      **cut_label(), **fields)  # fmt: skip
         _write(out / "q4.json", report)
 
     # 1. every main sigma (the verdict), written before any control runs
@@ -1906,12 +1979,16 @@ def cmd_q4(args, record: dict) -> int:
         **cut_label(),
         "invalid_sigmas": invalid,
         "control_errors": len(errors),
+        "unconverged_runs": unconverged(),
         "runs": designs.runs,
         "scene": scene,
         "seconds": report["seconds"],
         "options": options,
         "runtime": record,
     }
+    if n := unconverged():
+        _say(f"trabec: warning: {n} of {len(designs.runs)} q4 runs did not converge (converged "
+             "false under runs in q4.json); the pass rule does not look at this")  # fmt: skip
     print(json.dumps(summary))
     if invalid:
         _say(f"trabec: q4 sigmas {invalid} are invalid (a design was refused); see q4.json")
@@ -2313,7 +2390,7 @@ def cmd_from_photo(args) -> int:
     print(f"reason: {got.reason}")
     print("assumed:")
     for item in raw["provenance"]["assumed"]:
-        print(f"  - {item}")
+        print(f"  - {sc.printable(item)}")
     print()
     print(sc.conditions_summary(build, raw, path))
     print(f"check {out / 'outline.png'}. If the outline and the conditions are right:")
@@ -2346,7 +2423,7 @@ def cmd_draft(args) -> int:
     print(f"attempts: {got.attempts}")
     print("assumed:")
     for item in got.assumed:
-        print(f"  - {item}")
+        print(f"  - {sc.printable(item)}")
     print()
     print(sc.conditions_summary(build, raw, path))
     print(f"written to {path}; if the conditions are right: {sc.confirm_command(path)} --yes")
@@ -2363,7 +2440,7 @@ def _edit_picture(path: Path, got, scene: Path, out: Path) -> str:
         d = build.problem.domain
         grid = " x ".join(str(n) for n in d.design.shape)
         text = f"{build.physics}, {grid} cells, h {d.h_mm:g} mm"
-        warm = [load["delta_T_K"] for load in raw["loads"].values() if "delta_T_K" in load]
+        warm = [float(load["delta_T_K"]) for load in raw["loads"].values() if "delta_T_K" in load]
         return text + "".join(f"; whole body {t:+g} K (not drawn)" for t in warm)
 
     try:
@@ -2746,7 +2823,11 @@ def main(argv: list[str] | None = None) -> int:
             return SCENE_COMMANDS[args.command](args)
         if args.group == "export":
             return cmd_export(args)
+        if args.threads is not None and args.threads < 1:
+            raise UsageError(f"--threads must be at least 1, got {args.threads}")
         record = runtime.configure(threads=args.threads)
+        if args.group == "p0":
+            _check_device(args.device)
         if args.group == "mesh-error":
             return cmd_mesh_error(args, record)
         return COMMANDS[(args.group, args.command)](args, record)

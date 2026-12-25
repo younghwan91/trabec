@@ -2243,27 +2243,30 @@ async function cancelJob(j) {
 }
 
 // ---- a job in the 3D view ---------------------------------------------------------------------
+// `badge`: pre (the draft's conditions) | live | last (a job's last frame, no design.stl) | result.
 function viewHead(job, badge) {
-  const lab = $("ed-label");
+  const lab = $("ed-label"), over = badge === "result" || badge === "last";
   // a job that ended otherwise than done says how it ended first, as its row does
-  const ended = badge === "result" && job.state !== "done";
+  const ended = over && job.state !== "done";
   lab.className = badge === "live" ? "vbadge live" : badge === "pre" ? "vbadge pre" : R.jobMark(job);  // the row's own mark
   lab.textContent = badge === "live" ? LIVE_LABEL : badge === "pre" ? PREVIEW_LABEL : ended ? job.state_text || job.state : labelWord(R.jobLabel(job));
-  lab.title = badge === "result" && !ended ? labelTip(job.label || "unknown") : ended ? job.reason || "" : "";
+  lab.title = over && !ended ? labelTip(job.label || "unknown") : ended ? job.reason || "" : "";
   $("ed-job-title").textContent = job ? `작업 #${Number(job.id)}` : "";
   $("ed-back").hidden = !job;
-  $("ed-thr-box").hidden = badge !== "live";  // a live view's density threshold, as 실시간 has
-  $("ed-view-foot").textContent = !job ? PREVIEW_FOOT : badge === "live" ? liveFoot()
+  // a live view's density threshold, as 실시간 has; the last frame's can still be moved
+  $("ed-thr-box").hidden = badge !== "live" && badge !== "last";
+  $("ed-view-foot").textContent = !job ? PREVIEW_FOOT : badge === "live" ? liveFoot() : badge === "last" ? lastFoot()
     : `작업 #${Number(job.id)}의 design.stl과 조건입니다.`;
 }
 const thrValue = () => Number($("ed-thr").value);
-const liveFoot = () => `실시간 (${LIVE_FRAME_MS / 1000}초마다 확인) · 밀도 ${thrValue().toFixed(2)} 이상인 셀의 겉면만 그립니다. ` +
-  "최적화 중인 모양이며 결과가 아닙니다.";
+const cellsFoot = () => `밀도 ${thrValue().toFixed(2)} 이상인 셀의 겉면만 그립니다.`;
+const liveFoot = () => `실시간 (${LIVE_FRAME_MS / 1000}초마다 확인) · ${cellsFoot()} 최적화 중인 모양이며 결과가 아닙니다.`;
+const lastFoot = () => `최적화의 마지막 프레임이며 결과가 아닙니다. ${cellsFoot()}`;
 function setThreshold() {
   const t = thrValue();
   $("ed-thr-v").textContent = t.toFixed(2);
   if (S.viewer) S.viewer.setThreshold(t);
-  if (S.job && S.job.mode === "live") $("ed-view-foot").textContent = liveFoot();
+  if (S.job && S.job.mode === "live") $("ed-view-foot").textContent = S.root.dataset.mode === "last-frame" ? lastFoot() : liveFoot();
 }
 function stopLiveView() {
   clearTimeout(S.liveTimer);
@@ -2375,8 +2378,7 @@ function followShownJob() {
   if (S.job.mode === "live" && !F.ACTIVE_JOB.has(j.state)) {
     stopLiveView();
     if (j.files && fileUrl(j.files["design.stl"])) { showJob(j.id); return; }
-    viewHead(j, "result");
-    $("ed-thr-box").hidden = false;  // the last frame's density can still be thresholded
+    viewHead(j, "last");
     S.root.dataset.mode = "last-frame";  // no longer following, and not a result either
     S.viewer.message(`${j.state_text}: 마지막 프레임입니다. 결과 파일(design.stl)이 없습니다.`, "note");
   }
