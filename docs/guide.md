@@ -35,6 +35,13 @@ Cut a long run into parts with `--max-seconds`, then call it again with the same
 
 A run that stops before it converges says so in its status: do not read its numbers as a result.
 
+The run minimizes compliance, not stress, so it also reports the von Mises stress of the 0/1 design (`stress` in `final.json`). For each load case it gives:
+
+- `peak` and `percentiles`: the root mean square over the uncertain load, `sqrt(E[vm²])`, in MPa. `peak` also says where it is and whether that cell touches a load or a support; `peak_away` leaves those cells out.
+- `sampled_peak`: the spread of the peak over 1000 seeded loads. It is usually above `peak`, because the most stressed cell changes with the load.
+
+These are cell-centre values on a voxel surface and do not converge with `h`: too high at loads, supports and inner corners, too low where a thin member bends. They are no strength check, and no safety factor is given. Heat conduction has no stress, and the file says so.
+
 ## Bring your own part
 
 **Without code.** If boxes, cylinders, spheres, or a closed mesh describe the part, copy a [scene file](../problems/scenes/) and check it:
