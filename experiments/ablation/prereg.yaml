@@ -1,0 +1,89 @@
+# What the k * std term adds: pre-registration, committed before any evaluation run.
+question: >
+  The objective is mean + k std of the compliance under an uncertain load direction. Given that the
+  optimiser already knows the direction distribution (k = 0), what does the k std term add?
+
+disclosure:
+  - >
+    Seen before writing this: docs/results/p0/{cantilever,wall_bracket}_h2.5_q4.json. There k = 1,
+    k = 0 and three fixed directions were compared at sigma 15, 30, 45 on mean + 1 std only
+    (never mean and std apart), from three starts that are the uniform design plus 1 % noise.
+    k = 1 against k = 0 was 2.2 % better, 1.7 % worse, 2.9 % worse (cantilever) and 4.2 % better,
+    6.0 % better, 1.0 % worse (bracket). On the worst direction within 2 sigma k = 1 was 0.1 to
+    10 % better in all six cells. Those starts barely differ, so they understate the spread:
+    k = 1 and deterministic designs from independent starts spread by about 1.5 to 9 % (stdev / mean).
+  - No k = 0 or three-direction design from an independent start, and no k above 1, existed.
+  - Every design here is new: the seeds below are not the ones of those files (0-2, 1000-1002).
+
+problems:   # the bridge deck is left out: one cell thick at h = 5
+  cantilever: {file: problems/cantilever.yaml, h_mm: 2.5, sigmas_deg: [30.0, 45.0]}
+  wall_bracket: {file: problems/wall_bracket.yaml, h_mm: 2.5, sigmas_deg: [30.0]}
+
+arms:   # sigma in the objective is the sigma judged at; the deterministic arm uses 0
+  deterministic: {cases: deterministic}
+  three_directions: {cases: three_directions}   # theta0 and theta0 +- sigma, a third each
+  k0: {cases: distribution, k: 0.0}
+  k1: {cases: distribution, k: 1.0}
+  k3: {cases: distribution, k: 3.0}
+
+# 30 is both problem files' own value; 45 has the most variance for the term to act on. 15 and the
+# bracket's 45 were cut for run time (see cost). Of the bracket's cells seen above, 30 is the one
+# most favourable to k = 1, so the cut does not favour a null there; of the cantilever's, the one
+# dropped (15) is the one where k = 1 looked better, which does.
+
+# Seeds are run in this order, whole seeds at a time. A clock, not a result, ends the run: the first
+# `minimum` always run; after that no new seed starts once `no_new_seed_after_s` have passed since
+# the first start. Every seed started is finished and used. Nothing is judged before the run ends.
+seeds: {order: [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011], minimum: 5, no_new_seed_after_s: 5400}
+start: >
+  Design variables U(0, 2 vf) clipped to 1 from the seed (q4's "independent" start), the same
+  field for every arm of one seed and problem.
+optimiser: The repository's defaults, unchanged (300 steps at most, float64, plain 0/1 cut).
+
+evaluation:
+  design: the 0/1 design re-solved in float64 with the void removed (evaluate_binary, tol 1e-8)
+  samples: 100000          # directions theta0 + sigma z, the same z for every arm, seed, problem
+  held_out_seed: 20261225  # no objective uses samples, so no arm has seen them
+  scale: each case divided by its mean compliance on the uniform design at that sigma
+
+metrics:   # of the summed compliance over the held-out directions, lower is better
+  primary: cvar95          # mean of the worst 5 %: what a variance term is for
+  reported: [mean, std, J1, J3]   # J<k> = mean + k std; mean and std always shown apart
+
+contrasts:   # paired by seed, as a fraction of the second arm's mean
+  primary: [[k1, k0], [k3, k0]]
+  secondary: [[deterministic, k0], [three_directions, k0], [k1, three_directions], [k3, three_directions]]
+
+noise: >
+  A difference is resolved if the paired t test over seeds gives p < 0.05 after Holm's correction
+  over the 6 primary tests of that metric (2 contrasts x 3 cells of problem and sigma). The 95 %
+  intervals shown are unadjusted. The run-to-run spread (the larger stdev of the two arms) is
+  reported beside each difference, because it is what a single run would see. Secondary contrasts
+  are shown with intervals and decide nothing.
+
+decision:
+  margin: 0.05      # of CVaR95; the size of the spread between two random starts in the files seen
+  min_pairs: 5      # fewer valid pairs: the cell is undecided
+  cell: >
+    On CVaR95 against k0. useful: resolved better by at least the margin. small: resolved better by
+    less than the margin. worse: resolved worse. null: not resolved, and the 95 % interval excludes
+    a gain of the margin or more. undecided: anything else.
+  headline: >
+    Per k over its 3 cells. "useful": at least 2 useful and none worse. "nothing useful here": none
+    useful and at least 2 null or worse. Otherwise "mixed", reported by cell.
+  trade: >
+    A flat mean + k std or CVaR95 is not by itself a null: the term is meant to buy std with mean.
+    Whether it does is read from std (resolved lower) and mean (resolved higher) separately. If std
+    falls but CVaR95 does not, the term works as built and buys nothing in the tail.
+
+exclusions: >
+  A design is excluded, with its pair, if the evaluation refuses it (loads and supports not
+  connected), the optimiser meets no stop rule in 300 steps, or its solve misses the tolerance.
+  Each is counted per arm and reported. No seed is replaced or added.
+
+pilot: {sigma_deg: 20.0, seeds: [9000], use: run time only; its designs are not judged}
+cost: >
+  Pilot, 5 one-thread processes on a 16-core machine shared at load 60-110: 177 s per cantilever and
+  1134 s per bracket design, so one seed (9 cantilevers, 5 brackets) takes about 24 min and the 5
+  seeds of the minimum about 2 h. The first plan (both problems, 3 sigmas, 10 seeds) would have
+  taken about 9 h there. On an idle machine a seed takes about 6 min.
