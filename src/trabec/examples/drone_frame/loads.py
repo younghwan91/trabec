@@ -44,17 +44,18 @@ def _top_face(cells: torch.Tensor) -> torch.Tensor:
     return plane_nodes(cells, k, "top")
 
 
-def applied_loads(frame: Frame) -> torch.Tensor:
+def applied_loads(frame: Frame, anchors: dict[str, torch.Tensor] | None = None) -> torch.Tensor:
     """The 17 unit loads (NAMES order) as applied, before inertia relief, all taken from the
     anchor masks (`frame_anchors`), so they sit on the same solid cells the design keeps.
     Thrust uses the pads' top faces (the grid top), feet the feet's bottom faces (the grid
-    bottom), crash the outer side surface of each corner bumper."""
+    bottom), crash the outer side surface of each corner bumper. `anchors` replaces the frame's
+    own masks, e.g. those of a coarser grid split into finer cells (the same patches in mm)."""
     domain, p = frame.domain, frame.params
     nx, ny, nz = domain.design.shape
     _, _, Z = cell_centres((nx, ny, nz), domain.h_mm, domain.origin_mm)
     NX, NY, _ = node_coords((nx, ny, nz), domain.h_mm, domain.origin_mm)
     shape = (nx + 1, ny + 1, nz + 1)
-    anchors = frame_anchors(frame)
+    anchors = frame_anchors(frame) if anchors is None else anchors
     F = torch.zeros(len(NAMES), 3, *shape, dtype=torch.float64)
     idx = {n: i for i, n in enumerate(NAMES)}
     k_top, k_bot = nz - 1, 0
@@ -89,16 +90,22 @@ def applied_loads(frame: Frame) -> torch.Tensor:
     return F
 
 
-def load_basis(frame: Frame, masses: MassParams | None = None, clamp_post: int = 0) -> LoadBasis:
+def load_basis(
+    frame: Frame,
+    masses: MassParams | None = None,
+    clamp_post: int = 0,
+    anchors: dict[str, torch.Tensor] | None = None,
+) -> LoadBasis:
     """The applied loads (`applied_loads`) made self-equilibrated by the inertia of the motors
     (on the pads' top faces) and the payload (spread over the four post tops), and the support:
     a three-node clamp on the top face of post `clamp_post`. With balanced loads the clamp's
     reaction is next to zero, so the compliance hardly depends on which post holds it.
-    `masses` defaults to `MassParams()`, the problem file's values."""
+    `masses` defaults to `MassParams()`, the problem file's values; `anchors` as in
+    `applied_loads`."""
     masses = MassParams() if masses is None else masses
     domain = frame.domain
-    F = applied_loads(frame)  # raises naming the load if a pad, foot or bumper is empty
-    anchors = frame_anchors(frame)
+    anchors = frame_anchors(frame) if anchors is None else anchors
+    F = applied_loads(frame, anchors)  # raises naming the load if a pad, foot or bumper is empty
     for i in range(4):
         if not anchors[f"post_{i}"].any():
             raise ValueError(f"load or support 'post_{i}' has no nodes on material")
