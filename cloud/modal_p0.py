@@ -45,8 +45,9 @@ Resources: `--gpu none` runs on a CPU-only container with `--cpu` physical cores
 `--memory-gib` (default 16); with a GPU the defaults stay 2 cores and 8 GiB. Request and limit are
 equal, so Modal cannot bill more CPU or memory than requested (it bills the larger of request and
 use, and its default CPU limit is the request plus 16 cores). `--threads` (default: the cores)
-sets OMP_NUM_THREADS, MKL_NUM_THREADS and TRABEC_THREADS of every case (tests/conftest.py reads
-the last). `--max-containers` (default 4) bounds how many containers run at once.
+sets OMP_NUM_THREADS, MKL_NUM_THREADS, OPENBLAS_NUM_THREADS and TRABEC_THREADS of every case
+(tests/conftest.py reads the last). `--max-containers` (default 4) bounds how many containers run
+at once.
 
 Cost control: ephemeral `modal run` only (no deploy, no schedule, no keep-warm), a short
 scaledown window and a per-input timeout (at most 15 min). Before starting, `check_budget` takes
@@ -979,6 +980,7 @@ def case_env(base: Mapping[str, str], root: str | Path, threads: int) -> dict[st
         "PYTHONPATH": f"{root}/src",
         "OMP_NUM_THREADS": t,
         "MKL_NUM_THREADS": t,
+        "OPENBLAS_NUM_THREADS": t,
         "TRABEC_THREADS": t,
     }
 
@@ -1034,7 +1036,7 @@ _RECORD_SCRIPT = (
 
 def runtime_record(env: Mapping[str, str], root: str | Path) -> dict:
     """`trabec.runtime.configure(threads=TRABEC_THREADS)` in a fresh process with the case's
-    environment: threads, deterministic, torch, python, device; {"error": ...} if it fails."""
+    environment (`trabec.runtime.record`); {"error": ...} if it fails."""
     try:
         p = subprocess.run(
             [sys.executable, "-c", _RECORD_SCRIPT], cwd=root, env=dict(env),
