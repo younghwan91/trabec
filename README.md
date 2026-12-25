@@ -81,7 +81,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 - **This is a proof of concept.** Nothing here has been checked against a physical test.
 - **Most loads and material values are assumptions**, marked `assumed` in each file.
-- **Stiffer is not stronger.** At equal mass the drone frame's mean compliance fell to about 1/7.4 of the reference, but its peak stress went up. The objective is stiffness, not strength.
+- **Stiffer does not mean stronger.** The objective is stiffness, not strength. In one drone run the mean compliance fell to about 1/7.4 of the equal-mass reference, and the calculated peak stress fell too, but that stress depends on the mesh and on assumed loads and is no strength check. (Correction: an earlier version said the peak stress went up; it compared bodies of different mass. See the [results](docs/results/README.md#drone-frame-at-equal-mass).)
 - **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
 - **No fluid flow, plasticity, contact, or fatigue.**
 

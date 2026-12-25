@@ -1,0 +1,50 @@
+# Looser solves while optimising. Schedules tested (trabec.topopt.optimize.TOL_SCHEDULES):
+#   relaxed: tol 1e-2 in steps 0-119 (beta 1, 2, 4), 1e-3 from step 120 (the final beta, 8); once a
+#            stop rule fires, 1e-5 until it is met again on those steps alone.
+#   default: tol 1e-2 in steps 0-19, 1e-5 from step 20.
+# The result holds for this schedule only, e.g. not for 1e-2 to the end.
+# Fixed and committed before any run below; nothing here may change afterwards.
+#
+# Known before (so this is no blind test): single runs of similar schedules on the cantilever
+# (same design, 1.9-3.3x fewer iterations) and on the bridge deck (experiments/direct: within
+# 0.5 % at h 2.5; at h 5 equal on 3 variants and 4.4 % worse on 1). The bridge deck at h 5 is in
+# the grid because it is the known bad case.
+#
+# Pair: one start, both schedules, one after the other in one single-thread process (the order
+# alternates with the seed). Random start: every design cell uniform on [0, 2 x volume fraction]
+# (as `p0 q4`'s independent starts), seeded. The uniform start is run too, reported apart, and
+# enters no statistic.
+# work: PCG iterations summed over loads, x active cells x dofs per node, over every solve of every
+#   evaluation of the run (coupled: elastic, thermal and adjoint). Not counted, and only visible in
+#   the wall time: multigrid setup, residual checks, sensitivities, filter, MMA. The per-case
+#   scales solve and the final check are outside both, the same for both schedules.
+# J: robust objective of the plain 0/1 cut, void removed, float64, tol 1e-8, same scales in a pair.
+# J change: relaxed / default - 1, per pair where both have a J. A refused cut, a final solve that
+#   fails, or a run that hits max_iter has no J and counts as a failure of its schedule.
+# interval: two-sided 95 % t interval of the mean J change over the random starts; its upper end
+#   is the bound. Fewer than min_pairs pairs with a J: the problem does not pass; fewer than
+#   full_pairs: its result is indicative only.
+# start sd: standard deviation of J over the default's random starts, divided by their mean: what
+#   a user already accepts by picking a start. Quality passes when the bound is at most this. A
+#   fixed 1 % limit cannot be decided with this many starts (known spread 0.8-3.7 % of J); whether
+#   the bound is also below 1 % is reported and decides nothing.
+# basin change: a pair whose J change is larger than the start sd, in either direction; reported.
+baseline: default
+candidate: relaxed
+threads: 1
+jobs: 4                      # modest: other work runs on this machine
+seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+problems:
+  - {file: problems/cantilever.yaml, h_mm: 2.5}
+  - {file: problems/wall_bracket.yaml, h_mm: 2.5}
+  - {file: problems/heat_sink.yaml, h_mm: 2.0}         # conduction
+  - {file: problems/heated_bracket.yaml, h_mm: 3.0}    # thermoelastic
+  - {file: problems/bridge_deck.yaml, h_mm: 5.0}       # the known bad case
+rule:
+  # offered as an option: on every problem, both of
+  max_median_work_ratio: 0.7
+  max_J_change_upper: start_sd
+  min_pairs: 5
+  full_pairs: 9
+  # recommended as the default: the above, and on every problem no more failures than the default
+  max_extra_failures: 0
