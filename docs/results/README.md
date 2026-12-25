@@ -123,6 +123,21 @@ This is not evidence that the frame is strong enough or safe: it is one run, the
 
 Numbers: [`stress_comparison.json`](p0/drone_h3_v3/stress_comparison.json), written by `tools/drone_stress.py`, which refuses bodies whose masses differ by more than 1 %.
 
+### Natural frequencies
+
+The same two bodies flying free, with the four motors and the payload as point masses that add inertia but no stiffness (141 g of frame, 651 g in all; E = 1900 MPa, 1.27 g/cm³). First elastic mode, after the six rigid-body ones:
+
+| Cell size | Reference | Optimized |
+|---|---|---|
+| 3 mm | 28.2 Hz | 75.8 Hz |
+| 1.5 mm (same shapes, every cell split 2 × 2 × 2) | 27.1 Hz | 72.8 Hz |
+
+Splitting the cells lowers both by about 4 %, so the values are not mesh-converged; the ratio stays at 2.7. The optimizer did not aim at frequency: it follows from the higher stiffness at the same mass. Nothing here was measured on a real frame.
+
+Numbers: [`modes.json`](p0/drone_h3_v3/modes.json) and [`modes_h1.5.json`](p0/drone_h3_v3/modes_h1.5.json), written by `tools/drone_modes.py`.
+
+### The two shapes
+
 ![Drone frame: the reference and the design optimized from it at equal mass](p0/drone_h3_v3/comparison.png)
 
 <sub>Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
