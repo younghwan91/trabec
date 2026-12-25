@@ -515,7 +515,8 @@ def judge(pre: dict, records: dict[str, dict]) -> dict:
             for label, c in cells.items()
         }
         verdicts[n] = {"cells": by_cell, "headline": arm_verdict(list(by_cell.values()))}
-    return {"counts": counts, "verdicts": verdicts, "cells": cells, "designs": designs}
+    out = {"counts": counts, "verdicts": verdicts, "cells": cells, "designs": designs}
+    return {"p_against": against, **out} if within else out
 
 
 # commands
