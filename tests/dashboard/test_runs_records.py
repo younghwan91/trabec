@@ -337,6 +337,8 @@ def test_the_kind_of_a_run_comes_from_its_arguments(lab, args, task):
     rid = lab.modal("k-20261222T010000Z", args=args, json={"converged": False})
     r = lab.row(rid)
     assert r["task"] == task
+    kind = "tests" if task == "tests" else "cli" if args[0] == "-m" else "script"
+    assert r["kind"] == kind  # the CLI under its old name is the CLI too
     # `converged` is the optimisation's; a linear solver's own is told apart
     assert r["converged"] is (None if task in ("measurement", "tests", "study") else False)
     assert r["solver_converged"] is (False if task == "measurement" else None)

@@ -94,6 +94,13 @@ def test_a_result_run_with_the_recorded_recording_is_final_fem(lib):
     assert label(roots, guard) == ("drone_frame", "fem_final", "provenance")
 
 
+def test_records_from_before_the_rename_say_the_same(lib):
+    a, roots, guard = lib
+    old = {**RECORDING, "format": "regrow.viz.recording/3"}
+    lay_out(a, done(), old, schema="regrow.run-video/1")
+    assert label(roots, guard) == ("drone_frame", "fem_final", "provenance")
+
+
 def test_the_schema_tag_is_the_writers():
     assert media.RUN_VIDEO_SCHEMA == "trabec.run-video/1"  # pinned to tools/run_video.py too
 

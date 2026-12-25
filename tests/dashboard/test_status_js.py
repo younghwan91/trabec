@@ -305,6 +305,21 @@ def test_faults_stand_by_what_they_cost_and_say_what_the_page_lacks():
     assert not any(w in p["sub"] for p in got for w in ("Expecting", "must be", "YAML"))
 
 
+def test_a_cap_that_is_not_reached_never_reads_as_reached():
+    """5.58 of 5.60 USD is 99 % here as in 지출 (spendAlerts), not 100 %."""
+    setup = """
+    const spendTotal = () => ({ used: 7.85, cap: 10 }), ratio = (a, b) => a / b * 100;
+    const isNum = v => typeof v === "number", fmtPercent = v => `${Math.round(v)}%`;
+    const phaseRows = () => [{ phase: "P0", used: 5.5821, cap: 5.6 },
+      { phase: "P1", used: 5, cap: 5 }];
+    const ovCapWords = () => "";
+    D.spend = { total: {} };"""
+    assert [(p["level"], p["title"]) for p in _problems(setup)] == [
+        ("warn", "P0 지출이 상한의 99%입니다"),
+        ("warn", "P1 지출이 상한의 100%입니다"),
+    ]
+
+
 def test_a_record_that_never_was_is_no_fault():
     """state.py `missing`: a first day. A file that is broken, or that is gone, is a fault."""
     say = "D.state = { ok: false, missing: %s, data: null, warnings: [], errors: ['%s'] };"

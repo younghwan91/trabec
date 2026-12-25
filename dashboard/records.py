@@ -10,6 +10,8 @@
   changes a kept value in place: it is in several answers at once.
 - **Names** (`shown`, `Lines`): a name that is not UTF-8 can be neither written nor addressed. What
   it names is left out, and one line shows it as well as it can and says to rename it.
+- **The package's old name** (`format_name`): a record written while the package was called regrow
+  keeps that name in its format tag, and is read like one written today.
 - **YAML** (`load_yaml`): libyaml's reader where it gives what `yaml.safe_load` gives, else the
   Python one. For the collectors only; the editor stays with `safe_load`.
 """
@@ -41,6 +43,16 @@ _HUGE = re.compile(
 
 class Unreadable(ValueError):
     """A record that is there and cannot be read; the message says why."""
+
+
+_OLD_NAME = re.compile(r"\Aregrow(?=[-.])")  # the package's name before it was trabec
+
+
+def format_name(tag: object) -> object:
+    """The format tag of a record as trabec writes it today: `regrow-scene-view/1` is
+    `trabec-scene-view/1`. The rename changed the name alone, never a format; a run's records are
+    not rewritten. Anything else comes back as it is."""
+    return _OLD_NAME.sub("trabec", tag) if isinstance(tag, str) else tag
 
 
 # ---- strict values ------------------------------------------------------------------------------

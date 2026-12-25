@@ -207,7 +207,7 @@ def _kind(args: list[str]) -> str:
     joined = " ".join(args)
     if "-m pytest" in joined or joined.startswith("pytest"):
         return "tests"
-    if "trabec.cli" in joined:
+    if "trabec.cli" in joined or _is_cli(args):
         return "cli"
     return "script" if args else "unknown"
 
