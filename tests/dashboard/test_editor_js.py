@@ -893,6 +893,53 @@ def test_a_job_row_says_its_state_first_unless_it_is_done():
     ]
 
 
+@needs_node
+@pytest.mark.parametrize("state", ["stopped", "failed", "done"])
+def test_a_job_without_a_design_is_captioned_as_its_last_frame(state):
+    """A job that ended without a design.stl stays on its last density frame: the caption says so
+    and that it is no result, after each poll and after each move of the threshold. The view once
+    named a "design.stl" that does not exist."""
+    src = (WEB / "editor.js").read_text()
+    view = re.search(
+        r"^function viewHead\(.*?^function stopLiveView\(\) \{.*?^\}", src, re.M | re.S
+    )
+    follow = re.search(r"^function followShownJob\(\) \{.*?^\}", src, re.M | re.S)
+    js = f"""(async () => {{
+      const [F, R] = await Promise.all(process.argv.slice(-2).map(u => import(u)));
+      const els = {{}}, $ = id => els[id] ??= {{ value: "0.5" }};
+      const LIVE_FRAME_MS = 500, LIVE_LABEL = "live", PREVIEW_LABEL = "pre", PREVIEW_FOOT = "pre";
+      const labelWord = l => l, labelTip = l => l, fileUrl = f => f && f.url, shown = [];
+      const job = {{ id: "0012", state: "running", state_text: "", files: {{}} }};
+      const viewer = {{ setThreshold() {{}}, message() {{}} }};
+      const S = {{ jobs: [job], job: {{ id: "0012", token: 1, mode: "live" }}, viewer,
+                  root: {{ dataset: {{ mode: "live" }} }} }};
+      const showJob = id => shown.push(id);
+      {view.group(0)}
+      {follow.group(0)}
+      const out = [], see = () => out.push([$("ed-view-foot").textContent, $("ed-thr-box").hidden]);
+      viewHead(job, "live"); see();
+      job.state = "{state}";
+      followShownJob(); see();
+      followShownJob(); see();  // the next poll
+      $("ed-thr").value = "0.3"; setThreshold(); see();
+      followShownJob(); see();
+      job.files = {{ "design.stl": {{ url: "/files/a" }} }};  // written a moment later
+      followShownJob();
+      viewHead(job, "result"); see();
+      console.log(JSON.stringify([out, shown]));
+    }})();"""
+    out = subprocess.run([NODE, "-e", js, "--", FORM_JS.as_uri(), (WEB / "editor-run.js").as_uri()],
+                         capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    (live, *last, result), shown = json.loads(out.stdout)
+    cells = "밀도 {} 이상인 셀의 겉면만 그립니다."
+    said = "최적화의 마지막 프레임이며 결과가 아닙니다. " + cells
+    assert live == [f"실시간 (0.5초마다 확인) · {cells.format('0.50')} "
+                    "최적화 중인 모양이며 결과가 아닙니다.", False]  # fmt: skip
+    assert last == [[said.format(t), False] for t in ("0.50", "0.50", "0.30", "0.30")]
+    assert shown == ["0012"] and result == ["작업 #12의 design.stl과 조건입니다.", True]
+
+
 def test_the_confirm_window_and_job_list_keep_the_pages_rules():
     """The window blocks pasting and dropping the digits, the page says an editor run is no
     research evidence, and the hooks the browser tests read are there; label words stay in
