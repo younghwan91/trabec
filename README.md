@@ -69,6 +69,21 @@ The table compares trabec with a design made for the expected direction only. It
 
 These are FEM solves from 9 random starts at h = 2.5 mm, with 95 % intervals. The σ = 30° gains [hold on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
+## Gallery
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="The optimized drone frame turning; the arms are green to red, the motor mounts blue" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>Stress.</b> The optimized drone frame. Colour is the largest von Mises stress over the nine load cases, from 0 (blue) to 6 MPa and above (red).</sub></td>
+<td width="50%" valign="top"><img alt="Two drone frames bending in their first vibration mode; the flat one moves slowly, the optimized one much faster" src="docs/media/vibration.gif" width="100%"><br><sub><b>Vibration.</b> First natural frequency at the same mass, flying free with motors and payload: 27 Hz for a flat frame, 73 Hz optimized. Slowed 25 times, motion exaggerated. <a href="docs/results/README.md#natural-frequencies">Numbers</a></sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="The two wall brackets side by side, swinging between a side view and a front view" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>Same material, two answers.</b> The two brackets from above. Left: load straight down. Right: load that swings (σ = 30°).</sub></td>
+<td width="50%" valign="top"><img alt="The cantilever cut open along its length, showing that it is hollow" src="docs/media/beam-section.gif" width="100%"><br><sub><b>Inside.</b> The Quick start beam, cut open. The optimizer left it hollow.</sub></td>
+</tr>
+</table>
+
+<sub>Flat frame: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
+
 ## Change a part by asking
 
 ```bash

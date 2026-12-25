@@ -69,6 +69,21 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 무작위 시작점 9개에서 2.5 mm 격자로 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. σ = 30°의 이득은 [네 배 촘촘한 격자에서도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
 
+## 갤러리
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="천천히 도는 최적화된 드론 프레임. 팔은 초록색에서 빨간색, 모터 자리는 파란색" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>응력.</b> 최적화한 드론 프레임입니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 파란색이 0, 빨간색이 6 MPa 이상입니다.</sub></td>
+<td width="50%" valign="top"><img alt="첫 번째 진동 모드로 휘는 드론 프레임 두 개. 납작한 쪽은 느리게, 최적화한 쪽은 훨씬 빠르게 움직임" src="docs/media/vibration.gif" width="100%"><br><sub><b>진동.</b> 모터와 적재물을 달고 공중에 떠 있을 때의 1차 고유 진동수입니다. 같은 질량에서 납작한 프레임은 27 Hz, 최적화한 프레임은 73 Hz입니다. 25배 느리게, 움직임은 과장해서 보여 줍니다. <a href="docs/results/README.md#natural-frequencies">수치</a></sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="옆면과 정면 사이를 오가며 보여 주는 벽 브래킷 두 개" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>같은 재료, 다른 답.</b> 위에 나온 브래킷 두 개입니다. 왼쪽은 똑바로 매달린 하중, 오른쪽은 흔들리는 하중(σ = 30°)에 맞췄습니다.</sub></td>
+<td width="50%" valign="top"><img alt="길이 방향으로 잘라 속이 빈 것을 보여 주는 외팔보" src="docs/media/beam-section.gif" width="100%"><br><sub><b>속.</b> Quick start의 외팔보를 잘라 본 모습입니다. 최적화가 속을 비워 냈습니다.</sub></td>
+</tr>
+</table>
+
+<sub>납작한 프레임: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
+
 ## 말로 부품 고치기
 
 ```bash
