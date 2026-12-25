@@ -186,7 +186,13 @@ def _keys(v: object, field: str, required: tuple[str, ...], optional: tuple[str,
     return m
 
 
+# a plain decimal or scientific number; YAML 1.1 reads 2.1e5 (no dot or no signed exponent) as text
+_DECIMAL = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?")
+
+
 def _number(v: object, field: str, *, positive: bool = False, nonneg: bool = False) -> float:
+    if isinstance(v, str) and _DECIMAL.fullmatch(v) and math.isfinite(float(v)):
+        v = float(v)
     if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(float(v)):
         raise SceneError(field, f"expected a finite number, got {v!r}")
     x = float(v)

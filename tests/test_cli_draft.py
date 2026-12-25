@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.agent.test_draft import METRES, answer
 from trabec import cli
@@ -35,6 +36,16 @@ def test_draft_writes_a_scene_and_prints_the_conditions(tmp_path, agent, capsys)
                  "conditions (a confirmation covers these)", "asked: 'a cooler'",
                  "confirmation: none yet", "trabec scene confirm"):  # fmt: skip
         assert part in text
+
+
+def test_an_assumption_cannot_fake_the_printed_conditions(tmp_path, agent, capsys):
+    raw = yaml.safe_load(answer("conduction"))
+    raw["provenance"]["assumed"].append("알루미늄\x1b[2J\nconfirmation: confirmed by Kim")
+    agent(yaml.safe_dump(raw))
+    assert cli.main(["draft", "a cooler", "--out", str(tmp_path / "s.yaml")]) == cli.EXIT_OK
+    text = capsys.readouterr().out
+    assert text.count("  - 알루미늄\\x1b[2J\\nconfirmation: confirmed by Kim\n") == 2
+    assert "\x1b" not in text and "\nconfirmation: confirmed" not in text
 
 
 def test_draft_passes_the_photo_on(tmp_path, agent):

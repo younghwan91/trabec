@@ -2313,7 +2313,7 @@ def cmd_from_photo(args) -> int:
     print(f"reason: {got.reason}")
     print("assumed:")
     for item in raw["provenance"]["assumed"]:
-        print(f"  - {item}")
+        print(f"  - {sc.printable(item)}")
     print()
     print(sc.conditions_summary(build, raw, path))
     print(f"check {out / 'outline.png'}. If the outline and the conditions are right:")
@@ -2346,7 +2346,7 @@ def cmd_draft(args) -> int:
     print(f"attempts: {got.attempts}")
     print("assumed:")
     for item in got.assumed:
-        print(f"  - {item}")
+        print(f"  - {sc.printable(item)}")
     print()
     print(sc.conditions_summary(build, raw, path))
     print(f"written to {path}; if the conditions are right: {sc.confirm_command(path)} --yes")
@@ -2363,7 +2363,7 @@ def _edit_picture(path: Path, got, scene: Path, out: Path) -> str:
         d = build.problem.domain
         grid = " x ".join(str(n) for n in d.design.shape)
         text = f"{build.physics}, {grid} cells, h {d.h_mm:g} mm"
-        warm = [load["delta_T_K"] for load in raw["loads"].values() if "delta_T_K" in load]
+        warm = [float(load["delta_T_K"]) for load in raw["loads"].values() if "delta_T_K" in load]
         return text + "".join(f"; whole body {t:+g} K (not drawn)" for t in warm)
 
     try:
