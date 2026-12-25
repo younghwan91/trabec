@@ -11,6 +11,8 @@ while one runs waits for it. A missing `h` is the file's own `geometry.h_mm`, so
 run's `h` is found by `ok_preview` (the confirm window needs a passing preview at that `h`). At
 most `limit` previews run at once in total; one that takes longer than `timeout_s` has its whole
 process group killed and answers a Korean timeout (not cached, so a later request tries again).
+`warm` fills the cache for later, one at a time and only while nobody waits for a preview, so a
+reader's own never queues behind it.
 
 An engine refusal answers `error: {field, message, detail}`: `message` is Korean
 (ENGINE_REFUSED_KO), `detail` the engine's own English text, kept for the second line.
@@ -30,7 +32,7 @@ import json
 import os
 import signal
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import yaml
@@ -88,6 +90,10 @@ class Previewer:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._sem: asyncio.Semaphore | None = None
         self._inflight: dict[str, asyncio.Future] = {}
+        self._asked = 0  # previews somebody waits for
+        self._quiet: asyncio.Event | None = None  # set while there are none
+        self._cold: dict[tuple[Path, float | None], None] = {}  # what `warm` has yet to run
+        self._warming: asyncio.Task | None = None
 
     @property
     def timeout_message(self) -> str:
@@ -195,6 +201,7 @@ class Previewer:
             return None, ""
         except BaseException:  # the server stopping: no preview outlives it
             _kill_group(proc.pid)
+            await proc.wait()
             raise
         return proc.returncode, out.decode("utf-8", errors="replace")
 
@@ -242,12 +249,48 @@ class Previewer:
         self._write_cache(key, doc)
         return doc
 
-    async def preview(self, scene: Path, h_mm: float | None = None) -> dict:
-        """The engine's preview of `scene` (a file inside the repo) at `h_mm` (None: the file's
-        own h), with `label`, `is_result` and `scene_url`; cached per file sha256 and h."""
+    def _on_this_loop(self) -> None:
         loop = asyncio.get_running_loop()
         if self._loop is not loop:
             self._loop, self._sem, self._inflight = loop, asyncio.Semaphore(self.limit), {}
+            self._asked, self._quiet = 0, asyncio.Event()
+            self._quiet.set()
+            self._cold, self._warming = {}, None
+
+    async def preview(self, scene: Path, h_mm: float | None = None) -> dict:
+        """The engine's preview of `scene` (a file inside the repo) at `h_mm` (None: the file's
+        own h), with `label`, `is_result` and `scene_url`; cached per file sha256 and h."""
+        self._on_this_loop()
+        quiet = self._quiet
+        assert quiet is not None
+        self._asked += 1
+        quiet.clear()
+        try:
+            return await self._answer(scene, h_mm)
+        finally:
+            self._asked -= 1
+            if not self._asked:
+                quiet.set()
+
+    def warm(self, wanted: Iterable[tuple[Path, float | None]]) -> None:
+        """Fills the cache with previews nobody waits for, in a task of its own: one process at a
+        time, the next one started only while no `preview` is being answered (each costs seconds
+        of a core, and started all at once they held every slot while the reader's own preview
+        waited). The server's end cancels it."""
+        self._on_this_loop()
+        self._cold.update(dict.fromkeys(wanted))
+        if self._cold and (self._warming is None or self._warming.done()):
+            self._warming = asyncio.create_task(self._warm())
+
+    async def _warm(self) -> None:
+        assert self._quiet is not None
+        while self._cold:
+            await self._quiet.wait()
+            scene, h_mm = next(iter(self._cold))
+            del self._cold[scene, h_mm]
+            await self._answer(scene, h_mm)
+
+    async def _answer(self, scene: Path, h_mm: float | None) -> dict:
         try:
             key, h = self._key(scene, h_mm)
         except OSError:
