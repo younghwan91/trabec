@@ -875,6 +875,11 @@ def renew(x) -> None:
 SILENT = "lastOk = Date.now() - 2e5; shellWoke = 0; renderFresh()"
 
 
+# For one pass over the pages on a CI runner, which may take 20 s for one 3D frame (STEP_MS of
+# views_cdp.mjs). The default of 170 s leaves the driver 100.
+CI_LIMIT_S = 480.0
+
+
 def walk(base: str) -> dict[str, dict]:
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
         feeds = shots.scenarios(shots.record(base), ("normal", "long"), Path(tmp))
@@ -913,8 +918,7 @@ def walk(base: str) -> dict[str, dict]:
     probe = UNDER_THE_NOTCH.replace("INSETS", json.dumps(INSETS)).replace("OPEN", acts)
     side = {"width": 844, "height": 390, "phone": True, "insets": INSETS, "probe": probe}
     jobs.append({"key": "under the notch", **page, **side})
-    # a CI runner may take 20 s for one 3D frame (views_cdp.mjs STEP_MS)
-    limit = 480.0 if os.environ.get("CI") else 170.0
+    limit = CI_LIMIT_S if os.environ.get("CI") else 170.0
     browsers = 1 if os.environ.get("CI") else 2
     pages = shots.visit(base, jobs, feeds, None, browsers=browsers, timeout=limit)
     return {p["key"]: p for p in pages}
@@ -1010,11 +1014,13 @@ def report(tmp_path_factory):
         # three passes, each in browsers of its own over the same read-only server: side by side on
         # a PC, one after the other on a CI runner, whose few cores draw the 3D views, too
         n = shots.BROWSERS if os.environ.get("CI") else 1
+        limit = CI_LIMIT_S if os.environ.get("CI") else None
         with ThreadPoolExecutor(1 if os.environ.get("CI") else 3) as pool:
             pc = pool.submit(
-                shots.run, base, None, names=feeds, sizes=(1440,), themes=("light",), browsers=n
-            )
-            small = {"sizes": (390,), "themes": ("dark",)}
+                shots.run, base, None, names=feeds, sizes=(1440,), themes=("light",), browsers=n,
+                timeout=limit
+            )  # fmt: skip
+            small = {"sizes": (390,), "themes": ("dark",), "timeout": limit}
             phone = pool.submit(
                 shots.run, base, None, names=("normal", "failing"), browsers=n, **small
             )

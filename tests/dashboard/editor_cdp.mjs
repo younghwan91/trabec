@@ -268,6 +268,9 @@ try {
   // The fake job runs until this file is there (fake_modal.py): it ends once it was seen running, however long a
   // slow page took to look.
   const endJob = () => writeFileSync(process.env.FAKE_MODAL_UNTIL, "");
+  // Before a real key, wheel or finger: the page as it is now is on screen. The browser scrolls the page last shown, so
+  // an input that comes earlier is lost (press() of views_cdp.mjs has the counts), and it is sent only once.
+  const drawn = () => send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
   const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("서버가 응답하지 않습니다"));
 
   // ---- the run path's probes (confirm, e2e) ----
@@ -627,17 +630,18 @@ try {
     await sleep(300);
     // over the view's head (the 3D stage takes the wheel for its own zoom)
     const viewBox = await evaluate(`(() => { const r = document.querySelector(".ed-view-head").getBoundingClientRect(); return { x: r.x + 40, y: r.y + r.height / 2 }; })()`);
+    await drawn();
     for (let i = 0; i < 12; i++) {
       await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: viewBox.x, y: viewBox.y, deltaX: 0, deltaY: 300 });
       await sleep(60);
     }
     await sleep(300);
-    out.steps.viewEnd = await evaluate(`(() => { const f = document.getElementById("ed-view-foot"), r = f.getBoundingClientRect();
+    out.steps.viewEnd = await poll(() => evaluate(`(() => { const f = document.getElementById("ed-view-foot"), r = f.getBoundingClientRect();
       const x = r.x + 20, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
       return { text: f.textContent, hit: y > 0 && y < innerHeight && !!hit && (hit === f || f.contains(hit)),
         overflow: getComputedStyle(document.querySelector(".ed-view")).overflowY, open: !!document.querySelector("#ed-summary details[open]"),
         debug: (v => ({ foot: [Math.round(r.top), Math.round(r.bottom)], view: [Math.round(v.getBoundingClientRect().top), Math.round(v.getBoundingClientRect().bottom)],
-          st: v.scrollTop, sh: v.scrollHeight, ch: v.clientHeight, vh: innerHeight, sy: scrollY, hitTag: hit && (hit.id || hit.className) }))(document.querySelector(".ed-view")) }; })()`);
+          st: v.scrollTop, sh: v.scrollHeight, ch: v.clientHeight, vh: innerHeight, sy: scrollY, hitTag: hit && (hit.id || hit.className) }))(document.querySelector(".ed-view")) }; })()`), v => v.hit, 10000);
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
     // every control of the form by its key and its name, all folds open; then the desk's page order
@@ -668,10 +672,13 @@ try {
         const b = e.getBoundingClientRect(); return { what: e.id || e.getAttribute("aria-label") || "dial", x: b.x + b.width / 2, y: b.y + b.height / 2, top: scrollY }; })()`);
       if (!at) break;
       const was = await values();
+      await drawn();
       await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
       for (let k = 1; k <= 10; k++) { await sleep(16); await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + k / 2, y: at.y - 18 * k }] }); }
       await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await sleep(250);
+      // the page follows the finger with its next frame, however late that is
+      await poll(() => evaluate("scrollY"), y => Math.abs(y - at.top) > 60, 10000);
       out.steps.swipes.push({ what: at.what, moved: (await evaluate("scrollY")) - at.top, same: was === await values() });
     }
     await evaluate(`(o => document.querySelectorAll("#ed-form details").forEach((d, i) => { d.open = o[i]; }))(${JSON.stringify(folds)}); scrollTo(0, 0)`);
@@ -732,7 +739,7 @@ try {
     await sleep(300);
     // UX-18: arrow keys move the focus along the views, Enter opens one; in the media library's project
     // tabs, which name their panel, they choose
-    const key = async k => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[k], text: k === "Enter" ? "\r" : undefined }); await sleep(300); };
+    const key = async k => { await drawn(); await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[k], text: k === "Enter" ? "\r" : undefined }); await sleep(300); };
     const tabState = () => evaluate(`(() => ({ focus: document.activeElement && document.activeElement.id,
       research: document.getElementById("tab-research").getAttribute("aria-current"), editorHidden: document.getElementById("editor").hidden,
       tabIndex: [document.getElementById("tab-research").tabIndex, document.getElementById("tab-editor").tabIndex] }))()`);

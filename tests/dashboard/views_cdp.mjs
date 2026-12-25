@@ -583,7 +583,13 @@ async function visit(browser, job) {
   });
   const frames = () => evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
   const VK = { Tab: 9, Enter: 13, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, "/": 191, "?": 191 };
-  const press = async (key, n = 1) => {  // as a keyboard sends it: the browser's own answer (scroll, click, focus) included
+  // As a keyboard sends it: the browser's own answer (scroll, click, focus) included. A key that scrolls acts on the
+  // page last shown: on one that just grew it does nothing until that is on screen, whatever scrollHeight says. 16 of
+  // 200 were lost so (2026-12-25), and some after two animation frames too. A picture waits for the screen (0 of 200
+  // lost); it takes no clip, which would set the size of the view.
+  const SCROLL_KEYS = /^(Arrow|Page|Home|End| )/;
+  const press = async (key, n = 1) => {
+    if (SCROLL_KEYS.test(key)) await send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
     const one = key.length === 1, text = one ? key : key === "Enter" ? "\r" : undefined, vk = VK[key] || key.toUpperCase().charCodeAt(0);
     const code = /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : { " ": "Space", "/": "Slash", "?": "Slash" }[key] || key;
     for (let i = 0; i < n; i++) {

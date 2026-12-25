@@ -444,7 +444,8 @@ def sheet(view: str, pages: list[dict], out: Path) -> Path:
 
 
 def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
-        sizes=tuple(SIZES), themes=THEMES, browsers: int = BROWSERS) -> dict:  # fmt: skip
+        sizes=tuple(SIZES), themes=THEMES, browsers: int = BROWSERS,
+        timeout: float | None = None) -> dict:  # fmt: skip
     """Photograph (when `out` is given) and check; the report as a dict."""
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="trabec-views-") as tmp:
@@ -454,7 +455,7 @@ def run(base: str, out: Path | None, views=(*VIEWS, *LAYERS), names=SCENARIOS,
     jobs = make_jobs([v for v in views if v in VIEWS], names, sizes, themes, design)
     if PHONE in sizes:
         jobs += layer_jobs([v for v in views if v in LAYERS], names, themes, design)
-    pages = visit(base, jobs, feeds, out, browsers=browsers)
+    pages = visit(base, jobs, feeds, out, browsers=browsers, timeout=timeout)
     two_forms(pages)
     findings = merge(pages)
     if out:
