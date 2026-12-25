@@ -38,6 +38,24 @@ The question was fixed before the runs: is the design that knows about the load'
 
 By the rule `relaxed` may become the default. It is still an option for now, because the change would alter every design slightly and the drone frame has not been run with it. Record: [`p0/looser_solves.json`](p0/looser_solves.json).
 
+## Does a coarse start save work?
+
+**Not reliably: tested as an option, not added.** The idea is to do the first 80 steps at twice the cell size and continue from that design at full resolution. The rule was committed before the runs: per problem, the median work ratio is at most 0.7, and the mean J is worse by no more than the standard deviation of the normal runs. All three problems had to pass; none did.
+
+| Example (h, random-start pairs) | Work, coarse / normal: median (range) | Fine steps, normal → coarse (median) | J normal, mean ± sd | J coarse start, mean ± sd | Change in J (allowed) | IoU of a pair (between normal runs) | Rule |
+|---|---|---|---|---|---|---|---|
+| Cantilever (2.5 mm, 5) | 0.75 (0.67–1.04) | 193 → 115 | 0.1804 ± 0.0067 | 0.1728 ± 0.0021 | −4.2 % (+3.7 %) | 0.69 (0.75) | fail: cost |
+| Wall bracket (2.5 mm, 3) | 1.01 (0.83–1.03) | 166 → 116 | 0.0921 ± 0.0020 | 0.0944 ± 0.0006 | +2.5 % (+2.2 %) | 0.52 (0.61) | fail: cost, quality |
+| Heated bracket (1.5 mm, 3) | 0.81 (0.45–1.44) | 162 → 97 | 0.1603 ± 0.0013 | 0.1620 ± 0.0023 | +1.0 % (+0.8 %) | 0.76 (0.76) | fail: cost, quality |
+
+- Work is PCG iterations × unknowns per node × cells, coarse stage included; it does not depend on machine load. J is the robust objective of the 0/1 design (lower is better). Every run converged.
+- The coarse stage itself is cheap (under 8 % of the run's work). There are fewer fine steps, but work falls less than the step count does.
+- One extra pair per problem from the uniform start, which is what `p0 run` uses, was outside the rule. Its work ratios were 0.74, 0.63 and 0.60, and J changed by −14.6 %, +7.2 % and +0.5 %. One pair has no spread, so this is not evidence for or against.
+- With three pairs the spread is itself uncertain, and both quality failures are narrow. The cost ratio also varies a lot between pairs.
+- Wall time (median ratios 0.67, 0.86, 0.81) is secondary: other jobs shared the machine. Pairs ran back to back on one thread, in alternating order.
+
+Reproduce with `tools/coarse_start_bench.py`; every pair is in [`coarse_start/coarse_start.json`](coarse_start/coarse_start.json).
+
 ## Drone frame at equal mass
 
 Started from a reference frame, h = 3 mm, 141 g of PETG, one converged run. The design is one connected body.
