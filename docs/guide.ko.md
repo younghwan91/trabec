@@ -42,6 +42,15 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 있고 바뀐 기록은 options 의 `max_iter_changes` 에 남습니다. Modal 에서는 앞 호출의 결과 폴더를 `TRABEC_MODAL_UPLOAD` 로 올리고
 `--resume <그 폴더>` 로 이어 갑니다.
 
+최적화는 응력이 아니라 컴플라이언스를 줄입니다. 그래서 0/1 설계의 von Mises 응력도 `final.json` 의 `stress` 에
+함께 남깁니다. 하중 조건마다 다음 값이 있습니다.
+
+- `peak`, `percentiles`: 불확실한 하중에 대한 제곱평균제곱근 `sqrt(E[vm²])` (MPa). `peak` 에는 위치와, 그 셀이 하중이나 고정부에 닿는지도 적힙니다. `peak_away` 는 그런 셀을 뺀 최댓값입니다.
+- `sampled_peak`: 시드를 고정한 하중 1000개에서 최대 응력이 흩어지는 정도. 가장 큰 응력이 걸리는 셀이 하중마다 달라서 보통 `peak` 보다 큽니다.
+
+복셀 표면의 셀 중심 값이라 `h` 를 줄여도 수렴하지 않습니다. 하중, 고정부, 안쪽 모서리에서는 너무 크고, 얇은 부재가
+휘는 곳에서는 너무 작게 나옵니다. 강도 판정이 아니며 안전율도 내지 않습니다. 열전도 문제에는 응력이 없고, 파일에 그렇게 적힙니다.
+
 ## 내 문제 넣기
 
 문제는 3D 복셀 격자이고, 드론 프레임은 예제 가운데 하나일 뿐입니다. 새 문제는 세 가지로 이루어집니다.
@@ -95,3 +104,14 @@ uv run trabec p0 run build/heavier.yaml --out build/heavier
 - `ANTHROPIC_API_KEY` 가 있으면 Claude API(`uv sync --extra agent`)를, 없으면 Claude Code 명령줄을 씁니다. `TRABEC_AGENT_RUNNER=api|claude-code` 와 `TRABEC_AGENT_MODEL` 로 고릅니다.
 - `scene confirm` 은 조건을 모두 보여 준 뒤, 직접 터미널에서 다이제스트 앞 8자리를 입력해야 확인을 기록합니다. 조건이 바뀌면 다시 확인해야 합니다.
 - 기존 부품을 고치는 데는 쓸 만하지만, 말만으로 만든 새 부품은 고정 방식이나 나사 공간을 빠뜨릴 때가 있습니다. 그림과 조건을 꼭 읽으세요.
+
+**시킨 대로 물리를 세웠나요?** 엔진은 장면이 만들어지는지만 확인합니다. 물리가 맞는지는 `trabec agent-bench` 가 채점합니다.
+
+```bash
+uv run trabec agent-bench                                                  # 에이전트를 몇 번 부르는지만 보여 줍니다
+uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # 실제로 부릅니다: 비용이나 구독 사용량이 듭니다
+```
+
+- [문항](../src/trabec/agent/bench_items.yaml)은 초안 14개와 수정 8개입니다. 단위와 방향 함정, 값이 빠진 요청, 엔진이 다루지 않는 물리를 포함합니다. 기댓값은 AI 에이전트가 계산했고 사람이 검토하지 않았습니다. 계산 과정은 문항마다 적혀 있습니다.
+- YAML 이 아니라 조립된 문제로 채점합니다. 전체 하중과 작용 위치, 고정면, 재료, 불확실성을 보고, 수정 문항에서는 그대로 두어야 할 것도 모두 확인합니다. 가정을 적었는지, 못 하는 요청을 거절했는지는 낱말로 찾으므로 가장 약한 검사입니다.
+- 결과는 분류별 통과율과 95 % 구간으로 나오며, "만들어지지 않음"과 "만들어졌지만 틀림"을 나눠 셉니다. **실제 에이전트로는 아직 돌리지 않아서 성공률은 없습니다.**

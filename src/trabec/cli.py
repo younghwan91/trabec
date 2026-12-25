@@ -57,7 +57,8 @@ comparison.json and the summary, and the status line says "보조 결과(연결 
 conditions drawn next to the design: `SceneSpec.to_json()` of `scene_from_problem(problem)`, the
 schema tag `trabec-scene-view/1` and the units, in the STL's coordinates; written last and never
 fatal: on any error it is skipped with a warning and the summary's `scene` says "unavailable:
-<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design) and
+<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design, with
+its von Mises stress under "stress": `trabec.topopt.stress`, a report, no strength check) and
 runtime.json (runtime record, options, wall seconds per phase, the status and, for a resumed run,
 this call's steps and seconds per step next to the run's totals over every call). The figures are
 drawn after the evaluation and carry the run's status (`_run_status`): steps, converged or not, any
@@ -1008,6 +1009,7 @@ def cmd_run(args, record: dict) -> int:
 
     from trabec.problem.reference import design_volume_fraction
     from trabec.report.export import check_printable, to_mesh
+    from trabec.topopt.stress import headline
 
     if args.checkpoint_every < 0:
         raise UsageError(f"--checkpoint-every must be >= 0, got {args.checkpoint_every}")
@@ -1151,6 +1153,8 @@ def cmd_run(args, record: dict) -> int:
         final = _evaluate_binary(design, problem, args, what="design", scales=res.scales)
         check_out["connectivity"] = final["connectivity"]
         check_out["removed"] = _removal(final)
+        unfinished = "" if res.converged else " (the run did not converge: not a result)"
+        _say(f"trabec: {headline(final['stress'])}{unfinished}")
     except Refused as err:
         final = err.record
         check_out["refused"] = err.record
@@ -2182,6 +2186,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--run", type=Path, default=None, metavar="RUN_DIR", help="a finished p0 run to learn from"
     )
     edit.add_argument("--photo", type=Path, default=None, help="a photo that shows what you mean")
+    bench = groups.add_parser("agent-bench", help="does the agent set up the physics it was asked?")
+    bench.add_argument("--repeats", type=int, default=3, help="answers per item (default 3)")
+    bench.add_argument("--item", action="append", default=[], metavar="ID", help="only this item")
+    bench.add_argument("--out", type=Path, default=None, help="JSON lines file to write (new)")
+    bench.add_argument("--live", action="store_true", help="ask the agent (costs money or usage)")
     photo = groups.add_parser("from-photo", help="measure a flat part in a photo, to upgrade it")
     photo.add_argument("photo", type=Path, help="a top-down photo of the part, plain background")
     photo.add_argument(
@@ -2370,6 +2379,17 @@ def cmd_edit(args) -> int:
     build = build_scene({"name": path.stem} | raw, path.parent)  # name: as for the file
     print(sc.conditions_summary(build, raw, path))
     print(f"written to {path}; if the conditions are right: {sc.confirm_command(path)} --yes")
+    return EXIT_OK
+
+
+def cmd_agent_bench(args) -> int:
+    """Print how many agent calls the benchmark needs; with --live make them and report."""
+    from trabec.agent.bench import bench_command
+
+    try:
+        print(bench_command(args.repeats, args.item, args.out, args.live))
+    except ValueError as err:
+        raise UsageError(str(err)) from None
     return EXIT_OK
 
 
@@ -2610,6 +2630,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_draft(args)
         if args.group == "edit":
             return cmd_edit(args)
+        if args.group == "agent-bench":
+            return cmd_agent_bench(args)
         if args.group == "from-photo":
             return cmd_from_photo(args)
         if args.group == "scene":

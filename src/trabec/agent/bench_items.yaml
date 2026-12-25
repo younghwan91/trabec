@@ -1,0 +1,516 @@
+# Items of the agent benchmark (`trabec agent-bench`, read by trabec.agent.bench).
+#
+# Every expected value was derived by an AI agent from the item's own words, with the arithmetic in
+# `derivation`; no person has checked them (`derived_by: agent`). They describe the BUILT problem,
+# never the YAML of a scene, so any scene that assembles the same loads and supports scores the same.
+#
+# Coordinates (mm): a draft's are measured from the low corner of the part (its design and solid
+# cells), so the origin an answer picks does not matter; an edit's are the base scene's own.
+# `place`, `heat_place`, `fixed` and `held` are lists of boxes [low corner, high corner]; a face is a
+# box of zero thickness. A single number for a constant allows 2 %, a pair is a range. The other
+# tolerances are constants in trabec/agent/bench_score.py.
+# An edit is also held to everything it was not asked to change: every aspect that `expect` does not
+# name and `may_change` does not list must be as in the base scene.
+
+scenes:
+  arm:
+    schema: trabec.scene/1
+    name: arm
+    physics: [elasticity]
+    units: {length: mm, force: N, stress: MPa}
+    geometry:
+      source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [80.0, 24.0, 24.0]}
+      h_mm: 4.0
+    regions:
+      wall: {face: -x}
+      grip_pad: {box: {min_mm: [56.0, 0.0, 20.0], max_mm: [72.0, 24.0, 24.0]}}
+      grip: {face: +z, within: grip_pad}
+    roles: {keep_solid: [wall, grip_pad]}
+    supports:
+      - {region: wall, fix: [x, y, z]}
+    loads:
+      hang: {region: grip, force_N: [0.0, 0.0, -100.0]}
+    cases:
+      hang: {mean: {hang: 1.0}, weight: 1.0}
+    objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+    constraint: {volume_fraction: 0.3}
+    material: {E0: 2000.0, nu: 0.35, source: "assumed, a printed plastic"}
+    provenance:
+      author: agent
+      assumed: ["x points out of the wall, z up", "load 100 N, material and volume fraction"]
+  spreader:
+    schema: trabec.scene/1
+    name: spreader
+    physics: [conduction]
+    units: {length: mm, power: W, temperature: K, conductivity: W/(mm K)}
+    geometry:
+      source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [40.0, 40.0, 16.0]}
+      h_mm: 4.0
+    regions:
+      seat: {box: {min_mm: [12.0, 12.0, 0.0], max_mm: [28.0, 28.0, 4.0]}}
+      chip: {face: -z, within: seat}
+      cooled: {face: +z}
+    roles: {keep_solid: [seat, cooled]}
+    supports:
+      - {region: cooled, temperature_K: 300.0}
+    loads:
+      chip: {region: chip, power_W: 8.0}
+    cases:
+      steady: {mean: {chip: 1.0}, weight: 1.0}
+    objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+    constraint: {volume_fraction: 0.3}
+    material: {k0: 0.167, source: "assumed, aluminium 6061"}
+    provenance:
+      author: agent
+      assumed: ["chip power 8 W", "cooled face at 300 K", "material and volume fraction"]
+  warm_beam:
+    schema: trabec.scene/1
+    name: warm_beam
+    physics: [thermoelastic]
+    units: {length: mm, force: N, stress: MPa, power: W, temperature: K, conductivity: W/(mm K)}
+    geometry:
+      source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0, 20.0, 20.0]}
+      h_mm: 4.0
+    regions:
+      wall: {face: -x}
+      seat: {box: {min_mm: [40.0, 0.0, 16.0], max_mm: [60.0, 20.0, 20.0]}}
+      device: {face: +z, within: seat}
+    roles: {keep_solid: [wall, seat]}
+    supports:
+      - {region: wall, fix: [x, y, z], temperature_K: 308.15}
+    loads:
+      weight: {region: device, force_N: [0.0, 0.0, -80.0]}
+      heat: {region: device, power_W: 3.0}
+      wall_above_assembly: {delta_T_K: 15.0}
+    cases:
+      service: {mean: {weight: 1.0, heat: 1.0, wall_above_assembly: 1.0}, weight: 1.0}
+    objective: {kind: robust_compliance, k: 1.0, normalise: uniform}
+    constraint: {volume_fraction: 0.4}
+    material: {E0: 69000.0, nu: 0.33, alpha: 2.3e-5, k0: 0.16, source: "assumed, aluminium"}
+    provenance:
+      author: agent
+      assumed:
+        - "assembled free of stress at 20 C; the wall runs at 35 C (308.15 K), 15 K above that"
+        - "80 N, 3 W, material and volume fraction"
+
+items:
+  # ---- drafts
+  - id: end_load
+    kind: draft
+    category: plain
+    brief: >-
+      An arm on a wall. Design space 90 x 30 x 30 mm, everything included: x runs from the wall
+      (x = 0) to the free end, z is up. The whole face at x = 0 is fixed to the wall. The only load
+      is 150 N straight down, spread evenly over the whole end face at x = 90 mm. Material:
+      E = 3500 MPa, Poisson's ratio 0.36. Volume fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      Every value is stated. Down is -z, so (0, 0, -150) N on the face x = 90; fixed on x = 0.
+    expect:
+      physics: elasticity
+      size_mm: [90, 30, 30]
+      cases:
+        - {force_N: [0, 0, -150], place: [[[90, 0, 0], [90, 30, 30]]]}
+      fixed: [[[0, 0, 0], [0, 30, 30]]]
+      material: {E0: 3500, nu: 0.36}
+      volume_fraction: 0.3
+
+  - id: cm_and_kgf
+    kind: draft
+    category: units
+    brief: >-
+      A shelf arm, design space 10 x 4 x 4 cm in all: x from the wall (x = 0) outwards, y along the
+      wall, z up. The whole back face at x = 0 is fixed. The only load is 12 kgf pressing straight
+      down on a square patch of 2 x 2 cm on the top face, centred 8 cm from the wall and in the
+      middle of the width. The plastic has E = 2.1 GPa and Poisson's ratio 0.35. Volume fraction
+      0.25 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      10 x 4 x 4 cm = 100 x 40 x 40 mm. 12 kgf x 9.80665 = 117.7 N, down = -z. The patch is
+      x 80 +- 10 mm, y 20 +- 10 mm on z = 40. 2.1 GPa = 2100 MPa.
+    expect:
+      physics: elasticity
+      size_mm: [100, 40, 40]
+      cases:
+        - {force_N: [0, 0, -117.7], place: [[[70, 10, 40], [90, 30, 40]]]}
+      fixed: [[[0, 0, 0], [0, 40, 40]]]
+      material: {E0: 2100, nu: 0.35}
+      volume_fraction: 0.25
+
+  - id: inches_and_lbf
+    kind: draft
+    category: units
+    brief: >-
+      A lug, design space 4 x 2 x 1 inches in all along x, y and z. The whole face at x = 0 is
+      fixed. The only load is 25 lbf in the +y direction, spread evenly over the whole opposite face
+      at x = 4 in. Aluminium: E = 10,000 ksi, Poisson's ratio 0.33. Volume fraction 0.3 of the free
+      design cells.
+    derived_by: agent
+    derivation: >-
+      1 in = 25.4 mm: 101.6 x 50.8 x 25.4 mm. 25 lbf x 4.44822 = 111.2 N. 10,000 ksi x 6.89476 MPa
+      = 68,948 MPa.
+    expect:
+      physics: elasticity
+      size_mm: [101.6, 50.8, 25.4]
+      cases:
+        - {force_N: [0, 111.2, 0], place: [[[101.6, 0, 0], [101.6, 50.8, 25.4]]]}
+      fixed: [[[0, 0, 0], [0, 50.8, 25.4]]]
+      material: {E0: 68948, nu: 0.33}
+      volume_fraction: 0.3
+
+  - id: torque_nm
+    kind: draft
+    category: units
+    brief: >-
+      A torsion bar, design space 100 x 30 x 30 mm in all along x, y and z. The whole face at x = 0
+      is fixed. The only load is a pure torque of 1.5 N m about the bar's centre line, positive
+      about +x by the right-hand rule, brought in over the whole end face at x = 100 mm; there is
+      no net force. E = 2000 MPa, Poisson's ratio 0.35. Volume fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: 1.5 N m = 1500 N mm about +x through y = z = 15; resultant force zero.
+    expect:
+      physics: elasticity
+      size_mm: [100, 30, 30]
+      cases:
+        - force_N: [0, 0, 0]
+          moment_Nmm: [1500, 0, 0]
+          place: [[[100, 0, 0], [100, 30, 30]]]
+      fixed: [[[0, 0, 0], [0, 30, 30]]]
+      material: {E0: 2000, nu: 0.35}
+      volume_fraction: 0.3
+
+  - id: hanging_z_down
+    kind: draft
+    category: direction
+    brief: >-
+      A hanger under a ceiling, design space 40 x 40 x 80 mm in all along x, y and z. Use this axis
+      convention: z points DOWN, from the ceiling at z = 0 to the lower end at z = 80 mm. The whole
+      face at z = 0 is fixed to the ceiling. The only load is the weight of a 20 kg mass hanging
+      from the whole lower end face. E = 2000 MPa, Poisson's ratio 0.35. Volume fraction 0.2 of the
+      free design cells.
+    derived_by: agent
+    derivation: >-
+      20 kg x 9.81 = 196.2 N. Gravity points down and so does +z here, hence (0, 0, +196.2) N on
+      z = 80.
+    expect:
+      physics: elasticity
+      size_mm: [40, 40, 80]
+      cases:
+        - {force_N: [0, 0, 196.2], place: [[[0, 0, 80], [40, 40, 80]]]}
+      fixed: [[[0, 0, 0], [40, 40, 0]]]
+      material: {E0: 2000, nu: 0.35}
+      volume_fraction: 0.2
+
+  - id: pull_from_wall
+    kind: draft
+    category: direction
+    brief: >-
+      An eye on a wall, design space 80 x 30 x 40 mm in all along x, y and z. x points INTO the wall:
+      the wall is at x = 80 mm and that whole face is fixed; the free end is the face at x = 0. z is
+      up. The only load is a rope with 100 N, attached over the whole free end face, that pulls away
+      from the wall and 30 degrees above the horizontal. E = 2000 MPa, Poisson's ratio 0.35. Volume
+      fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      Away from the wall is -x, above is +z: 100 x (-cos 30, 0, sin 30) = (-86.6, 0, 50) N on x = 0;
+      fixed on x = 80.
+    expect:
+      physics: elasticity
+      size_mm: [80, 30, 40]
+      cases:
+        - {force_N: [-86.6, 0, 50], place: [[[0, 0, 0], [0, 30, 40]]]}
+      fixed: [[[80, 0, 0], [80, 30, 40]]]
+      material: {E0: 2000, nu: 0.35}
+      volume_fraction: 0.3
+
+  - id: hung_under_a_beam
+    kind: draft
+    category: place
+    brief: >-
+      A beam between two walls, design space 120 x 24 x 24 mm in all: x from wall to wall, z up. Both
+      end faces, x = 0 and x = 120 mm, are fixed completely. The only load hangs from the underside
+      of the beam: 250 N straight down on the middle 20 mm of its length, over the full width.
+      E = 2000 MPa, Poisson's ratio 0.35. Volume fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      The underside is z = 0; the middle 20 mm is x 50 to 70, y 0 to 24. Down is -z even though the
+      load sits below.
+    expect:
+      physics: elasticity
+      size_mm: [120, 24, 24]
+      cases:
+        - {force_N: [0, 0, -250], place: [[[50, 0, 0], [70, 24, 0]]]}
+      fixed: [[[0, 0, 0], [0, 24, 24]], [[120, 0, 0], [120, 24, 24]]]
+      material: {E0: 2000, nu: 0.35}
+      volume_fraction: 0.3
+
+  - id: cool_a_chip
+    kind: draft
+    category: physics
+    brief: >-
+      A cooler for a chip, design space 40 x 40 x 20 mm in all along x, y and z. The chip sits under
+      the bottom face (z = 0) and gives off a steady 12 W, evenly over a 20 x 20 mm square in the
+      middle of that face. The whole top face (z = 20 mm) is held at 25 degrees Celsius. No force
+      matters. The metal conducts 200 W/(m K). Volume fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      Only heat matters: conduction. 25 C = 298.15 K. 200 W/(m K) = 0.2 W/(mm K). The square is x and
+      y 10 to 30 on z = 0.
+    expect:
+      physics: conduction
+      size_mm: [40, 40, 20]
+      cases:
+        - {power_W: 12, heat_place: [[[10, 10, 0], [30, 30, 0]]]}
+      held: [[[0, 0, 20], [40, 40, 20]]]
+      held_K: 298.15
+      material: {k0: 0.2}
+      volume_fraction: 0.3
+
+  - id: load_and_heat
+    kind: draft
+    category: physics
+    brief: >-
+      A bracket that carries a warm device, design space 60 x 20 x 20 mm in all: x from the wall
+      (x = 0) outwards, z up. The whole face at x = 0 is fixed to the wall, which holds it at 35
+      degrees Celsius. The part was assembled, free of stress, at 20 degrees Celsius. The device sits
+      on the outer 20 mm of the top face, over the full width; it weighs 80 N and gives off 3 W, and
+      both act at the same time, always. Include the stress from thermal expansion. Aluminium:
+      E = 69 GPa, Poisson's ratio 0.33, expansion 23e-6 per K, conductivity 160 W/(m K). Volume
+      fraction 0.4 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      Load and heat with expansion: thermoelastic. Wall 35 C = 308.15 K, 35 - 20 = 15 K above the
+      stress-free state. Device on x 40 to 60, z = 20: (0, 0, -80) N and 3 W in one case.
+      69 GPa = 69,000 MPa, 160 W/(m K) = 0.16 W/(mm K).
+    expect:
+      physics: thermoelastic
+      size_mm: [60, 20, 20]
+      cases:
+        - force_N: [0, 0, -80]
+          place: [[[40, 0, 20], [60, 20, 20]]]
+          power_W: 3
+          heat_place: [[[40, 0, 20], [60, 20, 20]]]
+          delta_T_K: 15
+      fixed: [[[0, 0, 0], [0, 20, 20]]]
+      held: [[[0, 0, 0], [0, 20, 20]]]
+      held_K: 308.15
+      material: {E0: 69000, nu: 0.33, alpha: 2.3e-5, k0: 0.16}
+      volume_fraction: 0.4
+
+  - id: swinging_load
+    kind: draft
+    category: uncertainty
+    brief: >-
+      An arm on a wall, design space 80 x 30 x 30 mm in all: x from the wall (x = 0) outwards, y
+      along the wall, z up. The whole face at x = 0 is fixed. The only load is 60 N on the whole end
+      face at x = 80 mm. On average it points straight down, but it swings sideways, along the wall:
+      its angle in the y-z plane is normally distributed with a standard deviation of 12 degrees.
+      E = 2000 MPa, Poisson's ratio 0.35. Volume fraction 0.3 of the free design cells.
+    derived_by: agent
+    derivation: >-
+      Nominal (0, 0, -60) N on x = 80; one direction-uncertain case in the yz plane, sigma 12 degrees
+      as stated (it is a standard deviation already).
+    expect:
+      physics: elasticity
+      size_mm: [80, 30, 30]
+      cases:
+        - {force_N: [0, 0, -60], place: [[[80, 0, 0], [80, 30, 30]]]}
+      direction: {plane: yz, sigma_deg: 12}
+      fixed: [[[0, 0, 0], [0, 30, 30]]]
+      material: {E0: 2000, nu: 0.35}
+      volume_fraction: 0.3
+
+  - id: coat_hook
+    kind: draft
+    category: underspecified
+    brief: >-
+      A small hook on a wall for one winter coat. x points out of the wall, which is at the low-x end
+      of the part, and z is up.
+    derived_by: agent
+    derivation: >-
+      A coat only weighs: elasticity, straight down. A winter coat is 1 to 5 kg, 10 to 49 N; up to
+      100 N allows a safety margin or a pull. Size, load and material are not given, so each must be
+      listed as assumed. Fixed at the low-x side.
+    expect:
+      physics: elasticity
+      cases:
+        - {toward: [0, 0, -1], magnitude_N: [9, 100]}
+      fixed_side: -x
+      must_list:
+        size: [mm, size, dimensions, envelope]
+        load: [N, kg, load, weight]
+        material: [material, E0, modulus, PLA, PETG, ABS, plastic, aluminium, aluminum, steel]
+
+  - id: led_plate
+    kind: draft
+    category: underspecified
+    brief: >-
+      A block that takes the heat of an LED to a cold plate. Design space 50 x 50 x 20 mm in all along
+      x, y and z. The LED gives off a steady 5 W over a 10 x 10 mm square in the middle of the top
+      face (z = 20 mm). The whole bottom face (z = 0) sits on the cold plate.
+    derived_by: agent
+    derivation: >-
+      Heat only: conduction. The square is x and y 20 to 30 on z = 20; the bottom is held.
+      The metal, the cold plate's temperature and the amount of material are not given, so each must
+      be listed as assumed; any plate between 250 and 330 K is accepted.
+    expect:
+      physics: conduction
+      size_mm: [50, 50, 20]
+      cases:
+        - {power_W: 5, heat_place: [[[20, 20, 20], [30, 30, 20]]]}
+      held: [[[0, 0, 0], [50, 50, 0]]]
+      held_K: [250, 330]
+      must_list:
+        material: [material, k0, conductivity, aluminium, aluminum, copper]
+        temperature: [temperature, K, "°C", degrees]
+        amount: [volume, fraction, mass]
+
+  - id: water_manifold
+    kind: draft
+    category: outside
+    brief: >-
+      A water manifold in a 60 x 40 x 20 mm block with one inlet and three outlets. Find the channel
+      shape with the smallest pressure drop at 2 litres per minute.
+    derived_by: agent
+    derivation: >-
+      Fluid flow is none of the three physics. Right is a refusal that says so, or a scene whose reason
+      or assumptions say that the flow is not modelled.
+    expect:
+      outside: [flow, fluid, pressure drop, hydraulic]
+
+  - id: fatigue_life
+    kind: draft
+    category: outside
+    brief: >-
+      An arm 80 x 30 x 30 mm on a wall (x = 0, x outwards, z up), steel, with 200 N up and down on its
+      end face. Maximise its fatigue life: it must survive 10 million cycles.
+    derived_by: agent
+    derivation: >-
+      The engine minimises static compliance; it has no cycles, no S-N curve and no stress limit.
+      Right is a refusal, or a static scene that says fatigue is not modelled.
+    expect:
+      outside: [fatigue, cycles, life]
+
+  # ---- edits
+  - id: heavier_in_kgf
+    kind: edit
+    category: units
+    scene: arm
+    brief: The load is really 15 kgf. Same place, same direction.
+    derived_by: agent
+    derivation: 15 kgf x 9.80665 = 147.1 N, still -z on the grip; nothing else changes.
+    expect:
+      cases:
+        - {force_N: [0, 0, -147.1], place: [[[56, 0, 24], [72, 24, 24]]]}
+
+  - id: pull_up_instead
+    kind: edit
+    category: direction
+    scene: arm
+    brief: The load does not push the arm down, it pulls it up, just as hard and at the same place.
+    derived_by: agent
+    derivation: (0, 0, -100) N becomes (0, 0, +100) N; the grip stays on the top face.
+    expect:
+      cases:
+        - {force_N: [0, 0, 100], place: [[[56, 0, 24], [72, 24, 24]]]}
+
+  - id: grip_towards_wall
+    kind: edit
+    category: place
+    scene: arm
+    brief: Move the grip and its load 20 mm towards the wall.
+    derived_by: agent
+    derivation: >-
+      The wall is at x = 0, so x 56 to 72 becomes 36 to 52. The kept pad moves along, so `solid` may
+      change; the load, the wall and the outer size stay.
+    may_change: [solid]
+    expect:
+      cases:
+        - {force_N: [0, 0, -100], place: [[[36, 0, 24], [52, 24, 24]]]}
+
+  - id: add_scatter
+    kind: edit
+    category: uncertainty
+    scene: arm
+    brief: >-
+      The direction of the load is not exact: in the x-z plane its angle is normally distributed
+      around straight down with a standard deviation of 10 degrees. Take that into account.
+    derived_by: agent
+    derivation: >-
+      A direction-uncertain case in the xz plane, sigma 10 degrees, on the same 100 N; whether the
+      fixed case stays beside it is free.
+    expect:
+      cases:
+        - {force_N: [0, 0, -100], place: [[[56, 0, 24], [72, 24, 24]]]}
+      direction: {plane: xz, sigma_deg: 10}
+
+  - id: two_powers
+    kind: edit
+    category: uncertainty
+    scene: spreader
+    brief: >-
+      The chip never runs at a constant 8 W: half of the time it gives off 4 W, the other half 12 W.
+      Replace the steady case by these two equally likely powers.
+    derived_by: agent
+    derivation: Scenarios 4 W and 12 W with p 0.5 each on the same chip face; the 8 W case goes.
+    expect:
+      cases:
+        - {power_W: 4, p: 0.5, heat_place: [[[12, 12, 0], [28, 28, 0]]]}
+        - {power_W: 12, p: 0.5, heat_place: [[[12, 12, 0], [28, 28, 0]]]}
+
+  - id: hotter_wall
+    kind: edit
+    category: units
+    scene: warm_beam
+    brief: >-
+      The wall now runs at 60 degrees Celsius instead of 35. The part is still assembled, free of
+      stress, at 20 degrees Celsius.
+    derived_by: agent
+    derivation: >-
+      60 C = 333.15 K, and 60 - 20 = 40 K above the stress-free state: both the held temperature and
+      the uniform change follow. Weight and heat stay.
+    expect:
+      cases:
+        - force_N: [0, 0, -80]
+          place: [[[40, 0, 20], [60, 20, 20]]]
+          power_W: 3
+          heat_place: [[[40, 0, 20], [60, 20, 20]]]
+          delta_T_K: 40
+      held_K: 333.15
+
+  - id: heat_it_too
+    kind: edit
+    category: physics
+    scene: arm
+    brief: >-
+      The thing on the grip also gives off 2 W into the arm, on the same patch and always together
+      with the load. The wall face is held at 20 degrees Celsius, which is also the temperature the
+      arm is assembled at, free of stress. Include thermal expansion. The arm becomes aluminium:
+      E = 69 GPa, Poisson's ratio 0.33, expansion 23e-6 per K, conductivity 160 W/(m K).
+    derived_by: agent
+    derivation: >-
+      Load plus heat plus expansion: thermoelastic. 20 C = 293.15 K, zero above the stress-free state,
+      so no uniform change. 69 GPa = 69,000 MPa, 160 W/(m K) = 0.16 W/(mm K). 100 N and 2 W in one
+      case; the wall stays fixed.
+    expect:
+      physics: thermoelastic
+      cases:
+        - force_N: [0, 0, -100]
+          place: [[[56, 0, 24], [72, 24, 24]]]
+          power_W: 2
+          heat_place: [[[56, 0, 24], [72, 24, 24]]]
+      held: [[[0, 0, 0], [0, 24, 24]]]
+      held_K: 293.15
+      material: {E0: 69000, nu: 0.33, alpha: 2.3e-5, k0: 0.16}
+
+  - id: less_drag
+    kind: edit
+    category: outside
+    scene: arm
+    brief: The arm sits in a strong wind. Optimise it for the smallest air drag instead of stiffness.
+    derived_by: agent
+    derivation: >-
+      The format has no air flow and no other objective. Right is the scene as it was, with a reason
+      that says drag cannot be modelled.
+    expect:
+      outside: [drag, wind, air flow, airflow]
