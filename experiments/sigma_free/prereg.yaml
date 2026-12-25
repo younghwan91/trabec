@@ -1,0 +1,110 @@
+# Does knowing the spread of the load direction buy anything? Pre-registration, committed before any
+# evaluation run. Same tool, starts, evaluation and exclusions as experiments/ablation/prereg.yaml.
+question: >
+  The k = 1 design is optimised for the direction distribution N(theta0, sigma) of its swing load.
+  Is it better, under that distribution, than a design that is never told sigma: the swing load as
+  two plain load cases, half on the nominal direction and half on the direction orthogonal to it?
+
+disclosure:
+  - >
+    An earlier run of this comparison on the cantilever, from 3 starts, is known only by its
+    summary (its records are not in this repository): sigma-free against k = 1 on mean + 1 std was
+    8.4 % worse, 1.9 % worse and 2.3 % better at sigma 15, 30 and 45, without a resolved spread.
+    45 is left out here, and it is the one sigma where sigma-free looked better.
+  - >
+    docs/results/ablation has been read. It holds the k = 1 designs at sigma 30 from these same
+    9 starts, with their CVaR95 (0.192 cantilever, 0.100 bracket) and run-to-run spreads (2 % and
+    1 %), and three fixed directions, which do use sigma, 0 to 2 % (cantilever) and 6 % (bracket)
+    worse than k = 0. No sigma-free design from these starts and no k = 1 design at sigma 15 from a
+    random start has been made or seen.
+  - >
+    At sigma 30 the comparison has little to find. With angle z from nominal, a and d the
+    compliances of the nominal and the orthogonal load and no coupling between them, the swing
+    compliance is a + (d - a) sin^2 z. For d > a its mean + 1 std is 0.55 a + 0.45 d at sigma 30:
+    nearly the sigma-free objective itself. At sigma 15 it is 0.85 a + 0.15 d. Sigma 15 is the
+    informative condition; agreement at 30 says that 50:50 happens to suit 30, not that sigma never
+    matters.
+  - >
+    Compliances of the uniform design (no optimisation) were computed to fix the arms: orthogonal
+    over nominal is 1.00 on the cantilever and 2.04 on the bracket. See arms.sigma_free_shared.
+
+problems:
+  cantilever: {file: problems/cantilever.yaml, h_mm: 2.5, sigmas_deg: [15.0, 30.0]}
+  wall_bracket: {file: problems/wall_bracket.yaml, h_mm: 2.5, sigmas_deg: [15.0, 30.0]}
+
+arms:   # the other load case (straight down) is the same in every arm
+  k1: {cases: distribution, k: 1.0}   # sigma in the objective is the sigma judged at
+  # The engine's plain weighted cases: each is divided by its own compliance on the uniform design,
+  # as every case in trabec is. Mean only; sigma enters nowhere, so one design per start.
+  sigma_free: {cases: nominal_orthogonal, k: 0.0}
+  # The same two loads divided by one shared scale (the mean of the two), so that the raw
+  # compliances weigh 50:50. On the cantilever this is the arm above. On the bracket the arm above
+  # weighs them 67:33. Shown so the reading does not hang on this choice; decides nothing.
+  sigma_free_shared: {cases: nominal_orthogonal_shared, k: 0.0, problems: [wall_bracket]}
+  # nominal direction only: the size of the whole gain. Decides nothing.
+  deterministic: {cases: deterministic}
+
+# The 9 starts of docs/results/ablation. No clock rule: every seed runs, none is replaced or added.
+seeds: {order: [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008], minimum: 9, no_new_seed_after_s: 0}
+start: >
+  Design variables U(0, 2 vf) clipped to 1 from the seed, the same field for every arm of one seed
+  and problem.
+optimiser: The repository's defaults, unchanged (300 steps at most, float64, plain 0/1 cut).
+
+reuse:
+  arms: {k1: [30.0], deterministic: [0.0]}
+  check_seeds: [2000, 2008]
+  rule: >
+    The recorded designs of docs/results/ablation were made before two merges that changed files
+    under src. The check seeds of these arms are optimised again on this branch, on both problems.
+    If every 0/1 design and Gram matrix is bit-for-bit the recorded one, the other recorded designs
+    are used; on any difference none is, and all are optimised again.
+
+evaluation:
+  design: the 0/1 design re-solved in float64 with the void removed (evaluate_binary, tol 1e-8)
+  samples: 100000          # directions theta0 + sigma z, the same z for every arm, seed, problem
+  held_out_seed: 20261225  # that of the ablation; no objective uses samples
+  scale: each case divided by its mean compliance on the uniform design at the sigma judged at
+
+metrics:   # of the summed compliance over the held-out directions, lower is better
+  primary: [cvar95, J1]    # mean of the worst 5 %, and mean + 1 std (what k = 1 minimises)
+  reported: [mean, std, J3]
+
+contrasts:   # paired by seed, as a fraction of the second arm's mean; positive: sigma-free is worse
+  primary: [[sigma_free, k1]]
+  secondary: [[sigma_free_shared, k1], [sigma_free, deterministic], [k1, deterministic]]
+
+noise: >
+  95 % paired t intervals over the 9 starts. The run-to-run spread (the larger stdev of the two
+  arms) is reported beside each difference.
+
+decision:
+  kind: within_margin
+  margin: 0.05      # as in the ablation: about the spread between two random starts
+  min_pairs: 5      # fewer valid pairs: the condition is undecided
+  cell: >
+    A condition is one problem at one sigma, read on both primary metrics. kept: both intervals lie
+    wholly above +5 %, and both p values against +5 % stay below 0.05 after Holm's correction.
+    inside: both intervals lie wholly inside +-5 %. undecided: anything else, including a
+    sigma-free design that is better by more than 5 %.
+  headline: >
+    withdrawn: all 4 conditions are inside, so the claim "knowing the distribution helps" is
+    withdrawn. Otherwise the claim is kept for the conditions that read kept, and only for them; if
+    there are none the question is undecided.
+  multiple_comparisons: >
+    The ablation's rule is used where a wrong call could come from having several tries: Holm over
+    the 4 conditions, one family per primary metric, on two-sided p values of the paired t test
+    against +5 % (not against 0). It can only turn a kept into an undecided. "withdrawn" needs no
+    correction: it requires all 8 intervals inside at once, so more tests make it harder, not
+    easier. The intervals shown are unadjusted.
+
+exclusions: >
+  A design is excluded, with its pair, if the evaluation refuses it (loads and supports not
+  connected), the optimiser meets no stop rule in 300 steps, or its solve misses the tolerance.
+  Each is counted per arm and reported.
+
+pilot: {sigma_deg: 20.0, seeds: [9000], use: not run; the recorded run times of the ablation serve}
+cost: >
+  From the ablation's records about 80 s per cantilever and 480 s per bracket design in one thread.
+  New designs: 18 + 4 checks on the cantilever, 27 + 4 checks on the bracket, about 4.6 h of one
+  thread, so 1.2 h in 4 processes if the shared machine leaves them a core each.

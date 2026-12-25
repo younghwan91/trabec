@@ -40,11 +40,31 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 - **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA.
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
+- **Stress of the final shape.** Every elastic run reports the von Mises stress of the cut design for each load case.
 - **Printable output.** `trabec export` writes a smooth STL or 3MF.
 
 <p align="center">
   <img alt="Cantilever design from the Quick start, seen from two sides" src="docs/media/cantilever-fem-design.png" width="720">
 </p>
+
+## What it buys
+
+The same bracket, the same amount of material, two answers:
+
+<p align="center">
+  <img alt="Two wall bracket designs: the one optimized for a load that hangs straight down has thin arms with holes, the one optimized for a swinging load has a solid upper arm" src="docs/media/bracket-comparison.png" width="720">
+</p>
+
+<p align="center"><sub>Left: optimized for a load that hangs straight down. Right: for one that swings (σ = 30°). One start of each.</sub></p>
+
+The table compares trabec with a design made for the expected direction only. It shows the change in mean compliance over the worst 5 % of load directions, so lower is stiffer.
+
+| Part | Swing σ = 15° | Swing σ = 30° |
+|---|---|---|
+| Cantilever | −23 % [−29, −17] | −51 % [−62, −40] |
+| Wall bracket | −38 % [−40, −37] | −62 % [−64, −60] |
+
+These are FEM solves from 9 random starts at one mesh size, with 95 % intervals. **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
 ## Change a part by asking
 
@@ -81,7 +101,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 - **This is a proof of concept.** Nothing here has been checked against a physical test.
 - **Most loads and material values are assumptions**, marked `assumed` in each file.
-- **Stiffer does not mean stronger.** The objective is stiffness, not strength. In one drone run the mean compliance fell to about 1/7.4 of the equal-mass reference, and the calculated peak stress fell too, but that stress depends on the mesh and on assumed loads and is no strength check. (Correction: an earlier version said the peak stress went up; it compared bodies of different mass. See the [results](docs/results/README.md#drone-frame-at-equal-mass).)
+- **Stiffer does not mean stronger.** The objective is stiffness. The reported stress depends on the mesh and on assumed loads, so it is no strength check. The [drone frame](docs/results/README.md#drone-frame-at-equal-mass) shows both numbers at equal mass.
 - **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
 - **No fluid flow, plasticity, contact, or fatigue.**
 
