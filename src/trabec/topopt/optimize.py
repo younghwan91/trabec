@@ -127,6 +127,7 @@ class TolSchedule:
 
 
 # The one definition of every named schedule: runs and the research baselines read it here.
+# "relaxed" is `p0 run --tol-schedule relaxed` (measured: docs/results/README.md).
 # 120 is the start of the default final beta stage.
 TOL_SCHEDULES = {
     "default": TolSchedule(((0, 1e-2), (20, 1e-5))),
