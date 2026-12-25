@@ -288,12 +288,17 @@ def flows() -> dict[str, list[list[str]]]:
       const r = t.getBoundingClientRect();
       return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;
     })()"""
+    # Its 2.6 s are held here: a busy page once froze for longer, and the toast had gone unseen.
+    held = (
+        "{ const wait = window.setTimeout; "
+        "window.setTimeout = (f, ms, ...a) => ms === 2600 ? 0 : wait(f, ms, ...a); } "
+    )
+    word = "document.querySelectorAll('.toast').forEach(t => t.remove()); toast('word')"
     out["toast"] = [
-        ["over the page", "toast('word')", top],
-        ["over an open drawer", "openDrawer('t', 'b'); toast('word')",
-         f"$('drawer').open && {top}"],
+        ["over the page", held + word, top],
+        ["over an open drawer", f"openDrawer('t', 'b'); {word}", f"$('drawer').open && {top}"],
         ["and once it is closed", "$('drawer-close').click()", f"{SHUT} && {top}"],
-        ["under a drawer opened after it", "toast('word'); openDrawer('t', 'b')", top],
+        ["under a drawer opened after it", f"{word}; openDrawer('t', 'b')", top],
     ]  # fmt: skip
     return out
 
@@ -1216,10 +1221,10 @@ def paced(tmp_path_factory):
                 over.wait(120)
             super().do_GET()
 
-    page = "<!doctype html><title>t</title><main>t</main><script>{}</script>"
+    page = "<body><main>t</main><script>{}</script>"
     chain = f"(async () => {{ for (let i = 0; i < {STEPS}; i++) await fetch('/step' + i); }})()"
-    (folder / "moves.html").write_text(page.format(chain))
-    (folder / "hangs.html").write_text(page.format("fetch('/never')"))
+    (folder / "moves.html").write_text(STYLE + page.format(chain))
+    (folder / "hangs.html").write_text(STYLE + page.format("fetch('/never')"))
     for i in range(STEPS):
         (folder / f"step{i}").write_text("")
     one = {"scenario": "none", "width": 390, "height": 844, "scale": 1, "phone": True}
