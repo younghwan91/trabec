@@ -2,10 +2,13 @@ import os
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
+import trimesh
 
 from trabec.examples.drone_frame.geometry import FrameParams, build_frame, frame_anchors
+from trabec.problem.domain import Domain
 from trabec.report.export import PrintCheck, check_printable, render, to_mesh
 
 H = 3.0
@@ -63,6 +66,25 @@ def test_enclosed_void_is_counted(domain, anchors):
     assert pc.enclosed_voids == 1
     assert pc.components == 1
     assert not pc.ok
+
+
+def test_a_cavity_is_a_void_in_the_written_stl(tmp_path):
+    solid = torch.ones((14, 12, 12), dtype=torch.bool)
+    solid[4:9, 3:8, 3:8] = False
+    origin = (5.0, -3.0, 2.0)
+    domain = Domain(torch.ones_like(solid), ~solid & False, ~solid & False, 2.0, origin)
+    to_mesh(solid.double(), domain).export(tmp_path / "design.stl")
+    mesh = trimesh.load(tmp_path / "design.stl", force="mesh")
+    assert mesh.is_watertight and mesh.is_winding_consistent
+    # marching cubes bevels the edges by under 2 %; a cavity added as a solid is 14 % too much
+    assert mesh.volume == pytest.approx(float(solid.sum()) * 8.0, rel=0.02)
+    faces, normals = mesh.triangles_center, mesh.face_normals
+    cavity = np.asarray(origin) + 2.0 * np.array([6.5, 5.5, 5.5])
+    inner = (np.abs(faces - cavity) < 6.0).all(axis=1)  # its walls are 5 mm from its middle
+    assert inner.any() and not inner.all()
+    assert (np.einsum("ij,ij->i", normals[inner], cavity - faces[inner]) > 0).all()
+    block = np.asarray(origin) + np.asarray(solid.shape)
+    assert (np.einsum("ij,ij->i", normals[~inner], faces[~inner] - block) > 0).all()
 
 
 def test_detached_anchor_is_named(domain, anchors, full_mesh):

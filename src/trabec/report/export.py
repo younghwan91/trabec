@@ -29,13 +29,13 @@ def to_mesh(rho: torch.Tensor, domain: Domain, iso: float = 0.5) -> trimesh.Trim
     with warnings.catch_warnings():
         # scikit-image 0.26 assigns ndarray.shape, deprecated since NumPy 2.5 (upstream noise)
         warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"skimage\.")
-        verts, faces, _, _ = measure.marching_cubes(field_, level=iso)
+        # "ascent" winds every shell, a cavity's too, with its normals out of the material;
+        # trimesh's fix_normals would turn a cavity into a solid and skip a shell that is not closed
+        verts, faces, _, _ = measure.marching_cubes(field_, level=iso, gradient_direction="ascent")
     h = domain.h_mm
     origin = np.asarray(domain.origin_mm)
     verts = origin + (verts - 1.0 + 0.5) * h  # cell i has its centre at padded index i + 1
-    mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
-    mesh.fix_normals()
-    return mesh
+    return trimesh.Trimesh(vertices=verts, faces=faces, process=True)
 
 
 @dataclass
