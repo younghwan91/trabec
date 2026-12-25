@@ -58,6 +58,8 @@ CONFIRMED_IF_GIVEN = ("inertia_relief", "reference")
 SUFFIXES = (".yaml", ".yml")
 MAX_MESH_BYTES = 64 * 1024 * 1024
 MAX_NODES = 200_000  # values canonicalised per scene (aliases could expand a small file)
+# Characters of its names and texts, all together: without aliases never more than the file has.
+MAX_TEXT = MAX_YAML_BYTES
 CONFIRM_WRITE_S = 5  # a confirmation names its second and is written right after
 MAX_SAID = 4000  # characters of `provenance.said` sent; a longer one says so (`said_cut`)
 # = trabec.agent.draft.ENGINE (the test keeps them equal): starts each line of `assumed` that the
@@ -72,21 +74,31 @@ class _TooBig(Exception):
     pass
 
 
+def _charged(text: str, budget: list[int]) -> str:
+    budget[1] -= len(text)
+    if budget[1] < 0:
+        raise _TooBig
+    return text
+
+
 def _canonical(v: object, budget: list[int]) -> object:
+    """`budget`: the values and the characters still allowed (MAX_NODES, MAX_TEXT)."""
     budget[0] -= 1
     if budget[0] < 0:
         raise _TooBig
-    if v is None or isinstance(v, bool | str):
+    if v is None or isinstance(v, bool):
         return v
+    if isinstance(v, str):
+        return _charged(v, budget)
     if isinstance(v, int | float):
         return float(v)
     if isinstance(v, dict):
-        return {str(k): _canonical(x, budget) for k, x in v.items()}
+        return {_charged(str(k), budget): _canonical(x, budget) for k, x in v.items()}
     if isinstance(v, list | tuple):
         return [_canonical(x, budget) for x in v]
     if isinstance(v, date):
         return v.isoformat()
-    return str(v)
+    return _charged(str(v), budget)
 
 
 def _mesh_sha256(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str | None:
@@ -114,7 +126,7 @@ def _mesh_sha256(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str | 
 
 def conditions_digest(raw: dict, scene_dir: Path, root: Path, guard: Guard) -> str | None:
     """The engine's `conditions_digest`, or None when it cannot be computed here."""
-    budget = [MAX_NODES]
+    budget = [MAX_NODES, MAX_TEXT]
     try:
         conditions = {}
         for block in CONFIRMED_BLOCKS:
@@ -187,12 +199,13 @@ def written_after(shape: str | None, path: Path, at: object) -> list[dict]:
 
 
 def _as_text(v: object) -> str | None:
-    """A line of `assumed` as it stands in the file: YAML reads `- wall: 3 mm` as a mapping. None
-    for what is no line (nested deeper, where aliases could make a small file large)."""
-    if not isinstance(v, dict | list):
+    """A line of `assumed` as it stands in the file: YAML reads `- wall: 3 mm` as a mapping (and
+    `!!pairs` as tuples). None for what is no line (nested deeper, where aliases could make a small
+    file large)."""
+    if not isinstance(v, dict | list | tuple):
         return str(v).strip()
     parts = [(f"{k}: ", x) for k, x in v.items()] if isinstance(v, dict) else [("", x) for x in v]
-    if len(parts) > 20 or any(isinstance(x, dict | list) for _, x in parts):
+    if len(parts) > 20 or any(isinstance(x, dict | list | tuple) for _, x in parts):
         return None
     return ", ".join(f"{k}{x}" for k, x in parts)
 
@@ -348,6 +361,7 @@ def _collect(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
             # a copy that still waits stands before the one a run has kept
             also = [{"root": first["root"], "path": first["path"]}, *first["also_in"]]
         conf, said = scene.confirmation or {}, scene.said
+        at = conf.get("at")  # only a text or a time is written out: aliases could expand a list
         state = _judged(
             scene.author, scene.confirmation, lambda: _digest_now(scene, real, root, guard)
         )
@@ -361,16 +375,16 @@ def _collect(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
             "needs_confirmation": needs,
             "of_ended_run": over[folder],
             "confirmed_by": _str(conf.get("by")) if state == "confirmed" else None,
-            "confirmed_at": shown(str(conf["at"]))
-            if state == "confirmed" and "at" in conf
+            "confirmed_at": shown(str(at))
+            if state == "confirmed" and isinstance(at, str | date)
             else None,
             "confirmation_says": {
                 "by": _str(conf.get("by")),
-                "at": t.isoformat() if (t := _moment(conf.get("at"))) else None,
+                "at": t.isoformat() if (t := _moment(at)) else None,
             }
             if scene.confirmation
             else None,
-            "written_after": written_after(scene.shape, path, conf.get("at"))
+            "written_after": written_after(scene.shape, path, at)
             if scene.confirmation and needs
             else [],
             "said": said[:MAX_SAID] if said else None,

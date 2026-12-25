@@ -14,7 +14,7 @@ import yaml
 
 from dashboard import scenes as ds
 from dashboard.config import DEFAULT_EXCLUDE_DIRS
-from dashboard.files import Guard, Root
+from dashboard.files import MAX_YAML_BYTES, Guard, Root
 from tests.dashboard.client import client_of
 from tests.dashboard.page_src import page_css, page_js
 from trabec.problem import scene_confirm as sc
@@ -356,3 +356,59 @@ def test_a_copy_that_still_waits_stands_before_the_runs_own(tmp_path):
     (s,) = out["scenes"]
     assert (s["root"], s["path"], s["of_ended_run"]) == ("wt-b", "problems/s.yaml", False)
     assert s["also_in"] == [{"root": "wt-a", "path": "build/run/s.yaml"}] and out["pending"] == 1
+
+
+# ---- a small file that names one value many times (YAML aliases) --------------------------------
+def _grown(levels: int, leaf: object = 0) -> object:
+    """A list of 10**levels leaves; `yaml.safe_dump` writes it with aliases, in a few lines."""
+    for _ in range(levels):
+        leaf = [leaf] * 10
+    return leaf
+
+
+def _agents(tmp_path: Path, name: str, **confirmation) -> dict:
+    """What is collected of an agent's scene confirmed with `confirmation`."""
+    raw = _raw(SHELF)
+    raw["name"] = name
+    raw["confirmation"] = {"by": "Kim", "digest": sc.conditions_digest(raw, tmp_path)}
+    raw["confirmation"].update(confirmation)
+    path = _put(tmp_path / "wt" / "problems" / f"{name}.yaml", yaml.safe_dump(raw))
+    assert path.stat().st_size < 8000
+    (one,) = [s for s in _collected(tmp_path)["scenes"] if s["name"] == name]
+    assert one["state"] == "confirmed"
+    return one
+
+
+def test_only_a_text_or_a_time_is_when_it_was_confirmed(tmp_path):
+    when = datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
+    for name, at, says in (("text", "어제", "어제"), ("time", when, str(when)),
+                           ("day", when.date(), "2026-12-20"), ("list", _grown(4), None),
+                           ("map", {"a": _grown(4)}, None), ("number", 5, None),
+                           ("none", None, None)):  # fmt: skip
+        assert _agents(tmp_path, name, at=at)["confirmed_at"] == says, name
+
+
+def test_a_pair_of_assumed_is_no_way_round_the_limit():
+    """`!!pairs` and `!!omap` make tuples, which were written out with all that they hold."""
+    text = "a: &a [0, 0]\nassumed: !!%s [wall: 3 mm, deep: [*a, *a]]\n"
+    for tag in ("pairs", "omap"):
+        said = ds.assumed_lines(yaml.safe_load(text % tag)["assumed"])
+        assert said["assumed"] == 2 and said["assumed_lines"] == ["wall, 3 mm"], tag
+        inner = yaml.safe_load((text % tag).replace("assumed: ", "assumed:\n- "))["assumed"]
+        said = ds.assumed_lines(inner)
+        assert said["assumed"] == 1 and said["assumed_lines"] == [], tag
+
+
+def test_the_texts_of_a_scene_count_to_its_limit(tmp_path):
+    """One long text named many times, as a value or as a key, is not written out for the digest;
+    a scene without aliases never reaches the limit, however long its texts are."""
+    guard, long = Guard(home=tmp_path), "x" * 100_000
+    for many in ([long] * 20, [{long: 1}] * 20, [{long.encode(): 1}] * 20, [long.encode()] * 20):
+        raw = {**_raw(SHELF), "roles": many}
+        assert ds.conditions_digest(raw, tmp_path, tmp_path, guard) is None
+        raw["confirmation"] = {"by": "Kim", "at": "t", "digest": "sha256:" + "0" * 64}
+        assert ds.scene_state(raw, tmp_path, tmp_path, guard) == "unknown"  # never "confirmed"
+    whole = {**_raw(SHELF), "roles": {f"{i:04}" + long[:996]: long[:3000] for i in range(250)}}
+    assert len(yaml.safe_dump(whole)) > 0.95 * MAX_YAML_BYTES
+    digest = ds.conditions_digest(whole, tmp_path, tmp_path, guard)
+    assert digest == sc.conditions_digest(whole, tmp_path)
