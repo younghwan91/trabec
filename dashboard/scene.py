@@ -4,16 +4,17 @@
 conditions plus a schema tag and units. The dashboard never imports trabec (it stays light and
 read-only), so this module checks the shape of the fields the viewer draws (grid, loads, supports,
 cases, credits, and the optional heat sources and cooled faces) with plain Python.
-`validate_scene` returns the document unchanged or raises `SceneError` naming the first bad field
-(in Korean: the reader sees it); the app answers 422 with that message and the viewer shows it
-instead of drawing.
+`validate_scene` returns the document unchanged (one from before the package was renamed gets
+today's schema tag, the only thing that differs: `records.format_name`) or raises `SceneError`
+naming the first bad field (in Korean: the reader sees it); the app answers 422 with that message
+and the viewer shows it instead of drawing.
 """
 
 from __future__ import annotations
 
 import json
 
-from .records import finite
+from .records import finite, format_name
 
 SCHEMA = "trabec-scene-view/1"
 UNITS = {"length": "mm", "force": "N"}
@@ -126,8 +127,10 @@ def _heat(g, where: str) -> None:
 def validate_scene(doc) -> dict:
     """`doc` if it is a scene the viewer can draw, else SceneError naming the first bad field."""
     doc = _obj(doc, "scene.json")
-    if doc.get("schema") != SCHEMA:
+    if format_name(doc.get("schema")) != SCHEMA:
         raise SceneError(f"schema: {SCHEMA!r}이어야 합니다 ({doc.get('schema')!r})")
+    if doc["schema"] != SCHEMA:
+        doc = {**doc, "schema": SCHEMA}
     if doc.get("units") != UNITS:
         raise SceneError(f"units: {UNITS}이어야 합니다")
     grid = _obj(doc.get("grid"), "grid")

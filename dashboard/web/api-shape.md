@@ -489,6 +489,8 @@ fewer than `assumed` when some are left out; `assumed_cut` of them were over 600
   `{"error": "scene.json 형식이 맞지 않습니다: loads[0].force: 숫자 3개 목록이어야 합니다"}`.
   The schema is `SceneSpec.to_json()` (`trabec.viz.scene`) plus `"schema": "trabec-scene-view/1"`
   and `"units": {"length": "mm", "force": "N"}`; `trabec p0 run` writes it next to design.stl.
+  A run from before the package was renamed wrote `regrow-scene-view/1`: the same format, sent with
+  today's tag.
 
 ## Live runs (`trabec p0 run --live`), polled by the 실시간 view
 

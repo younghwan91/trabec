@@ -79,7 +79,18 @@ from .files import (
     file_url,
     version,
 )  # noqa: E501
-from .records import HISTORIES, Lines, Rows, fit, load_json, misnamed, reason_of, settled, shown
+from .records import (
+    HISTORIES,
+    Lines,
+    Rows,
+    fit,
+    format_name,
+    load_json,
+    misnamed,
+    reason_of,
+    settled,
+    shown,
+)
 from .verdicts import is_supplementary
 from .walk import EDITOR_DIR, MAX_FILES_VISITED, excluded, is_editor_path, list_folder, tree
 
@@ -622,7 +633,7 @@ def _read_npz_meta(path: Path) -> dict | None:
     except (ValueError, SyntaxError, KeyError, TypeError, RecursionError, MemoryError):
         return None
     fmt = meta.get("format") if isinstance(meta, dict) else None
-    if not isinstance(fmt, str) or not fmt.startswith("trabec.viz.recording"):
+    if not isinstance(fmt, str) or not format_name(fmt).startswith("trabec.viz.recording"):
         return None
     return meta
 
@@ -842,7 +853,7 @@ class _Folders:
         except (OSError, ValueError, Refused):
             doc = None
             self._bad.add(rel)
-        if isinstance(doc, dict) and doc.get("schema") == RUN_VIDEO_SCHEMA:
+        if isinstance(doc, dict) and format_name(doc.get("schema")) == RUN_VIDEO_SCHEMA:
             run, status = _dict(doc.get("run")), doc.get("status")
             status = status if isinstance(status, str) else ""
             claim = None  # the least verified state the file gives, checked in RANK order

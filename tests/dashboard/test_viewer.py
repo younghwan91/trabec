@@ -227,6 +227,22 @@ def test_app_never_serves_other_json(client):
 
 
 # ---- scene.json validation ----------------------------------------------------------------------
+OLD_RUN = Path(__file__).resolve().parents[2] / "docs/results/p0/superseded/problem_v2/drone_h3"
+
+
+def test_a_scene_from_before_the_rename_is_drawn_like_any_other():
+    # a committed run whose scene.json still has the package's old name
+    doc = json.loads((OLD_RUN / "scene.json").read_text())
+    assert doc["schema"] == "regrow-scene-view/1"
+    got = validate_scene(doc)
+    assert got == {**doc, "schema": SCHEMA}  # the page knows one tag
+    assert doc["schema"] == "regrow-scene-view/1"  # and the caller's document is left alone
+
+
+@pytest.mark.parametrize("tag", ["regrow-scene-view/2", "regrowscene-view/1", "x-scene-view/1", 1])
+def test_only_the_old_name_of_the_same_format_is_taken(tag):
+    with pytest.raises(SceneError, match="^schema: "):
+        validate_scene(scene_doc(schema=tag))
 
 
 def test_valid_scene_passes():
