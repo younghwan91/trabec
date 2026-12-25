@@ -704,15 +704,19 @@ try {
       for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++)
         if (r[i].left < r[j].right && r[j].left < r[i].right && r[i].top < r[j].bottom && r[j].top < r[i].bottom) overlaps++;
       const note = document.querySelector("#ed-stage .v3d-label-note");
-      return { shown: r.length, overlaps, data: document.getElementById("ed-stage").dataset.labels,
+      return { shown: r.length, overlaps, total: document.querySelectorAll("#ed-stage .v3d-label").length, data: document.getElementById("ed-stage").dataset.labels,
         note: note && !note.hidden ? note.textContent : null }; })()`);
-    out.steps.droneLabels = await labelBoxes();
+    // "ready" comes before the frame that places the labels, late on a slow runner: until then they all
+    // lie at one spot and data-labels still counts the scene before. The frame counts these; overlaps
+    // are not waited for, so labels it leaves on top of each other still fail.
+    out.steps.droneLabels = await poll(labelBoxes, v => v.total > 0 && (v.data || "").split("/")[1] === String(v.total), 10000);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     const legend = () => evaluate(`(() => { const l = document.querySelector("#ed-stage .v3d-legend"), b = l.querySelector(".v3d-legend-body"),
       t = l.querySelector(".v3d-legend-tog"), stage = document.getElementById("ed-stage").getBoundingClientRect();
       return { body: b.getClientRects().length > 0, tog: t.getClientRects().length > 0, expanded: t.getAttribute("aria-expanded"),
         share: l.getBoundingClientRect().height / stage.height }; })()`);
     // the stylesheet folds it at once, the viewer says so and draws again when it has heard of its new size
+    // (in one go, so once it says so the labels are placed for that size too)
     out.steps.phoneLegend = await poll(legend, v => !v.body && v.expanded === "false");
     await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
     out.steps.phoneLabels = await labelBoxes();

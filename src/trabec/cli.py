@@ -57,7 +57,8 @@ comparison.json and the summary, and the status line says "보조 결과(연결 
 conditions drawn next to the design: `SceneSpec.to_json()` of `scene_from_problem(problem)`, the
 schema tag `trabec-scene-view/1` and the units, in the STL's coordinates; written last and never
 fatal: on any error it is skipped with a warning and the summary's `scene` says "unavailable:
-<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design) and
+<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design, with
+its von Mises stress under "stress": `trabec.topopt.stress`, a report, no strength check) and
 runtime.json (runtime record, options, wall seconds per phase, the status and, for a resumed run,
 this call's steps and seconds per step next to the run's totals over every call). The figures are
 drawn after the evaluation and carry the run's status (`_run_status`): steps, converged or not, any
@@ -1008,6 +1009,7 @@ def cmd_run(args, record: dict) -> int:
 
     from trabec.problem.reference import design_volume_fraction
     from trabec.report.export import check_printable, to_mesh
+    from trabec.topopt.stress import headline
 
     if args.checkpoint_every < 0:
         raise UsageError(f"--checkpoint-every must be >= 0, got {args.checkpoint_every}")
@@ -1151,6 +1153,8 @@ def cmd_run(args, record: dict) -> int:
         final = _evaluate_binary(design, problem, args, what="design", scales=res.scales)
         check_out["connectivity"] = final["connectivity"]
         check_out["removed"] = _removal(final)
+        unfinished = "" if res.converged else " (the run did not converge: not a result)"
+        _say(f"trabec: {headline(final['stress'])}{unfinished}")
     except Refused as err:
         final = err.record
         check_out["refused"] = err.record
