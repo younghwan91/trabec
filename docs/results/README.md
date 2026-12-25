@@ -4,15 +4,18 @@ Every number is a FEM solve of the 0/1 design with the void cells removed, in fl
 
 ## Does designing for uncertainty help?
 
-The question was fixed before the runs: is the design that knows about the load's direction spread different from the deterministic one (IoU < 0.9), and better on direction samples it never saw, by more than twice the run-to-run spread? The spread was measured two ways: over three starts that differ by small noise (the rule set in advance), and over three independent random starts (a check added later). It was tested at σ = 15, 30 and 45 degrees.
+The question was fixed before the runs: is the design that knows about the load's direction spread different from the deterministic one (IoU < 0.9), and better on direction samples it never saw, by more than twice the run-to-run spread? The spread was measured two ways: over three starts that differ by small noise (the rule set in advance), and over three independent random starts (a check added later). It was tested at σ = 15, 30 and 45 degrees. The rule and its results were published together, so the public history cannot show which came first.
 
-| Example | h (mm) | Rule set in advance | With independent starts, σ 15 / 30 / 45 | Gain at σ = 30° (2× noise / 2× independent spread) |
+The grids are small: 24 × 8 × 8 cells for the cantilever (volume fraction 0.3) and 24 × 16 × 24 for the wall bracket (0.2), both with a 6 mm filter radius.
+
+| Example | h (mm) | Rule set in advance | Same gain against the independent-start spread, σ 15 / 30 / 45 | Gain at σ = 30° (2× noise / 2× independent spread) |
 |---|---|---|---|---|
 | Cantilever | 2.5 | pass at all σ | fail / pass / pass | 31.9 % (0.85 % / 7.3 %) |
 | Wall bracket | 2.5 | pass at all σ | pass / pass / pass | 48.4 % (0.04 % / 4.7 %) |
 | Bridge deck | 5 | **fail at all σ** | fail / fail / fail | 1.1 % (9.7 % / 4.2 %) |
 
-- Most of the gain at σ = 30° comes from designing for a sideways load at all, not demonstrably from knowing its distribution. A [test fixed in advance](ablation/README.md#does-knowing-σ-help) compared k = 1 with a design that never sees σ (half the load nominal, half orthogonal) from 9 random starts, and is **undecided** at σ = 15° and 30° on both parts. On the mean of the worst 5 % of directions the sigma-free design differs from k = 1 by −0.6 % [−6.0, +4.8] and +3.0 % [−2.3, +8.4] (cantilever), and −3.6 % [−5.1, −2.2] and +4.3 % [+2.4, +6.1] (bracket); positive means worse. On mean + 1 std it is +7.1 % [+2.9, +11.3], +3.1 % [−1.3, +7.6], −0.9 % [−2.2, +0.4] and +2.2 % [+0.1, +4.2].
+- The runs from the independent starts also have a gain of their own. It is more than twice their spread on the cantilever and the bracket at all σ, and on the bridge deck at 30° only (4.5 % against 4.2 %).
+- Most of the gain at σ = 30° comes from designing for a sideways load at all, not demonstrably from knowing its distribution. A [test fixed in advance](ablation/README.md#does-knowing-σ-help) compared k = 1 with a design that never sees σ (half the load nominal, half orthogonal) from 9 random starts, and is **undecided** at σ = 15° and 30° on both parts. On the mean of the worst 5 % of directions the sigma-free design differs from k = 1 by −0.6 % [−6.0, +4.8] and +3.0 % [−2.3, +8.4] (cantilever), and −3.6 % [−5.1, −2.1] and +4.3 % [+2.4, +6.1] (bracket); positive means worse. On mean + 1 std it is +7.1 % [+2.9, +11.3], +3.1 % [−1.3, +7.6], −0.9 % [−2.2, +0.4] and +2.2 % [+0.1, +4.2].
 - A [separate test](ablation/), fixed in advance and run from the same 9 starts, measured what the variance term (k·σ) adds over k = 0. With k = 1 at σ = 30° it cuts the std by 48 % (cantilever) and 31 % (bracket) at no resolved cost in the mean, and the mean of the worst 5 % of directions by 8.2 % [6.6, 9.8] and 7.2 % [6.3, 8.1]. On the cantilever at σ = 45° it brings no gain in that tail, and k = 3 pays for its lower std with a 7 to 14 % higher mean.
 - At h = 5 mm the bracket's 0/1 design falls into separate pieces and the engine refuses to evaluate it.
 - The bridge deck is one cell thick at h = 5 mm, so that test has little power.
@@ -39,10 +42,11 @@ The mean compliance (summed over the load cases, each divided by its uniform-des
 | Cantilever: deterministic | 8.8 ± 1.4 % | 0.40 to 0.50 | −9 to −14 % |
 | Cantilever: k = 0 | 12.7 ± 0.8 % | 0.51 to 0.58 | −14 to −18 % |
 | Cantilever: k = 1 | 15.0 ± 1.4 % | 0.54 to 0.64 | −16 to −22 % |
-| Wall bracket: deterministic | 10.6 ± 0.2 % | 0.48 to 0.49 | −12 to −13 % |
+| Wall bracket: deterministic | 10.6 ± 0.2 % | 0.48 to 0.49 | −12 % |
 | Wall bracket: k = 0 | 11.2 ± 0.4 % | 0.50 | −13 to −14 % |
 | Wall bracket: k = 1 | 13.0 ± 0.3 % | 0.50 to 0.51 | −14 to −15 % |
 
+- The std changes too, and on the cantilever more than the mean: from h to h/4 it rises by 30 % (k = 0) and 34 % (k = 1), on the bracket by 7 % and 4 %. The cut in std that k = 1 brings over k = 0 stays: −48 % at h and −47 % at h/4 on the cantilever, −31 % and −32 % on the bracket.
 - The estimated error assumes that each further split shrinks the change by the same ratio. It is an estimate, not a bound. It covers the cell size only: the split shape keeps its stair steps, so the difference from a smooth part is not in it.
 - A value whose second change is more than 0.7 of its first counts as not mesh-converged and gets no error estimate. None of these 54 designs is above that limit.
 - **That does not hold for every design.** Three cantilever designs from the uniform start, which `p0 run` uses, were added later as a check. The k = 0 one is not mesh-converged under the straight-down load (ratio 0.79); the other two are below the limit. One start each, so there is no spread ([`uniform_start.json`](mesh_error/uniform_start.json)).
@@ -91,13 +95,13 @@ Reproduce with `tools/coarse_start_bench.py`; every pair is in [`coarse_start/co
 
 ## Drone frame at equal mass
 
-Started from a reference frame, h = 3 mm, 141 g of PETG, one converged run. The design is one connected body.
+Started from a flat reference frame, h = 3 mm, 141 g of PETG, one converged run of 318 steps. The design is one connected body. **The reference is a 6 mm flat plate that was not designed for these loads, while the optimizer may use 24 mm of height**, so part of the gain may simply be depth. The best flat plate of the same mass was not compared.
 
 | | Reference | Optimized |
 |---|---|---|
-| Mean compliance over the load cases (each divided by its uniform-design value), ± spread over the load samples | 1.87 ± 0.48 | 0.25 ± 0.06 |
+| Weighted sum of the mean compliances (each divided by its uniform-design value; weight 1 per case, 1/4 per crash case), ± the summed standard deviations | 1.87 ± 0.48 | 0.25 ± 0.06 |
 
-That is about 1/7.4 of the reference. The result does not rest on the crash loads: over the other five cases alone (hover, roll, pitch, yaw, landing; same scales, equal weights) the sum falls from 1.22 to 0.17, about 1/7.1. It was a single run, so the run-to-run spread is unknown.
+That is about 1/7.4 of the reference. The result does not rest on the crash loads: over the other five cases alone (hover, roll, pitch, yaw, landing; same scales, equal weights) the sum falls from 1.22 to 0.17, about 1/7.1. A repeat from the same start, made to record every step, took 315 steps and gave the same ratio ([`recorded_repeat.json`](p0/drone_h3_v3/recorded_repeat.json)); the README's pictures show it. Other starts are not reported, so the run-to-run spread is unknown.
 
 The objective is stiffness, not strength, so a drop in compliance says nothing by itself about stress. The von Mises stress of the same two 0/1 bodies (4112 cells each), in MPa, reference → optimized:
 
@@ -125,7 +129,7 @@ Numbers: [`stress_comparison.json`](p0/drone_h3_v3/stress_comparison.json), writ
 
 ### Natural frequencies
 
-The same two bodies flying free, with the four motors and the payload as point masses that add inertia but no stiffness (141 g of frame, 651 g in all; E = 1900 MPa, 1.27 g/cm³). First elastic mode, after the six rigid-body ones:
+The reference and the design of the recorded repeat, flying free, with the four motors and the payload as point masses that add inertia but no stiffness (141 g of frame, 651 g in all; E = 1900 MPa, 1.27 g/cm³). First elastic mode, after the six rigid-body ones:
 
 | Cell size | Reference | Optimized |
 |---|---|---|
