@@ -10,6 +10,7 @@ import torch
 import yaml
 
 from tests.problem.twins import assert_same_problem
+from trabec.cli import _digest
 from trabec.examples import load_problem
 from trabec.physics import Conduction, Elasticity, physics_of
 from trabec.problem.loads import nodes_of
@@ -222,6 +223,44 @@ def test_bad_scenes_name_the_field(scene, mutate, field):
     with pytest.raises(SceneError) as e:
         load_scene(raw, scene.parent)
     assert e.value.field == field and str(e.value).startswith(f"{field}: ")
+
+
+def _as_text(node):
+    """The scene with every number written as YAML reads 2.1e5: as text."""
+    if isinstance(node, dict):
+        return {k: _as_text(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_as_text(v) for v in node]
+    if isinstance(node, bool) or not isinstance(node, int | float):
+        return node
+    return f"{node:.17e}".replace("e+", "e")
+
+
+@pytest.mark.parametrize("path", SAMPLES, ids=lambda p: p.stem)
+def test_a_number_yaml_reads_as_text_is_still_a_number(path):
+    raw = _raw(path)
+    text = _as_text(raw)
+    assert text != raw
+    a, b = (load_scene(r, path.parent) for r in (text, raw))
+    a, b = (_digest((p.domain, p.basis, p.cases, p.settings)) for p in (a, b))
+    assert a == b
+
+
+@pytest.mark.parametrize("written", ["2.1e5", "2.1E+5", "+210000", "210000.", "210e3", ".21e6"])
+def test_plain_decimal_and_scientific_text_is_read(written):
+    raw = _raw(CANTILEVER)
+    raw["material"]["E0"] = written
+    assert load_scene(raw).settings.material.E0 == 210000.0
+
+
+@pytest.mark.parametrize("written", ["", " 2.1e5", "2.1e5\n", "2.1e5 MPa", "2,1e5", "210_000", "e5",
+                                     "nan", "inf", "-Infinity", "1e999", "0x10", ".", "2.1e", "1/2",
+                                     "\u0662", True, None, [2.1e5]])  # fmt: skip
+def test_any_other_text_is_no_number(written):
+    raw = _raw(CANTILEVER)
+    raw["material"]["E0"] = written
+    with pytest.raises(SceneError, match=r"^material\.E0: expected a finite number, got "):
+        load_scene(raw)
 
 
 def test_two_physics_wait_for_coupling():

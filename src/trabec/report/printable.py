@@ -499,6 +499,23 @@ def _written_by_export(out: Path) -> dict | None:
     return doc if same else None
 
 
+def exports_of(run: Path) -> list[Path]:
+    """The files `trabec export` wrote in the folder `run` and that are as it left them, each with
+    its sidecar: those under the default name and those whose sidecar names this folder's run. A
+    sidecar whose file is gone counts too; a changed file and an export of another run do not."""
+    out = []
+    for side in sorted(run.glob("*.print.json")):
+        path = side.with_name(side.name.removesuffix(".print.json"))
+        doc = _read(side) if not path.exists() else _written_by_export(path)
+        if not doc or doc.get("schema") != SCHEMA or doc.get("file") != path.name:
+            continue
+        source = doc.get("source")
+        own = isinstance(source, dict) and source.get("run") == str(run.resolve())
+        if own or path.stem == "design_smooth":  # the folder may have been moved since
+            out += [path, side]
+    return out
+
+
 def _refuse_foreign(out: Path) -> None:
     """ValueError if writing `out` would replace a file or a sidecar this command did not write."""
     if out.exists() or out.is_symlink():
