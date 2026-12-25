@@ -17,6 +17,7 @@ trajectories and data CPU seconds needed).
     trabec edit <scene.yaml> "<instruction>" --out <new.yaml> [--run <run dir>] [--photo <image>]
     trabec from-photo <image> --known-mm <L> --thickness-mm <T> [--description "..."] --out <dir>
     trabec export <run dir> [--format stl|3mf] [--out <file>] [--min-wall-mm 0.8] [--smooth 100]
+    trabec mesh-error <run dir> [--max-seconds 3600] [--max-gb <n>] [--out <file>]
 
 draft lets an agent pick the physics and write the scene (`trabec.agent.draft`), checked by the
 loader; a person confirms it before it runs. The agent is the Claude API when `ANTHROPIC_API_KEY` is
@@ -39,6 +40,11 @@ is removed and the exit code is 3. A file this command did not write is never re
 Prescribed solid cells and holes in the void cells stay in place.
 Thin walls only warn. The output says whether the run is a checked result;
 the smooth shape itself was not solved by FEM.
+
+mesh-error solves a finished run's 0/1 design again with every cell split 2 x 2 x 2 and 4 x 4 x 4
+(`trabec.topopt.mesh_error`; no optimisation, loads and supports keep their extent) and writes
+<run dir>/mesh_error.json: per load case the mean and std on each mesh, the increments, their ratio
+and, only if they shrink enough, an estimate of the error. Never part of a run.
 
 Every p0 command takes `--h`, `--device`, `--dtype` (default float64 on the CPU, float32 on CUDA),
 `--precond {mg,jacobi}`, `--threads`, `--max-iter` (default: `OptConfig`'s) and `--cut`, and
@@ -2247,6 +2253,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export.add_argument("--min-wall-mm", type=float, default=0.8, help="warn below this wall")
     export.add_argument("--smooth", type=int, default=100, metavar="N", help="Taubin passes")
+    mesh = groups.add_parser(
+        "mesh-error", help="solve a finished run's design again on finer cells, without optimising"
+    )
+    mesh.add_argument("run", type=Path, metavar="RUN_DIR", help="output folder of p0 run")
+    mesh.add_argument(
+        "--problem", type=Path, default=None, help="the run's problem file, if it has moved"
+    )
+    mesh.add_argument("--out", type=Path, default=None, help="file (RUN_DIR/mesh_error.json)")
+    mesh.add_argument("--threads", type=int, default=None, help="torch threads")
+    mesh.add_argument(
+        "--max-seconds", type=float, default=3600.0, help="skip a mesh expected to take longer"
+    )
+    mesh.add_argument(
+        "--max-gb", type=float, default=None,
+        help="skip a mesh expected to need more memory (default: 80 %% of what is free)",
+    )  # fmt: skip
     return parser
 
 
@@ -2467,6 +2489,72 @@ def cmd_export(args) -> int:
     return EXIT_OK
 
 
+RECORD_TOLERANCE = 1e-5  # relative: how closely a rebuilt design must repeat its final.json
+
+
+def _finished_design(run: Path, problem_file: Path | None):
+    """(problem, 0/1 design, final.json) of a finished `p0 run` folder, rebuilt from rho.pt as the
+    run cut it. UsageError if files are missing, the run did not converge or was refused."""
+    import torch
+
+    try:
+        final, history, runtime_doc = (
+            json.loads((run / n).read_text())
+            for n in ("final.json", "history.json", "runtime.json")
+        )
+        rho = torch.load(run / "rho.pt", map_location="cpu", weights_only=True)
+    except (OSError, ValueError) as err:
+        raise UsageError(f"{run} is not the folder of a finished p0 run: {err}") from err
+    if final.get("refused") or not history["result"]["converged"]:
+        raise UsageError(f"{run} holds no result to check: {runtime_doc['status']}")
+    options = runtime_doc["options"]
+    args = argparse.Namespace(
+        problem=problem_file or Path(options["problem"]), h=options["h_mm"],
+        max_iter=options["max_iter"], cut=options["cut"],
+    )  # fmt: skip
+    if not args.problem.is_file():
+        raise UsageError(f"no problem file {args.problem}; give it with --problem")
+    problem = _load(args)
+    if rho.shape != problem.domain.design.shape:
+        raise UsageError(f"{args.problem} does not have the grid of {run}")
+    design, cut = _cut(problem, args, rho, final["volume_fraction_before_removal"])
+    _cut_refusal(cut, "design")
+    return problem, design, final
+
+
+def cmd_mesh_error(args, record: dict) -> int:
+    """mesh_error.json: a finished run's design solved at h, h/2 and h/4 (`topopt.mesh_error`)."""
+    from trabec.topopt.mesh_error import headline, mesh_error
+
+    problem, design, final = _finished_design(args.run, args.problem)
+
+    def same_run(got: dict) -> None:
+        off = max(
+            abs(got["cases"][name][key] - c[key]) / c["mean"]
+            for name, c in final["cases"].items()
+            for key in ("mean", "std")
+        )
+        if not off <= RECORD_TOLERANCE:
+            raise UsageError(
+                f"the design solved again misses {args.run / 'final.json'} by {off:.2g} "
+                "(relative): the problem file is not the one of this run"
+            )
+
+    if {c.name for c in problem.cases} != set(final["scales"]):
+        raise UsageError(f"{args.run}: the problem file now has other load cases")
+    doc = mesh_error(
+        design, problem.domain, problem.basis, problem.cases, problem.settings,
+        scales=final["scales"], max_seconds=args.max_seconds, max_gb=args.max_gb, check=same_run,
+    )  # fmt: skip
+    out = args.out or args.run / "mesh_error.json"
+    _write(out, {**doc, "problem": problem.name, "runtime": record, "code": code_version(),
+                 "credits": list(problem.credits)})  # fmt: skip
+    for line in headline(doc):
+        _say(f"trabec: {line}")
+    print(json.dumps({"command": "mesh-error", "out": str(out), "cases": doc["cases"], "exit": 0}))
+    return EXIT_OK
+
+
 def cmd_scene_confirm(args) -> int:
     """Print the scene's conditions, write scene.json, and with --yes the confirmation."""
     import yaml
@@ -2659,6 +2747,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "export":
             return cmd_export(args)
         record = runtime.configure(threads=args.threads)
+        if args.group == "mesh-error":
+            return cmd_mesh_error(args, record)
         return COMMANDS[(args.group, args.command)](args, record)
     except UsageError as err:
         print(f"trabec: error: {err}", file=sys.stderr)

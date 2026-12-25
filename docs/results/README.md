@@ -19,6 +19,38 @@ The question was fixed before the runs: is the design that knows about the load'
 
 ![Cantilever: deterministic and uncertainty-aware designs](p0/cantilever_q4_s30.png)
 
+## Do the numbers hold on a finer mesh?
+
+Every design above was judged on the cells it was optimized on. Here the finished cantilever and wall bracket designs (h = 2.5 mm, σ = 30°, the same 9 random starts as the [variance test](ablation/)) were solved again with every cell split into 2 × 2 × 2 and 4 × 4 × 4. Nothing was optimized again, and loads and supports kept their size in mm. The question and the rules were [fixed before the runs](../../experiments/mesh_error/prereg.yaml): does the uncertainty-aware design (k = 1) keep its advantage over the deterministic one on the mean of the worst 5 % of load directions (CVaR95)?
+
+**Yes, on both parts, but the compliances themselves are too low.**
+
+| Change in CVaR95, mean [95 % interval] over 9 starts | h = 2.5 mm | h/2 | h/4 | Shift from h to h/4, percentage points |
+|---|---|---|---|---|
+| Cantilever, k = 1 against deterministic | −51.1 % [−62.0, −40.1] | −50.0 % [−60.7, −39.4] | −48.8 % [−59.3, −38.3] | +2.3 [+1.4, +3.1] |
+| Wall bracket, k = 1 against deterministic | −61.7 % [−63.6, −59.8] | −61.6 % [−63.5, −59.8] | −61.6 % [−63.4, −59.8] | +0.14 [+0.01, +0.27] |
+| Cantilever, k = 1 against k = 0 | −8.2 % [−9.8, −6.6] | −7.9 % [−9.7, −6.2] | −7.3 % [−9.4, −5.2] | +0.9 [−0.2, +2.0] |
+| Wall bracket, k = 1 against k = 0 | −7.2 % [−8.1, −6.3] | −6.5 % [−7.3, −5.6] | −6.0 % [−6.9, −5.2] | +1.2 [+1.0, +1.4] |
+
+The mean compliance (summed over the load cases, each divided by its uniform-design value) rises on finer cells, and more for the uncertainty-aware designs:
+
+| Mean compliance, 9 starts | Rise from h to h/4, mean ± sd | Second change / first, range | Estimated error at h, range |
+|---|---|---|---|
+| Cantilever: deterministic | 8.8 ± 1.4 % | 0.40 to 0.50 | −9 to −14 % |
+| Cantilever: k = 0 | 12.7 ± 0.8 % | 0.51 to 0.58 | −14 to −18 % |
+| Cantilever: k = 1 | 15.0 ± 1.4 % | 0.54 to 0.64 | −16 to −22 % |
+| Wall bracket: deterministic | 10.6 ± 0.2 % | 0.48 to 0.49 | −12 to −13 % |
+| Wall bracket: k = 0 | 11.2 ± 0.4 % | 0.50 | −13 to −14 % |
+| Wall bracket: k = 1 | 13.0 ± 0.3 % | 0.50 to 0.51 | −14 to −15 % |
+
+- The estimated error assumes that each further split shrinks the change by the same ratio. It is an estimate, not a bound. It covers the cell size only: the split shape keeps its stair steps, so the difference from a smooth part is not in it.
+- A value whose second change is more than 0.7 of its first counts as not mesh-converged and gets no error estimate. None of these 54 designs is above that limit.
+- **That does not hold for every design.** Three cantilever designs from the uniform start, which `p0 run` uses, were added later as a check. The k = 0 one is not mesh-converged under the straight-down load (ratio 0.79); the other two are below the limit. One start each, so there is no spread ([`uniform_start.json`](mesh_error/uniform_start.json)).
+- **Cells that touch only along an edge or at a corner do not explain the rise.** Within each part and arm, their count does not go with it (rank correlation 0.12, p = 0.41, 54 designs). Most designs have few such contacts (0.4 to 7.3 on average per arm), so a weak link could be missed. The surface per cell, a measure of thin or rough shapes, does go with the rise (0.51, p < 0.001), but only on the bracket (0.86; cantilever 0.16, p = 0.46). These are associations, not causes.
+- Not tested: other parts, other cell sizes to start from, and whether optimizing on finer cells would give other designs.
+
+Check your own run with `trabec mesh-error <run folder>`. Every solve is in [`mesh_error.json`](mesh_error/mesh_error.json), made by `tools/mesh_error_study.py`.
+
 ## Can the solves be looser while optimizing?
 
 `p0 run --tol-schedule relaxed` solves at tolerance 1e-2 in steps 0 to 119 and 1e-3 from step 120 (the final β). When a stop rule fires it goes to 1e-5, and the run ends only when a rule is met again on those steps alone. The default is 1e-2 in steps 0 to 19, then 1e-5. The rule was [fixed before the runs](../../experiments/looser_solves/rule.yaml): 9 random starts per problem, each run with both schedules. It passes if the median work ratio is at most 0.7 and the upper end of the 95 % interval of the mean change in J is at most the default's own start-to-start spread. **It passes on all five problems.**
