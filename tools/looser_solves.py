@@ -229,6 +229,9 @@ def main() -> None:
     seeds = [TIMING_SEED] if a.only_time else [UNIFORM, *cfg["seeds"]]
     todo = [(p, s) for s in seeds for p in cfg["problems"]
             if not (a.out / f"{key(p, s)}.json").exists()]  # fmt: skip
+    # before the workers start: they import scipy, whose OpenBLAS pool takes its size from the
+    # environment then, so `configure` inside a worker is too late for it
+    runtime.configure(threads=cfg["threads"])
     with ProcessPoolExecutor(cfg["jobs"], mp_context=get_context("spawn")) as pool:
         jobs = {pool.submit(pair, p, s, arms, sha, a.out): key(p, s) for p, s in todo}
         for job in as_completed(jobs):
