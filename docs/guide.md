@@ -42,6 +42,13 @@ Cut a long run into parts with `--max-seconds`, then call it again with the same
 
 A run that stops before it converges says so in its status: do not read its numbers as a result.
 
+The run minimizes compliance, not stress, so it also reports the von Mises stress of the 0/1 design (`stress` in `final.json`). For each load case it gives:
+
+- `peak` and `percentiles`: the root mean square over the uncertain load, `sqrt(E[vm²])`, in MPa. `peak` also says where it is and whether that cell touches a load or a support; `peak_away` leaves those cells out.
+- `sampled_peak`: the spread of the peak over 1000 seeded loads. It is usually above `peak`, because the most stressed cell changes with the load.
+
+These are cell-centre values on a voxel surface and do not converge with `h`: too high at loads, supports and inner corners, too low where a thin member bends. They are no strength check, and no safety factor is given. Heat conduction has no stress, and the file says so.
+
 ## Bring your own part
 
 **Without code.** If boxes, cylinders, spheres, or a closed mesh describe the part, copy a [scene file](../problems/scenes/) and check it:
@@ -70,6 +77,17 @@ uv run trabec p0 run build/heavier.yaml --out build/heavier
 - With `ANTHROPIC_API_KEY` set it uses the Claude API (`uv sync --extra agent`), otherwise the Claude Code command line. `TRABEC_AGENT_RUNNER=api|claude-code` and `TRABEC_AGENT_MODEL` override that.
 - `scene confirm` prints every condition. At an interactive terminal you type the first 8 digits of the digest to record it. If a condition changes, the scene needs a new confirmation.
 - Edits of an existing part work well. Drafts of new parts sometimes miss how the part is held or where a screw goes, so read the picture and the conditions.
+
+**Does it set up what was asked?** The engine only proves that a scene builds. `trabec agent-bench` scores the physics:
+
+```bash
+uv run trabec agent-bench                                                  # only prints how many agent calls a run needs
+uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # asks the agent: costs money or subscription usage
+```
+
+- The [items](../src/trabec/agent/bench_items.yaml) are 14 briefs and 8 edits: unit and direction traps, missing values, and requests outside the physics. An AI agent derived the expected values and no person has checked them; each item shows its derivation.
+- An answer is judged by the problem it assembles (total load and where it acts, supports, material, uncertainty, and for edits everything that had to stay), not by its YAML. Whether it lists an assumption or refuses a request is found by keywords, the weakest check.
+- The report gives a pass rate with a 95 % interval per category and keeps "does not build" apart from "builds but wrong". **No live run has been made yet, so there is no success rate to quote.**
 
 ## Run on Modal
 
