@@ -30,6 +30,7 @@ and every later call returns False.
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import json
 import math
@@ -83,6 +84,19 @@ def _atomic(path: Path, data: bytes) -> None:
 
 def _say(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
+
+
+def remove_live(out: Path) -> None:
+    """Remove the live frames an earlier run left in `<out>/live/`, and the folder once empty."""
+    folder = Path(out) / LIVE_DIR
+    if folder.is_symlink() or not folder.is_dir():
+        return
+    for p in folder.iterdir():
+        density = p.name.startswith(RHO_PREFIX) and p.name.endswith(RHO_SUFFIX)
+        if density or p.name in (FRAME, STEPS, SCENE):
+            p.unlink()
+    with contextlib.suppress(OSError):  # something else is in it: it stays
+        folder.rmdir()
 
 
 class LiveWriter:
