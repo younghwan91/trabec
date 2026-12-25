@@ -310,7 +310,8 @@ def test_a_cap_that_is_not_reached_never_reads_as_reached():
     setup = """
     const spendTotal = () => ({ used: 7.85, cap: 10 }), ratio = (a, b) => a / b * 100;
     const isNum = v => typeof v === "number", fmtPercent = v => `${Math.round(v)}%`;
-    const phaseRows = () => [{ phase: "P0", used: 5.5821, cap: 5.6 }, { phase: "P1", used: 5, cap: 5 }];
+    const phaseRows = () => [{ phase: "P0", used: 5.5821, cap: 5.6 },
+      { phase: "P1", used: 5, cap: 5 }];
     const ovCapWords = () => "";
     D.spend = { total: {} };"""
     assert [(p["level"], p["title"]) for p in _problems(setup)] == [
