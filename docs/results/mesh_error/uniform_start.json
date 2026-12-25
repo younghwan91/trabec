@@ -1,0 +1,776 @@
+{
+ "note": "Added after the main runs, outside experiments/mesh_error/prereg.yaml: one cantilever design per arm from the uniform start (h = 2.5 mm, sigma 30), solved by trabec.topopt.mesh_error. One start each, so no spread.",
+ "designs": [
+  {
+   "design": "deterministic",
+   "cells_sha256": "ce96aebe1418a5b6ca20cc7829e5be62a5b791f0672709633cab4fdf5e4bd27a",
+   "schema": "trabec.mesh-error/1",
+   "meshes": [
+    {
+     "split": 1,
+     "h_mm": 2.5,
+     "grid_cells": 1536,
+     "cases": {
+      "down": {
+       "mean": 67.39217616418782,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 135.2662386783122,
+       "std": 75.7321815770032,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 202.6584148425,
+      "std": 75.7321815770032,
+      "J": 278.3905964195032
+     },
+     "gram": [
+      [
+       0.038901295858001284,
+       -5.6096913866172494e-05
+      ],
+      [
+       -5.6096913866172494e-05,
+       0.006739217616418783
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 24,
+      "iters_sum": 46,
+      "true_res_evals_sum": 16,
+      "rel_res_max": 9.914380161176264e-09,
+      "seconds": 0.7311153849586844
+     }
+    },
+    {
+     "split": 2,
+     "h_mm": 1.25,
+     "grid_cells": 12288,
+     "cases": {
+      "down": {
+       "mean": 70.03418548652306,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 145.2224190123494,
+       "std": 83.89310938654404,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 215.25660449887246,
+      "std": 83.89310938654404,
+      "J": 299.14971388541653
+     },
+     "gram": [
+      [
+       0.04263131173687544,
+       -6.08740659701082e-05
+      ],
+      [
+       -6.08740659701082e-05,
+       0.007003418548652306
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 26,
+      "iters_sum": 49,
+      "true_res_evals_sum": 16,
+      "rel_res_max": 6.395982667750431e-09,
+      "seconds": 5.400938181905076
+     }
+    },
+    {
+     "split": 4,
+     "h_mm": 0.625,
+     "grid_cells": 98304,
+     "cases": {
+      "down": {
+       "mean": 71.20022193917328,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 149.11492957124307,
+       "std": 86.93522916773736,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 220.31515151041634,
+      "std": 86.93522916773736,
+      "J": 307.2503806781537
+     },
+     "gram": [
+      [
+       0.044039853278305174,
+       -6.275968219194035e-05
+      ],
+      [
+       -6.275968219194035e-05,
+       0.0071200221939173285
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 28,
+      "iters_sum": 52,
+      "true_res_evals_sum": 16,
+      "rel_res_max": 8.547815649816187e-09,
+      "seconds": 48.331726976903155
+     }
+    }
+   ],
+   "cases": {
+    "down": {
+     "mean": {
+      "values": [
+       67.39217616418782,
+       70.03418548652306,
+       71.20022193917328
+      ],
+      "increments": [
+       2.642009322335241,
+       1.1660364526502178
+      ],
+      "ratio": 0.4413445640757891,
+      "status": "converging",
+      "limit_estimate": 72.12140486660694,
+      "error": -4.729228702419121,
+      "error_relative": -0.06557316390558568
+     },
+     "std": {
+      "values": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "increments": [
+       0.0,
+       0.0
+      ],
+      "ratio": null,
+      "status": "does not change with the mesh"
+     }
+    },
+    "swing": {
+     "mean": {
+      "values": [
+       135.2662386783122,
+       145.2224190123494,
+       149.11492957124307
+      ],
+      "increments": [
+       9.956180334037214,
+       3.8925105588936617
+      ],
+      "ratio": 0.3909642481651651,
+      "status": "converging",
+      "limit_estimate": 151.61368676168388,
+      "error": -16.347448083371688,
+      "error_relative": -0.10782303651165515
+     },
+     "std": {
+      "values": [
+       75.7321815770032,
+       83.89310938654404,
+       86.93522916773736
+      ],
+      "increments": [
+       8.160927809540837,
+       3.042119781193321
+      ],
+      "ratio": 0.37276641237247776,
+      "status": "converging",
+      "limit_estimate": 88.74316818632863,
+      "error": -13.010986609325428,
+      "error_relative": -0.14661395209608757
+     }
+    }
+   },
+   "overall": {
+    "mean": {
+     "values": [
+      202.6584148425,
+      215.25660449887246,
+      220.31515151041634
+     ],
+     "increments": [
+      12.598189656372455,
+      5.0585470115438795
+     ],
+     "ratio": 0.40152967605033235,
+     "status": "converging",
+     "limit_estimate": 223.70906539644793,
+     "error": -21.050650553947918,
+     "error_relative": -0.09409833489153793
+    },
+    "std": {
+     "values": [
+      75.7321815770032,
+      83.89310938654404,
+      86.93522916773736
+     ],
+     "increments": [
+      8.160927809540837,
+      3.042119781193321
+     ],
+     "ratio": 0.37276641237247776,
+     "status": "converging",
+     "limit_estimate": 88.74316818632863,
+     "error": -13.010986609325428,
+     "error_relative": -0.14661395209608757
+    },
+    "J": {
+     "values": [
+      278.3905964195032,
+      299.14971388541653,
+      307.2503806781537
+     ],
+     "increments": [
+      20.759117465913334,
+      8.100666792737172
+     ],
+     "ratio": 0.3902221183553946,
+     "status": "converging",
+     "limit_estimate": 312.4343328205757,
+     "error": -34.04373640107252,
+     "error_relative": -0.10896285338981329
+    }
+   },
+   "max_ratio": 0.7,
+   "method": "estimate, not a bound: assumes each further halving of the cells shrinks the increment by the measured ratio r, so the error at h is d1 / (1 - r); covers the element size only, for this stair-stepped shape",
+   "contacts": {
+    "edge": 0,
+    "corner": 0
+   }
+  },
+  {
+   "design": "k0",
+   "cells_sha256": "e782cbd8b02a276579c293c3e86ea9312cbe2041215ea8c844863af98195a498",
+   "schema": "trabec.mesh-error/1",
+   "meshes": [
+    {
+     "split": 1,
+     "h_mm": 2.5,
+     "grid_cells": 1536,
+     "cases": {
+      "down": {
+       "mean": 78.83850133938462,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 91.00992998106,
+       "std": 13.581061157996599,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 169.8484313204446,
+      "std": 13.581061157996599,
+      "J": 183.4294924784412
+     },
+     "gram": [
+      [
+       0.013651273296563213,
+       1.9950532362359054e-05
+      ],
+      [
+       1.9950532362359054e-05,
+       0.007883850133938462
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 37,
+      "iters_sum": 72,
+      "true_res_evals_sum": 16,
+      "rel_res_max": 9.440783122237201e-09,
+      "seconds": 0.9557122190017253
+     }
+    },
+    {
+     "split": 2,
+     "h_mm": 1.25,
+     "grid_cells": 12288,
+     "cases": {
+      "down": {
+       "mean": 85.97995562499628,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 100.50403341136632,
+       "std": 16.206219089524694,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 186.4839890363626,
+      "std": 16.206219089524694,
+      "J": 202.6902081258873
+     },
+     "gram": [
+      [
+       0.015480219918156207,
+       2.4367443879763128e-05
+      ],
+      [
+       2.4367443879763128e-05,
+       0.008597995562499627
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 41,
+      "iters_sum": 81,
+      "true_res_evals_sum": 18,
+      "rel_res_max": 7.295167590401724e-09,
+      "seconds": 8.962570615112782
+     }
+    },
+    {
+     "split": 4,
+     "h_mm": 0.625,
+     "grid_cells": 98304,
+     "cases": {
+      "down": {
+       "mean": 91.61578107840064,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 106.98625969106104,
+       "std": 17.15088648433413,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 198.60204076946167,
+      "std": 17.15088648433413,
+      "J": 215.7529272537958
+     },
+     "gram": [
+      [
+       0.01644486891790587,
+       2.9141656250655513e-05
+      ],
+      [
+       2.9141656250655513e-05,
+       0.009161578107840065
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 47,
+      "iters_sum": 93,
+      "true_res_evals_sum": 18,
+      "rel_res_max": 8.945310920409173e-09,
+      "seconds": 65.0363360219635
+     }
+    }
+   ],
+   "cases": {
+    "down": {
+     "mean": {
+      "values": [
+       78.83850133938462,
+       85.97995562499628,
+       91.61578107840064
+      ],
+      "increments": [
+       7.141454285611658,
+       5.635825453404365
+      ],
+      "ratio": 0.7891705565852631,
+      "status": "not mesh-converged"
+     },
+     "std": {
+      "values": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "increments": [
+       0.0,
+       0.0
+      ],
+      "ratio": null,
+      "status": "does not change with the mesh"
+     }
+    },
+    "swing": {
+     "mean": {
+      "values": [
+       91.00992998106,
+       100.50403341136632,
+       106.98625969106104
+      ],
+      "increments": [
+       9.494103430306325,
+       6.482226279694714
+      ],
+      "ratio": 0.6827633938558817,
+      "status": "converging",
+      "limit_estimate": 120.93744542671831,
+      "error": -29.927515445658315,
+      "error_relative": -0.24746277168383554
+     },
+     "std": {
+      "values": [
+       13.581061157996599,
+       16.206219089524694,
+       17.15088648433413
+      ],
+      "increments": [
+       2.6251579315280953,
+       0.9446673948094357
+      ],
+      "ratio": 0.35985164300554984,
+      "status": "converging",
+      "limit_estimate": 17.681919814970165,
+      "error": -4.100858656973566,
+      "error_relative": -0.2319238351879431
+     }
+    }
+   },
+   "overall": {
+    "mean": {
+     "values": [
+      169.8484313204446,
+      186.4839890363626,
+      198.60204076946167
+     ],
+     "increments": [
+      16.635557715917997,
+      12.118051733099065
+     ],
+     "ratio": 0.7284427694001335,
+     "status": "not mesh-converged"
+    },
+    "std": {
+     "values": [
+      13.581061157996599,
+      16.206219089524694,
+      17.15088648433413
+     ],
+     "increments": [
+      2.6251579315280953,
+      0.9446673948094357
+     ],
+     "ratio": 0.35985164300554984,
+     "status": "converging",
+     "limit_estimate": 17.681919814970165,
+     "error": -4.100858656973566,
+     "error_relative": -0.2319238351879431
+    },
+    "J": {
+     "values": [
+      183.4294924784412,
+      202.6902081258873,
+      215.7529272537958
+     ],
+     "increments": [
+      19.26071564744609,
+      13.062719127908508
+     ],
+     "ratio": 0.6782052841136557,
+     "status": "converging",
+     "limit_estimate": 243.28353823054374,
+     "error": -59.854045752102536,
+     "error_relative": -0.2460258765859563
+    }
+   },
+   "max_ratio": 0.7,
+   "method": "estimate, not a bound: assumes each further halving of the cells shrinks the increment by the measured ratio r, so the error at h is d1 / (1 - r); covers the element size only, for this stair-stepped shape",
+   "contacts": {
+    "edge": 4,
+    "corner": 4
+   }
+  },
+  {
+   "design": "k1",
+   "cells_sha256": "db1204a6f021f23d46206d42eea977abb124b384b07d0ded8e5c6c4226c0e9af",
+   "schema": "trabec.mesh-error/1",
+   "meshes": [
+    {
+     "split": 1,
+     "h_mm": 2.5,
+     "grid_cells": 1536,
+     "cases": {
+      "down": {
+       "mean": 88.88839566546218,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 96.25018266001985,
+       "std": 8.217524424146832,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 185.13857832548203,
+      "std": 8.217524424146832,
+      "J": 193.35610274962886
+     },
+     "gram": [
+      [
+       0.012377217314195506,
+       -3.6117919624487814e-05
+      ],
+      [
+       -3.6117919624487814e-05,
+       0.008888839566546219
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 62,
+      "iters_sum": 123,
+      "true_res_evals_sum": 18,
+      "rel_res_max": 9.71743638497308e-09,
+      "seconds": 1.2698475748766214
+     }
+    },
+    {
+     "split": 2,
+     "h_mm": 1.25,
+     "grid_cells": 12288,
+     "cases": {
+      "down": {
+       "mean": 96.32896821974586,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 106.04545512579838,
+       "std": 10.845617283826083,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 202.37442334554424,
+      "std": 10.845617283826083,
+      "J": 213.22004062937032
+     },
+     "gram": [
+      [
+       0.014237047517105628,
+       -4.601061927932547e-05
+      ],
+      [
+       -4.601061927932547e-05,
+       0.009632896821974586
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 67,
+      "iters_sum": 134,
+      "true_res_evals_sum": 18,
+      "rel_res_max": 7.418483264498571e-09,
+      "seconds": 13.265208839206025
+     }
+    },
+    {
+     "split": 4,
+     "h_mm": 0.625,
+     "grid_cells": 98304,
+     "cases": {
+      "down": {
+       "mean": 100.3811184754564,
+       "std": 0.0,
+       "weight": 1.0,
+       "scale": 1.0
+      },
+      "swing": {
+       "mean": 111.35309567911263,
+       "std": 12.246634582887385,
+       "weight": 1.0,
+       "scale": 1.0
+      }
+     },
+     "overall": {
+      "mean": 211.73421415456903,
+      "std": 12.246634582887385,
+      "J": 223.98084873745643
+     },
+     "gram": [
+      [
+       0.015237175764125227,
+       -4.995050870107482e-05
+      ],
+      [
+       -4.995050870107482e-05,
+       0.01003811184754564
+      ]
+     ],
+     "solver": {
+      "tol": 1e-08,
+      "preconditioner": "mg",
+      "iters_max": 70,
+      "iters_sum": 139,
+      "true_res_evals_sum": 18,
+      "rel_res_max": 8.903541938875384e-09,
+      "seconds": 75.98619658802636
+     }
+    }
+   ],
+   "cases": {
+    "down": {
+     "mean": {
+      "values": [
+       88.88839566546218,
+       96.32896821974586,
+       100.3811184754564
+      ],
+      "increments": [
+       7.440572554283676,
+       4.0521502557105435
+      ],
+      "ratio": 0.5446019410667053,
+      "status": "converging",
+      "limit_estimate": 105.22700846436642,
+      "error": -16.338612798904236,
+      "error_relative": -0.15527014439868894
+     },
+     "std": {
+      "values": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "increments": [
+       0.0,
+       0.0
+      ],
+      "ratio": null,
+      "status": "does not change with the mesh"
+     }
+    },
+    "swing": {
+     "mean": {
+      "values": [
+       96.25018266001985,
+       106.04545512579838,
+       111.35309567911263
+      ],
+      "increments": [
+       9.795272465778538,
+       5.3076405533142434
+      ],
+      "ratio": 0.5418573676084453,
+      "status": "converging",
+      "limit_estimate": 117.63058206674204,
+      "error": -21.38039940672219,
+      "error_relative": -0.18175885072634626
+     },
+     "std": {
+      "values": [
+       8.217524424146832,
+       10.845617283826083,
+       12.246634582887385
+      ],
+      "increments": [
+       2.628092859679251,
+       1.4010172990613015
+      ],
+      "ratio": 0.5330927687358393,
+      "status": "converging",
+      "limit_estimate": 13.846250397320642,
+      "error": -5.628725973173809,
+      "error_relative": -0.40651626336780766
+     }
+    }
+   },
+   "overall": {
+    "mean": {
+     "values": [
+      185.13857832548203,
+      202.37442334554424,
+      211.73421415456903
+     ],
+     "increments": [
+      17.235845020062214,
+      9.359790809024787
+     ],
+     "ratio": 0.5430421774000729,
+     "status": "converging",
+     "limit_estimate": 222.857256434539,
+     "error": -37.71867810905698,
+     "error_relative": -0.1692503924373505
+    },
+    "std": {
+     "values": [
+      8.217524424146832,
+      10.845617283826083,
+      12.246634582887385
+     ],
+     "increments": [
+      2.628092859679251,
+      1.4010172990613015
+     ],
+     "ratio": 0.5330927687358393,
+     "status": "converging",
+     "limit_estimate": 13.846250397320642,
+     "error": -5.628725973173809,
+     "error_relative": -0.40651626336780766
+    },
+    "J": {
+     "values": [
+      193.35610274962886,
+      213.22004062937032,
+      223.98084873745643
+     ],
+     "increments": [
+      19.863937879741457,
+      10.76080810808611
+     ],
+     "ratio": 0.5417258236122802,
+     "status": "converging",
+     "limit_estimate": 236.70119811659038,
+     "error": -43.345095366961516,
+     "error_relative": -0.18312157146585842
+    }
+   },
+   "max_ratio": 0.7,
+   "method": "estimate, not a bound: assumes each further halving of the cells shrinks the increment by the measured ratio r, so the error at h is d1 / (1 - r); covers the element size only, for this stair-stepped shape",
+   "contacts": {
+    "edge": 12,
+    "corner": 0
+   }
+  }
+ ]
+}

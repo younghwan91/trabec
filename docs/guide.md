@@ -25,6 +25,7 @@ uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not 
 ```bash
 uv run trabec p0 run problems/cantilever.yaml --out build/run      # one design: design.stl, design.png, check.json, final.json
 uv run trabec export build/run                                     # smooth STL for printing (or --format 3mf)
+uv run trabec mesh-error build/run                                 # optional: how much does the cell size change the numbers?
 uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # is the uncertainty-aware design different and better?
 uv run trabec p0 profile problems/cantilever.yaml --out build/prof # time per phase
 ```
@@ -43,6 +44,12 @@ The run minimizes compliance, not stress, so it also reports the von Mises stres
 - `sampled_peak`: the spread of the peak over 1000 seeded loads. It is usually above `peak`, because the most stressed cell changes with the load.
 
 These are cell-centre values on a voxel surface and do not converge with `h`: too high at loads, supports and inner corners, too low where a thin member bends. They are no strength check, and no safety factor is given. Heat conduction has no stress, and the file says so.
+
+`mesh-error` takes a finished run and solves its 0/1 design again with every cell split into 2 × 2 × 2 and 4 × 4 × 4. It does not optimize again, and loads and supports keep their size in mm. `mesh_error.json` lists the mean and spread of each load case on the three meshes:
+
+- If the second change is more than 0.7 of the first, the value is **not mesh-converged** and gets no error bar.
+- Otherwise it gives an estimated error, assuming that further splits keep shrinking the change at the same rate. This is an estimate, not a bound. It covers the element size only, not the difference between stair-stepped cells and a smooth part.
+- A mesh that would need too much memory or time (`--max-gb`, `--max-seconds`) is skipped, with the reason. The 4 × 4 × 4 mesh has 64 times the cells.
 
 ## Bring your own part
 

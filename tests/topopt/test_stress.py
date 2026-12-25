@@ -3,6 +3,7 @@ what `evaluate_binary` records for each physics."""
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from trabec.problem.domain import Domain
 from trabec.problem.loads import LoadBasis
 from trabec.problem.spec import Case, Material, RunSettings, direction_case, discrete_case
 from trabec.topopt.optimize import evaluate_binary
+from trabec.topopt.robust import void_removed_solve
 from trabec.topopt.stress import (
     basis_stress,
     headline,
@@ -176,3 +178,30 @@ def test_conduction_says_why_there_is_no_stress():
     r = report(p.domain, p.basis, p.settings, p.cases)
     assert r["computed"] is False and "conduction" in r["reason"]
     assert "not computed" in headline(r)
+
+
+# A plate in tension with a circular hole: the largest stress is known, 3.14 times the gross stress
+# by Heywood's finite-width formula, (2 + (1 - d/W)^3) / (1 - d/W). Read at the cell centres of a
+# stair-stepped hole it comes out too low, less so on a finer mesh. The ranges pin that bias, so a
+# change in the recovery shows. They are what this mesh and recovery give, not an accuracy goal.
+@pytest.mark.parametrize(
+    "cells_per_diameter, low, high",
+    [(4, 1.93, 2.01), (8, 2.24, 2.32), pytest.param(16, 2.67, 2.77, marks=pytest.mark.slow)],
+)
+def test_hole_in_a_plate_against_heywood(cells_per_diameter, low, high):
+    length, width, hole = 120.0, 60.0, 12.0
+    h = hole / cells_per_diameter
+    shape = (round(length / h), round(width / h), 2)
+    d, b, _ = bar(shape, h, 0.35, 0)
+    x, y = ((torch.arange(n) + 0.5) * h - n * h / 2 for n in shape[:2])
+    plate = (x[:, None] ** 2 + y[None] ** 2 > (hole / 2) ** 2)[..., None].expand(shape)
+    _, r = void_removed_solve(plate, replace(d, void=~plate, design=d.design & plate), b,
+                              Material(E0, 0.35))  # fmt: skip
+    gross = 1.0 / (width * 2 * h)  # 1 N over the section
+    vm = basis_stress(r.u, plate, E0, 0.35, h)[0].norm(dim=0) / gross
+    near = x[plate.nonzero()[:, 0]].abs() < 20.0  # away from the clamped and the loaded end
+    peak = float(vm[near].max())
+    ratio = 1 - hole / width
+    known = (2 + ratio**3) / ratio
+    assert known == pytest.approx(3.14)
+    assert low < peak < high < known

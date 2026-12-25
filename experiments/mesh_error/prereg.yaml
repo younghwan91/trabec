@@ -1,0 +1,56 @@
+# Does the gain from designing for uncertainty survive a finer mesh? Fixed and committed before any
+# of the designs below was solved on a finer mesh.
+question: >
+  Each finished 0/1 design was judged on the mesh it was optimised on (h = 2.5 mm). Solve the same
+  shapes at h/2 and h/4. Does the advantage of the k = 1 design over the deterministic one on CVaR95
+  survive on both parts, and by how much does it change?
+
+disclosure:
+  - >
+    Seen before writing this: two published cantilever designs refined 2x and 4x at single load
+    directions. Deflection rose 5 to 13 % (deterministic) and 16 to 20 % (k = 0, whose increments
+    barely shrank), so on the cantilever the advantage was expected to shrink a little.
+  - >
+    Seen in a pilot for cost and for the load rule: the seed 9000 designs of the ablation's own
+    pilot (not used here), h, h/2 and on the cantilever h/4. Mean compliance rose by about 4 to 14 %,
+    most for k = 1. Spreading each load evenly over the finer patch nodes, in place of the rule
+    below, moved it by at most 0.3 %. Contacts had not been counted for any design.
+
+designs:   # those of docs/results/ablation: nothing is optimised here
+  problems: [cantilever, wall_bracket]
+  arms: {deterministic: 0, k0: 30, k1: 30}   # sigma in degrees that each was optimised for
+  seeds: [2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008]   # every recorded start
+  check: The Gram matrix at h must repeat the recorded one to 1e-6 (relative), else the run stops.
+  clock: At least seeds 2000 to 2002. No new seed starts after 3 hours; a started one is finished.
+
+solve: >
+  trabec.topopt.mesh_error: every cell split 2x2x2 and 4x4x4, void removed, float64, tol 1e-8. Load
+  and support patches keep their extent; the split loads do the same work in every coarse field.
+
+judged:   # as in experiments/ablation: same directions, scales and pairing
+  metric: cvar95 at sigma 30, over 100000 held-out directions (seed 20261225)
+  scale: each case divided by the uniform design's mean compliance at h, the same on every mesh
+  advantage: >
+    (k1 - deterministic) / mean of deterministic, paired by start, with the 95 % paired t interval.
+    k1 - k0 is reported the same way and decides nothing.
+  survives: >
+    On a part: at h/2 and at h/4 the interval excludes 0 on the same side as at h, and the advantage
+    at h/4 is at least half of that at h. The answer is yes only if both parts pass.
+  change: advantage at h/2 and h/4 minus that at h, paired by start, with its 95 % interval
+  convergence: >
+    Per design and quantity: not mesh-converged if the second increment exceeds 0.7 of the first.
+    Counted per arm. If the designs are not converged, the advantage is stated for h/4 only, never
+    as a converged value.
+
+contacts:
+  count: pairs of filled cells that touch only along an edge, plus pairs that touch only at a corner,
+    on the mesh of h
+  against: relative rise from h to h/4 of the mean compliance (sum over cases of mean / scale)
+  test: >
+    Arms differ in both, so ranks are taken within each (part, arm) group: Spearman's rho of the
+    pooled within-group ranks, two-sided p from 10000 permutations within groups (seed 0). Contacts
+    "go with" the rise if rho > 0 and p < 0.05.
+  comparison: >
+    The same statistic for the exposed faces per filled cell (thin or rough shapes), since contacts
+    may only stand in for thinness.
+  reading: an association over designs, not a cause

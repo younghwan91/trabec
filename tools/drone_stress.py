@@ -32,20 +32,13 @@ from trabec.examples import load_problem
 from trabec.examples.drone_frame.cases import parse_params
 from trabec.examples.drone_frame.geometry import build_frame, frame_anchors
 from trabec.examples.drone_frame.loads import load_basis
-from trabec.problem.domain import Domain
 from trabec.problem.reference import compare_to_reference, design_volume_fraction
+from trabec.problem.refine import split, split_domain
 from trabec.problem.spec import load_run
 from trabec.topopt.optimize import binarize, evaluate_binary
 
 RECORD_TOLERANCE = 1e-5  # relative, on every case's mean and std
 RATIO = "design / reference: below 1 the design's value is lower"
-
-
-def split(cells: torch.Tensor, k: int) -> torch.Tensor:
-    """The same cells on a grid k times finer."""
-    for axis in range(3):
-        cells = cells.repeat_interleave(k, axis)
-    return cells
 
 
 def split_loads(path: Path, h_mm: float, k: int):
@@ -54,8 +47,7 @@ def split_loads(path: Path, h_mm: float, k: int):
     load patches) keep their extent in mm."""
     params = parse_params(load_run(path)[1], path.parent)
     coarse = build_frame(params.frame, h_mm)
-    d = coarse.domain
-    domain = Domain(*(split(m, k) for m in (d.design, d.solid, d.void)), h_mm / k, d.origin_mm)
+    domain = split_domain(coarse.domain, k)
     fine = type(coarse)(domain, coarse.motors_mm, coarse.params)
     anchors = {name: split(m, k) for name, m in frame_anchors(coarse).items()}
     return domain, load_basis(fine, params.masses_g, anchors=anchors)
