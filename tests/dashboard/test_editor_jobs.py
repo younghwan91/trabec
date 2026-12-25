@@ -1,11 +1,19 @@
 """The editor's job queue and each job's life, against the fake `modal` (tests/dashboard/
 fake_modal.py): no Modal, no spend. The repo is a git repository in tmp_path with an empty
-cloud/modal_p0.py committed, one of the dashboard's roots (skipped where there is no git)."""
+cloud/modal_p0.py committed, one of the dashboard's roots (skipped where there is no git).
+
+No test depends on which process is faster: what it is about (the job's record) is written before
+the runner starts, as the queue does it; a runner that must still be there runs until the test
+says so (`FAKE_MODAL_UNTIL`); and a wait ends when its condition holds: LIMIT_S only ends a test
+that has failed. What sleeps gives something wrong the time to happen; a slow machine can only
+miss it."""
 
 from __future__ import annotations
 
 import asyncio
 import gc
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -28,6 +36,7 @@ from dashboard.editor.jobs import (
     is_job_process,
     log_tail,
     submit_command,
+    usd_from,
 )
 from dashboard.live import live_frame
 from dashboard.prs import PrCache
@@ -37,6 +46,7 @@ FAKE = Path(__file__).with_name("fake_modal.py")
 FAKE_CMD = (sys.executable, str(FAKE))
 W = worst_case_usd(214)  # the worst case of a 0.05 USD job (T = 214 s)
 FAKE_USD = 0.0123  # fake_modal.USD
+LIMIT_S = 60.0  # a condition not met by then never will be
 
 JOB = {"job": "0007", "run": {"h_mm": 2.5, "max_iter": 80, "max_usd": 0.05}, "timeout_s": 214,
        "spent_usd": 1.35}  # fmt: skip
@@ -55,8 +65,11 @@ def run(coro):
 
 
 class Clock:
-    def __init__(self, t: float = 1_800_000_000.0):
-        self.t = t
+    """Wall time at its start, then moved only by `advance` (the runner stamps its result folder
+    with the wall clock, and a job takes only a folder stamped at or after its start)."""
+
+    def __init__(self, t: float | None = None):
+        self.t = time.time() if t is None else t
 
     def __call__(self) -> float:
         return self.t
@@ -98,11 +111,13 @@ def make_jobs(repo, tmp_path, monkeypatch):
     """Jobs over `repo` with the fake modal; every process it started is killed afterwards."""
     monkeypatch.setenv("FAKE_MODAL_MODE", "ok")
     monkeypatch.delenv("FAKE_MODAL_SECONDS", raising=False)
+    monkeypatch.delenv("FAKE_MODAL_UNTIL", raising=False)
     extra: list[int] = []
 
     repos = {repo}
 
-    def make(budget_usd: float = 0.50, max_running: int = 2, at: Path | None = None) -> Jobs:
+    def make(budget_usd: float = 0.50, max_running: int = 2, at: Path | None = None,
+             spend_log: Path | None = None) -> Jobs:  # fmt: skip
         r = repo if at is None else at  # `at`: another repo, as a second dashboard's
         repos.add(r)
         data = {
@@ -111,7 +126,8 @@ def make_jobs(repo, tmp_path, monkeypatch):
             "editor": {"budget_usd": budget_usd},
         }  # fmt: skip
         service = Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))
-        budget = Budget(service, service.config.editor, NoJobs())
+        log = spend_log or tmp_path / "state" / "editor-spend.jsonl"
+        budget = Budget(service, service.config.editor, NoJobs(), spend_log=log)
         jobs = Jobs(r, budget, max_running=max_running, modal_command=FAKE_CMD, clock=Clock())
         jobs.POLL_S = 0.02
         jobs.REATTACH_POLL_S = 0.05
@@ -168,12 +184,20 @@ def states(jobs: Jobs, jid: str) -> list[str]:
     return out
 
 
-async def until(pred, timeout: float = 10.0):
+async def until(pred, timeout: float = LIMIT_S):
     t0 = time.monotonic()
     while not pred():
         if time.monotonic() - t0 > timeout:
             raise AssertionError("timed out waiting")
         await asyncio.sleep(0.02)
+
+
+def wait_for(pred) -> None:
+    """`until` where no event loop runs."""
+    t0 = time.monotonic()
+    while not pred():
+        assert time.monotonic() - t0 < LIMIT_S, "timed out waiting"
+        time.sleep(0.02)
 
 
 def state(jobs: Jobs, jid: str) -> str:
@@ -206,12 +230,22 @@ def test_spent_is_rounded_up_never_down():
 # ---- the life of a job ------------------------------------------------------------------------
 
 
+def test_an_amount_names_what_it_is():
+    """`estimate` marks the worst case alone, so the view says whose amount `usd` is: the runner's
+    spend line is an estimate too unless the line itself says it was billed."""
+    recs = [{"usd": 0.05, "estimate": True}, {"usd": 0.004, "estimate": False},
+            {"usd": 0.004, "estimate": False, "billed": True}, {"usd": 0.0, "estimate": False},
+            {"usd": None}, {}]  # fmt: skip
+    assert [usd_from(r) for r in recs] == ["worst", "runner", "bill", None, None, None]
+
+
 def test_queued_to_done(jobs_fake):
     v = run(finish(jobs_fake))
     jid = v["id"]
     assert jid == "0001"
     assert states(jobs_fake, jid) == ["queued", "submitting", "running", "done"]
     assert v["usd"] == pytest.approx(FAKE_USD) and v["complete"] is True and v["estimate"] is False
+    assert v["usd_from"] == "runner"
     last = events(jobs_fake, jid)[-1]
     assert last["phase"] == "editor" and last["out_dir"].startswith("editor-0001-")
     first, spawned = [e for e in events(jobs_fake, jid) if e["state"] == "submitting"]
@@ -302,7 +336,11 @@ def test_a_job_past_its_timeout_is_stopped(jobs_fake, monkeypatch):
             await jobs_fake.close()
 
     v = run(go())
-    assert "시간 초과" in v["reason"] and v["usd"] == pytest.approx(W)
+    assert (
+        v["reason"].startswith("제한 시간 ")
+        and "여유 " in v["reason"]
+        and v["usd"] == pytest.approx(W)
+    )
     assert jobs_fake.reserved() == []
 
 
@@ -337,8 +375,8 @@ def test_a_record_that_cannot_be_written_does_not_block_the_stop(jobs_fake, monk
     assert jobs_fake.reserved() == []
 
 
-def test_stop_with_sigint_records_the_incomplete_spend_line(jobs_fake, monkeypatch):
-    monkeypatch.setenv("FAKE_MODAL_SECONDS", "30")
+def test_stop_with_sigint_records_the_incomplete_spend_line(jobs_fake, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAKE_MODAL_UNTIL", str(tmp_path / "never"))
 
     async def go():
         await jobs_fake.start()
@@ -376,7 +414,7 @@ def test_a_refused_design_is_a_finished_job_but_no_result(jobs_fake, monkeypatch
     monkeypatch.setenv("FAKE_MODAL_MODE", "cut_refused")
     v = run(finish(jobs_fake))
     assert states(jobs_fake, v["id"]) == ["queued", "submitting", "running", "refused"]
-    assert v["state_text"] == STATE_KO["refused"] == "완료 — 0/1 형상 거부 (결과 아님)"
+    assert v["state_text"] == STATE_KO["refused"] == "0/1 거부 — 결과 아님"
     assert f"[{CUT_REFUSED_RC}]" in v["reason"] and "결과가 아닙니다" in v["reason"]
     assert set(v["files"]) == {"design.stl", "scene.json", "history.json"}
     assert v["usd"] == pytest.approx(FAKE_USD) and v["complete"] is True and v["estimate"] is False
@@ -387,24 +425,31 @@ def test_a_refused_design_is_a_finished_job_but_no_result(jobs_fake, monkeypatch
         run(jobs_fake.cancel(v["id"]))
 
 
+def _result_name(jobs: Jobs, jid: str) -> str:
+    """A result folder of job `jid` stamped now by the queue's clock (a fixed stamp would be
+    older than the job's start on any later day, so not its own)."""
+    return f"editor-{jid}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(jobs.clock()))}"
+
+
 def test_a_refused_and_a_crashed_case_is_failed(jobs_fake, monkeypatch):
     """Only cases that all ended (0 or the refused code) make a refused job: any other code among
     them is a failure."""
     jid = jobs_fake.enqueue(frozen(jobs_fake))["id"]
-    d = jobs_fake.repo / "build" / "modal" / f"editor-{jid}-20261222T120000Z"
+    d = jobs_fake.repo / "build" / "modal" / _result_name(jobs_fake, jid)
     d.mkdir(parents=True)
     (d / "summary.json").write_text(json.dumps({"returncodes": [3, 1]}))
     jobs_fake._append(jid, "running", out_dir=d.name)
     jobs_fake._reserve(jid, W)
     jobs_fake._end(jid, 0)
     assert state(jobs_fake, jid) == "failed"
+    assert "[3, 1]" in jobs_fake.get(jid)["reason"]  # by its summary, not for lack of one
 
 
 def _failed_with_log(jobs: Jobs, log: str, codes: list | None) -> dict:
     """A job whose runner ended with `log` in log.txt and `codes` in summary.json (None: none)."""
     jid = jobs.enqueue(frozen(jobs))["id"]
     (jobs.job_dir(jid) / "log.txt").write_text(log)
-    d = jobs.repo / "build" / "modal" / f"editor-{jid}-20261222T120000Z"
+    d = jobs.repo / "build" / "modal" / _result_name(jobs, jid)
     d.mkdir(parents=True)
     if codes is not None:
         (d / "summary.json").write_text(json.dumps({"returncodes": codes}))
@@ -432,13 +477,26 @@ def test_a_failed_job_says_the_exception_its_log_ends_with(jobs_fake):
     assert crashed["state"] == "failed" and "OSError: [Errno 28] No space left" in crashed["reason"]
 
 
+def test_a_job_stopped_by_its_limit_says_the_limit(jobs_fake):
+    """The runner's log line for a stopped case is no exception and its code is None: the reason is
+    the limit, not an error to look for. A crash beside it stays an error."""
+    line = "== case 0 rc=None 214.3 s\n   on none: -m trabec.cli p0 run\n   timed out after 214 s\n"
+    for log, codes in ((line, [None]), ("== case 0 rc=None 214.3 s\n", [None]), (line, None)):
+        v = _failed_with_log(jobs_fake, log, codes)
+        assert (v["state"], v["reason"]) == ("failed", "제한 시간 214초를 넘겨 멈췄습니다")
+    v = _failed_with_log(jobs_fake, line, [None, 1])
+    assert v["reason"] == "케이스별 종료 코드 [None, 1]"
+    v = _failed_with_log(jobs_fake, line + "ValueError: x\n", [None])
+    assert v["reason"].endswith("ValueError: x")
+
+
 def test_runner_crash_without_a_spend_line_records_the_worst_case(jobs_fake, tmp_path):
     crash = tmp_path / "crash.py"
     crash.write_text("import sys; print('boom', flush=True); sys.exit(3)\n")
     jobs_fake.modal_command = (sys.executable, str(crash))
     v = run(finish(jobs_fake))
     assert v["state"] == "failed" and "3" in v["reason"]
-    assert v["usd"] == pytest.approx(W) and v["estimate"] is True
+    assert v["usd"] == pytest.approx(W) and v["estimate"] is True and v["usd_from"] == "worst"
     assert jobs_fake.reserved() == []
 
 
@@ -480,6 +538,25 @@ def test_runner_budget_refusal(jobs_fake, monkeypatch):
     assert v["state"] == "budget_refused" and v["reason"].endswith("; not started")
     assert v["usd"] == 0.0 and v["out_dir"] is None
     assert jobs_fake.reserved() == []
+
+
+def test_the_refusal_and_the_spent_usd_come_from_one_budget_read(jobs_fake):
+    """The check and the runner's --spent-usd use the same snapshot (a second
+    read could see other spend than the one the check passed on)."""
+    real, seen = jobs_fake.budget.snapshot, []
+
+    def snapshot():
+        s = real()
+        if seen:  # the files moved between two reads
+            s = {**s, "floor_usd": s["floor_usd"] + 5.0}
+        seen.append(s)
+        return s
+
+    jobs_fake.budget.snapshot = snapshot
+    v = run(finish(jobs_fake))
+    assert v["state"] == "done" and len(seen) == 1, seen
+    spent = [e["spent_usd"] for e in events(jobs_fake, v["id"]) if "spent_usd" in e]
+    assert spent == [pytest.approx(seen[0]["floor_usd"] + seen[0]["reserved_usd"])]
 
 
 def test_max_running_and_queue_limit(make_jobs, monkeypatch):
@@ -563,18 +640,22 @@ def test_a_stuck_git_is_killed_and_refuses(repo, tmp_path, monkeypatch):
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    marker = tmp_path / "git-pid"
     git = bin_dir / "git"
-    git.write_text(f"#!/bin/sh\necho $$ > {marker}\nexec sleep 30\n")
+    git.write_text("#!/bin/sh\nexec sleep 600\n")
     git.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(jobs_mod, "GIT_TIMEOUT_S", 0.3)
-    t0 = time.monotonic()
+    started, spawn = [], asyncio.create_subprocess_exec
+
+    async def seen(*args, **kwargs):
+        started.append(await spawn(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", seen)
     sha, reason = run(jobs_mod.repo_state(repo))
-    assert time.monotonic() - t0 < 5
     assert sha is None and "끝나지 않음" in reason
-    pid = int(marker.read_text())
-    assert not is_job_process(pid, "0001", repo) and not Path(f"/proc/{pid}/cmdline").exists()
+    # killed, and waited for: it never came to its own end
+    assert [p.returncode for p in started] == [-signal.SIGKILL]
 
 
 def test_enqueue_checks_the_frozen_job(jobs_fake):
@@ -597,31 +678,136 @@ def test_ids_are_the_record_max_plus_one(jobs_fake):
     assert jobs_fake.new_id() == "0042"
 
 
+def _log_rows(jobs: Jobs) -> list[dict]:
+    p = jobs.budget.spend_log
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def test_an_ended_jobs_spend_is_logged_outside_the_repo(jobs_fake, make_jobs):
+    """The editor cap still counts a job's spend once its worktree (and so its
+    spend file) is gone; a start logs the ended jobs the log does not have yet, once."""
+    v = run(finish(jobs_fake))
+    rows = _log_rows(jobs_fake)
+    assert [{k: r[k] for k in ("job", "repo", "out_dir", "usd", "estimate")} for r in rows] == [
+        {"job": v["id"], "repo": str(jobs_fake.repo), "out_dir": v["out_dir"], "usd": FAKE_USD,
+         "estimate": False}]  # fmt: skip
+    assert not jobs_fake.budget.spend_log.is_relative_to(jobs_fake.repo)
+    shutil.rmtree(jobs_fake.repo / "build" / "modal")  # the results went with their worktree
+    assert jobs_fake.budget.snapshot()["editor_used_usd"] == pytest.approx(FAKE_USD)
+
+    jobs_fake.budget.spend_log.unlink()  # a job that ended before the log existed
+    again = make_jobs()
+    for _ in range(2):
+        run(again.start())
+        run(again.close())
+    assert [r["job"] for r in _log_rows(again)] == [v["id"]]
+
+
+def test_a_job_that_spent_nothing_is_not_logged(jobs_fake, monkeypatch):
+    monkeypatch.setenv("FAKE_MODAL_MODE", "refuse")
+    assert run(finish(jobs_fake))["usd"] == 0.0
+    assert _log_rows(jobs_fake) == []
+
+
+def test_ids_count_result_folders_and_spend_lines_too(jobs_fake):
+    """A record lost (build/editor deleted, build/modal kept) never gives an id again whose
+    result folder or spend line is still there."""
+    modal = jobs_fake.repo / "build" / "modal"
+    (modal / "editor-0007-20261201T000000Z").mkdir(parents=True)
+    (modal / "editor-x-20261201T000000Z").mkdir()  # not a job's folder
+    assert jobs_fake.new_id() == "0008"
+    with (modal / "spend.jsonl").open("a") as fh:
+        fh.write(json.dumps({"out_dir": "editor-0011-20261201T000000Z", "usd": 0.01}) + "\n")
+        fh.write("not json\n")
+    assert jobs_fake.new_id() == "0012"
+
+
+def test_ids_count_the_spend_log_too(jobs_fake, tmp_path):
+    """A worktree removed with its build/ and made again at the same path starts with no trace of
+    its jobs but the log. An id given again would share the log entry of the older job (a run
+    with no result folder is known by repo and id only), so its spend would not be counted."""
+    crash = tmp_path / "crash.py"
+    crash.write_text("raise SystemExit(3)\n")
+    jobs_fake.modal_command = (sys.executable, str(crash))
+    log = jobs_fake.budget
+    log.log_spend({"job": "0099", "repo": "/another/repo", "out_dir": None, "usd": 0.01,
+                   "estimate": True})  # fmt: skip
+    log.log_spend({"job": "0001", "repo": str(jobs_fake.repo), "out_dir": None, "usd": W,
+                   "estimate": True})  # fmt: skip
+    assert run(finish(jobs_fake))["id"] == "0002"  # ids are per repo: not 0100
+    assert jobs_fake.budget.snapshot()["editor_used_usd"] == pytest.approx(0.01 + 2 * W)
+
+
+def _stale_result(jobs: Jobs, jid: str, stamp: str = "20261201T000000Z") -> Path:
+    """An older run's result folder of job id `jid` (a done run: summary, design, spend line)."""
+    d = jobs.repo / "build" / "modal" / f"editor-{jid}-{stamp}"
+    (d / "case-00" / "run").mkdir(parents=True)
+    (d / "case-00" / "run" / "design.stl").write_text("solid old\nendsolid old\n")
+    (d / "summary.json").write_text(json.dumps({"returncodes": [0]}))
+    with (jobs.repo / "build" / "modal" / "spend.jsonl").open("a") as fh:
+        fh.write(json.dumps({"out_dir": d.name, "usd": FAKE_USD, "complete": True}) + "\n")
+    return d
+
+
+def test_a_reused_id_never_takes_an_older_runs_folder(jobs_fake, monkeypatch):
+    """A job ends by its own result folder only, one stamped at or after its
+    start; an older run of the same id (its record lost) is not this job's."""
+    monkeypatch.setenv("FAKE_MODAL_MODE", "refuse")
+    f = frozen(jobs_fake)
+    _stale_result(jobs_fake, f["job"])
+    v = run(finish(jobs_fake, f))
+    assert v["state"] == "budget_refused" and v["usd"] == 0.0, v
+    assert v["out_dir"] is None and v["label"] is None and v["files"] == {}, v
+
+
+def test_a_reused_id_after_a_restart_never_takes_an_older_runs_folder(jobs_fake):
+    jid = _record_running(jobs_fake, pid=_dead_pid())  # submitted 2026-12-22T00:00:01
+    _stale_result(jobs_fake, jid, "20261221T235959Z")
+    run(jobs_fake.start())
+    v = jobs_fake.get(jid)
+    assert v["state"] == "aborted" and v["out_dir"] is None and v["label"] is None, v
+    assert v["usd"] == pytest.approx(W) and v["estimate"] is True
+
+
 # ---- after a restart --------------------------------------------------------------------------
 
 
-def _record_running(jobs: Jobs, pid: int, tag: str | None = None, **over) -> str:
-    """A job the record shows running with `pid` (as a server that went down left it)."""
-    f = frozen(jobs)
-    jid = f["job"]
-    rows = [{"job": jid, "state": "queued", "at": "2026-12-22T00:00:00+00:00", **f},
-            {"job": jid, "state": "submitting", "at": "2026-12-22T00:00:01+00:00",
-             "repo_sha": "0" * 40, **over}]  # fmt: skip
-    if pid is not None:
-        rows[1].update(pid=pid, pgid=pid)
+SUBMITTING = {"state": "submitting", "at": "2026-12-22T00:00:01+00:00"}
+
+
+def _record(jobs: Jobs, *rows: dict) -> None:
     with jobs.record_path.open("a") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
+
+
+def _record_running(jobs: Jobs, pid: int | None) -> str:
+    """A job the record shows submitting (as a server that went down left it), with `pid`, or
+    without one (None): that is what the queue writes before it starts the runner. A runner of the
+    test's own starts only after this, or its result folder may take the id first."""
+    f = frozen(jobs)
+    jid = f["job"]
+    _record(jobs, {"job": jid, "state": "queued", "at": "2026-12-22T00:00:00+00:00", **f},
+            {"job": jid, **SUBMITTING, "repo_sha": "0" * 40})  # fmt: skip
+    if pid is not None:
+        _record_pid(jobs, jid, pid)
     return jid
 
 
-def _spawn_fake(jobs: Jobs, jid: str, mode: str, seconds: str = "0", extra=None):
+def _record_pid(jobs: Jobs, jid: str, pid: int) -> None:
+    """The line the queue writes once the runner has started."""
+    _record(jobs, {"job": jid, **SUBMITTING, "pid": pid, "pgid": pid})
+
+
+def _spawn_fake(jobs: Jobs, jid: str, mode: str, extra: list[int], until: Path | None = None):
+    """A runner of job `jid`, known as one by its command line; in mode ok it ends once the file
+    `until` is there."""
     argv = submit_command({**frozen_like(jid), "spent_usd": 1.0}, modal_command=FAKE_CMD)
-    env = {**os.environ, "FAKE_MODAL_MODE": mode, "FAKE_MODAL_SECONDS": seconds}
+    env = {**os.environ, "FAKE_MODAL_MODE": mode, "FAKE_MODAL_UNTIL": str(until or "")}
     p = subprocess.Popen(argv, cwd=jobs.repo, env=env, start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    if extra is not None:
-        extra.append(p.pid)
+    extra.append(p.pid)
+    wait_for(lambda: is_job_process(p.pid, jid, jobs.repo))
     return p
 
 
@@ -630,7 +816,7 @@ def frozen_like(jid: str) -> dict:
 
 
 def _sleep_process_pid(extra) -> int:
-    p = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    p = subprocess.Popen(["sleep", "600"], start_new_session=True)
     extra.append(p.pid)
     return p.pid
 
@@ -641,18 +827,17 @@ def _dead_pid() -> int:
     return p.pid
 
 
-def test_restart_reattaches_a_live_pid(jobs_fake, make_jobs):
-    jobs_fake.record_path.parent.mkdir(parents=True, exist_ok=True)
-    jid = jobs_fake.new_id()
-    jobs_fake._issued.discard(jid)
-    p = _spawn_fake(jobs_fake, jid, "ok", seconds="1.0", extra=make_jobs.extra)
-    assert _record_running(jobs_fake, p.pid) == jid
+def test_restart_reattaches_a_live_pid(jobs_fake, make_jobs, tmp_path):
+    jid, end = _record_running(jobs_fake, pid=None), tmp_path / "end"
+    p = _spawn_fake(jobs_fake, jid, "ok", make_jobs.extra, until=end)
+    _record_pid(jobs_fake, jid, p.pid)
 
     async def go():
         await jobs_fake.start()
         try:
             assert state(jobs_fake, jid) in ("submitting", "running")
             assert jobs_fake.reserved() == [{"job": jid, "worst_usd": W}]  # its money is held
+            end.touch()
             await until(lambda: state(jobs_fake, jid) == "done")  # p is a zombie until waited
             return jobs_fake.get(jid)
         finally:
@@ -664,18 +849,39 @@ def test_restart_reattaches_a_live_pid(jobs_fake, make_jobs):
     assert jobs_fake.reserved() == []
 
 
-def test_restart_can_stop_an_adopted_job(jobs_fake, make_jobs):
-    jobs_fake.record_path.parent.mkdir(parents=True, exist_ok=True)
-    jid = jobs_fake.new_id()
-    jobs_fake._issued.discard(jid)
-    p = _spawn_fake(jobs_fake, jid, "ok", seconds="30", extra=make_jobs.extra)
-    _record_running(jobs_fake, p.pid)
+def test_the_fake_runner_can_speak_while_it_is_speaking(monkeypatch):
+    """Its SIGINT handler speaks. With print, a signal during a print ended the run with 1."""
+    spec = importlib.util.spec_from_file_location("fake_modal_alone", FAKE_CMD[-1])
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+
+    class Interrupted(io.RawIOBase):
+        def writable(self):
+            return True
+
+        def write(self, data):
+            os.kill(os.getpid(), signal.SIGUSR1)
+            return len(data)
+
+    before = signal.signal(signal.SIGUSR1, lambda *_: fake.say("inner"))
+    try:
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(Interrupted())))
+        fake.say("outer")
+    finally:
+        monkeypatch.undo()
+        signal.signal(signal.SIGUSR1, before)
+
+
+def test_restart_can_stop_an_adopted_job(jobs_fake, make_jobs, tmp_path):
+    jid = _record_running(jobs_fake, pid=None)
+    p = _spawn_fake(jobs_fake, jid, "ok", make_jobs.extra, until=tmp_path / "never")
+    _record_pid(jobs_fake, jid, p.pid)
 
     async def go():
         await jobs_fake.start()
         try:
+            # the fake makes its folder once it has its SIGINT handler
             await until(lambda: jobs_fake.result_dir(jid) is not None)
-            await asyncio.sleep(0.2)  # the fake has its SIGINT handler by now
             await jobs_fake.cancel(jid)
             await until(lambda: state(jobs_fake, jid) == "stopped")
             return jobs_fake.get(jid)
@@ -727,12 +933,14 @@ def test_a_job_lives_while_its_group_runs_the_runner(make_jobs, tmp_path):
     """`uv` (the group leader) killed alone leaves the `modal` client running: the job is
     still running, its money held, and stopping reaches the client."""
     jobs = make_jobs()
-    leader = tmp_path / "leader.py"
+    leader, die = tmp_path / "leader.py", tmp_path / "die"
     leader.write_text(
         "import os, subprocess, sys, time\n"
+        f"die = {str(die)!r}\n"
         f"subprocess.Popen([sys.executable, {str(FAKE)!r}, *sys.argv[1:]],\n"
         "                 env={**os.environ, 'FAKE_MODAL_MODE': 'hang'})\n"
-        "time.sleep(0.5)\n"
+        "while not os.path.exists(die):\n"
+        "    time.sleep(0.02)\n"
         "os._exit(9)  # the leader dies, its child goes on in the same group\n"
     )  # fmt: skip
     jobs.modal_command = (sys.executable, str(leader))
@@ -742,6 +950,7 @@ def test_a_job_lives_while_its_group_runs_the_runner(make_jobs, tmp_path):
         try:
             jid = jobs.enqueue(frozen(jobs))["id"]
             await until(lambda: state(jobs, jid) == "running")
+            die.touch()
             await until(lambda: jobs._procs[jid].poll() is not None)  # the leader is gone
             await asyncio.sleep(0.2)
             assert state(jobs, jid) == "running" and len(jobs.reserved()) == 1
@@ -759,14 +968,12 @@ def test_a_job_lives_while_its_group_runs_the_runner(make_jobs, tmp_path):
 def test_restart_after_a_crash_before_the_pid_was_written(jobs_fake, make_jobs):
     """The record says submitting with no pid: the runner is found by its command line."""
     gone = _record_running(jobs_fake, pid=None)  # never started
-    jid = jobs_fake.new_id()
-    jobs_fake._issued.discard(jid)
-    p = _spawn_fake(jobs_fake, jid, "hang", extra=make_jobs.extra)
-    assert _record_running(jobs_fake, pid=None) == jid
+    jid = _record_running(jobs_fake, pid=None)
+    p = _spawn_fake(jobs_fake, jid, "hang", make_jobs.extra)
 
     async def go():
-        await until(lambda: jobs_fake.result_dir(jid) is not None)  # it is past its start
-        await asyncio.sleep(0.1)
+        modal = jobs_fake.repo / "build" / "modal"
+        await until(lambda: any(modal.glob(f"editor-{jid}-*")))  # it ignores SIGINT by now
         await jobs_fake.start()
         try:
             assert state(jobs_fake, gone) == "aborted"
@@ -779,7 +986,9 @@ def test_restart_after_a_crash_before_the_pid_was_written(jobs_fake, make_jobs):
         finally:
             await jobs_fake.close()
             try:
-                p.wait(timeout=5)  # an exiting process loses its cmdline before it can be reaped
+                p.wait(
+                    timeout=LIMIT_S
+                )  # an exiting process loses its cmdline before it can be reaped
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
@@ -791,7 +1000,7 @@ def test_restart_after_a_crash_before_the_pid_was_written(jobs_fake, make_jobs):
 def test_restart_does_not_adopt_a_process_that_only_names_the_job(jobs_fake, make_jobs):
     """M1's search by command line takes only a runner (`--tag editor-<id>`, its own session),
     never a process that merely names the job, nor one in the dashboard's own group."""
-    sleeper = "import time; time.sleep(30)"
+    sleeper = "import time; time.sleep(600)"
     a = _record_running(jobs_fake, pid=None)
     named = subprocess.Popen([sys.executable, "-c", sleeper, "cloud/modal_p0.py", f"editor-{a}"],
                              cwd=jobs_fake.repo, start_new_session=True)  # fmt: skip
@@ -801,11 +1010,8 @@ def test_restart_does_not_adopt_a_process_that_only_names_the_job(jobs_fake, mak
                              f"editor-{b}"], cwd=jobs_fake.repo)  # fmt: skip
     make_jobs.extra.append(named.pid)
     try:
-        t0 = time.monotonic()
-        while not (is_job_process(ours.pid, b, jobs_fake.repo)
-                   and len(_cmdline_of(named.pid)) == 5):  # fmt: skip
-            assert time.monotonic() - t0 < 5
-            time.sleep(0.02)
+        wait_for(lambda: is_job_process(ours.pid, b, jobs_fake.repo)
+                 and len(_cmdline_of(named.pid)) == 5)  # fmt: skip
         assert not is_job_process(named.pid, a, jobs_fake.repo)
         run(jobs_fake.start())
         assert state(jobs_fake, a) == "aborted" and state(jobs_fake, b) == "aborted"
@@ -853,8 +1059,9 @@ def test_restart_does_not_adopt_a_reused_pid(jobs_fake, make_jobs):
 
 
 def test_restart_does_not_adopt_another_jobs_runner(jobs_fake, make_jobs):
-    other = _spawn_fake(jobs_fake, "0099", "hang", extra=make_jobs.extra)
-    jid = _record_running(jobs_fake, pid=other.pid)  # a runner, but tagged editor-0099
+    jid = _record_running(jobs_fake, pid=None)
+    other = _spawn_fake(jobs_fake, "0099", "hang", make_jobs.extra)
+    _record_pid(jobs_fake, jid, other.pid)  # a runner, but tagged editor-0099
     run(jobs_fake.start())
     assert jobs_fake.get(jid)["state"] == "aborted"
 
@@ -865,12 +1072,9 @@ def test_two_queues_side_by_side_never_adopt_each_others_runners(jobs_fake, make
     signals only runners started in its own repo, whether it searches by command line (no pid
     recorded) or checks a recorded pid."""
     other = make_jobs(at=_make_repo(tmp_path / "roots" / "other"))
-    theirs = _spawn_fake(other, "0001", "hang", extra=make_jobs.extra)
-    assert _record_running(other, theirs.pid) == "0001"  # the other dashboard's live job
-    t0 = time.monotonic()
-    while not is_job_process(theirs.pid, "0001", other.repo):
-        assert time.monotonic() - t0 < 5
-        time.sleep(0.02)
+    assert _record_running(other, pid=None) == "0001"  # the other dashboard's live job
+    theirs = _spawn_fake(other, "0001", "hang", make_jobs.extra)
+    _record_pid(other, "0001", theirs.pid)
     assert not is_job_process(theirs.pid, "0001", jobs_fake.repo)
 
     searched = _record_running(jobs_fake, pid=None)  # this repo's 0001: no runner of its own
@@ -967,10 +1171,9 @@ def test_the_server_starts_the_queue_and_serves_it(app_jobs):
     assert jobs.max_running == 1
     a, b = jobs.enqueue(frozen(jobs))["id"], jobs.enqueue(frozen(jobs))["id"]
     with TestClient(app) as c:
-        t0 = time.monotonic()
-        while c.get(f"/api/editor/jobs/{a}").json()["state"] != "running":
-            assert time.monotonic() - t0 < 10
-            time.sleep(0.02)
+        # running once its folder is there; its live frames come a moment later
+        wait_for(lambda: c.get(f"/api/editor/jobs/{a}").json()["live"])
+        assert c.get(f"/api/editor/jobs/{a}").json()["state"] == "running"
         r = c.get("/api/editor/jobs")
         assert r.status_code == 200
         body = r.json()

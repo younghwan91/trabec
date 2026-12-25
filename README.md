@@ -2,11 +2,12 @@
 
 # trabec
 
-**Grow 3D parts that hold up when the load does not come from where you expected.**
+**Grow 3D parts that stay stiff when the load does not come from where you expected.**
 
 A voxel topology-optimization engine with load uncertainty built in, and an agent that sets up the physics from plain words.
 Named after *trabecula*, the lattice inside bone that grows along the loads it carries.
 
+[![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -15,10 +16,11 @@ Named after *trabecula*, the lattice inside bone that grows along the loads it c
 </div>
 
 <p align="center">
-  <img alt="A drone frame being optimized: the arms reshape step by step, coloured by von Mises stress, while four crash loads swing within a fan of directions" src="docs/media/drone-stress.gif" width="720">
+  <img alt="Nine load cases act one after another on the block a drone frame is cut from; then the flat reference frame turns into the optimized one over 315 steps, coloured by von Mises stress" src="docs/media/drone-loads-to-shape.gif" width="720">
 </p>
 
-<p align="center"><sub>A real run: 315 steps, FEM at every step. Colour is the largest von Mises stress over nine load cases; the fans show how far each crash load may swing.<br>
+<p align="center"><sub>A real run of 315 steps, FEM at every step. It starts from a flat 6 mm frame and may use the full 24 mm height of the block. Colour is the largest von Mises stress over the nine load cases, with each crash at its mean angle.<br>
+Surfaces are smoothed for the pictures on this page.<br>
 Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub></p>
 
 ## Quick start
@@ -30,20 +32,59 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
 This optimizes a cantilever, cuts it to solid and void, and solves the cut shape again. It takes about 40 seconds on a desktop CPU.
-You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers. You need [uv](https://docs.astral.sh/uv/).
+You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers. You need [uv](https://docs.astral.sh/uv/). Only Linux is tested so far.
+
+<p align="center">
+  <img alt="Left: a box fixed to a wall with a load at its tip that may swing to either side. Right: the hollow beam the optimizer cuts from that box" src="docs/media/cantilever-fem-design.png" width="720">
+</p>
+
+<p align="center"><sub>Left: the block, the wall that holds it, and a tip load that may swing (σ = 30°). Right: the shape this command finds.</sub></p>
 
 ## What it does
 
 - **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
 - **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
-- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA.
+- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)).
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
+- **Stress of the final shape.** Every elastic run reports the von Mises stress of the cut design for each load case.
 - **Printable output.** `trabec export` writes a smooth STL or 3MF.
 
+The building blocks are known methods: SIMP with a density filter and projection, the [method of moving asymptotes](https://doi.org/10.1002/nme.1620240207), and the mean and variance of compliance under uncertain loads ([Guest and Igusa, 2008](https://doi.org/10.1016/j.cma.2008.04.009); [Dunning and Kim, 2013](https://doi.org/10.2514/1.J052183)).
+
+## What it buys
+
+The same bracket, the same amount of material, two answers:
+
 <p align="center">
-  <img alt="Cantilever design from the Quick start, seen from two sides" src="docs/media/cantilever-fem-design.png" width="720">
+  <img alt="Two wall bracket designs: the one optimized for a load that hangs straight down has thin arms with holes, the one optimized for a swinging load has a solid upper arm" src="docs/media/bracket-comparison.png" width="720">
 </p>
+
+<p align="center"><sub>Left: optimized for a load that hangs straight down. Right: for one that swings (σ = 30°). One start of each.</sub></p>
+
+The table compares trabec with a design made for the expected direction only. It shows the change in mean compliance over the worst 5 % of load directions, so lower is stiffer.
+
+| Part | Swing σ = 15° | Swing σ = 30° |
+|---|---|---|
+| Cantilever | −23 % [−29, −17] | −51 % [−62, −40] |
+| Wall bracket | −38 % [−40, −37] | −62 % [−64, −60] |
+
+These are FEM solves from 9 random starts, with 95 % intervals, on small grids of 2.5 mm cells (24 × 8 × 8 and 24 × 16 × 24). The σ = 30° gains hold when the same shapes are [solved again on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
+
+## Gallery
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="The optimized drone frame turning; the arms are green to red, the motor mounts blue" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>Stress.</b> The optimized drone frame. Colour is the largest von Mises stress over the nine load cases, from 0 (blue) to 6 MPa and above (red).</sub></td>
+<td width="50%" valign="top"><img alt="Two drone frames bending in their first vibration mode; the flat one moves slowly, the optimized one much faster" src="docs/media/vibration.gif" width="100%"><br><sub><b>Vibration.</b> First natural frequency at the same mass, flying free with motors and payload: 27 Hz for a flat frame, 73 Hz optimized. Slowed 25 times, motion exaggerated. <a href="docs/results/README.md#natural-frequencies">Numbers</a></sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="The two wall brackets side by side, swinging between a side view and a front view" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>Same material, two answers.</b> The two brackets from above. Left: load straight down. Right: load that swings (σ = 30°).</sub></td>
+<td width="50%" valign="top"><img alt="The cantilever cut open along its length, showing that it is hollow" src="docs/media/beam-section.gif" width="100%"><br><sub><b>Inside.</b> The Quick start beam, cut open. The optimizer left it hollow.</sub></td>
+</tr>
+</table>
+
+<sub>Flat frame: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
 
 ## Change a part by asking
 
@@ -52,8 +93,11 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "Move the bolt holes down 5
 ```
 
 <p align="center">
-  <img alt="Before and after pictures of a wall bracket scene whose four bolt holes moved down together with their pads, supports and tool clearance" src="docs/media/agent-edit.png" width="720">
+  <img alt="Before and after pictures of a wall bracket scene: the four bolt pads and their tool clearance sit 5 mm lower, with grey outlines where they were" src="docs/media/agent-edit.png" width="720">
 </p>
+
+<p align="center"><sub>Left: before. Right: after, with grey outlines where the bolt pads were. Orange is space the part must leave free.<br>
+The agent also grew the block by 5 mm at the bottom, so that the lower pads still fit.</sub></p>
 
 The agent edits the scene: geometry, bolt holes, supports, loads, or the physics itself. The engine then does the checking:
 
@@ -80,7 +124,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 - **This is a proof of concept.** Nothing here has been checked against a physical test.
 - **Most loads and material values are assumptions**, marked `assumed` in each file.
-- **Stiffer is not stronger.** At equal mass the drone frame's mean compliance fell to about 1/7.4 of the reference, but its peak stress went up. The objective is stiffness, not strength.
+- **Stiffer does not mean stronger.** The objective is stiffness. The reported stress depends on the mesh and on assumed loads, so it is no strength check. The [drone frame](docs/results/README.md#drone-frame-at-equal-mass) shows both numbers at equal mass.
 - **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
 - **No fluid flow, plasticity, contact, or fatigue.**
 
@@ -94,7 +138,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 ## Contributing
 
-Open an issue or a pull request into `develop`. Run `uv run ruff check .` and `uv run pytest -m "not fem and not gpu and not slow"` first.
+Open an issue or a pull request into `develop`. Run `uv run ruff check .` and `uv run pytest -n auto -m "not fem and not gpu and not slow"` first.
 
 ## License
 

@@ -24,7 +24,7 @@ from dashboard.files import Guard, Root
 REPO = Path(__file__).resolve().parents[2]
 SCENES = REPO / "problems" / "scenes"
 REAL = (sys.executable, "-m", "trabec.cli", "scene", "preview", "--json")
-TIMEOUT_KO = "미리보기가 60 초 안에 끝나지 않았습니다"
+TIMEOUT_KO = "미리보기가 60초 안에 끝나지 않았습니다"
 ORIGIN = "https://trabec.tail1234.ts.net"
 LOGIN = "owner@github"
 GOOD = {
@@ -35,7 +35,8 @@ GOOD = {
 }
 
 # A stand-in for `trabec scene preview`: logs its start and end, sleeps FAKE_SLEEP seconds (or
-# forever with a child, to test the process-group kill), writes scene.json and prints one line.
+# for good with a child, to test the process-group kill), waits until FAKE_MEET of them have
+# started, writes scene.json and prints one line.
 FAKE = r"""
 import json, os, subprocess, sys, time
 args = sys.argv[1:]
@@ -48,11 +49,13 @@ with open(log, "a") as f:
     f.write(f"start {time.monotonic()} {os.getpid()}\n")
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "hang":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     with open(log, "a") as f:
         f.write(f"child {child.pid}\n")
-    time.sleep(60)
+    time.sleep(600)
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+while open(log).read().count("start ") < int(os.environ.get("FAKE_MEET", "0")):
+    time.sleep(0.02)
 os.makedirs(out, exist_ok=True)
 status = "written"
 if mode == "unavailable":
@@ -334,7 +337,8 @@ def test_preview_is_cached_per_sha_and_h(previewer, repo, calls):
 
 
 def test_two_previews_at_once_at_most(repo, fake, monkeypatch):
-    monkeypatch.setenv("FAKE_SLEEP", "0.6")
+    monkeypatch.setenv("FAKE_SLEEP", "0.3")  # time for a third to start, if it would
+    monkeypatch.setenv("FAKE_MEET", "2")  # the first ends only when the second is there
     p = Previewer(repo, command=fake["command"])
     scenes = []
     for i in range(5):
@@ -358,6 +362,53 @@ def test_two_previews_at_once_at_most(repo, fake, monkeypatch):
     assert peak == 2
 
 
+def test_a_readers_preview_never_waits_for_the_ones_nobody_asked_for(repo, monkeypatch):
+    """Opening the editor on a cold cache warms every start's preview. All at once they took both
+    slots, and the reader's own came after them: more than 40 s in CI (2026-12-25)."""
+    names = [f"s{i}" for i in range(5)] + ["mine"]
+    for n in names:
+        (repo / f"problems/scenes/{n}.yaml").write_text(f"# {n}\n")
+    cold = [(repo / f"problems/scenes/s{i}.yaml", 2.5) for i in range(5)]
+    started: list[str] = []
+    ends: dict[str, asyncio.Event] = {}
+
+    async def held(self, args):
+        name = Path(next(a for a in args if a.endswith(".yaml"))).stem
+        started.append(name)
+        ends[name] = asyncio.Event()
+        await ends[name].wait()
+        return 0, json.dumps({"ok": True, "schema": pv.PREVIEW_SCHEMA})
+
+    monkeypatch.setattr(pv.Previewer, "_run", held)
+    p = Previewer(repo, command=("unused",))
+
+    async def turns(n=20):
+        for _ in range(n):
+            await asyncio.sleep(0)
+
+    async def story():
+        p.warm(cold)
+        await turns()
+        assert started == ["s0"]  # one at a time: the other slot stays free
+        p.warm(cold)  # a second listing meanwhile: nothing runs twice
+        mine = asyncio.create_task(p.preview(repo / "problems/scenes/mine.yaml", 2.5))
+        await turns()
+        assert started == ["s0", "mine"]
+        ends["s0"].set()
+        await turns()
+        assert started == ["s0", "mine"]  # no new one while the reader waits
+        ends["mine"].set()
+        assert (await mine)["ok"]
+        for i in range(1, 5):
+            await turns()
+            assert started[2:] == [f"s{k}" for k in range(1, i + 1)]
+            ends[f"s{i}"].set()
+        await p._warming
+
+    run(asyncio.wait_for(story(), 60))
+    assert len(started) == 6
+
+
 def test_the_same_preview_twice_at_once_runs_once(repo, fake, monkeypatch):
     monkeypatch.setenv("FAKE_SLEEP", "0.3")
     p = Previewer(repo, command=fake["command"])
@@ -374,20 +425,32 @@ def test_preview_timeout_is_reported_in_korean(repo, fake, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "hang")
     p = Previewer(repo, command=fake["command"], timeout_s=1.0)
     s = repo / "problems/scenes/cantilever.yaml"
-    t0 = time.monotonic()
-    out = run(p.preview(s, 2.5))
-    assert time.monotonic() - t0 < 10
+    limit, limits = asyncio.wait_for, []
+
+    async def once_it_hangs(what, timeout):
+        """The limit passes when the process is where it hangs, however long its start took."""
+        limits.append(timeout)
+        task = asyncio.ensure_future(what)
+        while not (fake["log"].exists() and "child" in fake["log"].read_text()):
+            await asyncio.sleep(0.02)
+        return await limit(task, 0.05)
+
+    with monkeypatch.context() as m:
+        m.setattr(asyncio, "wait_for", once_it_hangs)
+        out = run(p.preview(s, 2.5))
+    assert limits == [1.0]
     assert Previewer(repo).timeout_message == TIMEOUT_KO  # the default 60 s
-    message = "미리보기가 1 초 안에 끝나지 않았습니다"
+    message = "미리보기가 1초 안에 끝나지 않았습니다"
     assert out == {"ok": False, "error": {"field": None, "message": message},
                    "label": LABEL, "is_result": False, "scene_url": None}  # fmt: skip
     lines = fake["log"].read_text().splitlines()
     child = int(next(x for x in lines if x.startswith("child")).split()[1])
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and _alive(child):
         time.sleep(0.05)
     assert not _alive(child)  # the whole process group was killed
     monkeypatch.setenv("FAKE_MODE", "ok")
+    p.timeout_s = 60.0
     assert run(p.preview(s, 2.5))["ok"]  # a timeout is not cached
 
 
@@ -495,6 +558,14 @@ def test_an_engine_refusal_names_the_engine_field(client):
     out = r.json()
     assert out["ok"] is False and out["error"]["field"] == "cases.swing.direction.plane"
     assert out["scene_url"] is None and out["label"] == LABEL
+    # the reader's line is Korean; the engine's own English stays as the detail
+    assert out["error"]["message"] == pv.ENGINE_REFUSED_KO, out["error"]
+    assert out["error"]["message"].endswith("습니다.") and not any(
+        "a" <= c.lower() <= "z" for c in out["error"]["message"])  # fmt: skip
+    detail = out["error"]["detail"]
+    assert isinstance(detail, str) and detail and any("a" <= c <= "z" for c in detail)
+    cached = _post(client, f"/api/editor/drafts/{did}/revisions/2/preview", {}).json()
+    assert cached["error"] == out["error"]  # the cached answer says the same
 
 
 def test_client_cannot_name_paths(client):
@@ -547,10 +618,30 @@ def test_templates_fill_their_cells_from_previews(repo, fake, monkeypatch):
     with _app(repo, monkeypatch, command=fake["command"]) as c:
         first = c.get("/api/editor/templates").json()["templates"]
         assert all(t["cells"] is None for t in first)
-        n = _starts(fake["log"])
-        assert n == len(first)  # previews started behind the answer
-        second = c.get("/api/editor/templates").json()["templates"]
-        assert all(t["cells"] == 7 for t in second) and _starts(fake["log"]) == n
+        until = time.monotonic() + 60
+        while True:  # previews started behind the answer
+            second = c.get("/api/editor/templates").json()["templates"]
+            if all(t["cells"] == 7 for t in second) or time.monotonic() > until:
+                break
+            time.sleep(0.05)
+        assert all(t["cells"] == 7 for t in second)
+        assert _starts(fake["log"]) == len(first)  # each once, however often it was listed
+
+
+def test_the_server_ends_without_the_previews_nobody_waits_for(repo, fake, monkeypatch):
+    """Its end once waited for every start's preview."""
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    with _app(repo, monkeypatch, command=fake["command"]) as c:
+        assert c.get("/api/editor/templates").status_code == 200
+        until = time.monotonic() + 60
+        while "child" not in fake["log"].read_text() and time.monotonic() < until:
+            time.sleep(0.02)
+    lines = fake["log"].read_text().splitlines()
+    (child,) = [int(x.split()[1]) for x in lines if x.startswith("child")]
+    until = time.monotonic() + 30
+    while _alive(child) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not _alive(child)  # and none outlives it
 
 
 # the other collectors do not read the editor's folders

@@ -3,7 +3,8 @@
 The owner enrols a Windows Hello passkey once: `python -m dashboard enroll`, at an
 interactive terminal, prints a 10-minute single-use code; `/editor/enroll` sends it with the
 registration (`POST passkey/enroll/begin`, then `finish`). A second device also needs an
-assertion by a passkey already enrolled (`POST passkey/enroll/challenge` gives its request).
+assertion by a passkey already enrolled (`POST passkey/enroll/challenge` gives its request)
+whose login is still in `editor.allowed_logins`: a removed login's passkey vouches for nothing.
 Every later confirmation is an assertion with user verification (`assertion_options`,
 `verify_assertion`, used by the confirmation routes).
 
@@ -415,12 +416,18 @@ def _unknown_key(body: dict, allowed: set[str]) -> Response | None:
     return _error(422, f"모르는 칸입니다: {extra[0]}", extra[0]) if extra else None
 
 
-STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 기록을 확인하세요."
+STORE_BROKEN = "패스키 저장 파일을 읽을 수 없습니다. 서버 로그를 확인하세요."
 BAD_CODE = "등록 코드가 맞지 않거나 만료되었습니다. 터미널에서 새 코드를 만드세요."
-NEED_ASSERTION = "이미 등록된 패스키로 먼저 확인해야 두 번째 기기를 등록할 수 있습니다."
+NEED_ASSERTION = "등록된 패스키로 먼저 확인해야 새 기기를 등록할 수 있습니다."
+NOT_ALLOWED = ("이 패스키를 등록한 로그인이 더 이상 허용되지 않습니다. "
+               "허용된 로그인으로 등록한 패스키로 확인하세요.")  # fmt: skip
+NONE_ALLOWED = ("등록된 패스키의 로그인 가운데 허용된 것이 없습니다. "
+                "설정 [editor] allowed_logins를 확인하세요.")  # fmt: skip
 STALE = "등록 요청이 만료되었거나 이미 쓰였습니다. 처음부터 다시 하세요."
 TOO_MANY = "확인 요청이 너무 많이 쌓였습니다. 2분 뒤 다시 하세요."
-NOT_VERIFIED = "패스키 등록을 확인하지 못했습니다(사용자 확인·주소·요청을 확인하세요)."
+NOT_VERIFIED = (
+    "패스키 등록을 확인하지 못했습니다. 이 페이지의 주소가 맞는지 보고 처음부터 다시 하세요."
+)
 
 
 def passkey_routes(cfg: EditorConfig) -> list[Route]:
@@ -450,31 +457,35 @@ def passkey_routes(cfg: EditorConfig) -> list[Route]:
             return _error(500, STORE_BROKEN)
         if not entries:
             return _error(409, "등록된 패스키가 없습니다.")
+        offered = [e["id"] for e in entries if e["login"] in cfg.allowed_logins]
+        if not offered:
+            return _error(409, NONE_ALLOWED)
         challenge = secrets.token_bytes(32)
         try:
             pending.put(challenge, "enroll-assert", rp_id, origin, utcnow())
         except ChallengesFull:
             return _error(429, TOO_MANY)
-        return JSONResponse(
-            {"publicKey": assertion_options(rp_id, challenge, [e["id"] for e in entries])}
-        )
+        return JSONResponse({"publicKey": assertion_options(rp_id, challenge, offered)})
 
-    def _second_device_ok(assertion, now: datetime) -> bool:
-        """An assertion, by an enrolled passkey, answering an `enroll/challenge` request."""
+    def _second_device_refusal(assertion, now: datetime) -> str | None:
+        """Why `assertion` does not vouch for a second device (Korean), or None: it must answer an
+        `enroll/challenge` request, by an enrolled passkey whose login is still allowed."""
         try:
             challenge = client_challenge(assertion)
             if pending.take(challenge, "enroll-assert", rp_id, origin, now) is None:
-                return False
+                return NEED_ASSERTION
             stored = store.get(credential_id(assertion))
             if stored is None:
-                return False
+                return NEED_ASSERTION
+            if stored["login"] not in cfg.allowed_logins:
+                return NOT_ALLOWED
             n = verify_assertion(assertion, challenge, rp_id, origin, stored)
             store.set_sign_count(stored["id"], n)
         except StoreError:
             raise
         except PasskeyError:
-            return False
-        return True
+            return NEED_ASSERTION
+        return None
 
     async def enroll_begin(request: Request) -> Response:
         try:
@@ -495,8 +506,8 @@ def passkey_routes(cfg: EditorConfig) -> list[Route]:
             # the code first: a wrong one leaves the assertion's challenge unspent
             if not check_enroll_code(store.dir, code, now, consume=False):
                 return _error(403, BAD_CODE, "code")
-            if entries and not _second_device_ok(body.get("assertion"), now):
-                return _error(403, NEED_ASSERTION, "assertion")
+            if entries and (why := _second_device_refusal(body.get("assertion"), now)):
+                return _error(403, why, "assertion")
         except StoreError:
             return _error(500, STORE_BROKEN)
         options, challenge = registration_options(rp_id, login, [e["id"] for e in entries])

@@ -14,6 +14,7 @@ import pytest
 
 from trabec.viz.grid import GridMeta
 from trabec.viz.overlays import (
+    CASE_COLOURS,
     KEEP_IN,
     KEEP_OUT,
     LENGTH_NOTE,
@@ -170,6 +171,33 @@ def test_legend_matches_the_videos(make, tmp_path):
     assert [r["text"].split()[0] for r in js["noLoads"]["rows"] if r["kind"] == "band"] == bands
 
 
+def test_a_case_shows_the_spread_of_the_load_that_carries_it(tmp_path):
+    """R7-18: a crash is one large force and the small reactions to it, in any order. A reaction
+    turns by far more than was assumed; the legend gives the spread of the largest
+    force, so mirrored cases read alike."""
+
+    def group(case, force, deg):
+        d = np.array(force) / np.linalg.norm(force)
+        edge = tuple(float(x) for x in d * np.linalg.norm(force))
+        return LoadGroup(case, 0, (60.0, 10.0, 10.0), force, 9, band_deg=deg,
+                         sigma_deg=30.0, band_edges=(edge, edge), band_k=1.0,
+                         band_normal=(0.0, 0.0, 1.0))  # fmt: skip
+
+    hit, back = (300.0, 0.0, 0.0), (-18.9, 0.0, 0.0)
+    loads = (
+        group("crash_0", hit, 30.0), group("crash_0", back, 157.7),
+        group("crash_1", back, 157.7), group("crash_1", hit, 30.0),
+        LoadGroup("crash_2", 0, (60.0, 10.0, 10.0), back, 9), group("crash_2", hit, 30.0),
+    )  # fmt: skip
+    zeros = np.zeros((24, 8, 8), bool)
+    spec = SceneSpec(GridMeta((24, 8, 8), 2.5, (0.0, 0.0, 0.0)), loads, (), zeros, zeros, k=1.0)
+    js = run_js(view_doc(spec), tmp_path)
+    for rows in (js["legend"]["rows"], js["noLoads"]["rows"]):
+        said = [r["text"].split("  ", 1)[1] for r in rows if r["text"].startswith("crash")]
+        assert len(said) == 3 and len(set(said)) == 1, said
+        assert "±30° 부채꼴 (1σ, σ=30°)" in said[0]
+
+
 def test_bad_scene_is_rejected_by_the_viewer(tmp_path):
     doc = view_doc(mixed_scene())
     doc["loads"][0]["force"] = [0, 0]
@@ -235,7 +263,7 @@ def test_heat_items_and_masks_match_python(name, tmp_path):
     if name == "heated_bracket":
         assert "service  열원 2 W" in texts and "고정 지지" in texts
         assert "power  열원 1–4 W  시나리오 3개" in texts
-    assert ("고체(유지)" in texts) is bool(spec.solid.any())
+    assert ("고체" in texts) is bool(spec.solid.any())
     assert ("비움" in texts) is bool(spec.void.any())
     assert {r["kind"] for r in js["legend"]["rows"]} >= {"heat", "cooled"}
     no_heat = js["noHeat"]["rows"]  # the heat layer off: no heat or cooled rows at all
@@ -244,7 +272,7 @@ def test_heat_items_and_masks_match_python(name, tmp_path):
     # the viewer hands its precomputed `has` (masks decoded once): the same rows, and the mask
     # rows follow `has` rather than decoding the masks again
     assert js["withHas"] == js["legend"]
-    assert not {"고체(유지)", "비움"} & {r["text"] for r in js["noMasks"]["rows"]}
+    assert not {"고체", "비움"} & {r["text"] for r in js["noMasks"]["rows"]}
     assert js["layers"]["heat"] is True
     assert js["layers"]["solid"] is bool(spec.solid.any())
     assert js["layers"]["void"] is bool(spec.void.any())
@@ -281,7 +309,7 @@ def test_mask_cells_decode_packed_bits(tmp_path):
     assert js["counts"] == {"solid": int(solid.sum()), "void": int(void.sum())}
     assert js["layers"] == {"loads": False, "supports": False, "uncertainty": False,
                             "heat": False, "solid": True, "void": True}  # fmt: skip
-    assert [r["text"] for r in js["legend"]["rows"]] == ["고체(유지)", "비움"]
+    assert [r["text"] for r in js["legend"]["rows"]] == ["고체", "비움"]
     # the viewer's KEEP_IN / KEEP_OUT are twins of the videos' (trabec.viz.overlays)
     colours = {r["kind"]: r["colour"] for r in js["legend"]["rows"]}
     close(colours["solid"], KEEP_IN, "keep-in colour")
@@ -466,3 +494,44 @@ def test_overlapping_labels_are_left_out(tmp_path):
     assert out.returncode == 0, out.stderr
     # the 2nd overlaps the 1st; the 4th sits 25 px below (clear); the 6th touches within the pad
     assert json.loads(out.stdout) == [True, False, False, True, True, False]
+
+
+def test_every_load_stands_out_from_the_stage_and_the_plates_in_both_themes(tmp_path):
+    """The videos' palette stays the scene's (CASE_COLOURS); the page redraws the ones that fade
+    into a theme's ground, in the same hue and never as another load's colour."""
+    import colorsys
+
+    def ratio(a, b):
+        def lum(c):
+            f = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+            return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]
+
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    script = tmp_path / "ink.cjs"
+    script.write_text(
+        "(async () => { const G = await import(process.argv[2]);"
+        "const all = [...G.CASE_COLOURS, G.HEAT, G.COOLED, G.KEEP_IN, G.KEEP_OUT];"
+        "console.log(JSON.stringify([false, true].map(d => all.map(c => G.onTheme(c, d))))); })();"
+    )
+    out = subprocess.run([NODE, str(script), GEOM.as_uri()], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    themes = json.loads(out.stdout)
+    css = (GEOM.parent / "app.css").read_text()
+    tokens = [re.search(rf"--{t}:\s*light-dark\((#\w{{6}}), (#\w{{6}})\)", css).groups()
+              for t in ("bg", "card", "layer")]  # fmt: skip
+    grounds = [
+        [[int(t[k][i : i + 2], 16) / 255 for i in (1, 3, 5)] for t in tokens] for k in (0, 1)
+    ]
+    engine = [*CASE_COLOURS, (0.90, 0.22, 0.10), (0.10, 0.45, 0.85), KEEP_IN, KEEP_OUT]
+    for name, colours, under in zip(("light", "dark"), themes, grounds, strict=True):
+        for was, c in zip(engine, colours, strict=True):
+            for ground in under:
+                assert ratio(c, ground) >= 3, (name, was, c, round(ratio(c, ground), 2))
+            turn = abs(colorsys.rgb_to_hls(*was)[0] - colorsys.rgb_to_hls(*c)[0])
+            assert min(turn, 1 - turn) * 360 < 6, (name, was, c)
+        loads = colours[: len(CASE_COLOURS)]
+        gaps = [max(abs(a - b) for a, b in zip(p, q, strict=True))
+                for i, p in enumerate(loads) for q in loads[:i]]  # fmt: skip
+        assert min(gaps) > 0.12, (name, min(gaps))

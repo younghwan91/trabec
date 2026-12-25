@@ -16,12 +16,21 @@ jobs:
         with:
           version: "0.12.12"
           python-version: "3.12"
-      - run: uv sync --locked
+      - run: uv sync --locked --extra dashboard
+      # The dashboard tests skip without the extra, node or Chromium; fail here instead.
+      - run: |
+          uv run python -c "import cbor2, cryptography, httpx2, starlette, uvicorn, webauthn"
+          node --version
+          PYTHONPATH=tools uv run python -c "import viewer_shot as v; p = v.find_chrome(); print(p); assert p"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # One xdist worker per vCPU; tests/conftest.py pins each to one
       # thread.
-      - run: uv run pytest -n auto --durations=15 -m "not fem and not gpu and not slow"
+      - run: uv run pytest -n auto --durations=15 --ignore=tests/dashboard -m "not fem and not gpu and not slow"
+      # After the engine's tests, not beside them: a browser that draws 3D on a CPU got so little of it
+      # that pages took minutes. loadgroup keeps a file whose fixture visits every page on one worker.
+      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard
+        if: ${{ !cancelled() }}
   fem:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -140,10 +140,10 @@ def test_editor_tab_draws_the_conditions_preview(repo, tmp_path):
     assert attrs.get("state") == "ready", (attrs, dom[-3000:])
     assert attrs["rev"] == "1" and json.loads(attrs["arrow"]) == [0, 0, -1]
     assert "hidden" not in _tag(dom, "tab-editor") and "hidden" not in _tag(dom, "editor")
-    assert 'aria-selected="true"' in _tag(dom, "tab-editor")
+    assert 'aria-current="page"' in _tag(dom, "tab-editor")
     assert "조건 미리보기 — 계산 전" in dom and 'class="v3d-canvas"' in dom
     assert (
-        "격자 24×8×8 = 1,536 셀" in dom and "하중 절점 tip 25" in dom and "지지 절점 root 81" in dom
+        "격자 24×8×8 = 1,536셀" in dom and "하중 절점 tip 25" in dom and "지지 절점 root 81" in dom
     )
     assert "검사: 통과" in dom
     assert "최대 비용 0.050 USD · 남은 예산" in dom
@@ -210,7 +210,7 @@ def _drive(repo: Path, tmp_path: Path, scenario: str) -> dict:
         run = run_driver([CHROME, f"{base}/#editor=cantilever", scenario], timeout=240)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     for name, step in seen["steps"].items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, seen)
     return seen["steps"]
@@ -225,7 +225,7 @@ def _drafts(repo: Path) -> dict[str, tuple[str, list[str]]]:
     return out
 
 
-OFFLINE_KO = "대시보드에 닿지 못했습니다. 잠시 뒤 다시 시도합니다."
+OFFLINE_KO = "서버가 응답하지 않습니다. 3초마다 다시 시도합니다."
 
 
 @needs_node
@@ -284,12 +284,15 @@ def test_a_new_start_while_offline_leaves_the_old_draft_alone(repo, tmp_path):
 def test_a_refused_new_start_says_so_and_offers_a_retry(repo, tmp_path):
     """The dashboard refusing a new draft (a 500, not a lost connection) never leaves
     "불러오는 중" for good: the form gives the reason and [다시 시도], the view and summary are
-    marked stale (they still show the start left), nothing retries by itself, and the retry
-    brings the new start up."""
+    marked stale (they still show the start left), the next try by itself is 30 s away (each may
+    leave a draft behind), and the button brings the new start up."""
     s = _drive(repo, tmp_path, "refused-start")
     page = s["refusedPage"]
     assert page["stale"] == "true" and page["again"] is True, s
     assert "불러오지 못했습니다" in page["note"] and "시험의 거절" in page["note"]
+    assert "30초마다 다시 시도합니다" in page["note"], page
+    # the 3D view says it too, never "불러오는 중" for good
+    assert "불러오는 중" not in page["view"] and "불러오지 못했습니다" in page["view"], page
     assert s["stillRefused"]["state"] == "error" and s["stillRefused"]["hash"] == s["start"]["hash"]
     assert s["started"]["errors"] == [] and s["startedPage"] == {"stale": None, "switching": False}
 
@@ -301,7 +304,8 @@ def test_editor_usability_and_access(repo, tmp_path):
       last; no new draft is written by a visit.
     - UX-08: with the form at its top, the cost line and the run button are in sight (not under
       the fold of a nested scroll box), and stay in sight as the form scrolls; on a phone they
-      come after the preview.
+      come after the preview, and a swipe that begins on a dial, a slider or the preview scrolls
+      the page and changes no value.
     - UX-19, UX-20: a start an agent wrote is marked in the start list; the volume fraction, step
       and σ fields carry the server's bounds and say them, and a value outside stays local.
     - UX-18 (3D) and UX-14: the canvas is focusable, has a text alternative and turns with the
@@ -327,8 +331,16 @@ def test_editor_usability_and_access(repo, tmp_path):
     assert s["desk"]["run"]["hit"] and s["desk"]["cost"]["hit"], s["desk"]
     assert s["deskScrolled"]["run"]["hit"], s["deskScrolled"]
     order = s["phoneOrder"]
-    assert order["form"] < order["stage"] < order["run"], order
-    assert order["domOrder"], order  # the keyboard's order is the order seen
+    # a phone shows the preview over the fields it answers, then the run button
+    assert order["stage"] < order["form"] < order["run"], order
+    assert order["domOrder"] and s["deskOrder"], order  # the keyboard's order is the one seen
+    stops = s[
+        "formStops"
+    ]  # each control can be found again after a redraw, and told from the others
+    for kind in ("keys", "names"):
+        assert all(stops[kind]) and len(set(stops[kind])) == len(stops[kind]), stops[kind]
+    swipes = s["swipes"]  # the preview, two dials and four sliders: scrolled over, never changed
+    assert len(swipes) == 7 and all(w["same"] and abs(w["moved"]) > 60 for w in swipes), swipes
     end = s["viewEnd"]  # 900 px high, summary open: the view's last line can be reached
     assert end["open"] and end["overflow"] == "auto" and end["hit"], end.get("debug")
     assert "형상도, 계산 결과도 아닙니다" in end["text"], end
@@ -350,43 +362,41 @@ def test_editor_usability_and_access(repo, tmp_path):
     shown, total = map(int, s["droneLabels"]["data"].split("/"))
     assert shown < total, s["droneLabels"]  # some labels were left out rather than stacked
     note = s["droneLabels"]["note"]  # and the legend says so
+    assert "하중마다" not in note, note  # every load is to be checked here, not one number of each
     assert note and "숨겼습니다" in note and int(re.search(r"(\d+)개", note).group(1)) > 0, note
     folded, opened = s["phoneLegend"], s["phoneLegendOpen"]
     assert folded["tog"] and not folded["body"] and folded["expanded"] == "false", folded
     assert folded["share"] < 0.15, folded  # the folded legend no longer covers the stage
     assert opened["body"] and opened["expanded"] == "true", opened
     desk_head, phone_head = s["deskHead"], s["phoneHead"]
-    assert desk_head["header"] <= 60 and desk_head["tab"] <= 30, desk_head  # one line
+    assert desk_head["header"] <= 60 and desk_head["tab"] <= 44, desk_head  # one line
     assert desk_head["banner"] <= 40, desk_head  # the passkey warning, kept but compact
     assert desk_head["form"] <= 260, desk_head  # was 330 px down the page
-    assert phone_head["tab"] <= 30, phone_head  # the tab labels no longer wrap letter by letter
+    assert phone_head["tab"] <= 60, phone_head  # an icon over one line of words, never wrapped
     copy = s["copy"]
     assert copy["button"] and copy["copied"] == copy["code"] and "scene confirm" in copy["code"], (
         copy
     )
     assert copy["text"] == "복사했습니다", copy
-    left, right = s["tabLeft"], s["tabRight"]
+    moved, left, right = s["navMoved"], s["tabLeft"], s["tabRight"]
+    assert moved["focus"] == "tab-research" and not moved["editorHidden"], moved  # not opened yet
     assert (
-        left["research"] == "true" and left["editorHidden"] and left["focus"] == "tab-research"
+        left["research"] == "page" and left["editorHidden"] and left["focus"] == "tab-research"
     ), left
-    assert left["tabIndex"] == [0, -1], left  # one tab stop per tab list
+    assert left["tabIndex"] == [0, -1], left  # one tab stop in the rail
     assert (
-        right["research"] == "false"
-        and not right["editorHidden"]
-        and right["focus"] == "tab-editor"
+        right["research"] is None and not right["editorHidden"] and right["focus"] == "tab-editor"
     )
     m = s["media"]
     assert m["n"] > 0 and set(m["controls"]) == {"media-panel"} and m["panelRole"] == "tabpanel", m
     assert m["labelledBy"] == m["selected"], m
     assert m["n"] >= 2, m  # the two seeded projects
+    assert s["mediaFocused"]["focus"] == m["selected"], s["mediaFocused"]  # the keys go there
     moved = s["mediaMoved"]
     assert moved["selected"] != m["selected"] and moved["focus"] == moved["selected"], moved
 
 
 FAKE_MODAL = (sys.executable, str(Path(__file__).with_name("fake_modal.py")))
-# How long a fake job runs. The page polls the job list every JOBS_MS = 5000 (editor.js), so a run
-# much longer than that is seen running (its row and its live view) at least once before it ends.
-FAKE_RUN_S = "12"
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -467,7 +477,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     """The whole run path in the page, on the fake modal with a software passkey (no Modal, no
     spend): [확인하고 실행] opens the window locked, paste and drop are refused, reading it to its
     end unlocks the typing box, a wrong 8 digits keep [실행] off and the right ones (any case)
-    with the passkey queue a job. The list shows it running ("진행 중 — 결과 아님 · 단계 · J/J0 ·
+    with the passkey queue a job. The list shows it running ("진행 중 — 결과 아님 · 반복 · J/J0 ·
     경과 · 예약"), the 3D view follows its live frames, [중지] stops it (its state text first);
     a second job runs to its end and shows its label in media.js's words (SYNTHETIC for the fake)
     with its spend, and its result opens in the 3D view. Screenshots go to tmp_path."""
@@ -481,7 +491,8 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     passkey = _enrolled(keys)
     monkeypatch.setenv("FAKE_MODAL_MODE", "ok")
-    monkeypatch.setenv("FAKE_MODAL_SECONDS", FAKE_RUN_S)
+    # the driver ends the job once the page showed it running: no race with a slow page's polls
+    monkeypatch.setenv("FAKE_MODAL_UNTIL", str(tmp_path / "job-may-end"))
     shots = tmp_path / "shots"
     shots.mkdir()
     try:
@@ -494,7 +505,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)
@@ -505,11 +516,11 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
         "sha256:"
     )
     assert opened["digest"] in opened["summary"]  # the engine's summary, as is
-    assert "h2.5 mm" in opened["run"] and "최대 단계150" in opened["run"]
-    assert "시간 제한" in opened["run"] and "최대 비용" in opened["run"]
-    # UX-13: the money and time limit stay in sight in the footer; the title is the start's name
+    assert "셀 크기 h2.5 mm" in opened["run"] and "최대 반복150" in opened["run"]
+    # UX-13: the money and time limit stay in sight above the conditions, said once; the
+    # title is the start's name
     assert (
-        "시간 제한" in opened["sum"]
+        "제한 시간" in opened["sum"]
         and "최대 비용" in opened["sum"]
         and "비용 상한" in opened["sum"]
     )
@@ -529,8 +540,8 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     assert first["pk"]["options"]["allow"] == [passkey["id"]]
 
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("#1 cantilever r1"), running
-    assert running["text"].startswith("진행 중 — 결과 아님 · 단계 1 · J/J0 0.500 · 경과 "), running
+    assert running["title"].startswith("작업 #1 · 판 r1cantilever ·\u00a0h\u00a0"), running
+    assert running["text"].startswith("진행 중 — 결과 아님 · 반복 1 · J/J0 0.500 · 경과 "), running
     assert "예약 0.050 USD" in running["text"] and "중지" in running["buttons"]
     live = s["live"]
     assert live["label"] == "진행 중 — 결과 아님" and live["back"] and live["step"] == "1"
@@ -557,7 +568,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     assert s["second"]["closed"]["open"] is False and s["second"]["pk"]["calls"] == 2
     (done,) = [r for r in s["done"] if r["state"] == "done"]
     assert done["label"] == "synthetic" and done["text"] == "SYNTHETIC · 0.012 USD", done
-    assert "3D 보기" in done["buttons"]
+    assert "3D" in done["buttons"]
     result = s["result"]
     assert result["label"] == "SYNTHETIC" and result["step"] is None, result
     assert result["mode"] == "result"
@@ -571,6 +582,7 @@ def test_the_run_path_confirm_window_job_list_and_views(tmp_path, monkeypatch):
     back = s["detourBack"]
     assert back["stale"] == "true" and back["layers"] == "", back
     assert back["label"] == "조건 미리보기 — 계산 전" and "새 출발점" in back["msg"], back
+    assert "불러오지 못했습니다" in back["msg"] and "기다리는 중" not in back["msg"], back
     assert s["rejections"] == 0
     jobs = sorted(p.name for p in (repo / "build" / "editor" / "jobs").iterdir())
     assert jobs == [running["id"], done["id"]]  # one frozen copy per confirmed job, no other
@@ -589,8 +601,9 @@ ENROL_NAME = "시험 가상 인증기"
 
 def _failed_editor_run(repo: Path) -> str:
     """A failed editor run already in the repo's build/modal (the fake modal's `fail` mode, tag
-    `editor-9001`, a job id this queue never gives): the kind of run that, were it a research
-    run, would put a 주의 line in 이상 여부. Returns its out_dir name."""
+    `editor-9001`): the kind of run that, were it a research run, would put a 주의 line in 이상
+    여부. Its folder holds id 9001, so the queue's next id is 9002 (an id is never given again
+    while a folder of it is left). Returns its out_dir name."""
     import os
     import subprocess
 
@@ -615,8 +628,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     its end and the 8 digits typed, [패스키로 실행] (navigator.credentials.get) queues a job on the
     fake modal (no Modal, no spend); it runs live in the 3D view ("진행 중 — 결과 아님") and ends
     done with media.js's word for its label (synthetic: fake runs are marked so). The research
-    run list keeps editor runs in their own 편집기 group and out of 이상 여부. The page at the end
-    is build/dashboard/editor.png."""
+    run list keeps editor runs in their own 편집기 group and out of the 주의 rows. The page at
+    the end is build/dashboard/editor.png."""
     import os
     from datetime import UTC, datetime
 
@@ -629,7 +642,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     code = make_enroll_code(keys, datetime.now(UTC))  # the test's own folder, never the user's
     monkeypatch.setenv("FAKE_MODAL_MODE", "ok")
-    monkeypatch.setenv("FAKE_MODAL_SECONDS", FAKE_RUN_S)
+    # the driver ends the job once the page showed it running: no race with a slow page's polls
+    monkeypatch.setenv("FAKE_MODAL_UNTIL", str(tmp_path / "job-may-end"))
     SHOT.unlink(missing_ok=True)
     SHOT.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -642,7 +656,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
         _stop_jobs(repo)
     assert run.returncode == 0, run.stderr
     seen = json.loads(run.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen)  # pytest cuts the long one
     s = seen["steps"]
     for name, step in s.items():
         assert not (isinstance(step, dict) and step.get("timedOut")), (name, step)
@@ -684,7 +698,8 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
 
     # the job: running live, then done with its label in media.js's words
     (running,) = [r for r in s["running"] if r["state"] == "running"]
-    assert running["title"].startswith("#1 cantilever r2"), running
+    # past editor-9001
+    assert running["title"].startswith("작업 #9002 · 판 r2cantilever ·\u00a0h\u00a0"), running
     assert running["text"].startswith("진행 중 — 결과 아님"), running
     live = s["live"]
     assert live["mode"] == "live" and live["label"] == "진행 중 — 결과 아님" and live["step"], live
@@ -710,7 +725,7 @@ def test_editor_end_to_end(tmp_path, monkeypatch):
     assert rl["groupHead"] and rl["groupHead"].startswith("편집기"), rl
     assert any(i and failed in i for i in rl["editor"]), rl
     assert not any(i and "editor-" in i for i in rl["research"]), rl
-    assert not any("실행 실패" in w or "editor-" in w for w in rl["warnings"]), rl
+    assert not any("실행이 실패" in w or "editor-" in w for w in rl["warnings"]), rl
 
     assert SHOT.stat().st_size > 10_000
 
@@ -739,7 +754,7 @@ def test_enroll_page_registers_a_passkey(tmp_path):
     https://<host>.ts.net:8443 is on the owner's machine; no flag weakens WebAuthn's checks).
     The first device: a malformed code is refused on the page, then the code from
     make_enroll_code and a device name register a platform passkey with user verification, and
-    the device list shows it. Reopened, the page puts "기존 패스키로 먼저 확인"
+    the device list shows it. Reopened, the page puts "등록된 패스키로 먼저 확인"
     first and keeps [Windows Hello로 등록] off until it is done; the spent code then answers the
     server's 403 words beside the code field. A second device (a second run: the first passkey
     carried over to its authenticator, a fresh authenticator for the new one) registers only
@@ -787,7 +802,7 @@ def test_enroll_page_registers_a_passkey(tmp_path):
     # reopened: the confirmation comes first; the spent code is the server's 403 words
     a = first["again"]
     assert a["state"] == "confirm" and not a["confirmHidden"] and a["goDisabled"], a
-    assert "기존 패스키로 먼저 확인" in a["confirmText"], a
+    assert "등록된 패스키로 먼저 확인" in a["confirmText"], a
     c = first["confirmed"]
     assert c["state"] == "confirmed" and not c["goDisabled"], c
     r = first["reused"]

@@ -24,10 +24,8 @@ queue.
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
-from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -101,13 +99,9 @@ def _draft_routes(service: Service, store: DraftStore, previewer: Previewer):
 
         listed = store.templates(cells=cells)
 
-        async def warm() -> None:  # after the answer: the next listing has their cells
-            await asyncio.gather(*(previewer.preview(p, h) for p, h in cold))
-
-        return JSONResponse(  # max_cells: the screen offers only the h choices under it
-            {"templates": listed, "max_cells": cfg.max_cells},
-            background=BackgroundTask(warm) if cold else None,
-        )
+        previewer.warm(cold)  # behind the reader's own previews: a later listing has their cells
+        # max_cells: the screen offers only the h choices under it
+        return JSONResponse({"templates": listed, "max_cells": cfg.max_cells})
 
     async def create(request: Request) -> Response:
         try:

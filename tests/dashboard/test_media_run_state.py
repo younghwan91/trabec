@@ -17,11 +17,11 @@ from dashboard import media, verdicts
 from dashboard.files import Guard, Root
 from dashboard.media import collect_media, run_label
 from dashboard.runs import collect_runs
+from tests.dashboard.page_src import page_js
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "docs" / "results" / "p0"
 MEDIA_JS = ROOT / "dashboard" / "web" / "media.js"
-APP_JS = ROOT / "dashboard" / "web" / "app.js"
 
 CONNECTED = {"components": 1, "connected": True, "reason": ""}
 FINAL = {"cases": {"hover": {"mean": 1.0, "std": 0.0}},
@@ -104,6 +104,16 @@ STATES = {
                 "runtime.json": runtime(CONVERGED + "; 0/1 cut refused (lie in 2 different "
                                         "components) - not a result")}),
         "refused", "refused", "final.json"),
+    "0/1 cut refused and unconverged: the refusal first": (
+        done(**{"history.json": history(False, "max_iter"), "final.json": REFUSED}),
+        "refused", "refused", "final.json"),
+    "0/1 cut refused, said only by the status": (
+        done(**{"final.json": None, "check.json": None,
+                "runtime.json": runtime(CONVERGED + "; 0/1 cut refused (it floats) - not a "
+                                        "result")}),
+        "refused", "refused", "runtime.json"),
+    "the run ended, its final.json is gone": (
+        done(**{"final.json": None}), "unknown", "unknown", None),
     "0/1 check failed": (
         done(**{"check.json": {**CHECK, "ok": False}}), "check_failed", "check_failed",
         "check.json"),
@@ -262,13 +272,13 @@ def _record_folders():
 
 def test_committed_results_keep_their_labels():
     """docs/results/p0: the converged drone v3 run stays FEM 확인; the superseded drone runs (cut
-    at max_seconds, 0/1 refused) are 미수렴 — 결과 아님, never FEM 확인."""
+    at max_seconds, 0/1 refused) are 0/1 거부 — 결과 아님, the refusal first, never FEM 확인."""
     got = {d: run_label(docs) for d, docs in _record_folders().items()}
     assert got["drone_h3_v3"] == ("fem", "final.json")
     superseded = {d: v for d, v in got.items() if d.startswith("superseded")}
     assert superseded == {
-        "superseded/drone_h3": ("unconverged", "history_slim.json"),
-        "superseded/problem_v2/drone_h3": ("unconverged", "history_slim.json"),
+        "superseded/drone_h3": ("refused", "final.json"),
+        "superseded/problem_v2/drone_h3": ("refused", "final.json"),
     }
 
 
@@ -296,9 +306,11 @@ def test_the_page_labels_and_ranks_every_state():
     js_ver = dict(re.findall(r"(\w+): \"([^\"]+)\"", _js_object("VER")))
     js_rank = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", _js_object("RANK"))}
     js_tip = set(re.findall(r"^\s*(\w+): \"", _js_object("VER_TIP"), re.M))
-    assert set(js_ver) == set(js_rank) == js_tip == set(media.RANK)
+    assert set(js_rank) == set(media.RANK)
+    # "given": a reference shape, which is no outcome of a run (the item's `given`)
+    assert set(js_ver) == js_tip == {*media.RANK, "given"} and js_ver["given"] == "참조"
     assert js_rank == media.RANK
-    assert js_ver["fem"] == "FEM 확인" and js_ver["running"] == "진행 중"
+    assert js_ver["fem"] == "FEM 확인" and js_ver["running"] == "진행 중 — 결과 아님"
     assert js_ver["unconverged"] == "미수렴 — 결과 아님"
     assert js_ver["reference_refused"] == "참조 거부 — 결과 아님"
     assert js_ver["aborted"] == "중단됨 — 결과 아님"
@@ -353,9 +365,10 @@ def test_a_folder_reads_the_same_in_gallery_run_list_and_viewer(lib, records, su
     row = rows["wt-a/build/runs/cantilever_run/history.json"]
     assert row["supplementary"] is (True if sup else None)  # the run list's badge
     assert row["design"]["path"] == "build/runs/cantilever_run/design.stl"  # the viewer opens it
-    open3d = APP_JS.read_text().split("async function open3d", 1)[1].split("\n}\n", 1)[0]
-    assert "flagBadges(r)" in open3d  # ... and badges from the same row field
-    flag = APP_JS.read_text().split("function flagBadges", 1)[1].split("\n}\n", 1)[0]
+    open3d = page_js().split("async function open3d", 1)[1].split("\n}\n", 1)[0]
+    marks = page_js().split("function v3dMarks", 1)[1].split("\n}\n", 1)[0]
+    assert "v3dMarks(r)" in open3d and "flagBadges(r)" in marks  # ... and the same badges
+    flag = page_js().split("function flagBadges", 1)[1].split("\n}\n", 1)[0]
     assert "r.supplementary ?" in flag
 
 
@@ -385,8 +398,8 @@ def test_a_runs_green_comes_from_its_own_folder_never_a_copy(lib):
     # a linked design is not the shape its folder's records checked: unknown, flagged
     assert row["linked"]["verification"] == "unknown" and row["linked"]["linked"] is True
     assert row["linked"]["design"]["path"] == "build/runs/linked/design.stl"
-    app = APP_JS.read_text()
-    assert "femFolders" not in app and "copies" not in app.split("function runVerdict", 1)[1][:600]
+    app = page_js()
+    assert "femFolders" not in app and "copies" not in app.split("function runStates", 1)[1][:900]
 
 
 def _modal_case(root: Path, batch: str, outputs=("run/history.json", "run/design.stl")) -> Path:

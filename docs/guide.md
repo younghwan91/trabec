@@ -3,6 +3,7 @@
 New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 - [Install and test](#install-and-test)
+- [Use a GPU](#use-a-gpu)
 - [Command line](#command-line)
 - [Bring your own part](#bring-your-own-part)
 - [Use the agent](#use-the-agent)
@@ -11,29 +12,56 @@ New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 ## Install and test
 
-[uv](https://docs.astral.sh/uv/) sets up Python 3.12. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
+Use trabec from a clone of the repository: the examples and sample scenes are not in the Python package, and it is not on PyPI. [uv](https://docs.astral.sh/uv/) sets up Python 3.12. Only Linux is tested. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
 
 ```bash
 uv sync --extra dashboard --extra cloud --extra agent --group viz
 uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not fem and not gpu and not slow"
 ```
 
-`fem` tests compare against CalculiX (`tools/install_calculix.sh`), `gpu` tests need CUDA, and `slow` tests take minutes each.
+`fem` tests compare against CalculiX (`tools/install_calculix.sh`, for Debian or Ubuntu on x86-64), `gpu` tests need CUDA, and `slow` tests take minutes each.
+
+## Use a GPU
+
+`uv sync` installs the CPU build of PyTorch. For an NVIDIA GPU, replace it with the CUDA build, and keep uv from putting the CPU build back:
+
+```bash
+uv pip install --index-url https://download.pytorch.org/whl/cu132 "torch==2.16.0+cu132"
+uv run --no-sync trabec p0 run problems/cantilever.yaml --out build/run --device cuda
+```
+
+This is the build the recorded GPU runs used (on Modal, Tesla T4).
 
 ## Command line
 
 ```bash
 uv run trabec p0 run problems/cantilever.yaml --out build/run      # one design: design.stl, design.png, check.json, final.json
 uv run trabec export build/run                                     # smooth STL for printing (or --format 3mf)
+uv run trabec mesh-error build/run                                 # optional: how much does the cell size change the numbers?
 uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # is the uncertainty-aware design different and better?
 uv run trabec p0 profile problems/cantilever.yaml --out build/prof # time per phase
 ```
 
 `--h` (cell size in mm), `--device`, `--precond`, `--threads` and `--max-iter` change the run.
 
+`--tol-schedule relaxed` solves less accurately while optimizing. It needed 28 to 44 % of the solver iterations on five small problems, with [no measurable loss](results/README.md#can-the-solves-be-looser-while-optimizing). The reported numbers are still solved at 1e-8. Use the same option again with `--resume`.
+
 Cut a long run into parts with `--max-seconds`, then call it again with the same arguments and `--resume`. It continues from `session.pt`, and refuses if the code or the conditions changed. `--max-iter` may change between parts.
 
 A run that stops before it converges says so in its status: do not read its numbers as a result.
+
+The run minimizes compliance, not stress, so it also reports the von Mises stress of the 0/1 design (`stress` in `final.json`). For each load case it gives:
+
+- `peak` and `percentiles`: the root mean square over the uncertain load, `sqrt(E[vm²])`, in MPa. `peak` also says where it is and whether that cell touches a load or a support; `peak_away` leaves those cells out.
+- `sampled_peak`: the spread of the peak over 1000 seeded loads. It is usually above `peak`, because the most stressed cell changes with the load.
+
+These are cell-centre values on a voxel surface and do not converge with `h`: too high at loads, supports and inner corners, too low where a thin member bends. They are no strength check, and no safety factor is given. Heat conduction has no stress, and the file says so.
+
+`mesh-error` takes a finished run and solves its 0/1 design again with every cell split into 2 × 2 × 2 and 4 × 4 × 4. It does not optimize again, and loads and supports keep their size in mm. `mesh_error.json` lists the mean and spread of each load case on the three meshes:
+
+- If the second change is more than 0.7 of the first, the value is **not mesh-converged** and gets no error bar.
+- Otherwise it gives an estimated error, assuming that further splits keep shrinking the change at the same rate. This is an estimate, not a bound. It covers the element size only, not the difference between stair-stepped cells and a smooth part.
+- A mesh that would need too much memory or time (`--max-gb`, `--max-seconds`) is skipped, with the reason. The 4 × 4 × 4 mesh has 64 times the cells.
 
 ## Bring your own part
 
@@ -64,23 +92,34 @@ uv run trabec p0 run build/heavier.yaml --out build/heavier
 - `scene confirm` prints every condition. At an interactive terminal you type the first 8 digits of the digest to record it. If a condition changes, the scene needs a new confirmation.
 - Edits of an existing part work well. Drafts of new parts sometimes miss how the part is held or where a screw goes, so read the picture and the conditions.
 
-## Run on Modal
-
-`cloud/modal_p0.py` runs the same commands on [Modal](https://modal.com) CPUs or GPUs (`cloud` extra).
+**Does it set up what was asked?** The engine only proves that a scene builds. `trabec agent-bench` scores the physics:
 
 ```bash
-modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
-    --gpu none --spent-usd <total so far>
+uv run trabec agent-bench                                                  # only prints how many agent calls a run needs
+uv run trabec agent-bench --live --repeats 3 --out build/agent-bench.jsonl # asks the agent: costs money or subscription usage
 ```
 
-It works out the worst-case cost first and does not start if that passes `--max-usd` or `--budget-usd`. Results come back to `build/modal/`. [`ledger.md`](ledger.md) keeps the running total.
+- The [items](../src/trabec/agent/bench_items.yaml) are 14 briefs and 8 edits: unit and direction traps, missing values, and requests outside the physics. An AI agent derived the expected values and no person has checked them; each item shows its derivation.
+- An answer is judged by the problem it assembles (total load and where it acts, supports, material, uncertainty, and for edits everything that had to stay), not by its YAML. Whether it lists an assumption or refuses a request is found by keywords, the weakest check.
+- The report gives a pass rate with a 95 % interval per category and keeps "does not build" apart from "builds but wrong". **No live run has been made yet, so there is no success rate to quote.**
+
+## Run on Modal
+
+`cloud/modal_p0.py` runs the same commands on [Modal](https://modal.com) CPUs or GPUs. It needs the `cloud` extra and a Modal login (`uv run --extra cloud modal setup`).
+
+```bash
+uv run --extra cloud modal run cloud/modal_p0.py --entry "-m trabec.cli" --common "p0 run problems/cantilever.yaml --out out/run" \
+    --gpu none --timeout 540 --spent-usd <total so far>
+```
+
+It works out the worst-case cost and runs nothing if that passes `--max-usd` (default 0.10) or `--budget-usd`. With the default 10-minute timeout the worst case is just above 0.10, hence `--timeout 540`. Results and the running total (`spend.jsonl`) go to `build/modal/`. Note the total in [`ledger.md`](ledger.md) yourself: only `tools/test_remote.py` writes there.
 
 ## Make a video
 
 `trabec p0 run --record` stores the densities of a run, and `trabec.viz.video.render_video` turns them into MP4 or WebM.
 
 ```bash
-uv run --group viz python tools/demo_video.py   # a 5-second clip from a synthetic record
+uv run --group viz python tools/demo_video.py   # two 8-second clips from synthetic records: build/video/scene_demo_*.webm
 ```
 
 Synthetic records are marked SYNTHETIC on every frame, and shapes that only a surrogate has seen are marked UNVERIFIED.

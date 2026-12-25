@@ -10,21 +10,20 @@ secret, and it must be a folder named `live`. Only the frame's known keys are pa
 checked (numbers finite, the grid three positive cells counts, the density file name
 `rho-<step>.u8.gz`), so a malformed frame is refused, never echoed. `live_steps` reads the
 run's `steps.jsonl` for its convergence curve: [step, J] of every readable row (thinned to
-MAX_CURVE_POINTS, first and last kept) and J0, the first finite J. `editor` is true for a run
-the problem editor started (`walk.is_editor_path`). Standard library only.
+MAX_CURVE_POINTS, first and last kept), the first J, and J0 where the rows hold it. `editor`
+is true for a run the problem editor started (`walk.is_editor_path`). Standard library only.
 """
 
 from __future__ import annotations
 
-import json
-import math
 import re
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from .config import DEFAULT_EXCLUDE_DIRS
-from .files import Guard, Refused, Root, inside
-from .walk import EDITOR_DIR, build_files, is_editor_path
+from .files import Guard, Refused, Root, file_url
+from .records import Lines, finite, load_json, reason_of
+from .walk import EDITOR_DIR, find_files, is_editor_path
 
 SCHEMA = "trabec.live/1"
 LIVE_DIR = "live"
@@ -40,10 +39,7 @@ MAX_CURVE_POINTS = 400  # points of the curve sent; a longer run is thinned even
 
 
 def _num(v) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, int | float):
-        return None
-    v = float(v)
-    return v if math.isfinite(v) else None
+    return finite(v)
 
 
 def _bad(why: str) -> Refused:
@@ -100,7 +96,7 @@ def _urls(root: Root, live_dir: Path, guard: Guard) -> dict:
         real = guard.check(live_dir / "scene.json", within=root.path)
         if real.is_file():
             srel = real.relative_to(root.path).as_posix()
-            scene = {"path": srel, "url": f"/files/{quote(root.id)}/{quote(srel)}"}
+            scene = {"path": srel, "url": file_url(root.id, srel, real.stat())}
     except (OSError, Refused):
         scene = None
     return {"id": rid, "root": root.id, "path": rel, "scene": scene,
@@ -113,7 +109,7 @@ def _read(root: Root, live_dir: Path, guard: Guard, now: float, max_age: float) 
     frame = live_dir / "frame.json"
     real = guard.check(frame, within=root.path)
     mtime = real.stat().st_mtime
-    doc = clean_frame(guard.read_json(real, MAX_FRAME_BYTES, within=root.path))
+    doc = clean_frame(guard.record(real, MAX_FRAME_BYTES).doc)
     age = max(0.0, now - mtime)
     return {**_urls(root, live_dir, guard), **doc, "age_seconds": age, "updated_at": mtime,
             "live": age <= max_age}  # fmt: skip
@@ -130,23 +126,25 @@ def collect_live(
     frame.json changed within `max_age` seconds of `now`."""
     exclude_dirs = DEFAULT_EXCLUDE_DIRS if exclude_dirs is None else exclude_dirs
     out: list[dict] = []
-    errors: list[str] = []
-    for root in roots:
-        for path in build_files(
-            root.path, lambda n: n == "frame.json", exclude_dirs, (EDITOR_DIR,)
-        ):
-            if path.parent.name != LIVE_DIR:
-                continue
-            rel = path.relative_to(root.path).as_posix()
-            try:
-                inside(path, root.path)
-                if now - path.stat().st_mtime > max_age:
+    lines = Lines()
+    with guard.kept.scan("live"):
+        for root in roots:
+            for f in find_files(root, "frame.json".__eq__, exclude_dirs, lines, (EDITOR_DIR,)):
+                if f.path.parent.name != LIVE_DIR:
                     continue
-                out.append(_read(root, path.parent, guard, now, max_age))
-            except (OSError, ValueError, Refused) as err:
-                errors.append(f"{root.id}/{rel}: {err}")
+                where = f"{root.id}/{f.rel}"
+                try:
+                    if now - f.inside(root).stat().st_mtime > max_age or lines.misnamed(where):
+                        continue
+                    out.append(_read(root, f.path.parent, guard, now, max_age))
+                except FileNotFoundError:  # gone since the folder was read
+                    continue
+                except (OSError, ValueError, Refused) as err:
+                    lines.add(where, str(err))
+                except Exception as err:  # one bad frame is one line
+                    lines.add(where, reason_of(err))
     out.sort(key=lambda r: (-r["updated_at"], r["id"]))
-    return {"live": out, "errors": errors}
+    return {"live": out, "errors": lines.out}
 
 
 def resolve_live(roots: list[Root], run_id: str, guard: Guard) -> tuple[Root, Path]:
@@ -204,13 +202,24 @@ def _thin(points: list, n: int) -> list:
     return [points[i] for i in picks]
 
 
+def _j0(scales: list) -> float | None:
+    """J0, the J of the evenly filled block, from J / f of every row, or None. A row does not name
+    J0, but f = J / J0 + the weighted penalties (trabec/topopt/optimize.py), so without penalties
+    J / f is J0 in every row; with them it moves. One row alone does not show which. The first J is
+    J0 only for a run that starts from that block, which the file does not say either."""
+    if len(scales) < 2 or None in scales or min(scales) <= 0:
+        return None
+    return scales[0] if max(scales) - min(scales) <= 1e-6 * scales[0] else None
+
+
 def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
-    """{id, rows, steps: [[step, J], ...], j0, last_step} of a run's steps.jsonl, or Refused.
-    A row that is not JSON, has no integer step or no finite J is skipped (the writer writes a
-    non-finite J as null); `j0` is the first finite J, null when there is none."""
+    """{id, rows, steps: [[step, J], ...], j_first, j0, last_step} of a run's steps.jsonl, or
+    Refused. A row that is not JSON, has no integer step or no finite J is skipped (the writer
+    writes a non-finite J as null); `j_first` is the first finite J and `j0` is `_j0`'s."""
     root, live_dir = resolve_live(roots, run_id, guard)
     rid = f"{root.id}/{live_dir.relative_to(root.path).as_posix()}"
     points: list[list] = []
+    scales: list[float | None] = []
     try:
         real = guard.check(live_dir / STEPS, within=root.path)
         if real.parent != live_dir:
@@ -220,7 +229,7 @@ def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
         raise Refused(f"steps unreadable: {err}") from err
     for line in text.splitlines():
         try:
-            row = json.loads(line)
+            row = load_json(line)[0]
         except ValueError:
             continue
         if not isinstance(row, dict):
@@ -229,6 +238,9 @@ def live_steps(roots: list[Root], guard: Guard, run_id: str) -> dict:
         if isinstance(step, bool) or not isinstance(step, int) or step < 0 or j is None:
             continue
         points.append([step, j])
+        f = _num(row.get("f"))
+        scales.append(j / f if f else None)
     return {"id": rid, "rows": len(points), "steps": _thin(points, MAX_CURVE_POINTS),
-            "j0": points[0][1] if points else None,
+            "j_first": points[0][1] if points else None,
+            "j0": _j0(scales),
             "last_step": points[-1][0] if points else None}  # fmt: skip

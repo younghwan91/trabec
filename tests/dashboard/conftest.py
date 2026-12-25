@@ -38,6 +38,14 @@ def _put(dst: Path, src: str | None = None, text: str | None = None, mtime: int 
     return dst
 
 
+@pytest.fixture(autouse=True)
+def _a_home_of_its_own(tmp_path_factory, monkeypatch):
+    """`~` is an empty folder in every dashboard test: the editor's default state folder
+    (`~/.config/trabec-dashboard`: the owner's passkeys and the editor's spend log) is never read
+    or written by a test that leaves `editor.passkey_dir` at its default."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
     a, b = tmp_path / "roots" / "wt-a", tmp_path / "roots" / "wt-b"
@@ -91,7 +99,7 @@ def write_live(run_dir: Path, steps: int = 2, t: float = LIVE_NOW, scene: bool =
     if scene:
         w.scene(scene_doc())
     for i in range(steps):
-        row = {"iteration": i, "J": 2.0 - i, "f": 1.0, "beta": 1.0 + i, "change": 0.2,
+        row = {"iteration": i, "J": 2.0 - i, "f": 1.0 - i / 2, "beta": 1.0 + i, "change": 0.2,
                "volume": 0.3, "seconds_total": 0.1}  # fmt: skip
         w.step(row, lambda i=i: np.full(LIVE_GRID.shape, 0.25 * (i + 1)))
         clock[0] += 1.0

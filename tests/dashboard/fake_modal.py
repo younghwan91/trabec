@@ -19,8 +19,9 @@ as a result; without that mark its records read as a real run's would (fem when 
     hang         ignores SIGINT (prints that it did) and never ends; SIGTERM kills it
     refuse       prints "...; not started" and exits 1 before anything is made
 `FAKE_MODAL_SECONDS` (default 0): how long ok/unconverged/fail run between the live frames and
-the records. A SIGINT then writes a `complete: false` spend line (usd = the worst case) and exits
-130, as `modal run` does after the runner's `finally`.
+the records; `FAKE_MODAL_UNTIL` (a path): they run until that file is there, so a test, not the
+machine's speed, says when. A SIGINT then writes a `complete: false` spend line (usd = the worst
+case) and exits 130, as `modal run` does after the runner's `finally`.
 
 Standard library only (and dashboard.scene for the scene schema), so a start costs milliseconds.
 """
@@ -64,7 +65,9 @@ TETRA_STL = (
 
 
 def say(msg: str) -> None:
-    print(msg, flush=True)
+    """Unbuffered: the SIGINT handlers speak too, and a print inside an interrupted print raises
+    "reentrant call", which ended the run with 1 and not 130."""
+    os.write(1, f"{msg}\n".encode())
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -108,8 +111,8 @@ def write_live(live: Path, tag: str, steps: int = 2) -> None:
     n = SHAPE[0] * SHAPE[1] * SHAPE[2]
     for i in range(steps):
         now = time.time()
-        row = {"step": i, "J": 2.0 - i, "f": 1.0, "beta": 1.0 + i, "change": 0.2, "volume": 0.3,
-               "seconds": 0.1, "t_wall": now}  # fmt: skip
+        row = {"step": i, "J": 2.0 - i, "f": 1.0 - i / 2, "beta": 1.0 + i, "change": 0.2,
+               "volume": 0.3, "seconds": 0.1, "t_wall": now}  # fmt: skip
         with (live / "steps.jsonl").open("a") as f:
             f.write(json.dumps(row) + "\n")
         name = f"rho-{i:06d}.u8.gz"
@@ -172,6 +175,9 @@ def main(argv: list[str]) -> int:
         while True:
             time.sleep(0.05)
     time.sleep(float(os.environ.get("FAKE_MODAL_SECONDS", "0")))
+    gate = os.environ.get("FAKE_MODAL_UNTIL")
+    while gate and not os.path.exists(gate):
+        time.sleep(0.02)
     rc = {"fail": 1, "cut_refused": 3}.get(mode, 0)
     converged = mode == "ok"
     if rc in (0, 3):

@@ -1,9 +1,9 @@
 """Pin the runtime for every test run: one thread unless TRABEC_THREADS says otherwise.
 
 Under pytest-xdist each worker is its own process and loads this file first, so every worker
-runs single-threaded and `-n <N>` uses N cores, not N times the core count. The BLAS variables
-are set here, at import, because numpy and scipy start their pools at their first import; an
-explicit value in the environment wins. torch's pool is set by `runtime.configure`.
+runs single-threaded and `-n <N>` uses N cores, not N times the core count. `runtime.configure`
+sizes the pools of torch, numpy and scipy; the variables of libraries it does not cover are set
+here, at import, and an explicit value in the environment wins.
 """
 
 import importlib.util
@@ -13,7 +13,7 @@ import os
 import pytest
 
 _THREADS = os.environ.get("TRABEC_THREADS", "1")
-BLAS_THREAD_ENV_VARS = ("OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
+BLAS_THREAD_ENV_VARS = ("VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
 for _var in BLAS_THREAD_ENV_VARS:
     os.environ.setdefault(_var, _THREADS)
 

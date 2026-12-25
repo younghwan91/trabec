@@ -1,0 +1,126 @@
+/* spend: loaded after app.css, whose tokens and parts it uses. */
+#spend { display: grid; gap: var(--s-4); min-width: 0; }
+#spend .quiet { margin: 0; }
+.spend-detail { display: grid; gap: var(--s-2); min-width: 0; }
+.spend-detail .toolbar { margin: 0 0 var(--s-1); }
+.spend-pick { min-width: 0; max-width: 100%; overflow-x: auto; padding: 2px; margin: -2px; }
+.spend-pick .seg button { min-width: var(--control); }
+
+/* the money that is left */
+.spend-head h2 { margin: 0; }
+.spend-left { margin: 0; font-size: var(--fs-4); color: var(--muted); }
+.spend-left b { color: var(--fg); }
+.spend-left.over b { color: var(--bad-ink); }
+.spend-src { margin: var(--s-1) 0 0; font-size: var(--fs-2); color: var(--muted); }
+
+/* one USD scale for the total and every phase; a cell is worth the same everywhere. In a wide window the cells
+   keep their size and the figures their place behind them */
+.spend-phase { display: grid; grid-template-columns: 112px minmax(0, 700px) minmax(104px, 1fr) minmax(64px, 1fr) minmax(84px, 1fr); gap: 0 var(--s-3); align-items: center; min-height: 36px; }
+.spend-phase.head { min-height: 24px; font-size: var(--fs-1); color: var(--muted); }
+.spend-phase.all { min-height: 44px; border-bottom: 1px solid var(--line); margin-bottom: var(--s-2); }
+.spend-phase .name small { display: block; font-size: var(--fs-1); line-height: 1.2; color: var(--muted); }
+.spend-phase .name b { font-weight: var(--fw-strong); }
+.spend-phase .v { text-align: right; white-space: nowrap; }
+.spend-phase .v small { display: none; }
+.spend-phase .over { color: var(--bad-ink); font-weight: var(--fw-strong); }
+.spend-phase .over .glyph { margin-right: 4px; vertical-align: -3px; }
+.spend-phase .plot { position: relative; height: 12px; }
+.spend-phase.all .plot { height: 20px; }
+.spend-phase .cells { position: absolute; inset: 0; --w: calc(100% / var(--n));
+  -webkit-mask: repeating-linear-gradient(90deg, black 0 calc(var(--w) - 2px), transparent calc(var(--w) - 2px) var(--w));
+  mask: repeating-linear-gradient(90deg, black 0 calc(var(--w) - 2px), transparent calc(var(--w) - 2px) var(--w)); }
+.spend-phase .cells i { position: absolute; inset: 0 auto; background: var(--track); }
+.spend-phase .cells .used { background: var(--accent); min-width: 2px; }
+.spend-phase .cells .used.warn { background: var(--warn); }
+.spend-phase .cells .used.bad { background: var(--bad); }
+.spend-key { white-space: nowrap; }
+/* a cap that needs a look says so under its own bar */
+.spend-phase .say { grid-column: 2 / -1; display: flex; gap: var(--s-2); padding: 2px 0 var(--s-3); font-size: var(--fs-3); font-weight: var(--fw-strong); }
+.spend-phase .say.bad { color: var(--bad-ink); }
+.spend-phase .say.warn { color: var(--warn-ink); }
+.spend-phase .cap-line { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -2px; background: var(--fg); }
+
+.spend-room { margin: var(--s-3) 0 0; font-size: var(--fs-2); color: var(--muted); }
+
+/* spend over time */
+.spend-time { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: var(--s-3) var(--s-5); }
+.spend-time[hidden] { display: none; }
+.spend-time:has(> .spend-rest[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.spend-line { min-width: 0; }
+.spend-time.alone { grid-template-columns: minmax(0, 1fr); }  /* no line yet: only what stands beside it */
+.spend-table thead button:disabled { color: inherit; cursor: default; }  /* one run: nothing to order */
+.spend-legend { font-size: var(--fs-2); color: var(--muted); }
+/* money without a date stands beside the line, never under it */
+.spend-rest { display: grid; align-content: start; gap: var(--s-4); }
+.spend-rest[hidden] { display: none; }
+.spend-rest p { margin: 0; font-size: var(--fs-2); color: var(--muted); }
+.spend-rest .sum { font-size: var(--fs-3); }
+.spend-rest .sum b { font-size: var(--fs-4); font-weight: var(--fw-strong); color: var(--fg); }
+.spend-rest .why { margin-top: var(--s-1); }
+.spend-read b { font-weight: var(--fw-strong); color: var(--fg); }
+.spend-plot { margin-top: var(--s-3); touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.spend-plot svg { display: block; }
+.spend-plot text { font-size: var(--fs-1); fill: var(--muted); font-variant-numeric: tabular-nums; }
+.spend-plot .end { font-size: var(--fs-3); font-weight: var(--fw-strong); fill: var(--fg); }
+.spend-plot .grid { stroke: var(--line); }
+.spend-plot .cross { stroke: var(--line-strong); }
+.spend-plot .wash { fill: var(--accent); opacity: .16; }
+.spend-plot .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.spend-plot .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.spend-read .dir { color: var(--muted); font-size: var(--fs-1); }
+.spend-read { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); align-items: baseline; min-height: 20px; margin: var(--s-2) 0 0 36px; font-size: var(--fs-2); color: var(--muted); }
+
+/* every run */
+.spend-title .sec-title { margin: 0; }
+.spend-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.spend-gaps { font-size: var(--fs-2); color: var(--muted); }
+.spend-gaps:empty { display: none; }
+.spend-gaps p { margin: 0; }
+.spend-time { margin-bottom: var(--s-5); }
+.spend-sum { margin: 0; font-size: var(--fs-2); color: var(--muted); }
+.spend-sum b { color: var(--fg); font-weight: var(--fw-strong); }
+.spend-table tbody > tr > * { white-space: nowrap; }
+.spend-table tbody .c-run { width: 50%; max-width: 0; }
+.spend-table tbody .c-run button { max-width: 100%; padding: 0; border: 0; background: none; text-align: left; font-size: var(--fs-3); cursor: pointer; }
+.spend-table .c-run .mark { margin-left: var(--s-2); }
+.spend-table .c-date, .spend-table .c-device, .spend-table .c-phase { color: var(--muted); }
+.spend-table .c-device span { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.spend-table .c-usd { width: 26%; }
+.spend-table td.c-usd > span { display: flex; align-items: center; gap: var(--s-3); }
+.spend-table .c-usd .bar { flex: 1; background: none; }
+.spend-table .c-usd b { min-width: 44px; font-weight: var(--fw-strong); text-align: right; }
+.spend-table th.c-usd { text-align: right; }
+.spend-table .chev { vertical-align: middle; }
+.spend-table .c-go { width: 24px; padding-inline: 0 var(--s-2); text-align: right; }
+.spend-table .rest td { white-space: normal; }
+.spend-table .rest .muted { margin-left: var(--s-3); }
+
+@media (max-width: 900px) { .spend-time { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  /* a phase: its name and numbers, then its cells over the full width */
+  .spend-phase { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; font-size: var(--fs-2); }
+  .spend-phase .plot { grid-column: 1 / -1; order: 1; }
+  .spend-phase .say { grid-column: 1 / -1; order: 2; padding: var(--s-1) 0 0; }
+  .spend-phase.all .v:nth-child(4) { grid-column: 3 / -1; }
+  .spend-phase .v small { display: inline; color: var(--muted); font-weight: var(--fw-text); }
+  .spend-phase.head { display: block; padding: 0; }
+  .spend-phase.head > :not(.spend-key) { display: none; }
+  .spend-read { margin-left: 0; min-height: 40px; }
+  /* a run: its name over its facts, the cost and the way in at the right */
+  .spend-table, .spend-table thead, .spend-table tbody { display: block; }
+  .spend-table thead tr { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--line-strong); }
+  .spend-table thead th { width: auto; padding: 0; box-shadow: none; }
+  .spend-table th.c-usd { width: auto; }
+  .spend-table th.c-go { display: none; }
+  .spend-table thead button { min-width: var(--control); }
+  .spend-table tbody tr { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto 16px; gap: 0 var(--s-3); align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .spend-table tbody tr.rest { display: block; border: 0; }
+  .spend-table tbody > tr > * { height: auto; padding: 0; border: 0; }
+  .spend-table tbody .c-run { grid-column: 1 / 4; width: auto; max-width: none; min-width: 0; }
+  .spend-table tbody .c-run button { position: relative; }
+  .spend-table tbody .c-run button::after { content: ""; position: absolute; inset: -12px 0; }  /* 44 px to the finger; the rest of the row opens it too */
+  .spend-table td.c-usd { grid-column: 4; grid-row: 1 / 3; width: auto; font-size: var(--fs-3); }
+  .spend-table .c-usd .bar { display: none; }
+  .spend-table td.c-go { grid-column: 5; grid-row: 1 / 3; width: auto; }
+  .spend-table .c-date, .spend-table .c-device, .spend-table .c-phase { font-size: var(--fs-1); }
+}

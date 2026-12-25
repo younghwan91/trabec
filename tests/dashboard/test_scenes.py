@@ -2,7 +2,11 @@
 with the digest kept equal to the engine's (`trabec.problem.scene_confirm`)."""
 
 import copy
+import json
+import os
 import shutil
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -11,6 +15,7 @@ import yaml
 from dashboard import scenes as ds
 from dashboard.config import DEFAULT_EXCLUDE_DIRS
 from dashboard.files import Guard, Root
+from tests.dashboard.page_src import page_css, page_js
 from trabec.problem import scene_confirm as sc
 from trabec.problem.scene_schema import CONFIRMED_BLOCKS, CONFIRMED_IF_GIVEN
 
@@ -148,6 +153,42 @@ def roots(tmp_path: Path) -> list[Root]:
     return [Root("wt-a", a.resolve()), Root("wt-b", b.resolve())]
 
 
+def test_what_the_agent_assumed_is_told_apart_from_the_engines_notes(roots, tmp_path):
+    """The number a person judges by counts the agent's lines only; they come as written."""
+    from trabec.agent.edit import ENGINE, WARNING
+
+    assert (ds.ENGINE, ds.ENGINE_WARNING) == (ENGINE, WARNING)  # what starts the engine's own lines
+    raw = yaml.safe_load(SHELF.read_text())
+    own = ["the lug's heat input is now 0.04 W (assumed), lowered from 2 W", {"wall": "3 mm"}]
+    raw["provenance"]["assumed"] = [f"{ENGINE}grid h 2.5 mm", *own, f"{WARNING}hot"]
+    raw["name"] = "mixed"
+    _put(roots[0].path / "problems/scenes/mixed.yaml", yaml.safe_dump(raw))
+    out = ds.collect_scenes(roots, Guard(home=tmp_path), list(DEFAULT_EXCLUDE_DIRS))
+    s = next(s for s in out["scenes"] if s["name"] == "mixed")
+    assert s["assumed_lines"] == [own[0], "wall: 3 mm"]
+    assert (s["assumed"], s["engine_notes"], s["assumed_cut"]) == (2, 2, 0)
+    assert s["engine_warnings"] == 1
+
+
+def test_the_agents_lines_have_a_limit_that_parts_no_number():
+    none = {"assumed": 0, "assumed_lines": [], "assumed_cut": 0, "engine_notes": 0,
+            "engine_warnings": 0}  # fmt: skip
+    assert [ds.assumed_lines(v) for v in (None, "", [], [None])] == [none] * 4
+    assert ds.assumed_lines("wall 3 mm")["assumed_lines"] == ["wall 3 mm"]  # a text, not a list
+    many = ds.assumed_lines([f"line {i}" for i in range(ds.MAX_ASSUMED + 5)])
+    assert (many["assumed"], len(many["assumed_lines"])) == (ds.MAX_ASSUMED + 5, ds.MAX_ASSUMED)
+    deep = ds.assumed_lines([{"a": {"b": 1}}, "x"])
+    assert (deep["assumed"], deep["assumed_lines"]) == (2, ["x"])  # not sent, still counted
+    for pad in range(12):  # wherever the limit falls: the number keeps its unit and its size
+        start = "w" * (ds.MAX_ASSUMED_LINE - 14 - pad)
+        got = ds.assumed_lines([f"{start} plate of 10 x 20 mm and then more words follow here"])
+        [line] = got["assumed_lines"]
+        assert got["assumed_cut"] == 1 and len(line) <= ds.MAX_ASSUMED_LINE + 2
+        kept = line.removeprefix(start).removesuffix(" …").split()
+        assert kept in (["plate"], ["plate", "of"], []) or kept[:6] == "plate of 10 x 20 mm".split()
+    assert ds.assumed_lines(["9" * 2000])["assumed_lines"] == []  # no place to end it
+
+
 def test_collect_scenes_marks_what_needs_a_person(roots, tmp_path):
     out = ds.collect_scenes(roots, Guard(home=tmp_path), list(DEFAULT_EXCLUDE_DIRS))
     by = {s["name"]: s for s in out["scenes"]}
@@ -159,7 +200,8 @@ def test_collect_scenes_marks_what_needs_a_person(roots, tmp_path):
     assert shelf["path"] == "problems/scenes/shelf.yaml"
     assert shelf["also_in"] == [{"root": "wt-b", "path": "problems/scenes/shelf.yaml"}]
     assert shelf["command"] == "uv run trabec scene confirm problems/scenes/shelf.yaml --by <이름>"
-    assert shelf["assumed"] == 7 and shelf["said"].startswith("A bracket")
+    assert shelf["assumed"] == len(shelf["assumed_lines"]) == 7 and shelf["engine_notes"] == 0
+    assert shelf["said"].startswith("A bracket")
     assert by["stale"]["state"] == "stale" and by["stale"]["confirmed_by"] is None
     assert (by["ok"]["state"], by["ok"]["confirmed_by"]) == ("confirmed", "Kim")
     assert by["ok"]["confirmed_at"] == "2026-12-21T10:00:00+00:00" and by["ok"]["command"] is None
@@ -183,9 +225,9 @@ def test_a_mesh_it_cannot_read_is_unknown_never_confirmed(tmp_path, monkeypatch)
 
 
 def test_the_page_shows_the_badge():
-    js = (WEB / "app.js").read_text()
+    js = page_js()
     assert '"확인 필요"' in js and "pendingScenes()" in js and "sceneBlock(scenes)" in js
-    assert ".vbadge.need" in (WEB / "app.css").read_text()
+    assert ".vbadge.need" in page_css()
 
 
 def test_api_scenes(roots, tmp_path):
@@ -200,5 +242,117 @@ def test_api_scenes(roots, tmp_path):
     config = parse({"paths": {"roots": [str(tmp_path / "wt-*")], "state": str(tmp_path / "s")}})
     client = TestClient(build(Service(config, prs=PrCache(None, runner=lambda a: "[]"))))
     body = client.get("/api/scenes").json()
-    assert body["pending"] == 2 and "generated_at" in body
-    assert client.get("/api/all").json()["scenes"]["pending"] == 2
+    assert body["pending"] == 2 and "generated_at" not in body
+
+
+def test_the_request_is_sent_whole(tmp_path):
+    """The owner checks the conditions against it; it once stopped in mid-word at 200."""
+    whole, over = "잡는 곳은 30 mm. " * 60, "x" * (ds.MAX_SAID + 1)
+    for name, said in (("whole", whole), ("over", over)):
+        text = f"schema: {ds.SCHEMA}\nname: {name}\nprovenance: {{author: agent, said: {said!r}}}\n"
+        _put(tmp_path / f"problems/{name}.yaml", text)
+    out = ds.collect_scenes([Root("r", tmp_path.resolve())], Guard(home=tmp_path), [])
+    by = {s["name"]: (s["said"], s["said_cut"]) for s in out["scenes"]}
+    assert by == {"whole": (whole, False), "over": (over[: ds.MAX_SAID], True)}
+
+
+# ---- a confirmation that no longer matches, and the inputs of runs that are over ----------------
+AT = 1_766_000_000  # when the scenes below were confirmed
+
+
+def _confirmed_mesh(folder: Path, name: str = "wrench") -> Path:
+    """An agent's scene with a mesh beside it, confirmed by a person at AT."""
+    _put(folder / "reference.stl", "solid x\nendsolid x\n")
+    raw = _raw(SHELF)
+    raw["name"] = name
+    raw["geometry"]["source"] = {"kind": "mesh", "path": "reference.stl", "unit": "mm"}
+    at = datetime.fromtimestamp(AT, UTC).isoformat()
+    raw["confirmation"] = {"by": "Kim", "at": at, "digest": sc.conditions_digest(raw, folder)}
+    scene = _put(folder / "scene.yaml", yaml.safe_dump(raw))
+    os.utime(scene, (AT + 0.9, AT + 0.9))  # the confirmation's own write
+    os.utime(folder / "reference.stl", (AT - 60, AT - 60))
+    return scene
+
+
+def _collected(tmp_path: Path) -> dict:
+    return ds.collect_scenes([Root("wt", (tmp_path / "wt").resolve())], Guard(home=tmp_path), [])
+
+
+def test_a_mismatch_names_the_file_written_after_the_confirmation(tmp_path):
+    """R7-11: a run wrote its own reference.stl over the scene's shape file; the page said that the
+    conditions had been changed."""
+    folder = tmp_path / "wt/problems"
+    scene = _confirmed_mesh(folder)
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "confirmed" and s["written_after"] == []
+    mesh = folder / "reference.stl"
+    mesh.write_text("solid y\nendsolid y\n")
+    os.utime(mesh, (AT + 1257, AT + 1257))
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale" and s["needs_confirmation"] and s["command"]
+    later = datetime.fromtimestamp(AT + 1257, UTC).isoformat()
+    assert s["written_after"] == [{"file": "reference.stl", "kind": "shape", "at": later}]
+    assert s["confirmed_by"] is None  # it does not hold; what the file says stands apart
+    at = datetime.fromtimestamp(AT, UTC).isoformat()
+    assert s["confirmation_says"] == {"by": "Kim", "at": at}
+    # the scene file edited instead
+    _confirmed_mesh(folder)
+    scene.write_text(scene.read_text().replace("sigma_deg: 20.0", "sigma_deg: 30.0"))
+    os.utime(scene, (AT + 500, AT + 500))
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale"
+    assert [(f["file"], f["kind"]) for f in s["written_after"]] == [("scene.yaml", "scene")]
+    # the shape file is gone: no time to give
+    _confirmed_mesh(folder)
+    mesh.unlink()
+    (s,) = _collected(tmp_path)["scenes"]
+    assert s["state"] == "stale"
+    assert s["written_after"] == [{"file": "reference.stl", "kind": "missing", "at": None}]
+
+
+def _history(folder: Path, stopped_by: str, age_s: float = 0.0) -> None:
+    result = {"converged": stopped_by == "rule", "stopped_by": stopped_by}
+    p = _put(folder / "history.json", json.dumps({"result": result, "rows": []}))
+    if stopped_by != "running":
+        _put(folder / "final.json", '{"refused": "cut"}')
+    t = time.time() - age_s
+    for q in folder.iterdir():
+        if q.name in ("history.json", "final.json"):
+            os.utime(q, (t, t))
+    assert p.is_file()
+
+
+def test_the_input_of_a_run_that_is_over_does_not_wait(tmp_path):
+    text = SHELF.read_text()
+    for name in ("waits", "going", "ended", "dead", "modal"):
+        where = "build/modal/x-20261221T000000Z/case-00/run" if name == "modal" else f"build/{name}"
+        named = text.replace("name: shelf_bracket", f"name: {name}")
+        _put(tmp_path / "wt" / where / "s.yaml", named)
+    build = tmp_path / "wt/build"
+    _history(build / "going", "running")
+    _history(build / "ended", "max_iter")
+    _history(build / "dead", "running", age_s=7200)
+    for p in (build / "dead").iterdir():
+        os.utime(p, (time.time() - 7200,) * 2)
+    _put(build / "modal/x-20261221T000000Z/case-00.json", '{"returncode": 0}')
+    out = _collected(tmp_path)
+    by = {s["name"]: s for s in out["scenes"]}
+    assert {n for n, s in by.items() if s["of_ended_run"]} == {"ended", "dead", "modal"}
+    assert out["pending"] == 2
+    # the state is never softened: not confirmed, with the command
+    assert all(s["state"] == "unconfirmed" and s["needs_confirmation"] and s["command"]
+               for s in by.values())  # fmt: skip
+    assert [s["of_ended_run"] for s in out["scenes"]] == [False, False, True, True, True]
+
+
+def test_a_copy_that_still_waits_stands_before_the_runs_own(tmp_path):
+    text = SHELF.read_text()
+    a, b = tmp_path / "wt-a", tmp_path / "wt-b"
+    _put(a / "build/run/s.yaml", text)
+    _history(a / "build/run", "rule")
+    _put(b / "problems/s.yaml", text)
+    roots = [Root(p.name, p.resolve()) for p in (a, b)]
+    out = ds.collect_scenes(roots, Guard(home=tmp_path), [])
+    (s,) = out["scenes"]
+    assert (s["root"], s["path"], s["of_ended_run"]) == ("wt-b", "problems/s.yaml", False)
+    assert s["also_in"] == [{"root": "wt-a", "path": "build/run/s.yaml"}] and out["pending"] == 1

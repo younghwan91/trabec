@@ -1,7 +1,8 @@
 """Headless smoke check of the 3D view in a real browser (Chromium with SwiftShader WebGL): a run
 with design.stl and scene.json opens with its conditions drawn; one without scene.json shows the
 shape and "조건 기록 없음"; a malformed scene.json is an error inside the view while the page keeps
-working. Uses tools/viewer_shot.py; skipped without Chromium or the `dashboard` extra."""
+working. Uses tools/viewer_shot.py and the CDP driver; skipped without Chromium, Node or the
+`dashboard` extra."""
 
 import importlib.util
 import json
@@ -23,7 +24,20 @@ _spec = importlib.util.spec_from_file_location("viewer_shot", ROOT / "tools" / "
 shot = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shot)
 CHROME = shot.find_chrome()
-pytestmark = pytest.mark.skipif(CHROME is None, reason="needs Chromium (TRABEC_CHROMIUM)")
+pytestmark = [
+    pytest.mark.skipif(CHROME is None, reason="needs Chromium (TRABEC_CHROMIUM)"),
+    pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium)"),
+]
+
+
+def page_dom(url: str) -> str:
+    """The page's html once its 3D view has settled (editor_cdp.mjs `dom`); one that never does
+    comes back as it stands, still "loading", and fails the test that looks at it."""
+    run = run_driver([CHROME, url, "dom"], timeout=180)
+    assert run.returncode == 0, run.stderr or run.stdout[-2000:]
+    seen = json.loads(run.stdout)
+    assert "error" not in seen, seen["error"]
+    return seen["steps"]["dom"]
 
 
 def tetra_stl() -> bytes:
@@ -58,7 +72,7 @@ def site(tmp_path):
      ("bad", "error", "scene.json이 올바른 JSON이 아닙니다")],
 )  # fmt: skip
 def test_view_opens_in_a_browser(site, run, scene, text):
-    dom = shot.chrome(CHROME, shot.view_url(site, f"wt/build/{run}/history.json"), "--dump-dom")
+    dom = page_dom(shot.view_url(site, f"wt/build/{run}/history.json"))
     assert shot.viewer_state(dom) == {"state": "ready", "scene": scene}, dom[-2000:]
     assert text in dom
     assert 'class="v3d-canvas"' in dom  # WebGL came up and the canvas is in the page
@@ -76,7 +90,7 @@ def test_live_view_opens_in_a_browser(tmp_path):
     write_live(root / "build" / "live-run", steps=3, t=time.time())
     with shot.serve([str(root)]) as base:
         url = f"{base}/#live={shot.quote('wt/build/live-run/live', safe='')}"
-        dom = shot.chrome(CHROME, url, "--dump-dom")
+        dom = page_dom(url)
     m = re.search(r'<dialog id="v3d"[^>]*>', dom)
     assert m, dom[-2000:]
     attrs = dict(re.findall(r'data-(state|scene|mode|step)="([^"]*)"', m.group(0)))
@@ -84,26 +98,31 @@ def test_live_view_opens_in_a_browser(tmp_path):
     # its last frame is final: the badges in the title and the live bar say it ended, not 진행 중
     dialog = dom.split('<dialog id="v3d"', 1)[1].split("</dialog>", 1)[0]
     assert dialog.count("최적화 끝 — 결과 아님") >= 2 and "진행 중" not in dialog, dialog[:3000]
-    assert "단계 2" in dom
+    assert "반복 2회" in dom
 
 
 def test_an_unconverged_run_reads_as_no_result(tmp_path):
     """A run that stopped on its time limit (converged false) is "미수렴" in the run list, never
-    "완료", and its 3D view carries the gallery's "미수렴 — 결과 아님"."""
+    "FEM 확인", and its 3D view carries the gallery's "미수렴 — 결과 아님"."""
     run = tmp_path / "wt" / "build" / "slow"
     run.mkdir(parents=True)
     history = {"command": "run", "result": {"converged": False, "stopped_by": "max_seconds"},
                "rows": [{"iteration": 0, "J": 2.0}, {"iteration": 1, "J": 1.5}]}  # fmt: skip
     (run / "history.json").write_text(json.dumps(history))
+    (run / "final.json").write_text(json.dumps({"J": 1.5}))  # evaluated: the run has ended
     (run / "design.stl").write_bytes(tetra_stl())
     (run / "scene.json").write_text(json.dumps(scene_doc()))
     with shot.serve([str(tmp_path / "wt")]) as base:
-        dom = shot.chrome(CHROME, shot.view_url(base, "wt/build/slow/history.json"), "--dump-dom")
+        dom = page_dom(shot.view_url(base, "wt/build/slow/history.json"))
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     title = re.search(r'<div class="v3d-title">.*?</div>', dom, re.S)
     assert title and "미수렴 — 결과 아님" in title.group(0), dom[-3000:]
+    # a listener is told before the shape: the names of the dialog and of the canvas carry the mark
+    for tag in (r'<dialog id="v3d"[^>]*>', r"<canvas[^>]*v3d-canvas[^>]*>"):
+        name = re.search(r'aria-label="([^"]*)"', re.search(tag, dom).group(0)).group(1)
+        assert re.search(r"slow.*미수렴 — 결과 아님\. 설계 형상", name), name
     runs = dom.split('id="runs"', 1)[1].split("</section>", 1)[0]
-    assert "미수렴" in runs and "완료" not in runs, runs[:3000]
+    assert "미수렴" in runs and "FEM 확인" not in runs, runs[:3000]
 
 
 def _layers(dom: str) -> list[str] | None:
@@ -145,17 +164,17 @@ def test_heat_and_mask_layers_in_a_browser(thermal_site):
     """The heat layer is on by default with its legend rows; `&layers=solid` in the address opens
     the view with only the keep-in cells, and their legend row."""
     url = shot.view_url(thermal_site, "wt/build/bracket/history.json")
-    dom = shot.chrome(CHROME, url, "--dump-dom")
+    dom = page_dom(url)
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["loads", "supports", "heat"], dom[-2000:]
     assert "열원 2 W" in dom and "냉각면" in dom
-    assert "고체(유지)" not in dom  # keep-in is off by default
+    assert '<span class="nm">고체<' not in dom  # no legend row: keep-in is off by default
     assert 'data-layers="loads,supports,heat"' in dom.split('id="v3d-stage"', 1)[1][:400]
 
-    dom = shot.chrome(CHROME, url + "&layers=solid", "--dump-dom")
+    dom = page_dom(url + "&layers=solid")
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["solid"], dom[-2000:]
-    assert "고체(유지)" in dom
+    assert '<span class="nm">고체<' in dom
     assert "열원 2 W" not in dom and "냉각면" not in dom
     button = re.search(r'<button[^>]*id="v3d-solid"[^>]*>', dom)
     assert button and 'aria-pressed="true"' in button.group(0)
@@ -163,14 +182,13 @@ def test_heat_and_mask_layers_in_a_browser(thermal_site):
 
 def test_a_mask_with_too_many_cells_is_not_drawn(thermal_site):
     url = shot.view_url(thermal_site, "wt/build/big/history.json") + "&layers=solid,loads"
-    dom = shot.chrome(CHROME, url, "--dump-dom")
+    dom = page_dom(url)
     assert shot.viewer_state(dom) == {"state": "ready", "scene": "drawn"}, dom[-2000:]
     assert _layers(dom) == ["loads"], dom[-2000:]  # the 64,000-cell keep-in layer is turned off
-    assert "셀이 많아 그리지 않았습니다" in dom
-    assert "고체(유지)" in dom  # named in that note
+    assert "개를 넘어 그리지 않았습니다" in dom
+    assert "고체: 셀 " in dom  # named in that note
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium over CDP)")
 def test_void_layer_toggle_in_a_browser(tmp_path):
     """A scene with a design list (`roles.design`: every cell outside it is void), its scene.json
     as `trabec p0 run` writes it: clicking the 비움 toggle draws the void cells, adds its legend
@@ -197,7 +215,7 @@ def test_void_layer_toggle_in_a_browser(tmp_path):
         out = run_driver([CHROME, url, "layers"], timeout=180)
     assert out.returncode == 0, out.stderr
     seen = json.loads(out.stdout)
-    assert "error" not in seen, seen
+    assert "error" not in seen, (seen.get("error"), seen["steps"])
     s = seen["steps"]
     for name, step in s.items():
         assert not step.get("timedOut"), (name, step)

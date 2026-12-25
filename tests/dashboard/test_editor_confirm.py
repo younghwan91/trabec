@@ -236,6 +236,25 @@ def test_a_real_preview_through_the_routes_opens_the_window(tmp_path, monkeypatc
     assert r.status_code == 201, r.text
 
 
+def test_the_words_of_the_changes_are_shown_and_never_signed(ctx, soft, monkeypatch):
+    """The window shows the changes; what is signed, asked for and queued is the same whatever they
+    say, and a draft with the words of an older page opens with them as they were."""
+    t = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(cf, "utcnow", lambda: t)
+    monkeypatch.setattr(cf, "_nonce", lambda: b"\x07" * 32)
+    before = ctx.challenge().json()
+    old = [{"field": "loads.tip.force_N", "what": "[0.0, 0.0, -100.0] → [0.0, 0.0, -150.0]"}]
+    side = ctx.rev_path.with_suffix(".json")
+    kept = json.loads(side.read_text())
+    side.chmod(0o644)
+    side.write_text(json.dumps({**kept, "changes": old}))
+    after = ctx.challenge().json()
+    assert before.pop("changes") == [] and after.pop("changes") == old
+    assert after == before  # the request, the digest, the file, the run and the costs
+    assert set(cf.SUBMIT_KEYS) == {"draft", "rev", "file_sha256", "digest", "typed", "run",
+                                   "assertion"}  # fmt: skip
+
+
 def test_the_challenge_binds_file_digest_run_nonce_and_expiry(ctx, soft, monkeypatch):
     t = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
     monkeypatch.setattr(cf, "utcnow", lambda: t)
@@ -296,6 +315,41 @@ def test_refusals_write_nothing(ctx, soft, change, status):
     assert "confirmation" not in read_yaml(ctx.rev_path)
 
 
+@pytest.mark.parametrize("owner", [OTHER, "former@github"])
+def test_a_passkey_of_another_login_is_refused(ctx, soft, owner):
+    """The passkey must be the asking login's own, and that login allowed (a
+    passkey enrolled by a login since removed from allowed_logins confirms nothing)."""
+    opened = ctx.challenge()
+    assert opened.status_code == 200, opened.text
+    path = ctx.keys / "passkeys.json"  # re-enrolled by another login after the window opened
+    entries = json.loads(path.read_text())
+    for e in entries:
+        e["login"] = owner
+    path.write_text(json.dumps(entries))
+    r = ctx.post("jobs", ctx.body(soft, opened.json()))
+    assert r.status_code == 403 and r.json()["field"] == "assertion", r.text
+    assert "다른 로그인" in r.json()["error"]
+    assert ctx.job_dirs() == [] and ctx.record_lines() == []
+    assert [e["sign_count"] for e in json.loads(path.read_text())] == [0]  # not even counted
+
+
+def test_the_challenge_offers_only_the_asking_logins_passkeys(ctx, soft):
+    """allowCredentials lists the asking login's own passkeys only; a
+    login with none gets 409 and no challenge."""
+    path = ctx.keys / "passkeys.json"
+    (mine,) = json.loads(path.read_text())
+    theirs = {**mine, "id": "QUJDREVGR0hJSktM", "login": OTHER, "name": "friend PC"}
+    path.write_text(json.dumps([mine, theirs]))
+    r = ctx.challenge()
+    assert r.status_code == 200, r.text
+    assert [c["id"] for c in r.json()["publicKey"]["allowCredentials"]] == [mine["id"]]
+    r = ctx.challenge(login=OTHER)
+    assert [c["id"] for c in r.json()["publicKey"]["allowCredentials"]] == [theirs["id"]]
+    path.write_text(json.dumps([mine]))
+    r = ctx.challenge(login=OTHER)
+    assert r.status_code == 409 and "이 로그인" in r.json()["error"], r.text
+
+
 def test_a_refused_attempt_spends_its_challenge(ctx, soft):
     opened = ctx.challenge().json()
     assertion = soft.assert_(opened["publicKey"])
@@ -343,7 +397,10 @@ def test_run_settings_are_bound(ctx, soft):
 
 def test_challenge_needs_an_enrolled_passkey(ctx):
     r = ctx.challenge()
-    assert r.status_code == 409 and r.json()["error"] == "먼저 패스키를 등록하세요"
+    assert r.status_code == 409 and r.json() == {
+        "error": "등록된 패스키가 없습니다.",
+        "field": "passkey",
+    }
 
 
 def test_bodies_are_checked(ctx, soft):

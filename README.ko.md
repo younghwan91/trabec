@@ -2,11 +2,12 @@
 
 # trabec
 
-**힘이 예상과 다른 방향에서 와도 버티는 3D 부품을 키워 냅니다.**
+**힘이 예상과 다른 방향에서 와도 덜 휘는 3D 부품을 키워 냅니다.**
 
 하중의 불확실성을 처음부터 계산에 넣는 복셀 위상 최적화 엔진입니다. 말로 설명하면 에이전트가 물리 조건을 잡아 줍니다.
 이름은 하중을 따라 자라는 뼈 속 그물 조직, *trabecula*(뼈잔기둥)에서 따왔습니다.
 
+[![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -15,10 +16,11 @@
 </div>
 
 <p align="center">
-  <img alt="드론 프레임 최적화: 네 방향 추락 하중이 부채꼴 안에서 흔들리는 동안 팔 모양이 바뀌고, 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-stress.gif" width="720">
+  <img alt="드론 프레임이 될 블록에 아홉 가지 하중이 차례로 걸린 뒤, 315단계에 걸쳐 납작한 기준 프레임이 최적화된 프레임으로 바뀌는 과정. 색은 폰 미제스 응력을 나타냄" src="docs/media/drone-loads-to-shape.gif" width="720">
 </p>
 
-<p align="center"><sub>실제 계산입니다. 315단계 모두 FEM 으로 풀었습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력, 부채꼴은 추락 하중이 흔들리는 범위입니다.<br>
+<p align="center"><sub>실제 계산이며 315단계 모두 FEM으로 풀었습니다. 두께 6 mm의 납작한 프레임에서 시작해, 높이 24 mm의 블록 전체를 쓸 수 있습니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 추락 하중은 평균 각도로 계산했습니다.<br>
+이 페이지의 그림은 표면을 매끄럽게 다듬어 그렸습니다.<br>
 Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub></p>
 
 ## Quick start
@@ -29,21 +31,60 @@ uv sync
 uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
-외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU 에서 40초쯤 걸립니다.
-`design.stl`, `design.png` 와 다시 푼 수치가 담긴 `final.json` 이 나옵니다. [uv](https://docs.astral.sh/uv/) 가 필요합니다.
+외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU에서 40초쯤 걸립니다.
+`design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다. [uv](https://docs.astral.sh/uv/)가 필요합니다. 지금까지는 Linux에서만 시험했습니다.
+
+<p align="center">
+  <img alt="왼쪽은 벽에 고정된 상자와 좌우로 흔들릴 수 있는 끝단 하중, 오른쪽은 그 상자에서 깎아 낸 속이 빈 보" src="docs/media/cantilever-fem-design.png" width="720">
+</p>
+
+<p align="center"><sub>왼쪽은 재료 블록과 고정된 벽, 흔들릴 수 있는 끝단 하중(σ = 30°)입니다. 오른쪽은 이 명령이 찾은 형상입니다.</sub></p>
 
 ## 무엇을 하나
 
-- **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 흩어짐을 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
+- **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 표준편차를 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
 - **세 가지 물리.** 탄성, 정상 상태 열전도, 단방향 열탄성을 풉니다.
-- **행렬을 만들지 않는 FEM.** PyTorch 로 짠 multigrid 전처리 CG 이며 CPU 와 CUDA 에서 돕니다.
+- **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다([설정](docs/guide.ko.md#gpu-쓰기)).
 - **공중에 뜬 부품.** 날고 있는 드론에는 고정된 벽이 없습니다. 입력한 질량의 관성력으로 하중을 평형시킵니다.
 - **고유 진동수.** 같은 요소 행렬로 모드 해석을 합니다.
-- **3D 프린트용 출력.** `trabec export` 가 매끄러운 STL 이나 3MF 를 만듭니다.
+- **최종 형상의 응력.** 탄성 문제에서는 잘라 낸 형상의 폰 미제스 응력을 하중 조건마다 알려 줍니다.
+- **3D 프린트용 출력.** `trabec export`가 매끄러운 STL이나 3MF를 만듭니다.
+
+바탕이 되는 방법은 이미 알려진 것들입니다. 밀도 필터와 투영을 쓰는 SIMP, [MMA](https://doi.org/10.1002/nme.1620240207), 불확실한 하중에서 컴플라이언스의 평균과 분산을 다루는 방법([Guest와 Igusa, 2008](https://doi.org/10.1016/j.cma.2008.04.009), [Dunning과 Kim, 2013](https://doi.org/10.2514/1.J052183))을 씁니다.
+
+## 얼마나 좋아지나
+
+같은 브래킷을 같은 양의 재료로 만들어도 답이 달라집니다.
 
 <p align="center">
-  <img alt="Quick start 가 만드는 외팔보 설계를 두 방향에서 본 그림" src="docs/media/cantilever-fem-design.png" width="720">
+  <img alt="벽 브래킷 설계 두 개: 똑바로 매달린 하중에 맞춘 쪽은 구멍 난 가는 팔, 흔들리는 하중에 맞춘 쪽은 속이 찬 위쪽 팔을 가짐" src="docs/media/bracket-comparison.png" width="720">
 </p>
+
+<p align="center"><sub>왼쪽은 똑바로 매달린 하중에, 오른쪽은 흔들리는 하중(σ = 30°)에 맞춰 최적화했습니다. 시작점 하나의 예입니다.</sub></p>
+
+아래 표는 예상한 방향만 보고 만든 설계와 trabec의 설계를 비교합니다. 가장 불리한 5 % 방향에서 평균 컴플라이언스가 얼마나 달라졌는지이며, 낮을수록 뻣뻣합니다.
+
+| 부품 | 흔들림 σ = 15° | 흔들림 σ = 30° |
+|---|---|---|
+| 외팔보 | −23 % [−29, −17] | −51 % [−62, −40] |
+| 벽 브래킷 | −38 % [−40, −37] | −62 % [−64, −60] |
+
+무작위 시작점 9개에서 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. 격자는 2.5 mm 셀로 24 × 8 × 8개와 24 × 16 × 24개인 작은 문제입니다. σ = 30°의 이득은 [같은 형상을 네 배 촘촘한 격자에서 다시 풀어도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
+
+## 갤러리
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="천천히 도는 최적화된 드론 프레임. 팔은 초록색에서 빨간색, 모터 자리는 파란색" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>응력.</b> 최적화한 드론 프레임입니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 파란색이 0, 빨간색이 6 MPa 이상입니다.</sub></td>
+<td width="50%" valign="top"><img alt="첫 번째 진동 모드로 휘는 드론 프레임 두 개. 납작한 쪽은 느리게, 최적화한 쪽은 훨씬 빠르게 움직임" src="docs/media/vibration.gif" width="100%"><br><sub><b>진동.</b> 모터와 적재물을 달고 공중에 떠 있을 때의 1차 고유 진동수입니다. 같은 질량에서 납작한 프레임은 27 Hz, 최적화한 프레임은 73 Hz입니다. 25배 느리게, 움직임은 과장해서 보여 줍니다. <a href="docs/results/README.md#natural-frequencies">수치</a></sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="옆면과 정면 사이를 오가며 보여 주는 벽 브래킷 두 개" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>같은 재료, 다른 답.</b> 위에 나온 브래킷 두 개입니다. 왼쪽은 똑바로 매달린 하중, 오른쪽은 흔들리는 하중(σ = 30°)에 맞췄습니다.</sub></td>
+<td width="50%" valign="top"><img alt="길이 방향으로 잘라 속이 빈 것을 보여 주는 외팔보" src="docs/media/beam-section.gif" width="100%"><br><sub><b>속.</b> Quick start의 외팔보를 잘라 본 모습입니다. 최적화가 속을 비워 냈습니다.</sub></td>
+</tr>
+</table>
+
+<sub>납작한 프레임: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
 
 ## 말로 부품 고치기
 
@@ -52,8 +93,11 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 ```
 
 <p align="center">
-  <img alt="볼트 구멍 네 개를 받침, 고정면, 공구 공간과 함께 아래로 옮기기 전과 뒤의 벽 브래킷 장면" src="docs/media/agent-edit.png" width="720">
+  <img alt="볼트 받침 네 개와 공구 공간이 5 mm 아래로 옮겨지기 전과 뒤의 벽 브래킷 장면. 원래 자리는 회색 윤곽으로 남아 있음" src="docs/media/agent-edit.png" width="720">
 </p>
+
+<p align="center"><sub>왼쪽은 고치기 전, 오른쪽은 고친 뒤입니다. 회색 윤곽이 볼트 받침의 원래 자리이고, 주황색은 비워 둬야 하는 공간입니다.<br>
+아래쪽 받침이 들어가도록 에이전트가 블록 바닥도 5 mm 늘렸습니다.</sub></p>
 
 에이전트는 형상, 볼트 구멍, 고정면, 하중, 물리 종류까지 고칩니다. 확인은 엔진이 맡습니다.
 
@@ -61,7 +105,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 - 만들 수 없는 장면은 거절하고, 하중이나 고정면이 부품에서 떨어지면 경고합니다.
 - 온도를 추정해 비현실적인 열은 에이전트에게 돌려보냅니다.
 
-**에이전트가 쓴 조건은 사람이 확인해야 계산할 수 있습니다.** `ANTHROPIC_API_KEY` 가 있으면 Claude API 를, 없으면 Claude Code 명령줄을 씁니다([설정](docs/guide.ko.md#에이전트-쓰기)).
+**에이전트가 쓴 조건은 사람이 확인해야 계산할 수 있습니다.** `ANTHROPIC_API_KEY`가 있으면 Claude API를, 없으면 Claude Code 명령줄을 씁니다([설정](docs/guide.ko.md#에이전트-쓰기)).
 
 ## 예제
 
@@ -79,8 +123,8 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 ## 결과를 믿기 전에
 
 - **개념 검증 단계입니다.** 실물 시험과 맞춰 본 적이 없습니다.
-- **하중과 재료값은 대부분 가정**이며 파일마다 `assumed` 로 표시했습니다.
-- **더 뻣뻣하다고 더 강한 것은 아닙니다.** 드론 프레임은 같은 무게에서 평균 컴플라이언스가 기준의 약 7.4분의 1로 줄었지만, 최대 응력은 오히려 커졌습니다. 목적은 강도가 아니라 강성입니다.
+- **하중과 재료값은 대부분 가정**이며 파일마다 `assumed`로 표시했습니다.
+- **더 뻣뻣하다고 더 강한 것은 아닙니다.** 목적은 강성입니다. 함께 나오는 응력은 격자 크기와 가정한 하중에 따라 달라지므로 강도 판정이 아닙니다. [드론 프레임](docs/results/README.md#drone-frame-at-equal-mass)에서 같은 무게로 비교한 두 값을 볼 수 있습니다.
 - **모든 예제가 통과한 것은 아닙니다.** 다리 상판은 불확실성을 넣은 이득이 있는지 보는 기준에서 떨어졌습니다. [결과](docs/results/README.md)를 보세요.
 - **유체, 소성, 접촉, 피로는 풀지 않습니다.**
 
@@ -94,8 +138,8 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 
 ## 기여
 
-이슈나 `develop` 으로 보내는 PR 을 환영합니다. 먼저 `uv run ruff check .` 와 `uv run pytest -m "not fem and not gpu and not slow"` 를 돌려 주세요.
+이슈나 `develop`으로 보내는 PR을 환영합니다. 먼저 `uv run ruff check .`와 `uv run pytest -n auto -m "not fem and not gpu and not slow"`를 돌려 주세요.
 
 ## 라이선스
 
-MIT 입니다([LICENSE](LICENSE)). 드론 기준 형상은 CC BY 4.0 입니다([출처](problems/reference/README.md)).
+MIT입니다([LICENSE](LICENSE)). 드론 기준 형상은 CC BY 4.0입니다([출처](problems/reference/README.md)).

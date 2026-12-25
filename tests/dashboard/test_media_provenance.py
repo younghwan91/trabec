@@ -15,6 +15,7 @@ from dashboard import media
 from dashboard.files import Guard, Root
 from dashboard.media import HashCache, collect_media
 
+from .lab_files import settle
 from .test_media_run_state import FEM_EVIDENCE, done, history
 
 RUN = "build/modal/batch-1/case-00/run"
@@ -93,6 +94,13 @@ def test_a_result_run_with_the_recorded_recording_is_final_fem(lib):
     assert label(roots, guard) == ("drone_frame", "fem_final", "provenance")
 
 
+def test_records_from_before_the_rename_say_the_same(lib):
+    a, roots, guard = lib
+    old = {**RECORDING, "format": "regrow.viz.recording/3"}
+    lay_out(a, done(), old, schema="regrow.run-video/1")
+    assert label(roots, guard) == ("drone_frame", "fem_final", "provenance")
+
+
 def test_the_schema_tag_is_the_writers():
     assert media.RUN_VIDEO_SCHEMA == "trabec.run-video/1"  # pinned to tools/run_video.py too
 
@@ -114,6 +122,45 @@ def test_a_provenance_that_does_not_lead_to_its_recording_stays_unknown(lib, why
     lay_out(a, done(), **prov)
     _, verification, source = label(roots, guard)
     assert (verification, source) == ("unknown", None), why
+
+
+def gap(roots, guard, path=VIDEO):
+    body = collect_media(roots, guard)
+    return next(i["gap"] for p in body["projects"] for r in p["runs"] for i in r["items"]
+                if i["path"] == path)  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "prov, want",
+    [
+        (
+            {"run_dir": "/tmp/somewhere/run"},
+            "folder",
+        ),  # another tree, not served here
+        ({"run_dir": "build/modal/gone/case-00/run"}, "folder"),
+        ({"recording": {"path": "x/recording.npz", "sha256": "1" * 64}}, "recording"),
+        ({"video": {"sha256": "1" * 64}}, "recording"),  # another video's file
+        ({"run_dir": None}, None),  # names no run: nothing to follow
+        ({"schema": "trabec.run-video/2"}, None),
+    ],
+)
+def test_unknown_tells_no_record_from_one_that_leads_nowhere(lib, prov, want):
+    """R7-23: 미상 stays, and `gap` says which kind of nothing it is."""
+    a, roots, guard = lib
+    lay_out(a, done(), **prov)
+    assert label(roots, guard)[1] == "unknown" and gap(roots, guard) == want
+
+
+def test_a_record_that_cannot_be_read_is_not_a_missing_one(lib):
+    a, roots, guard = lib
+    lay_out(a, done())
+    assert gap(roots, guard) is None  # 최종 FEM 확인: no gap to explain
+    (a / RUN / "final.json").write_text('{"J": 0.31')
+    (a / RUN / "design.png").write_bytes(b"png")
+    assert label(roots, guard)[1] == "unknown" and gap(roots, guard) == "unreadable"
+    assert gap(roots, guard, f"{RUN}/design.png") == "unreadable"
+    (a / VIDEO).with_name("drone-v3-run.provenance.json").write_text("{")
+    assert gap(roots, guard) == "unreadable"
 
 
 def test_a_missing_recording_stays_unknown(lib):
@@ -165,6 +212,7 @@ def test_a_provenance_that_says_synthetic_or_not_a_result_is_believed(lib):
 def test_the_recording_is_hashed_once_per_change(lib):
     a, roots, guard = lib
     lay_out(a, done())
+    settle()
     cache = HashCache()
     assert label(roots, guard, cache=cache)[1] == "fem_final"
     misses = cache.misses

@@ -72,7 +72,7 @@ from trabec.problem.domain import Domain
 from trabec.problem.loads import LoadBasis
 from trabec.problem.problem import Penalty
 from trabec.problem.reference import design_volume_fraction
-from trabec.problem.spec import Case, RunSettings
+from trabec.problem.spec import Case, RunSettings, ThermalMaterial
 from trabec.topopt.density import physical_density, volume_fraction
 from trabec.topopt.mma import MMAState, mma_update
 from trabec.topopt.robust import (
@@ -85,6 +85,7 @@ from trabec.topopt.robust import (
     uniform_case_scales,
     void_removed_solve,
 )
+from trabec.topopt.stress import not_computed, stress_report
 
 CONVERGED_STREAK = 3
 BINARY_TOL = 1e-8
@@ -114,6 +115,26 @@ def _sync(device: torch.device) -> None:
 def _clock(device: torch.device) -> float:
     _sync(device)
     return time.perf_counter()
+
+
+@dataclass(frozen=True)
+class TolSchedule:
+    """Solver tolerances of a run: (start, tol) by schedule step, as `FemEvaluator.tol_schedule`,
+    and `stop_tol`, the tolerance at which the stop rule must be met (None: the scheduled one)."""
+
+    steps: tuple[tuple[int, float], ...]
+    stop_tol: float | None = None
+
+
+# The one definition of every named schedule: runs and the research baselines read it here.
+# "relaxed" is `p0 run --tol-schedule relaxed` (measured: docs/results/README.md).
+# 120 is the start of the default final beta stage.
+TOL_SCHEDULES = {
+    "default": TolSchedule(((0, 1e-2), (20, 1e-5))),
+    "loose": TolSchedule(((0, 1e-2), (120, 1e-4))),
+    "looser": TolSchedule(((0, 3e-2), (80, 1e-2), (120, 1e-3))),
+    "relaxed": TolSchedule(((0, 1e-2), (120, 1e-3)), stop_tol=1e-5),
+}
 
 
 def _scheduled(schedule: tuple[tuple[int, float], ...], iteration: int) -> float:
@@ -174,10 +195,12 @@ class FemEvaluator:
     restarts at 0 after a condition change) and the previous displacements as the initial guess
     (`warm_start`). Correctness never depends on the guess: every solve stops on its own true
     residual, and an unconverged solve is reported in `info["converged"]`. `precond` goes to
-    `solve` unchanged. Void cells are not part of the mesh (`active = domain.active`) and carry
-    no coefficient (c = 0); only design cells take the SIMP floor cmin, solid cells c0. A void
-    cell with cmin would tie the body to the nodes the solver fixes because only void touches
-    them: false supports.
+    `solve` unchanged. With `stop_tol` the session never stops on scheduled solves: once its stop
+    rule fires it sets `confirming`, every later solve meets `stop_tol`, and the rule must be met
+    again on those alone (`OptSession`). Void cells are not part of the mesh (`active =
+    domain.active`) and carry no coefficient (c = 0); only design cells take the SIMP floor cmin,
+    solid cells c0. A void cell with cmin would tie the body to the nodes the solver fixes because
+    only void touches them: false supports.
 
     Per-case scales: J = sum_c w_c (mean_c + k std_c) / scale_c (`robust_objective`), so the
     case weights read as importance, not load magnitude. By default the scales are
@@ -200,7 +223,8 @@ class FemEvaluator:
         *,
         precond: str = "mg",
         warm_start: bool = True,
-        tol_schedule: tuple[tuple[int, float], ...] = ((0, 1e-2), (20, 1e-5)),
+        tol_schedule: tuple[tuple[int, float], ...] = TOL_SCHEDULES["default"].steps,
+        stop_tol: float | None = None,
         device="cpu",
         dtype: torch.dtype = torch.float64,
         max_iter: int = 20000,
@@ -215,6 +239,8 @@ class FemEvaluator:
         )
         self._scales = None if scales is None else as_scales(scales, cases)
         self.precond, self.warm_start, self.tol_schedule = precond, warm_start, tol_schedule
+        self.stop_tol = stop_tol
+        self.confirming = False  # set by the session: every solve meets stop_tol
         self.device, self.dtype, self.max_iter = torch.device(device), dtype, max_iter
         self.physics = physics_of(settings.material)
         self.physics.check_basis(basis, tuple(domain.design.shape))
@@ -279,6 +305,8 @@ class FemEvaluator:
         scales = self.scales  # the first call solves the uniform design (booked under "solve")
         rho64 = rho.detach().to(device=dev, dtype=torch.float64)
         tol = _scheduled(self.tol_schedule, iteration)
+        if self.stop_tol is not None and self.confirming:
+            tol = min(tol, self.stop_tol)
         if self.physics.coupled:
             return self._evaluate_coupled(rho, rho64, tol, scales, t0)
         E = self.physics.coefficient(rho64, self.active)  # 0 on void: no ground springs
@@ -437,6 +465,10 @@ class OptSession:
     same step, i.e. a late start also gets the late, tight tolerance). `update_conditions` restarts
     at the same stage. Q4 scatter runs all start cold from the same init (no `beta_start`).
 
+    Stop rule: an evaluator with a `stop_tol` (looser scheduled solves) cannot end the run on them.
+    When a rule fires, its counts restart and every later solve is made at `stop_tol`; the run has
+    converged when a rule is met again on those steps alone.
+
     J0, the objective scale, is the J of the uniform design: design variables equal to the volume
     fraction on every design cell, through the same filter and projection at the start stage's
     beta, under the current conditions and the current evaluator. Without `x_init` that is the
@@ -505,6 +537,7 @@ class OptSession:
         self._streak = 0
         self._f_final: list[float] = []  # f of the steps at the final beta, current conditions
         self._beta = _scheduled(self.cfg.beta_schedule, self._sched_start)
+        self._confirming = False  # the stop rule fired on scheduled solves: solve at stop_tol
         self.converged = False
         self.converged_at: int | None = None
         self.converged_by: str | None = None
@@ -571,6 +604,8 @@ class OptSession:
     def _evaluate(self, rho: torch.Tensor, what: str) -> _Timed:
         """Timed `evaluate` at the current schedule step, with every check on its result."""
         dev = self.x.device
+        if getattr(self.evaluator, "stop_tol", None) is not None:
+            self.evaluator.confirming = self._confirming
         t0 = _clock(dev)
         ev = self.evaluator.evaluate(rho, self._sched)
         t1 = _clock(dev)
@@ -687,7 +722,12 @@ class OptSession:
             if len(self._f_final) > w:
                 stalled = abs(f - self._f_final[-1 - w]) < cfg.obj_tol * abs(f)
                 flat = stalled and change < cfg.obj_change_cap
-        if not self.converged and (self._streak >= CONVERGED_STREAK or flat):
+        met = self._streak >= CONVERGED_STREAK or flat
+        confirm = getattr(self.evaluator, "stop_tol", None) is not None and not self._confirming
+        if met and confirm and not self.converged:
+            # a scheduled solve never declares convergence: count again, on tight solves only
+            self._confirming, self._streak, self._f_final = True, 0, []
+        elif met and not self.converged:
             self.converged, self.converged_at = True, it
             self.converged_by = "change" if self._streak >= CONVERGED_STREAK else "objective"
 
@@ -760,6 +800,7 @@ class OptSession:
             "f_final": [float(f) for f in self._f_final],
             "beta": float(self._beta),
             "x_uniform": self._x_uniform,
+            "confirming": self._confirming,
             "converged": self.converged,
             "converged_at": self.converged_at,
             "converged_by": self.converged_by,
@@ -785,6 +826,7 @@ class OptSession:
             self._mma = MMAState(iteration=m["iteration"], **arrays)
         self._streak, self._f_final = state["streak"], list(state["f_final"])
         self._beta, self._x_uniform = state["beta"], state["x_uniform"]
+        self._confirming = state.get("confirming", False)
         self.converged = state["converged"]
         self.converged_at, self.converged_by = state["converged_at"], state["converged_by"]
         self.history = list(state["history"])
@@ -935,6 +977,17 @@ class DesignRefused(ValueError):
     are plain ValueError or RuntimeError, never this."""
 
 
+def _stress(u, kept, domain, basis, cases, settings, used: list[int]) -> dict:
+    """`stress_report` of a void-removed solution u, or why its physics has no stress."""
+    m = settings.material
+    if isinstance(m, ThermalMaterial):
+        return not_computed("not applicable: heat conduction has no stress")
+    loaded = {basis.names[i]: basis.loaded_nodes(i) for i in used}
+    touching = {n: _cells_touching(x.cpu()) for n, x in loaded.items() if x is not None}
+    touching["supports"] = _cells_touching(basis.fixed.cpu())
+    return stress_report(u, kept.to(u.device), domain, basis.names, touching, cases, m.E0, m.nu)
+
+
 def evaluate_binary(
     design: torch.Tensor,
     domain: Domain,
@@ -991,7 +1044,9 @@ def evaluate_binary(
      "volume_fraction": design_volume_fraction(kept material, domain)}
     so overall.J is the robust objective sum w (mean + k std) / scale (as `robust_objective`
     without its 1e-12 std regulariser). Also "void": "removed", the three removal fields above,
-    "scales", "k", "gram" (R x R), "names", "solved_loads", "connectivity" and "solver".
+    "scales", "k", "gram" (R x R), "names", "solved_loads", "connectivity", "solver" and "stress":
+    the von Mises stress under the same loads (`trabec.topopt.stress.stress_report`, from the same
+    solution; it enters no objective), or the reason there is none.
     """
     if design.shape != domain.design.shape:
         raise ValueError(
@@ -1067,4 +1122,5 @@ def evaluate_binary(
             "rel_res_max": float(r.rel_res.max()),
             "seconds": seconds,
         },
+        "stress": _stress(r.u, kept, domain, basis, cases, settings, used),
     }

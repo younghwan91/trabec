@@ -102,7 +102,7 @@ def budget_with(tmp_path):
     """A Budget over one root `wt` with these spend lines and this ledger total."""
 
     def make(spend=(), ledger_usd=0.0, ledger_body="", phase_rules=None, reserved=(), estimates=(),
-             budget_usd=0.50, raw_spend=None, ledger=True):  # fmt: skip
+             budget_usd=0.50, raw_spend=None, ledger=True, spend_log=None):  # fmt: skip
         root = tmp_path / "roots" / "wt"
         (root / "build" / "modal").mkdir(parents=True, exist_ok=True)
         lines = [json.dumps({"date": "20261222T000000Z", **s}) for s in spend]
@@ -127,7 +127,8 @@ def budget_with(tmp_path):
         if phase_rules is not None:
             data["spend"] = {"phase_rule": [r.__dict__ for r in phase_rules]}
         service = Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))
-        return Budget(service, service.config.editor, FakeJobs(reserved, estimates))
+        return Budget(service, service.config.editor, FakeJobs(reserved, estimates),
+                      spend_log=spend_log)  # fmt: skip
 
     return make
 
@@ -277,7 +278,8 @@ def test_snapshot_shape(budget_with):
     assert set(s) == {"ok", "errors", "ledger_usd", "spend_files_usd", "floor_usd",
                       "reserved_usd", "editor_cap_usd", "editor_used_usd", "editor_reserved_usd",
                       "remaining_total_usd", "remaining_editor_usd", "job_default_usd",
-                      "job_max_usd", "unrecorded", "estimates", "estimated_usd"}  # fmt: skip
+                      "job_max_usd", "unrecorded", "estimates", "estimated_usd",
+                      "editor_logged_usd", "logged_gone_usd"}  # fmt: skip
     assert s["job_max_usd"] == 0.25 and s["job_default_usd"] == 0.05
 
 
@@ -541,3 +543,181 @@ def test_the_spend_card_headline_is_the_budget_floor(budget_with):
         page = collect_spend(b.service.roots(), b.service.guard, c.budget_total_usd,
                              c.budget_phases, c.phase_rules, c.ledger_paths())  # fmt: skip
         assert b.snapshot()["floor_usd"] == pytest.approx(page["floor"]["usd"])
+
+
+# --- the editor's own spend log ------------------------------------------------------------------
+
+ED = "editor-0003-20261222T010203Z"
+
+
+def _logged(job="0003", out_dir=ED, usd=0.30, estimate=False, repo="/r/wt"):
+    return {"job": job, "repo": repo, "out_dir": out_dir, "usd": usd, "estimate": estimate}
+
+
+def test_editor_use_outlives_a_removed_worktree(budget_with, tmp_path):
+    """The spend lines of a worktree removed after merge are gone; the editor's log of what its
+    jobs spent is not, so the editor cap still counts them."""
+    log = tmp_path / "state" / "editor-spend.jsonl"
+    b = budget_with(spend=[{"out_dir": ED, "usd": 0.30}], ledger_usd=1.0, spend_log=log)
+    b.log_spend(_logged())
+    assert b.snapshot()["editor_used_usd"] == pytest.approx(0.30)
+    b = budget_with(ledger_usd=1.0, spend_log=log)  # the worktree and its spend file are gone
+    s = b.snapshot()
+    assert s["ok"] and s["editor_used_usd"] == pytest.approx(0.30), s
+    assert s["remaining_editor_usd"] == pytest.approx(0.20)
+    assert "편집기 상한" in b.refusal(0.21, 0.25)
+
+
+def test_the_log_never_lowers_what_the_files_say(budget_with, tmp_path):
+    log = tmp_path / "editor-spend.jsonl"
+    files = [{"out_dir": ED, "usd": 0.30}, {"out_dir": "editor-0004-20261222T020000Z", "usd": 0.1}]
+    b = budget_with(spend=files, spend_log=log)
+    b.log_spend(_logged(usd=0.20))  # less than its line says: the line wins
+    assert b.snapshot()["editor_used_usd"] == pytest.approx(0.40)
+    assert budget_with(spend=files).snapshot()["editor_used_usd"] == pytest.approx(0.40)
+
+
+def test_runs_only_logged_and_runs_only_in_the_files_add_up(budget_with, tmp_path):
+    """One run is only in the log (its worktree is gone), another only in the files, a third only
+    an estimate of the queue (neither logged): different money, so editor use is their sum, not
+    the larger of the log and the files."""
+    log = tmp_path / "editor-spend.jsonl"
+    b = budget_with(spend=[{"out_dir": "editor-0004-20261222T020000Z", "usd": 0.2}],
+                    estimates=[{"job": "0005", "out_dir": None, "usd": 0.05}],
+                    ledger_usd=1.0, spend_log=log)  # fmt: skip
+    b.log_spend(_logged(usd=0.20))
+    s = b.snapshot()
+    assert s["editor_used_usd"] == pytest.approx(0.45), s
+    assert s["floor_usd"] == pytest.approx(1.45)
+    assert "편집기 상한" in b.refusal(0.06, 0.25)
+
+
+def test_a_logged_estimate_gives_way_to_its_spend_line_while_there_is_one(budget_with, tmp_path):
+    log = tmp_path / "editor-spend.jsonl"
+    b = budget_with(spend=[{"out_dir": ED, "usd": 0.02}], spend_log=log)
+    b.log_spend(_logged(usd=0.04994, estimate=True))
+    assert b.snapshot()["editor_used_usd"] == pytest.approx(0.02)
+    b = budget_with(spend_log=log)  # the line is gone with its worktree: the estimate counts
+    assert b.snapshot()["editor_used_usd"] == pytest.approx(0.04994)
+    b.log_spend(_logged(job="0009", out_dir=None, usd=0.05, estimate=True))  # never got a folder
+    b.log_spend(_logged(job="0009", out_dir=None, usd=0.05, estimate=True))  # logged twice: once
+    assert b.snapshot()["editor_used_usd"] == pytest.approx(0.04994 + 0.05)
+
+
+def test_a_broken_spend_log_refuses(budget_with, tmp_path):
+    log = tmp_path / "editor-spend.jsonl"
+    b = budget_with(spend_log=log)
+    assert b.snapshot()["ok"] and b.snapshot()["editor_used_usd"] == 0.0  # no log yet: nothing
+    log.write_text('{"job": "0001", "usd": "x"}\nnot json\n')
+    s = b.snapshot()
+    assert s["ok"] is False and any("편집기 지출 기록" in e for e in s["errors"]), s
+    assert b.refusal(0.01, 0.05) is not None
+
+
+def test_the_log_is_the_editors_state_dir_when_the_editor_is_on(tmp_path):
+    from dashboard.editor.budget import default_spend_log
+
+    data = {"paths": {"roots": [str(tmp_path)], "state": str(tmp_path / "s.json")},
+            "editor": {"enabled": True, "origin": "https://trabec.tail1234.ts.net",
+                       "allowed_logins": ["owner@github"], "repo": str(tmp_path),
+                       "passkey_dir": str(tmp_path / "k")}}  # fmt: skip
+    cfg = parse(data).editor
+    assert default_spend_log(cfg) == tmp_path / "k" / "editor-spend.jsonl"
+    service = Service(parse(data), prs=PrCache(None, runner=lambda a: "[]"))
+    assert Budget(service, cfg, FakeJobs()).spend_log == tmp_path / "k" / "editor-spend.jsonl"
+    off = parse({"paths": data["paths"]}).editor
+    assert default_spend_log(off) is None
+
+
+@pytest.mark.parametrize("ledger_usd, body, files", [
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 1.0}]),  # the ledger side wins, ED unrecorded
+    (1.30, f"| editor | {ED} | 0.30 |", [{"out_dir": "t8-slow-1", "usd": 1.0}]),  # ED recorded
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 2.0}]),  # the files side wins
+])  # fmt: skip
+def test_removing_the_worktree_never_lowers_the_total_floor(budget_with, tmp_path, ledger_usd,
+                                                              body, files):  # fmt: skip
+    """The 10 USD floor reads the editor's log too. The root holding
+    an editor job's spend line is removed: the floor, the editor use and the refusals stay."""
+    import shutil
+
+    log = tmp_path / "state" / "editor-spend.jsonl"
+    b = budget_with(spend=files, ledger_usd=ledger_usd, ledger_body=body, spend_log=log)
+    ed = tmp_path / "roots" / "wt-ed" / "build" / "modal"
+    ed.mkdir(parents=True)
+    (ed / "spend.jsonl").write_text(json.dumps({"date": "x", "out_dir": ED, "usd": 0.30}) + "\n")
+    before_log = b.snapshot()
+    b.log_spend(_logged())
+    before = b.snapshot()
+    assert before["floor_usd"] == pytest.approx(before_log["floor_usd"])  # the log lowers nothing
+    shutil.rmtree(tmp_path / "roots" / "wt-ed")
+    after = b.snapshot()
+    assert after["ok"], after
+    assert after["floor_usd"] == pytest.approx(before["floor_usd"]), (before, after)
+    assert after["editor_used_usd"] == pytest.approx(before["editor_used_usd"])
+    assert after["remaining_total_usd"] == pytest.approx(before["remaining_total_usd"])
+
+
+def test_a_gone_logged_estimate_counts_once_in_the_floor(budget_with, tmp_path):
+    log = tmp_path / "editor-spend.jsonl"
+    est = {"job": "0009", "out_dir": None, "usd": 0.05}
+    b = budget_with(ledger_usd=1.0, estimates=[est], spend_log=log)
+    b.log_spend(_logged(job="0009", out_dir=None, usd=0.05, estimate=True))
+    assert b.snapshot()["floor_usd"] == pytest.approx(1.05)  # the queue's and the log's: once
+    b = budget_with(ledger_usd=1.0, spend_log=log)  # the record went with the worktree
+    assert b.snapshot()["floor_usd"] == pytest.approx(1.05)
+    b = budget_with(ledger_usd=1.05, ledger_body="editor-0009 crashed (0.05).", spend_log=log)
+    assert b.snapshot()["floor_usd"] == pytest.approx(1.05)  # named by the ledger: in its total
+
+
+# --- the research page's headline reads the same log ---------------------------------------------
+
+GONE_EST = "editor-0005-20261222T050607Z"
+
+
+@pytest.mark.parametrize("ledger_usd, body, files", [
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 1.0}]),  # the ledger side wins
+    (1.0, "", [{"out_dir": "t8-slow-1", "usd": 2.0}]),  # the files side wins
+    (1.0, "", []),  # no spend file is left at all
+    (1.35, f"| {ED} | 0.30 |\n| {GONE_EST} | 0.05 |", []),  # the ledger names both
+    (1.0, "", [{"out_dir": ED, "usd": 0.30}]),  # ED's line is still there: once
+    (1.0, "", [{"out_dir": GONE_EST, "usd": 0.02}]),  # an estimate gives way to its line
+])  # fmt: skip
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_headline_counts_the_editor_log_as_the_budget_does(budget_with, tmp_path, ledger_usd,
+                                                               body, files, enabled):  # fmt: skip
+    """`Service.spend` (the page's headline) and the budget give the same total, whichever runs
+    are only in the log; the log lies in passkey_dir, and money stays spent with the editor off."""
+    import dataclasses
+
+    log = tmp_path / "state" / "editor-spend.jsonl"
+    b = budget_with(spend=files, ledger_usd=ledger_usd, ledger_body=body, spend_log=log)
+    b.log_spend(_logged())
+    b.log_spend(_logged())  # logged twice: once
+    b.log_spend(_logged(job="0005", out_dir=GONE_EST, usd=0.05, estimate=True))
+    cfg = b.service.config
+    cfg = dataclasses.replace(cfg, editor=dataclasses.replace(
+        cfg.editor, passkey_dir=str(log.parent), enabled=enabled))  # fmt: skip
+    page = Service(cfg, prs=PrCache(None, runner=lambda a: "[]")).spend()
+    s = b.snapshot()
+    assert s["ok"] and page["errors"] == [], (s["errors"], page["errors"])
+    assert page["floor"]["usd"] == pytest.approx(s["floor_usd"])
+    gone = sum(u for d, u in ((ED, 0.30), (GONE_EST, 0.05))
+               if d not in body and d not in [f["out_dir"] for f in files])  # fmt: skip
+    side = ledger_usd + gone + sum(f["usd"] for f in files if f["out_dir"].startswith("editor-"))
+    records = sum(f["usd"] for f in files) + gone
+    assert page["floor"]["usd"] == pytest.approx(max(side, records))
+    # the records' own total stays the spend files'
+    assert (page["total"]["spent_usd"] or 0.0) == pytest.approx(sum(f["usd"] for f in files))
+
+
+def test_a_broken_log_is_named_on_the_page(budget_with, tmp_path):
+    import dataclasses
+
+    b = budget_with(ledger_usd=1.0)
+    (tmp_path / "editor-spend.jsonl").write_text("not json\n")
+    cfg = b.service.config
+    editor = dataclasses.replace(cfg.editor, passkey_dir=str(tmp_path))
+    cfg = dataclasses.replace(cfg, editor=editor)
+    page = Service(cfg, prs=PrCache(None, runner=lambda a: "[]")).spend()
+    assert page["floor"]["usd"] == pytest.approx(1.0)
+    assert len(page["errors"]) == 1 and "편집기 지출 기록" in page["errors"][0]

@@ -1,6 +1,7 @@
 """The web app (needs the `dashboard` extra; skipped without it)."""
 
 import json
+import re
 
 import pytest
 
@@ -10,7 +11,7 @@ pytest.importorskip("starlette")
 
 from starlette.testclient import TestClient  # noqa: E402
 
-from dashboard.app import build  # noqa: E402
+from dashboard.app import build, page_id  # noqa: E402
 from dashboard.config import PhaseRule, parse  # noqa: E402
 from dashboard.prs import PrCache  # noqa: E402
 from dashboard.service import SECTIONS, Service  # noqa: E402
@@ -41,19 +42,39 @@ def client(tree, tmp_path):
 
 
 def test_every_section_answers(client):
-    for name in (*SECTIONS, "all", "roots"):
+    body = {}
+    for name in (*SECTIONS, "live", "roots"):
         r = client.get(f"/api/{name}")
         assert r.status_code == 200, name
-        assert r.headers["cache-control"] == "no-store"
+        kept = "no-store" if name == "roots" else "private, no-cache"
+        assert r.headers["cache-control"] == kept, name
         assert r.headers["x-content-type-options"] == "nosniff"
-        assert "generated_at" in r.json()
-    body = client.get("/api/all").json()
+        body[name] = r.json()
+    assert client.get("/api/all").status_code == 404  # it made the quick sources wait for the slow
     assert body["state"]["ok"] is True
     assert body["spend"]["ledger"]["usd"] == 0.1373
     assert body["spend"]["phases"][0]["phase"] == "P0"
     assert {v["question"]: v["status"] for v in body["verdicts"]["verdicts"]}["Q1"] == "none"
     assert body["prs"]["ok"] is True and body["prs"]["prs"] == []
     assert [r["id"] for r in client.get("/api/roots").json()["roots"]] == ["wt-a", "wt-b"]
+
+
+def test_an_open_page_can_tell_that_the_server_has_another_one(client, tmp_path):
+    """Every /api answer, a refusal too, names the page the server started with; the page's own
+    files are asked for again at each load, so a reload after an update mixes no old script in."""
+    ids = {client.get(p).headers["x-trabec-page"] for p in ("/api/state", "/api/editor/whoami")}
+    assert len(ids) == 1 and re.fullmatch(r"[0-9a-f]{16}", ids.pop())
+    page = client.get("/")
+    assert (
+        page.headers["cache-control"] == "private, no-cache" and "x-trabec-page" not in page.headers
+    )
+    web = tmp_path / "page"
+    web.mkdir()
+    (web / "a.js").write_text("1")
+    first = page_id(web)
+    assert page_id(web) == first
+    (web / "a.js").write_text("2")
+    assert page_id(web) != first and page_id(tmp_path / "none")
 
 
 def test_static_index(client):
@@ -100,5 +121,5 @@ def test_media_outside_build_is_not_served(client, tree):
 
 def test_nothing_writes(client):
     for method in ("post", "put", "delete", "patch"):
-        for url in ("/api/all", "/api/state", "/files/wt-b/build/clip.mp4", "/"):
+        for url in ("/api/live", "/api/state", "/files/wt-b/build/clip.mp4", "/"):
             assert getattr(client, method)(url).status_code == 405, (method, url)

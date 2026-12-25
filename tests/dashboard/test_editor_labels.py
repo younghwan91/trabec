@@ -24,6 +24,7 @@ from dashboard.runs import collect_runs
 from dashboard.verdicts import collect_verdicts
 from tests.dashboard import test_editor_jobs as ej
 from tests.dashboard.conftest import LIVE_NOW, write_live
+from tests.dashboard.page_src import page_js
 
 # the job tests' fixtures: a git repo in tmp_path, Jobs over it with the fake `modal`
 repo, make_jobs, jobs_fake = ej.repo, ej.make_jobs, ej.jobs_fake
@@ -100,6 +101,12 @@ def test_no_editor_module_names_a_label():
     assert files
     for p in files:
         t = p.read_text()
+        if (
+            p.name == "jobs.py"
+        ):  # who refused a 0/1 design: a sentence, never the green mark's words
+            refusal = "FEM 확인에서 0/1 설계가"
+            assert t.count(refusal) == 1
+            t = t.replace(refusal, "")
         assert "FEM 확인" not in t and "검증됨" not in t, p
         assert "def run_label" not in t and "RANK" not in t, p  # no second rule
 
@@ -190,17 +197,18 @@ def test_no_editor_group_without_editor_media(roots, guard):
 # ---- the run list (app.js, run under node with a minimal DOM) ---------------------------------
 
 NODE = shutil.which("node")
-APP_JS = PKG / "web" / "app.js"
 # a DOM just big enough for app.js's `h`, `add` and `section`: elements with text, attributes and
 # children; `document.getElementById` hands out one element per id
 DOM = """
 class Node { constructor() { this.childNodes = []; } append(...k) { this.childNodes.push(...k); }
-  replaceChildren(...k) { this.childNodes = k; } get textContent() {
+  replaceChildren(...k) { this.childNodes = k; } get firstChild() { return this.childNodes[0]; }
+  insertBefore(n) { this.childNodes.push(n); } get textContent() {
     return this.childNodes.map(c => c.textContent).join(""); } }
 class Text extends Node { constructor(t) { super(); this.t = t; }
   get textContent() { return this.t; } }
 class El extends Node {
-  constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.className = ""; }
+  constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.className = "";
+    this.classList = { contains: c => this.className.split(" ").includes(c) }; }
   setAttribute(k, v) { this.attrs[k] = v; } addEventListener() {}
   append(...k) { super.append(...k.map(x => x instanceof Node ? x : new Text(String(x)))); } }
 const ids = {};
@@ -208,14 +216,32 @@ const document = { createElement: t => new El(t),
   getElementById: i => ids[i] ||= new El("section") };
 const quiet = () => null;
 const runTitle = r => r.id;
-const runRow = r => h("div", { class: "run", "data-id": r.id }, r.id);
-const D = {};
+const runRow = r => h("tr", { class: "run", "data-id": r.id }, r.id);
+// the controls and the drawings around the rows, which this list does not test
+El.prototype.querySelector = () => null;
+El.prototype.querySelectorAll = () => [];
+const btn = () => null, glyph = () => null, emptyState = () => null;
+const keepFocus = (el, draw) => draw();
+const renderRunsBest = () => {}, drawRunsTools = () => {}, drawRunsBar = () => {};
+const leftOut = () => null, waitLine = () => null, runVolumeTold = () => null;
+const runCalled = r => r.id, runsBy = (all, s) => s;
+const runsTools = () => ({ find: true, sort: true, pick: true });
+const runsKeep = () => {}, runsReadEnd = () => {};
+const RUNS_UI = { q: "", state: [], problem: [], place: [], picked: [], open: new Set(),
+  called: new Map(), best: new Set(), by: { key: "at", dir: -1 },
+  sort: { key: "at", dir: -1 } };
+const buildRuns = () => { const p = { quiet: new El("div"), head: new El("thead"),
+  rows: new El("tbody"), editor: new El("tbody"), table: new El("table") };
+  p.editor.setAttribute("data-group", "editor"); p.table.append(p.head, p.rows, p.editor);
+  p.root = [p.quiet, p.table]; return p; };
+const failureWords = t => ({ text: String(t || ""), next: "", raw: null }), innerWidth = 1440;
+const D = {}, FAILED = {}, GOT_AT = {}, runsNear = null, runsHome = null;
 """
 
 
 def _app_js(*names: str) -> str:
     """The top-level `const NAME = ...` lines and `function NAME(...) {...}` blocks of app.js."""
-    src = APP_JS.read_text()
+    src = page_js()
     out = []
     for n in names:
         m = re.search(rf"^const {re.escape(n)} = .*$", src, re.M) or re.search(
@@ -227,9 +253,18 @@ def _app_js(*names: str) -> str:
 
 
 def _node(body: str) -> object:
-    deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "more", "section", "runStatus", "failed",
-                   "isEditorRun", "runGroups", "lastDay", "dayCounts", "runsHead", "renderRuns",
-                   "runProblems")  # fmt: skip
+    deps = _app_js("MAX", "DAY", "OPEN", "$", "h", "add", "fill", "isNum", "more", "section",
+                   "secTitle", "runStatus", "failed", "isEditorRun", "runGroups", "runAt",
+                   "lastDay", "dayCounts", "RUNS_PAGE", "RUNS_COLS", "CURVE_FLOOR",
+                   "CURVE_DECADES", "runsHead",
+                   "RUN_DIMS", "RUN_KEYS", "runsHave", "runJ", "ofDesign", "RUN_TEXTS",
+                   "runText", "runSays", "runMatches", "sortRuns", "RUN_SIGS",
+                   "runSig", "ROWS_SLICE",
+                   "keptRows", "rowSig", "runsTicks", "runsCurveStop",
+                   "isTest", "runsFold", "NOT_RESULT_FLAGS", "NO_DESIGN", "runStates", "runVerdict",
+                   "runsGroup", "unconverged", "LIMIT_STOPS", "flagged", "renderRuns",
+                   "ovRunAt", "runProblems", "q4Refused", "runWhy", "runFailure",
+                   "testCounts", "runTimeout", "sparkWidth")  # fmt: skip
     js = f"{DOM}\n{deps}\n{body}"
     out = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
@@ -261,14 +296,16 @@ const walk = (n, inEd, acc) => {{
 const group = (function find(n) {{ if (n.attrs && n.attrs["data-group"] === "editor") return n;
   for (const c of n.childNodes || []) {{ const f = find(c); if (f) return f; }}
   return null; }})(sec);
+const head = group.childNodes[0].childNodes[0].childNodes[0];  // tr > td > h3
 console.log(JSON.stringify({{ rows: walk(sec, false, []), title: sec.childNodes[0].textContent,
-  group: group && group.childNodes[0].textContent, groupTag: group && group.childNodes[0].tag }}));
+  group: head.textContent, groupTag: head.tag }}));
 """
     got = _node(probe)
     assert got["rows"] == [["research-ok", False], ["old-research", False], ["editor-failed", True]]
     # research only: the editor run's failure is not in the section's counts
-    assert got["title"] == "최근 실행 24시간 2건 · 실패 0"
-    assert got["groupTag"] == "h3" and got["group"] == "편집기 24시간 1건 · 실패 1"
+    assert " ".join(got["title"].split()) == "최근 실행 지난 24시간 2건, 실패 0건"
+    assert got["groupTag"] == "h3"
+    assert " ".join(got["group"].split()) == "편집기 지난 24시간 1건, 실패 1건"
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -283,6 +320,6 @@ console.log(JSON.stringify({{ editorOnly: runProblems(rows, now),
 """
     got = _node(probe)
     assert got["editorOnly"] == []
-    assert got["both"] == [["warn", "research-failed · t8-x"]]
-    # wired into the 이상 여부 list
-    assert "...runProblems((D.runs && D.runs.runs) || []" in APP_JS.read_text()
+    assert got["both"] == [["warn", "research-failed · 종료 코드 2"]]  # which run, and why
+    # wired into the 고장 and 주의 rows of 개요
+    assert "...runProblems((D.runs && D.runs.runs) || []" in page_js()

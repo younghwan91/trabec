@@ -34,7 +34,8 @@ editor = 0.50   # the problem editor's runs; keep equal to [editor] budget_usd
 # A line's own "phase" field wins; a line no rule matches is shown as unassigned. The rule
 # "*/editor-*" -> editor always comes before these (problem-editor runs). The last rule
 # counts everything else (P0 and P0.5 worktrees, ~/git/trabec) to P0, which holds every run so far;
-# P0.5 has no cap of its own.
+# P0.5 has no cap of its own. A rule that fits everything is an assumption: the list of runs shows
+# such a phase as 미지정 (the sums here still count it).
 [[spend.phase_rule]]
 match = "p1-*/*"
 phase = "P1"
@@ -62,7 +63,7 @@ files = ["q1.json", "q2.json", "q3.json", "q4.json"]
 [media]
 # Files shown per project (newest runs first). Directories matching exclude_dirs are not entered
 # (counted as excluded_dirs); pytest temp dirs are entered only to count their files as hidden.
-max_items = 60
+max_items = 500
 exclude_dirs = [".git", ".venv", "venv*", "site-packages", "node_modules", "__pycache__", "pt",
                 "pytest*", "test_*", "uv_cache", "scratch"]
 
@@ -77,8 +78,9 @@ ttl_seconds = 60
 #   1. here: enabled = true, origin, allowed_logins and repo; restart the dashboard;
 #   2. at a terminal on this machine: `uv run --extra dashboard python -m dashboard enroll`
 #      prints a single-use code, valid 10 minutes;
-#   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello 로 등록].
-#      A second device needs a new code and a confirmation by a passkey already enrolled.
+#   3. in the browser, at <origin>/editor/enroll: the code, a device name, [Windows Hello로 등록].
+#      A second device needs a new code and a confirmation by a passkey already enrolled whose
+#      login is still in allowed_logins.
 enabled = false
 # The tailnet HTTPS address `tailscale serve` gives this host: https://<host>.ts.net, or with the
 # port serve listens on when 443 is taken (`tailscale serve --https=8443 ...` gives

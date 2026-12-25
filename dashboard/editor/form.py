@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from decimal import Decimal
 
 import yaml
 
@@ -88,7 +89,7 @@ NEW_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")  # a load the form adds
 
 PHYSICS_KO = {"elasticity": "탄성", "conduction": "열전도", "thermoelastic": "열-탄성"}
 ROLE_KO = {"design": "설계", "keep_solid": "고체", "keep_out": "비움", "void": "설계 밖"}
-AUTO_SOLID = "하중·지지가 걸려 고체로 넣었습니다"
+AUTO_SOLID = "하중이나 지지가 걸려 고체로 바꿨습니다"
 
 
 class FormError(ValueError):
@@ -191,12 +192,59 @@ def _as_list(v: object) -> list:
     return [v] if isinstance(v, str) else list(v)
 
 
-def _fmt(v: object) -> str:
+MINUS = "\u2212"  # as wide as the plus
+# the units of the values a change names; the others are words
+UNIT = {"power_W": " W", "temperature_K": " K", "delta_T_K": " K", "sigma_deg": "°", "mass_g": " g"}
+
+
+def _plain(text: str) -> str:
+    """A number's digits written out: no exponent, no `.0`, no minus zero, a real minus sign."""
+    s = format(Decimal(text), "f")
+    s = s.rstrip("0").rstrip(".") if "." in s else s
+    return "0" if s in ("", "-0") else s.replace("-", MINUS)
+
+
+def _fmt(v: object, key: str = "") -> str:
+    """The value of the field `key` in the reader's words, its number to the last digit."""
     if v is None:
         return "없음"
+    if key == "region":
+        return f"격자 면 {str(v)[5:]}" if str(v).startswith("face_") else str(v)
     if isinstance(v, list | tuple):
-        return "[" + ", ".join(_fmt(x) for x in v) + "]"
+        return " ".join(_fmt(x) for x in v)
+    if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
+        return _plain(repr(v)) + UNIT.get(key, "")
     return str(v)
+
+
+def _force_words(v: list, more: int) -> str:
+    """`100 N, −z`; on no axis `150 N, x 106.1 y 0 z −106.1` (newtons), which always shows two
+    parts. The size to 6 digits, the parts to 4 of the size's; `more` adds digits to both."""
+    parts = [float(c) for c in v]
+    size = math.hypot(*parts)
+    text = f"{_plain(f'{size:.{6 + more}g}')} N"
+    on = [i for i, c in enumerate(parts) if c != 0.0]
+    if len(on) < 2:
+        return text + "".join(f", {'+' if parts[i] > 0 else MINUS}{AXES[i]}" for i in on)
+    first = 3 - math.floor(math.log10(size)) + more
+    for places in range(max(0, first), max(0, first) + 330):
+        said = [_plain(f"{c:.{places}f}") for c in parts]
+        if sum(c != "0" for c in said) > 1:
+            break
+    return f"{text}, " + " ".join(f"{a} {c}" for a, c in zip(AXES, said, strict=True))
+
+
+def _force_change(a: list | None, b: list | None) -> str:
+    """`100 N, −z → 150 N, −z`, with as many digits as it takes to tell the two apart."""
+    if a is None or b is None:
+        return " → ".join("없음" if v is None else _force_words(v, 0) for v in (a, b))
+    if not all(math.isfinite(float(c)) for c in (*a, *b)):  # a start can hold anything
+        return f"{_fmt(a)} → {_fmt(b)}"
+    for more in range(13):
+        was, now = _force_words(a, more), _force_words(b, more)
+        if was != now:
+            return f"{was} → {now}"
+    return f"{_fmt(a)} → {_fmt(b)}"  # the last bit of a number
 
 
 # reading a scene
@@ -298,24 +346,20 @@ def locked_conditions(raw: dict) -> list[dict]:
             for i, s in enumerate(raw["supports"]):
                 if "nodes" not in s:
                     continue
-                how = (
-                    "세 점 고정(three_node_clamp)"
-                    if s["nodes"] == "three_node_clamp"
-                    else f"모든 절점 고정(nodes: {s['nodes']})"
-                )
-                out.append({"field": f"supports[{i}]", "text": f"{s['region']} {how} (읽기 전용)"})
+                how = "세 점" if s["nodes"] == "three_node_clamp" else "모든 절점"
+                out.append({"field": f"supports[{i}]", "text": f"{s['region']} {how} 고정"})
         elif key == "loads":
             for name, spec in raw["loads"].items():
                 if "moment_Nmm" in spec:
                     text = (
-                        f"짝힘 {_num_text(spec['moment_Nmm'])} N mm, {spec['axis']} 축, "
-                        f"부분 {len(spec['parts'])}개 (읽기 전용)"
+                        f"{name}: 짝힘 {_num_text(spec['moment_Nmm'])} N·mm, {spec['axis']}축, "
+                        f"부분 {len(spec['parts'])}개"
                     )
                     out.append({"field": f"loads.{name}", "text": text})
         elif key == "inertia_relief":
             masses = raw["inertia_relief"]["masses"]
             total = _num_text(sum(m["mass_g"] for m in masses))
-            text = f"자유 물체: 질량 {len(masses)}곳 {total} g (읽기 전용)"
+            text = f"자유 물체: 질량 {len(masses)}곳, 모두 {total} g"
             out.append({"field": "inertia_relief", "text": text})
     return out
 
@@ -370,9 +414,7 @@ def _check_form(start: dict, form: object) -> dict:
     form = _keys(form, "", FORM_KEYS)
     physics = form["physics"]
     if not isinstance(physics, str) or physics not in PHYSICS:
-        raise FormError(
-            "physics", "물리는 elasticity, conduction, thermoelastic 중 하나여야 합니다"
-        )
+        raise FormError("physics", "물리는 탄성, 열전도, 열-탄성 가운데 하나여야 합니다")
     names = _region_names(start)
     known = set(names) | set(FACE_REGIONS)
     start_loads = start["loads"]
@@ -390,14 +432,14 @@ def _check_form(start: dict, form: object) -> dict:
     for name, load in loads.items():
         f = f"loads.{name if name in start_loads else _clip(name)}"
         if name == delta_name:
-            raise FormError(f, "균일 온도 차(delta_T_K) 하중과 이름이 같습니다")
+            raise FormError(f, "균일 온도 차와 이름이 같습니다")
         if name not in start_loads and not NEW_NAME.fullmatch(name):
             raise FormError(
                 f, "새 하중의 이름은 영문자로 시작하는 40자 이하의 영문·숫자·밑줄이어야 합니다"
             )
         _keys(load, f, LOAD_KEYS)
         if (load["force"] is None) == (load["power_W"] is None):
-            raise FormError(f, "힘(force)과 열원(power_W) 중 하나만 주어야 합니다")
+            raise FormError(f, "힘과 열원 가운데 하나만 있어야 합니다")
         force = None
         if load["force"] is not None:
             g = _keys(load["force"], f"{f}.force", FORCE_KEYS)
@@ -409,9 +451,9 @@ def _check_form(start: dict, form: object) -> dict:
         power = _optional(load["power_W"], f"{f}.power_W", 0, MAX_POWER_W, lo_open=True)
         plane = load["plane"]
         if plane is not None and (not isinstance(plane, str) or plane not in PLANES):
-            raise FormError(f"{f}.plane", "평면은 xy, yz, xz 중 하나이거나 없음이어야 합니다")
+            raise FormError(f"{f}.plane", "흔들림 평면은 xy, yz, xz 가운데 하나여야 합니다")
         if plane is not None and force is None:
-            raise FormError(f"{f}.plane", "열원 하중에는 방향 불확실성을 둘 수 없습니다")
+            raise FormError(f"{f}.plane", "열원에는 방향 불확실성을 둘 수 없습니다")
         out_loads[name] = {
             "region": region(load["region"], f"{f}.region"),
             "force": force,
@@ -422,12 +464,10 @@ def _check_form(start: dict, form: object) -> dict:
     delta = form["delta_T_K"]
     if delta is not None:
         if delta_name is None:
-            raise FormError(
-                "delta_T_K", "출발점에 균일 온도 차(delta_T_K) 하중이 없어 값을 줄 수 없습니다"
-            )
+            raise FormError("delta_T_K", "출발점에 균일 온도 차가 없어 값을 줄 수 없습니다")
         delta = _number(delta, "delta_T_K", -MAX_DELTA_T_K, MAX_DELTA_T_K)
         if delta == 0.0:
-            raise FormError("delta_T_K", "0이 아니어야 합니다(없애려면 비워 두세요)")
+            raise FormError("delta_T_K", "0은 쓸 수 없습니다. 없애려면 비워 두세요")
 
     supports = form["supports"]
     if not isinstance(supports, list):
@@ -444,9 +484,9 @@ def _check_form(start: dict, form: object) -> dict:
             and all(isinstance(a, str) and a in AXES for a in fix)
             and len(set(fix)) == len(fix)
         ):
-            raise FormError(f"{f}.fix", "고정 축은 x, y, z 중 겹치지 않는 목록이어야 합니다")
+            raise FormError(f"{f}.fix", "고정 축은 x, y, z 가운데 겹치지 않게 골라야 합니다")
         if not isinstance(s["cooled"], bool):
-            raise FormError(f"{f}.cooled", "true 또는 false 여야 합니다")
+            raise FormError(f"{f}.cooled", "true 또는 false여야 합니다")
         out_supports.append(
             {
                 "region": region(s["region"], f"{f}.region"),
@@ -467,18 +507,15 @@ def _check_form(start: dict, form: object) -> dict:
         if name not in known:
             raise FormError(f"roles.{_clip(name)}", "모르는 영역입니다")
         if name in nodes_only:
-            raise FormError(
-                f"roles.{name}", "셀이 없는 노드 전용 영역(shared_nodes)이라 역할을 둘 수 없습니다"
-            )
+            raise FormError(f"roles.{name}", "절점만 있는 영역이라 역할을 줄 수 없습니다")
         if not isinstance(role, str) or role not in FORM_ROLES:
             raise FormError(
-                f"roles.{name}", "역할은 design, keep_solid, keep_out, void 중 하나여야 합니다"
+                f"roles.{name}", "역할은 설계, 고체, 비움, 설계 밖 가운데 하나여야 합니다"
             )
         if role == "void" and not void_allowed(start):
             raise FormError(
                 f"roles.{name}",
-                "출발점에 설계 목록(roles.design)이 없어 void를 고를 수 없습니다(설계 영역은 "
-                "형상 전체입니다)",
+                "이 출발점은 형상 전체가 설계 영역이라 [설계 밖]을 고를 수 없습니다",
             )
     for name in names:
         if name not in roles and name not in nodes_only:
@@ -489,7 +526,8 @@ def _check_form(start: dict, form: object) -> dict:
     constraint = form["constraint"]
     (key,) = start["constraint"]
     if not isinstance(constraint, dict) or list(constraint) != [key]:
-        raise FormError("constraint", f"출발점이 쓰는 {key} 하나만 바꿀 수 있습니다")
+        what = "부피 분율" if key == "volume_fraction" else "질량"
+        raise FormError("constraint", f"출발점이 쓰는 {what}만 바꿀 수 있습니다")
     if key == "volume_fraction":
         value = _number(constraint[key], "constraint.volume_fraction", *VF_RANGE)
     else:
@@ -575,7 +613,7 @@ class _Apply:
                 return None  # the physics change drops it (said in the changes)
             what = "힘" if kind == "force_N" else "열원"
             field = f"loads.{name}.{'force' if kind == 'force_N' else 'power_W'}"
-            raise FormError(field, f"{self.ko}에는 {what} 하중을 둘 수 없습니다")
+            raise FormError(field, f"{self.ko}에는 {what}을 둘 수 없습니다")
         old_region = old.get("region") if old else None
         self.use_region(form["region"], f"loads.{name}.region", old_region)
         spec: dict = {"region": form["region"]}
@@ -597,7 +635,7 @@ class _Apply:
         for name, old in old_loads.items():
             if "moment_Nmm" in old:  # read-only: carried as it is
                 if name in self.f["loads"]:
-                    raise FormError(f"loads.{name}", "읽기 전용 짝힘 하중과 이름이 같습니다")
+                    raise FormError(f"loads.{name}", "출발점의 짝힘과 이름이 같습니다")
                 out[name] = old
             elif "delta_T_K" in old:
                 value = self.f["delta_T_K"]
@@ -625,7 +663,7 @@ class _Apply:
             if "nodes" in old and (
                 i >= len(self.f["supports"]) or self.f["supports"][i] != self.shown["supports"][i]
             ):
-                raise FormError(f"supports[{i}]", "읽기 전용 지지는 바꾸거나 지울 수 없습니다")
+                raise FormError(f"supports[{i}]", "이 지지는 여기서 바꾸거나 지울 수 없습니다")
         for i, s in enumerate(self.f["supports"]):
             f = f"supports[{i}]"
             old = old_list[i] if i < len(old_list) else None
@@ -647,7 +685,7 @@ class _Apply:
                 if temp_ok:
                     if self.f["temperature_K"] is None:
                         raise FormError(
-                            "temperature_K", "냉각 지지가 있으면 냉각면 온도가 있어야 합니다"
+                            "temperature_K", "냉각하는 지지가 있으면 냉각면 온도를 적어야 합니다"
                         )
                     t = self.f["temperature_K"]
                     if (
@@ -688,9 +726,7 @@ class _Apply:
             if role == "keep_out":
                 what = "·".join((kinds or {}).get(name) or ["하중", "지지"])
                 josa = "이" if (ord(what[-1]) - 0xAC00) % 28 else "가"  # after a final consonant
-                raise FormError(
-                    f"roles.{name}", f"{what}{josa} 걸린 영역은 비움(keep_out)으로 둘 수 없습니다"
-                )
+                raise FormError(f"roles.{name}", f"{what}{josa} 걸린 영역은 비울 수 없습니다")
             if role != "keep_solid" and (
                 name not in start_used or role != start_role.get(name, unlisted)
             ):
@@ -732,7 +768,7 @@ class _Apply:
 
         def need_sigma() -> float:
             if sigma is None:
-                raise FormError("sigma_deg", "방향 불확실성이 있으면 σ가 있어야 합니다")
+                raise FormError("sigma_deg", "흔들리는 하중이 있으면 방향 σ를 적어야 합니다")
             return sigma
 
         def kept(mean: dict) -> dict:
@@ -776,7 +812,7 @@ class _Apply:
                     "weight": 1.0,
                 }
         if not out:
-            raise FormError("loads", "남는 경우(case)가 없습니다")
+            raise FormError("loads", "하중 경우가 하나도 남지 않습니다")
         return out
 
     def build(self) -> tuple[dict, list[str], list[tuple[int, dict]]]:
@@ -784,13 +820,15 @@ class _Apply:
         if self.switched and locked_conditions(self.start):
             raise FormError(
                 "physics",
-                "이 출발점의 읽기 전용 조건은 지금 물리에서만 쓸 수 있어 물리를 바꿀 수 없습니다",
+                "이 출발점에는 지금 물리에서만 쓸 수 있는 조건이 있어 물리를 바꿀 수 없습니다",
             )
         if self.switched:
             needs = [k for k in MATERIAL_NEEDS[self.target] if k not in self.start["material"]]
             if needs:
+                josa = "로" if (ord(self.ko[-1]) - 0xAC00) % 28 in (0, 8) else "으로"
                 raise FormError(
-                    "physics", f"출발점에 {needs[0]} 값이 없어 {self.ko}(으)로 바꿀 수 없습니다"
+                    "physics",
+                    f"출발점의 재료에 {needs[0]} 값이 없어 {self.ko}{josa} 바꿀 수 없습니다",
                 )
             doc["physics"] = [self.target]
             doc["units"] = dict(UNITS[self.target])
@@ -838,7 +876,7 @@ def _changes(
         add("physics", f"{PHYSICS_KO[a]} → {PHYSICS_KO[b]} (단위도 맞췄습니다)")
     for name in doc["regions"]:
         if name not in start["regions"]:
-            add(f"regions.{name}", "격자 면 영역을 더했습니다")
+            add(f"regions.{name}", "격자 면 영역을 추가했습니다")
 
     sr, dr = _role_of(start), _role_of(doc)
     unlisted = _unlisted(start)
@@ -866,11 +904,11 @@ def _changes(
                 dropped = vb is None and not allowed.get(k, True)
                 add(
                     f"{f}.{k}",
-                    f"{ko}에서 쓰지 않아 뺐습니다" if dropped else f"{_fmt(va)} → {_fmt(vb)}",
+                    f"{ko}에서 쓰지 않아 뺐습니다" if dropped else f"{_fmt(va, k)} → {_fmt(vb, k)}",
                 )
     for i in by_index:
         if i >= len(start["supports"]):
-            add(f"supports[{i}]", "더했습니다")
+            add(f"supports[{i}]", "추가했습니다")
 
     for name, la in start["loads"].items():
         lb = doc["loads"].get(name)
@@ -880,10 +918,12 @@ def _changes(
             continue
         for k in ("region", "force_N", "power_W", "spread", "delta_T_K"):
             if la.get(k) != lb.get(k):
-                add(f"loads.{name}.{k}", f"{_fmt(la.get(k))} → {_fmt(lb.get(k))}")
+                va, vb = la.get(k), lb.get(k)
+                words = _force_change(va, vb) if k == "force_N" else None
+                add(f"loads.{name}.{k}", words or f"{_fmt(va, k)} → {_fmt(vb, k)}")
     for name in doc["loads"]:
         if name not in start["loads"]:
-            add(f"loads.{name}", "더했습니다")
+            add(f"loads.{name}", "추가했습니다")
 
     for name, ca in start["cases"].items():
         cb = doc["cases"].get(name)
@@ -897,20 +937,20 @@ def _changes(
             for k in ("plane", "sigma_deg"):
                 va, vb = ca["direction"][k], cb["direction"][k]
                 if va != vb:
-                    add(f"cases.{name}.direction.{k}", f"{_fmt(va)} → {_fmt(vb)}")
+                    add(f"cases.{name}.direction.{k}", f"{_fmt(va, k)} → {_fmt(vb, k)}")
         else:
             for k in ("mean", "scenarios"):
                 if k in ca and ca[k] != cb[k]:
                     add(f"cases.{name}.{k}", "빠진 하중의 계수를 뺐습니다")
     for name in doc["cases"]:
         if name not in start["cases"]:
-            add(f"cases.{name}", "더했습니다")
+            add(f"cases.{name}", "추가했습니다")
 
     (key,) = start["constraint"]
     if start["constraint"][key] != doc["constraint"][key]:
         add(
             f"constraint.{key}",
-            f"{_fmt(start['constraint'][key])} → {_fmt(doc['constraint'][key])}",
+            f"{_fmt(start['constraint'][key], key)} → {_fmt(doc['constraint'][key], key)}",
         )
     return out
 
@@ -977,7 +1017,7 @@ def check_run(run: dict, bounds_mm: list, max_cells: int) -> dict:
     cells = grid_cells(bounds_mm, float(h))
     if cells > max_cells:
         raise FormError(
-            "h_mm", f"h {_num_text(h)} mm의 셀 수({cells:,})가 상한({max_cells:,})을 넘습니다"
+            "h_mm", f"h {_num_text(h)} mm에서는 셀이 {cells:,}개로 상한 {max_cells:,}개를 넘습니다"
         )
     it = run["max_iter"]
     if isinstance(it, bool) or not isinstance(it, int):

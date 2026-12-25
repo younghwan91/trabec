@@ -1,0 +1,130 @@
+/* overview: loaded after app.css, whose tokens and parts it uses.
+   One composed page on the page's own grey: hairlines and space divide it, only pictures have a plate. */
+:where(#view-overview) ul { list-style: none; margin: 0; padding: 0; }
+#view-overview .glyph { color: var(--muted); }
+#view-overview .btn .glyph { color: inherit; }
+
+/* a part's title, the way to its view */
+/* its button is as high as a control; the words stand as far from what is around them as every section title */
+.ov-h { margin: calc((24px - var(--control)) / 2) 0 calc(var(--s-3) + (24px - var(--control)) / 2); }
+.ov-h button { display: inline-flex; align-items: center; gap: 2px; min-height: var(--control); padding: 0; border: 0; background: transparent; letter-spacing: inherit; cursor: pointer; }
+@media (hover: hover) { .ov-h button:hover, .ov-h button:hover .glyph { color: var(--accent); } }
+
+/* no data ever came: the sentence, the advice and the button are the view */
+#view-overview.nothing > :not(#health) { display: none; }
+
+/* 지금: the sentence, then two lists side by side */
+.ov-head { margin: 0; }
+.ov-head .bad { color: var(--bad-ink); }
+.ov-head .soft { color: var(--muted); font-weight: var(--fw-text); }
+.ov-more-bad { margin-left: var(--s-2); color: var(--bad-ink); font-weight: var(--fw-strong); }
+.ov-head .skel { width: 9em; height: 1.2em; }
+.ov-lead { margin: var(--s-2) 0 0; color: var(--muted); }
+#health > .btn { margin-top: var(--s-3); }
+.ov-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--s-4) var(--s-6); margin-top: var(--s-4); align-items: start; }
+.ov-lists li { border-top: 1px solid var(--line); }
+.ov-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 16px; gap: var(--s-3); align-items: center; width: 100%; min-height: 52px; padding: 6px 0;
+  border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
+.ov-row > .chev { grid-column: 4; }
+.ov-row > .st-mark { justify-content: center; }
+/* the rows stand on the page's own edge: the pointer's veil reaches a little beyond their words */
+@media (hover: hover) { :is(.ov-row, .ov-runrow):hover { box-shadow: calc(-1 * var(--s-2)) 0 var(--hover-row), var(--s-2) 0 var(--hover-row); } .ov-tile:hover { box-shadow: 0 0 0 var(--s-2) var(--hover-row); } }
+.ov-what { min-width: 0; }
+.ov-what b { display: block; font-weight: var(--fw-strong); }
+.ov-what .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-1); color: var(--muted); overflow: hidden; }
+.ov-at { font-size: var(--fs-1); color: var(--muted); white-space: nowrap; }
+.ov-at .sub { display: block; }
+.ov-lists .more { margin: 0; border-top: 1px solid var(--line); }
+.ov-legend p { margin: 0 0 var(--s-1); font-size: var(--fs-1); color: var(--muted); }
+.ov-legend b { color: var(--fg); }
+
+/* 실시간 (live.js draws it), only while something runs */
+#live { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 0 var(--s-3); align-items: center; border-block: 1px solid var(--line); padding: var(--s-2) 0; }
+#live h2 { align-self: start; margin: var(--s-3) 0 0; font-size: var(--fs-4); font-weight: var(--fw-strong); letter-spacing: -.01em; }
+#live h2 .muted { display: block; font-size: var(--fs-1); font-weight: var(--fw-text); letter-spacing: 0; }
+.liverun { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; min-height: 52px; }
+.liverun + .liverun { border-top: 1px solid var(--line); }
+.liverun b { margin-right: var(--s-1); font-weight: var(--fw-strong); }
+.liverun .what > .muted { font-size: var(--fs-1); }
+.liverun .meta { font-size: var(--fs-1); color: var(--muted); overflow-wrap: anywhere; }
+
+/* 새 설계: the pictures, beside the other runs */
+/* one set of columns for the lower half of the view: 그 밖의 실행 stands on the edge of 판정 below it */
+#home, .ov-figures { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(342px, 1fr); }
+.ov-designs { grid-column: span 2; }
+#home { display: grid; gap: var(--s-5) var(--s-6); }
+#home:empty + .ov-figures { display: none; }  /* they come with it, in their place */
+/* on their way: the plates of the designs (their height follows from the width), and the room of the runs' rows */
+.ov-coming + .empty { min-height: 90px; margin: 0; padding: var(--s-1) 0 0; }
+.ov-coming .part-pic { height: auto; }
+.ov-runs:has([data-wait]) { min-height: 260px; }
+.ov-designs > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
+.ov-designs li { min-width: 0; }
+.ov-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.ov-tile > .part-pic, .ov-coming .part-pic { margin-bottom: 6px; }
+.ov-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ov-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-2); font-weight: var(--fw-strong); color: var(--muted); }
+@media (hover: hover) { .ov-tile:hover :is(.ov-open, .way3d), #view-overview .ov-tile:hover .glyph { color: var(--fg); } }
+/* the dot belongs to the fact after it; where that begins a line, the dot falls outside and is cut away */
+.ov-meta { display: flex; flex-wrap: wrap; overflow: hidden; font-size: var(--fs-1); color: var(--muted); }
+.ov-meta > span { margin: 0 var(--s-3) 0 calc(-1 * var(--s-3)); }
+.ov-meta > span::before { content: "·"; display: inline-block; width: var(--s-3); text-align: center; }
+/* a run's name on two lines: the problem gives way, h and the folder are always whole */
+#view-overview .run-id { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; }
+#view-overview .run-id .dir { grid-column: 1 / -1; margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.ov-runs li { border-top: 1px solid var(--line); }
+/* the marks' column holds the longest mark, 0/1 거부 — 결과 아님, so that the names keep one left edge */
+.ov-runrow { display: grid; grid-template-columns: 117px minmax(0, 1fr) auto 16px; gap: var(--s-2); align-items: center; width: 100%; min-height: 44px; padding: 6px 0;
+  border: 0; background: transparent; text-align: left; cursor: pointer; transition: background var(--fast); }
+.ov-runrow > :is(.st-mark, .ver) { justify-self: start; }
+.ov-runrow > .ov-at { margin: 0 calc(-1 * var(--s-2)) 0 calc(-1 * var(--s-1)); }  /* the sign to its right has room of its own */
+.ov-run { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: var(--fs-2); }
+.ov-run > .muted { font-size: var(--fs-1); }
+
+/* 진행, 지출, 판정 */
+.ov-figures { display: grid; gap: var(--s-5) var(--s-6); }
+.ov-figures > section { min-width: 0; border-top: 1px solid var(--line-strong); padding-top: var(--s-1); }
+.ov-figures > section:empty { border: 0; }
+.ov-figures:not(:has(> section:not(:empty))) { display: none; }  /* nothing in it yet: no box that could jump into sight */
+.ov-figures p { margin: 0; }
+.ov-fig { margin-bottom: var(--s-2); }
+.ov-phases b, .ov-caps b, .ov-qs b { font-weight: var(--fw-strong); }
+.ov-phases li { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
+.ov-phases .num { min-width: 34px; text-align: right; }
+.ov-figures .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-asof { font-size: var(--fs-1); color: var(--muted); }
+.ov-fig:has(+ .ov-asof) { margin-bottom: 0; }
+.ov-asof + .bar { margin-top: var(--s-2); }
+.ov-fig .over { color: var(--bad-ink); }
+.ov-caps { margin-top: var(--s-2); }
+.ov-caps li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
+.ov-caps .num { min-width: 78px; text-align: right; }
+.ov-qs li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; font-size: var(--fs-1); line-height: 22px; }
+.ov-qs .vchip { min-height: 20px; padding: 0 6px; font-size: var(--fs-1); }
+.ov-qs li + li { margin-top: 2px; }
+
+@media (hover: none) {
+  /* no tooltip holds the rest of a cut text here */
+  .ov-what .sub { display: block; }
+  .ov-figures .name { white-space: normal; line-height: 18px; }
+}
+@media (max-width: 1180px) {
+  #home { grid-template-columns: minmax(0, 1fr); }
+  .ov-designs { grid-column: auto; }
+  .ov-figures { grid-template-columns: 1.2fr 1fr 1fr; gap: var(--s-5); }
+}
+@media (max-width: 760px) {
+  #live { grid-template-columns: minmax(0, 1fr); }
+  #live h2 { margin-top: var(--s-1); }
+  #live h2 .muted { display: inline; margin-left: 6px; }
+  .ov-figures { grid-template-columns: minmax(0, 1fr); }
+  .ov-head { font-size: var(--fs-6); }
+}
+@media (max-height: 480px) { .ov-head { font-size: var(--fs-6); } .ov-lists { margin-top: var(--s-2); } }  /* a phone on its side */
+@media (max-width: 560px) {
+  .liverun { grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; }
+  .liverun b { display: block; }
+  .liverun .btn { grid-column: 2; justify-self: start; }
+  .ov-designs > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-3); }
+  .ov-designs > ul > li:first-child { grid-column: 1 / -1; }
+}

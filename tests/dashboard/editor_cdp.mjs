@@ -35,13 +35,13 @@
 //     tilted force lies) turns the arrow; [확인하고 실행], the window
 //     (the engine's summary, the digest) read to its end, the digest's 8 digits typed, [패스키로
 //     실행] (navigator.credentials.get answered by the authenticator); the job running in the
-//     3D view (live), then done with its result; the research run list and 이상 여부; the
+//     3D view (live), then done with its result; the research run list and the 주의 rows; the
 //     authenticator's credential. [shots dir]/editor.png: the whole editor at the end, in a
 //     window 1400 px wide and as tall as the editor (the confirm window is never resized).
 //   enroll-first, enroll-second, enroll-broken: the enrolment page (url .../editor/enroll at
 //     http://localhost:<port>) on a CDP virtual authenticator as in e2e, with CDP_ENROLL ({code,
 //     name, carry?}). first: no passkey yet; a malformed code is refused on the page (no
-//     request); the code and name register one; reloaded, "기존 패스키로 먼저 확인" comes first,
+//     request); the code and name register one; reloaded, "등록된 패스키로 먼저 확인" comes first,
 //     the confirmation (get()) is answered, and the same code again is refused beside the code
 //     field; the authenticator's credentials are printed (with their private keys: test keys
 //     only) for the next run. second: the first run's credentials carried into this browser's
@@ -49,6 +49,8 @@
 //     confirmation is refused, the page's confirmation answered by it, then that authenticator
 //     replaced by a fresh one (the new device) which registers; [shots dir]/enroll.png at the
 //     end. broken: only the page as it opened (a store the test corrupted).
+//   dom: the page once it is there: every source answered and drawn, and the 3D view settled (ready, refused,
+//     failed, or live with a frame). steps.dom is its html, also when that never came (steps.settled false).
 //   hang (tests only): a page call that never returns, to check that the deadline or the caller's
 //     kill leaves no Chromium and no profile behind (any url, about:blank will do).
 //   ux: the editor's usability and accessibility checks (docs in test_editor_browser.py's
@@ -190,7 +192,8 @@ try {
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async expr => {
     const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-    if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
+    const x = r.result.exceptionDetails;
+    if (x) throw new Error(`${(x.exception || {}).description || x.text}, in: ${expr.slice(0, 200)}`);  // which one, and what it said
     return r.result.result.value;
   };
   const must = async (method, params = {}) => {  // a command whose failure ends the run
@@ -240,7 +243,8 @@ try {
     if (!ed) return { state: null };  // the page is still loading
     return { state: ed.dataset.state, rev: ed.dataset.rev || null, arrow: ed.dataset.arrow || null, head: t("ed-changes"),
       revText: t("ed-rev"), hash: location.hash, template: document.getElementById("f-template")?.value || null,
-      errors: [...document.querySelectorAll(".ferr:not([hidden])")].map(e => e.textContent),
+      // what is said, without the words of the buttons in it ([다시 시도])
+      errors: [...document.querySelectorAll(".ferr:not([hidden])")].map(e => [...e.childNodes].filter(n => n.nodeName !== "BUTTON").map(n => n.textContent).join("").trim()),
       rejections: window.__rejections || 0 };
   })()`);
   const until = async (pred, ms = 40000) => {
@@ -261,7 +265,13 @@ try {
     e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); return true; })()`);
   const offline = async () => { failing = true; await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/editor/*" }] }); };
   const back = async () => { failing = false; await send("Fetch.disable"); };
-  const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("대시보드에 닿지 못했습니다"));
+  // The fake job runs until this file is there (fake_modal.py): it ends once it was seen running, however long a
+  // slow page took to look.
+  const endJob = () => writeFileSync(process.env.FAKE_MODAL_UNTIL, "");
+  // Before a real key, wheel or finger: the page as it is now is on screen. The browser scrolls the page last shown, so
+  // an input that comes earlier is lost (press() of views_cdp.mjs has the counts), and it is sent only once.
+  const drawn = () => send("Page.captureScreenshot", { format: "jpeg", quality: 1, optimizeForSpeed: true });
+  const failedOnce = s => s.state === "error" && s.errors.some(e => e.includes("서버가 응답하지 않습니다"));
 
   // ---- the run path's probes (confirm, e2e) ----
   const shot = async name => {
@@ -278,7 +288,7 @@ try {
   })()`);
   const rows = () => evaluate(`[...document.querySelectorAll("#ed-job-list .job")].map(r => ({ id: r.dataset.job,
     state: r.dataset.state, label: r.dataset.label, text: r.querySelector(".job-status").textContent,
-    title: r.querySelector(".job-title").textContent, buttons: [...r.querySelectorAll(".job-actions button")].map(b => b.textContent) }))`);
+    title: r.querySelector(".job-when").textContent + r.querySelector(".job-title").textContent, buttons: [...r.querySelectorAll(".job-actions button")].map(b => b.textContent) }))`);
   const untilRows = async (pred, ms = 40000) => {
     ms = cap(ms);
     const t0 = Date.now();
@@ -344,7 +354,7 @@ try {
   phase("navigate");
   await send("Page.navigate", { url });
   ready();
-  if (scenario !== "layers" && scenario !== "hang" && !enrolling) out.steps.start = await until(s => s && s.state === "ready");
+  if (!["layers", "dom", "hang"].includes(scenario) && !enrolling) out.steps.start = await until(s => s && s.state === "ready");
 
   if (scenario === "loop") {
     await type("f-load-tip-az", "90");
@@ -393,8 +403,9 @@ try {
     await type("f-template", "heated_bracket", "change");
     out.steps.refused = await until(s => s.state === "error" && s.template === "heated_bracket");
     out.steps.refusedPage = await evaluate(`(() => ({ stale: document.getElementById("editor").dataset.stale || null,
-      note: document.getElementById("ed-switching")?.textContent || null, again: !!document.getElementById("ed-start-again") }))()`);
-    await sleep(3500);  // nothing retries a refusal by itself
+      note: document.getElementById("ed-switching")?.textContent || null, again: !!document.getElementById("ed-start-again"),
+      view: (document.querySelector("#ed-stage .v3d-msg") || {}).textContent || "" }))()`);
+    await sleep(3500);  // a start the server answered with an error is asked for again seldom (30 s)
     out.steps.stillRefused = await snap();
     refusing = false;
     await send("Fetch.disable");
@@ -427,7 +438,7 @@ try {
     };
     out.steps.first = await runOnce("first", d => d.slice(7, 15).toUpperCase());
     out.steps.running = await untilRows(r => r.some(x => x.state === "running" && x.text.includes("J/J0")));
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     out.steps.live = await untilView(v => v.view === "job" && v.step !== null && v.curve && v.curve.includes("J/J0"));
     await type("ed-thr", "0.3");  // UX-21: the live density threshold, as 실시간 has
     out.steps.thrMoved = await view();
@@ -450,11 +461,12 @@ try {
     // the slider (moved to 0.3 on the first job) holds for the next live view too: the viewer
     // starts every live view at 0.5, the page applies the slider's value
     out.steps.running2 = await untilRows(r => r.some(x => x.id !== firstId && x.state === "running"));
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     out.steps.live2 = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null && v.canvas.includes("실시간 밀도"));
+    endJob();
     out.steps.done = await untilRows(r => r.some(x => x.id !== firstId && x.state === "done"));
     const secondId = (out.steps.done.find ? out.steps.done : []).find(x => x.state === "done")?.id;
-    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D 보기").click()`);
+    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D").click()`);
     out.steps.result = await untilView(v => v.view === "job" && v.title.includes(String(Number(secondId)))
       && v.label !== "진행 중 — 결과 아님" && !v.msg.includes("불러오는 중"));
     await evaluate(`document.getElementById("ed-jobs").scrollIntoView({ block: "end" })`);
@@ -468,7 +480,7 @@ try {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/editor/drafts" }] });
     await type("f-template", "heated_bracket", "change");
     out.steps.switchRefused = await until(s => s.state === "error" && s.template === "heated_bracket");
-    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D 보기").click()`);
+    await evaluate(`[...document.querySelectorAll('#ed-job-list .job[data-job="${secondId}"] .job-actions button')].find(b => b.textContent === "3D").click()`);
     out.steps.detour = await untilView(v => v.view === "job" && !v.msg.includes("불러오는 중"));
     await evaluate(`document.getElementById("ed-back").click()`);
     out.steps.detourBack = await untilView(v => v.view === "draft");
@@ -500,13 +512,14 @@ try {
     await evaluate(`${$("cf-go")}.click()`);
     st.closed = await untilDialog(d => !d.open || d.state === "error", 20000);
     st.running = await untilRows(r => r.some(x => x.state === "running"), 30000);
-    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] .v3d-btn').click()`);
+    await evaluate(`document.querySelector('#ed-job-list .job[data-state="running"] [data-act="show"]').click()`);
     st.live = await untilView(v => v.view === "job" && v.mode === "live" && v.step !== null, 20000);
+    endJob();
     st.done = await untilRows(r => r.some(x => x.state === "done"), 40000);
     // the shown job turns into its result by itself once it is done
     st.result = await untilView(v => v.mode === "result" && v.layers.includes("loads") && !v.msg.includes("불러오는 중"), 20000);
     st.runList = await evaluate(`(() => {
-      const ids = el => [...el.querySelectorAll(".run")].map(r => (r.querySelector(".meta span[title]") || {}).title || null);
+      const ids = el => [...el.querySelectorAll("tr[data-id]")].map(r => r.dataset.id);
       const group = document.querySelector('#runs [data-group="editor"]'), editor = group ? ids(group) : [];
       return { editor, research: ids(document.getElementById("runs")).filter(i => !editor.includes(i)),
         groupHead: group ? group.querySelector("h3").textContent : null,
@@ -617,25 +630,59 @@ try {
     await sleep(300);
     // over the view's head (the 3D stage takes the wheel for its own zoom)
     const viewBox = await evaluate(`(() => { const r = document.querySelector(".ed-view-head").getBoundingClientRect(); return { x: r.x + 40, y: r.y + r.height / 2 }; })()`);
+    await drawn();
     for (let i = 0; i < 12; i++) {
       await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: viewBox.x, y: viewBox.y, deltaX: 0, deltaY: 300 });
       await sleep(60);
     }
     await sleep(300);
-    out.steps.viewEnd = await evaluate(`(() => { const f = document.getElementById("ed-view-foot"), r = f.getBoundingClientRect();
+    out.steps.viewEnd = await poll(() => evaluate(`(() => { const f = document.getElementById("ed-view-foot"), r = f.getBoundingClientRect();
       const x = r.x + 20, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
       return { text: f.textContent, hit: y > 0 && y < innerHeight && !!hit && (hit === f || f.contains(hit)),
         overflow: getComputedStyle(document.querySelector(".ed-view")).overflowY, open: !!document.querySelector("#ed-summary details[open]"),
         debug: (v => ({ foot: [Math.round(r.top), Math.round(r.bottom)], view: [Math.round(v.getBoundingClientRect().top), Math.round(v.getBoundingClientRect().bottom)],
-          st: v.scrollTop, sh: v.scrollHeight, ch: v.clientHeight, vh: innerHeight, sy: scrollY, hitTag: hit && (hit.id || hit.className) }))(document.querySelector(".ed-view")) }; })()`);
+          st: v.scrollTop, sh: v.scrollHeight, ch: v.clientHeight, vh: innerHeight, sy: scrollY, hitTag: hit && (hit.id || hit.className) }))(document.querySelector(".ed-view")) }; })()`), v => v.hit, 10000);
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
+    // every control of the form by its key and its name, all folds open; then the desk's page order
+    out.steps.formStops = await evaluate(`(() => { const f = document.getElementById("ed-form"), folds = [...f.querySelectorAll("details")].map(d => [d, d.open]);
+      folds.forEach(([d]) => { d.open = true; });
+      const all = [...f.querySelectorAll("a[href], button, input, select, summary")], key = e => e.dataset.f || e.id || "";
+      const name = e => (e.getAttribute("aria-label") || (e.labels && e.labels[0] ? e.labels[0] : e).textContent).trim();
+      const got = { keys: all.map(key), names: all.filter(e => e.getClientRects().length).map(name) };
+      folds.forEach(([d, o]) => { d.open = o; });
+      return got; })()`);
+    out.steps.deskOrder = await evaluate(`["ed-form", "ed-run", "ed-stage"].map(id => document.getElementById(id))
+      .every((e, i, a) => !i || !!(a[i - 1].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))`);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await sleep(400);
     out.steps.phoneHead = await head();
     out.steps.phoneOrder = await evaluate(`(() => { const y = id => document.getElementById(id).getBoundingClientRect().top + scrollY;
       const before = (a, b) => !!(document.getElementById(a).compareDocumentPosition(document.getElementById(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
-      return { form: y("ed-form"), stage: y("ed-stage"), run: y("ed-run"), domOrder: before("ed-form", "ed-stage") && before("ed-stage", "ed-run") }; })()`);
+      return { form: y("ed-form"), stage: y("ed-stage"), run: y("ed-run"), domOrder: before("ed-stage", "ed-form") && before("ed-form", "ed-run") }; })()`);
+    // a page scroll that begins on a dial, a slider or the preview changes no value and moves the page
+    await must("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const folds = await evaluate(`[...document.querySelectorAll("#ed-form details")].map(d => d.open)`);
+    const values = () => evaluate(`JSON.stringify([...document.querySelectorAll("#ed-form input, #ed-form select")].map(e => [e.id, e.type === "checkbox" ? e.checked : e.value]))`);
+    await evaluate(`document.querySelectorAll("#ed-form details").forEach(d => { d.open = true; })`);
+    out.steps.swipes = [];
+    for (let i = 0; ; i++) {
+      const at = await evaluate(`(() => { const e = [document.getElementById("ed-stage"), ...document.querySelectorAll("#ed-form .dial, #ed-form input[type=range]")][${i}];
+        if (!e) return null; e.scrollIntoView({ block: "center" }); if (e.id !== "ed-stage") scrollBy(0, -60);
+        const b = e.getBoundingClientRect(); return { what: e.id || e.getAttribute("aria-label") || "dial", x: b.x + b.width / 2, y: b.y + b.height / 2, top: scrollY }; })()`);
+      if (!at) break;
+      const was = await values();
+      await drawn();
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+      for (let k = 1; k <= 10; k++) { await sleep(16); await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + k / 2, y: at.y - 18 * k }] }); }
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(250);
+      // the page follows the finger with its next frame, however late that is
+      await poll(() => evaluate("scrollY"), y => Math.abs(y - at.top) > 60, 10000);
+      out.steps.swipes.push({ what: at.what, moved: (await evaluate("scrollY")) - at.top, same: was === await values() });
+    }
+    await evaluate(`(o => document.querySelectorAll("#ed-form details").forEach((d, i) => { d.open = o[i]; }))(${JSON.stringify(folds)}); scrollTo(0, 0)`);
+    await must("Emulation.setTouchEmulationEnabled", { enabled: false });
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
     // UX-19 and UX-20: an agent's start says so; the number fields carry the server's bounds
@@ -657,8 +704,9 @@ try {
     out.steps.canvas = await canvasInfo();
     for (const key of ["ArrowLeft", "ArrowLeft", "ArrowUp"])
       await send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowUp: 38 }[key] });
-    await sleep(200);
-    out.steps.turned = await canvasInfo();
+    // the view draws only when it changed, late on a slow runner: wait for the labels to move
+    const before = JSON.stringify(out.steps.canvas.labels);
+    out.steps.turned = await poll(canvasInfo, v => JSON.stringify(v.labels) !== before, 10000);
     // UX-14: a start with many arrows (drone_frame) shows no two force labels on top of each
     // other, and on a phone the legend folds into its button
     await type("f-template", "drone_frame", "change");
@@ -669,29 +717,36 @@ try {
       for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++)
         if (r[i].left < r[j].right && r[j].left < r[i].right && r[i].top < r[j].bottom && r[j].top < r[i].bottom) overlaps++;
       const note = document.querySelector("#ed-stage .v3d-label-note");
-      return { shown: r.length, overlaps, data: document.getElementById("ed-stage").dataset.labels,
+      return { shown: r.length, overlaps, total: document.querySelectorAll("#ed-stage .v3d-label").length, data: document.getElementById("ed-stage").dataset.labels,
         note: note && !note.hidden ? note.textContent : null }; })()`);
-    out.steps.droneLabels = await labelBoxes();
+    // "ready" comes before the frame that places the labels, late on a slow runner: until then they all
+    // lie at one spot and data-labels still counts the scene before. The frame counts these; overlaps
+    // are not waited for, so labels it leaves on top of each other still fail.
+    out.steps.droneLabels = await poll(labelBoxes, v => v.total > 0 && (v.data || "").split("/")[1] === String(v.total), 10000);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await sleep(600);
     const legend = () => evaluate(`(() => { const l = document.querySelector("#ed-stage .v3d-legend"), b = l.querySelector(".v3d-legend-body"),
       t = l.querySelector(".v3d-legend-tog"), stage = document.getElementById("ed-stage").getBoundingClientRect();
       return { body: b.getClientRects().length > 0, tog: t.getClientRects().length > 0, expanded: t.getAttribute("aria-expanded"),
         share: l.getBoundingClientRect().height / stage.height }; })()`);
-    out.steps.phoneLegend = await legend();
+    // the stylesheet folds it at once, the viewer says so and draws again when it has heard of its new size
+    // (in one go, so once it says so the labels are placed for that size too)
+    out.steps.phoneLegend = await poll(legend, v => !v.body && v.expanded === "false");
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
     out.steps.phoneLabels = await labelBoxes();
     await evaluate(`document.querySelector("#ed-stage .v3d-legend-tog").click()`);
     out.steps.phoneLegendOpen = await legend();
     await send("Emulation.clearDeviceMetricsOverride");
     await sleep(300);
-    // UX-18 (tabs): arrow keys move along the page's tabs and the media library's project tabs,
-    // which name their panel
-    const key = async k => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39 }[k] }); await sleep(300); };
+    // UX-18: arrow keys move the focus along the views, Enter opens one; in the media library's project
+    // tabs, which name their panel, they choose
+    const key = async k => { await drawn(); await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[k], text: k === "Enter" ? "\r" : undefined }); await sleep(300); };
     const tabState = () => evaluate(`(() => ({ focus: document.activeElement && document.activeElement.id,
-      research: document.getElementById("tab-research").getAttribute("aria-selected"), editorHidden: document.getElementById("editor").hidden,
+      research: document.getElementById("tab-research").getAttribute("aria-current"), editorHidden: document.getElementById("editor").hidden,
       tabIndex: [document.getElementById("tab-research").tabIndex, document.getElementById("tab-editor").tabIndex] }))()`);
     await evaluate(`document.getElementById("tab-editor").focus()`);
     await key("ArrowLeft");
+    out.steps.navMoved = await tabState();
+    await key("Enter");
     out.steps.tabLeft = await tabState();
     // UX-22: an agent scene's confirm command has a [복사] button (the clipboard stubbed here)
     out.steps.copy = await poll(() => evaluate(`(async () => {
@@ -710,25 +765,40 @@ try {
         focus: document.activeElement && document.activeElement.id }; })()`);
     out.steps.media = await poll(mediaTabs, m => m.n > 0, 20000);
     if (out.steps.media.n > 1) {
+      // the library is a view of its own: a tab in a hidden view cannot take the focus
+      await evaluate(`document.getElementById("tab-gallery").click()`);
       await evaluate(`document.querySelector('#media .ptab[aria-selected="true"]').focus()`);
+      out.steps.mediaFocused = await mediaTabs();
       await key("ArrowRight");
       out.steps.mediaMoved = await mediaTabs();
     }
     await evaluate(`document.getElementById("tab-research").focus()`);
     await key("ArrowRight");
+    await key("Enter");
     out.steps.tabRight = await tabState();
   } else if (scenario === "layers") {
-    const v3d = () => evaluate(`(() => { const d = document.getElementById("v3d"), b = document.getElementById("v3d-void");
-      if (!d || !b) return { state: null };
+    const v3d = () => evaluate(`(() => { const d = document.getElementById("v3d"), b = document.getElementById("v3d-void"), st = document.getElementById("v3d-stage");
+      if (!d || !b || !st) return { state: null };  // the page is still loading
       return { state: d.dataset.state || null, scene: d.dataset.scene || null, layers: d.dataset.layers || "",
-        stage: document.getElementById("v3d-stage").dataset.layers || "", hash: location.hash,
-        legend: [...document.querySelectorAll("#v3d-stage .v3d-legend .row")].map(r => r.textContent),
+        stage: st.dataset.layers || "", hash: location.hash,
+        legend: [...document.querySelectorAll("#v3d .v3d-legend .row")].map(r => r.textContent),
         pressed: b.getAttribute("aria-pressed"), disabled: b.disabled }; })()`);
     out.steps.opened = await poll(v3d, v => v.state === "ready" && v.scene === "drawn");
     await evaluate(`document.getElementById("v3d-void").click()`);
     out.steps.on = await poll(v3d, v => v.layers.split(",").includes("void"), 10000);
     await evaluate(`document.getElementById("v3d-void").click()`);
     out.steps.off = await poll(v3d, v => !v.layers.split(",").includes("void"), 10000);
+  } else if (scenario === "dom") {
+    // By the page's own words and the real clock. Chromium's --virtual-time-budget does not count a body still being
+    // read: on a busy machine its 6 s passed in a moment, and the page was dumped while it loaded.
+    const there = await poll(() => evaluate(`(() => {
+      if (document.readyState !== "complete" || !ENDPOINTS.every(k => D[k] || FAILED[k]) || drawTimer) return false;
+      const { state, step } = document.getElementById("v3d").dataset;
+      return ["ready", "refused", "error"].includes(state) || (state === "live" && step !== undefined);
+    })()`).catch(() => false), v => v === true, 60000);
+    out.steps.settled = there === true;
+    await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))");
+    out.steps.dom = await evaluate("document.documentElement.outerHTML");
   } else if (scenario === "hang") {
     out.steps.hanging = true;
     await evaluate("new Promise(() => {})");  // never answers: only the deadline or a kill ends this

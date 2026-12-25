@@ -1,0 +1,187 @@
+{
+ "what": "the run of README's pictures and of modes*.json: the published run repeated from the same start with every step recorded",
+ "result": {
+  "iterations": 315,
+  "converged": true,
+  "converged_at": 314,
+  "converged_by": "objective",
+  "J0": 7.666274039638732,
+  "stopped_by": "rule"
+ },
+ "config": {
+  "max_iter": 500,
+  "radius_mm": 6.0,
+  "beta_schedule": [
+   [
+    0,
+    1.0
+   ],
+   [
+    40,
+    2.0
+   ],
+   [
+    80,
+    4.0
+   ],
+   [
+    120,
+    8.0
+   ]
+  ],
+  "change_tol": 0.01,
+  "move": 0.2,
+  "obj_window": 10,
+  "obj_tol": 0.001,
+  "obj_change_cap": 0.05
+ },
+ "comparison": {
+  "cases": {
+   "crash_0": {
+    "gain": 7.113699304576469,
+    "optimised": {
+     "mean": 474.488350533317,
+     "std": 371.2923507554209
+    },
+    "reference": {
+     "mean": 3849.8557997518096,
+     "std": 2849.4944413115973
+    }
+   },
+   "crash_1": {
+    "gain": 7.0930476723833635,
+    "optimised": {
+     "mean": 475.69856224415577,
+     "std": 369.92194028736105
+    },
+    "reference": {
+     "mean": 3849.8511419261777,
+     "std": 2849.484132653395
+    }
+   },
+   "crash_2": {
+    "gain": 7.4165952934885215,
+    "optimised": {
+     "mean": 461.56878273223913,
+     "std": 368.55448380032846
+    },
+    "reference": {
+     "mean": 3884.8376443653897,
+     "std": 2871.959757316895
+    }
+   },
+   "crash_3": {
+    "gain": 7.1355376278591685,
+    "optimised": {
+     "mean": 477.5160649485285,
+     "std": 376.2683418931448
+    },
+    "reference": {
+     "mean": 3884.8499142959963,
+     "std": 2871.9636166763767
+    }
+   },
+   "hover": {
+    "gain": 6.856814460247295,
+    "optimised": {
+     "mean": 0.34190931952062015,
+     "std": 0.0
+    },
+    "reference": {
+     "mean": 2.686318085702921,
+     "std": 0.0
+    }
+   },
+   "landing": {
+    "gain": 6.101355151973829,
+    "optimised": {
+     "mean": 20.12711991248861,
+     "std": 0.1120484212092946
+    },
+    "reference": {
+     "mean": 142.92982668494602,
+     "std": 0.481937683949523
+    }
+   },
+   "pitch": {
+    "gain": 6.6821962806633275,
+    "optimised": {
+     "mean": 7.798055299656991,
+     "std": 0.0
+    },
+    "reference": {
+     "mean": 59.90619141943189,
+     "std": 0.0
+    }
+   },
+   "roll": {
+    "gain": 6.863901719025916,
+    "optimised": {
+     "mean": 7.661649059038752,
+     "std": 0.0
+    },
+    "reference": {
+     "mean": 60.250455205948136,
+     "std": 0.0
+    }
+   },
+   "yaw": {
+    "gain": 5.055752562738669,
+    "optimised": {
+     "mean": 0.45815884079431696,
+     "std": 0.0
+    },
+    "reference": {
+     "mean": 2.774496574281563,
+     "std": 0.0
+    }
+   }
+  },
+  "overall": {
+   "gain": 6.4414937378258195,
+   "optimised": {
+    "mean": 0.2506865213375283,
+    "std": 0.06219694065089516
+   },
+   "reference": {
+    "mean": 1.8654821786905553,
+    "std": 0.47830752736132276
+   }
+  },
+  "volume_fraction": {
+   "optimised": 0.08176714669270198,
+   "reference": 0.08176714669270198
+  },
+  "mass_mismatch": 0.0,
+  "equal_mass": true,
+  "volume_fraction_before_removal": {
+   "optimised": 0.08176714669270198,
+   "reference": 0.08176714669270198
+  },
+  "floating_components_removed": {
+   "optimised": 0,
+   "reference": 0
+  },
+  "floating_cells_removed": {
+   "optimised": 0,
+   "reference": 0
+  },
+  "floating_removal": {
+   "optimised": "recorded",
+   "reference": "recorded"
+  },
+  "material_volume_mm3": {
+   "optimised": 111024.0,
+   "reference": 111024.0
+  },
+  "optimised_J_opt_vs_void_removed": {
+   "J_opt_last": 0.3822787785852424,
+   "f_opt_last": 0.07604890833433027,
+   "emin_ratio": 0.0001,
+   "J_void_removed": 0.31288346198842343
+  },
+  "credits": [
+   "Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)"
+  ]
+ }
+}

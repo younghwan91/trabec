@@ -2,59 +2,75 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<!-- the browser's own bar has the page's ground (--bg, app.css; a test compares them) -->
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)" data-t="light">
+<meta name="theme-color" content="#11171a" media="(prefers-color-scheme: dark)" data-t="dark">
 <title>trabec 패스키 등록</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script>
   // Apply the saved theme before the first paint (no flash), as index.html does.
-  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  function headTheme(t) {  // t: "light", "dark" or "auto"
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.media = t === "auto" ? `(prefers-color-scheme: ${m.dataset.t})` : m.dataset.t === t ? "all" : "not all";
+    document.querySelector('meta[name="color-scheme"]').content = t === "auto" ? "light dark" : t;
+  }
+  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; headTheme(t); } } catch (e) {}
 </script>
+<link rel="stylesheet" href="/vendor/pretendard/v1.3.9/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/vendor/pretendard/v1.3.9/pretendardvariable-std-dynamic-subset.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/css/parts.css">
+<link rel="stylesheet" href="/css/editor.css">
+<link rel="stylesheet" href="/css/confirm.css">
 <!-- /editor/enroll (dashboard/app.py). Every value reaches the page as text (enroll.js). -->
 <script type="module" src="/enroll.js"></script>
 </head>
 <body>
 <div class="wrap enroll-wrap">
   <header class="en-header">
-    <div class="brand"><h1>trabec <small>문제 편집 · 패스키 등록</small></h1></div>
-    <span></span>
-    <a class="ed-btn" href="/#editor">편집기로 돌아가기</a>
+    <h1>패스키 등록</h1>
+    <a class="btn" href="/#editor">편집기로 돌아가기</a>
   </header>
+  <p class="en-lead" id="en-lead">편집기에서 실행을 확인할 때 쓸 기기를 등록합니다.</p>
   <main class="enroll" id="enroll" data-state="loading">
-    <section class="card en-intro" id="en-intro">
-      <h2>Windows Hello 패스키 등록</h2>
-      <ol>
-        <li>대시보드가 도는 컴퓨터의 터미널에서 <code class="mono">uv run --extra dashboard python -m dashboard enroll</code>을
-          실행합니다. 10분 동안 한 번 쓸 수 있는 등록 코드(XXXX-XXXX)가 나옵니다.</li>
-        <li>아래에 그 코드와 이 기기의 이름을 적고 [Windows Hello로 등록]을 누릅니다. 지문·얼굴·PIN으로 확인합니다.</li>
-        <li>이미 등록된 패스키가 있으면, 새 기기는 기존 패스키로 먼저 확인한 뒤에만 등록됩니다.</li>
-      </ol>
-      <p class="muted">서버는 공개키만 저장소 밖(설정의 editor.passkey_dir)에 둡니다. 실행 확인은 이 패스키로만 합니다.</p>
-    </section>
     <p class="ed-banner" id="en-banner" role="status" hidden></p>
-    <section class="card en-devices" aria-labelledby="en-devices-h">
-      <h2 id="en-devices-h">등록된 기기</h2>
+    <div class="card en-flow">
+      <section class="en-step" id="en-intro">
+        <h2 class="sec-title">등록 코드 만들기</h2>
+        <p>대시보드 서버가 있는 컴퓨터의 터미널에서 아래 명령을 실행하세요. 나온 코드는 10분 안에 한 번만 쓸 수 있습니다.</p>
+        <div class="en-cmd"><code class="mono" id="en-cmd">uv run --extra dashboard python <span>-m dashboard enroll</span></code><button type="button" class="btn" id="en-copy">복사</button></div>
+      </section>
+      <section class="en-step" id="en-step-confirm" tabindex="-1" aria-labelledby="en-confirm-title" hidden>
+        <h2 class="sec-title" id="en-confirm-title">등록된 패스키로 먼저 확인</h2>
+        <p>새 기기를 등록하려면 이미 등록된 패스키로 먼저 확인해야 합니다. 확인은 2분 동안 유효합니다.</p>
+        <button type="button" class="btn primary" id="en-confirm">등록된 패스키로 확인</button>
+        <p class="cf-msg" id="en-confirm-msg" role="status" aria-live="polite"></p>
+      </section>
+      <form class="en-step" id="en-form" tabindex="-1" aria-labelledby="en-form-title" novalidate>
+        <h2 class="sec-title" id="en-form-title">이 기기 등록</h2>
+        <div class="en-fields">
+          <div class="en-field"><label for="en-code">등록 코드</label>
+            <input class="en-input en-code" id="en-code" name="code" autocomplete="off" autocapitalize="characters"
+              spellcheck="false" maxlength="11" placeholder="XXXX-XXXX" aria-describedby="en-code-err">
+            <span class="ferr" id="en-code-err" role="alert" hidden></span></div>
+          <div class="en-field"><label for="en-name">기기 이름</label>
+            <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" aria-describedby="en-name-err">
+            <span class="ferr" id="en-name-err" role="alert" hidden></span></div>
+        </div>
+        <button type="submit" class="btn primary" id="en-go">이 기기 등록</button>
+        <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>
+        <a class="btn primary" id="en-done" href="/#editor">편집기로 가기</a>
+        <button type="button" class="btn" id="en-retry">다시 시도</button>
+      </form>
+    </div>
+    <section class="en-devices" aria-labelledby="en-devices-h">
+      <h2 class="sec-title" id="en-devices-h">등록된 기기</h2>
       <ul class="en-list" id="en-devices"></ul>
-      <p class="muted" id="en-devices-note">불러오는 중입니다…</p>
+      <p class="muted" id="en-devices-note">불러오는 중입니다.</p>
+      <p class="muted">서버는 공개키만 저장소 밖(<span class="mono">editor.passkey_dir</span>)에 둡니다.</p>
     </section>
-    <section class="card en-step" id="en-step-confirm" hidden>
-      <h2>1. 기존 패스키로 먼저 확인</h2>
-      <p class="muted">두 번째 기기를 등록하려면 이미 등록된 패스키의 확인이 있어야 합니다. 확인은 2분 동안 유효합니다.</p>
-      <button type="button" class="ed-run" id="en-confirm">기존 패스키로 확인</button>
-      <p class="cf-msg" id="en-confirm-msg" role="status" aria-live="polite"></p>
-    </section>
-    <form class="card en-step en-form" id="en-form" novalidate>
-      <h2 id="en-form-title">새 패스키 등록</h2>
-      <label class="fld"><span class="lab">등록 코드</span>
-        <input class="en-input en-code" id="en-code" name="code" autocomplete="off" autocapitalize="characters"
-          spellcheck="false" maxlength="11" placeholder="XXXX-XXXX">
-        <span class="ferr" id="en-code-err" role="alert" hidden></span></label>
-      <label class="fld"><span class="lab">기기 이름</span>
-        <input class="en-input" id="en-name" name="name" autocomplete="off" maxlength="64" placeholder="예: 집 Windows PC">
-        <span class="ferr" id="en-name-err" role="alert" hidden></span></label>
-      <button type="submit" class="ed-run" id="en-go">Windows Hello로 등록</button>
-      <p class="cf-msg" id="en-msg" role="status" aria-live="polite"></p>
-    </form>
   </main>
 </div>
 </body>

@@ -1,0 +1,333 @@
+/* editor: loaded after app.css, whose tokens and parts it uses. */
+/* 문제 편집: the head (start, revision, undo), the form in five steps, the 3D view, the run bar */
+.ed-banner { margin: 0 0 var(--s-2); padding: var(--s-1) var(--s-3); border-radius: var(--r-2); border: 1px solid var(--warn); color: var(--warn-ink);
+  background: var(--warn-soft); font-size: var(--fs-1); font-weight: var(--fw-strong); line-height: 1.4; }
+
+/* a small act in words, beside what it acts on */
+.undo { display: inline-flex; align-items: center; gap: var(--s-1); min-height: calc(var(--control) - 8px); padding: 0 var(--s-1); border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--accent); font-size: var(--fs-1); font-weight: var(--fw-strong); cursor: pointer; }
+@media (hover: hover) { .undo:hover { background: var(--hover); } }
+.ferr { flex-basis: 100%; color: var(--bad-ink); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.ferr, #ed-check { white-space: pre-line; }  /* an engine refusal: its Korean line, then the engine's */
+.ferr[hidden] { display: none; }
+/* a field two windows changed: it waits for the reader, nothing is wrong with it */
+.ferr.clash { color: var(--fg); }
+.undo[aria-disabled="true"] { color: var(--muted); cursor: default; }
+/* what came from another window, in one line of the head */
+.ed-moved { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
+.ed-moved[hidden] { display: none; }
+
+/* the head: it lies on the page, one bordered button in it */
+.ed-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-5); }
+.ed-head > .ferr, .ed-change-box, .ed-cards, .ed-kept { grid-column: 1 / -1; }
+/* an edit that never reached the server, waiting for the reader: blue, as whatever waits for them */
+.ed-kept { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border: 1px solid var(--accent); border-radius: var(--r-3); background: var(--accent-soft); font-size: var(--fs-2); }
+.ed-kept[hidden] { display: none; }
+.ed-kept p { margin: 0; }
+.ed-kept .acts { display: flex; gap: var(--s-2); }
+.ed-start, .ed-revs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; font-size: var(--fs-2); }
+/* how many places differ from the start; pressed, it lists them */
+.ed-diffs { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--control); padding: 0 var(--s-1); border: 0; border-radius: var(--r-1); background: transparent; cursor: pointer; }
+.ed-diffs:disabled { cursor: default; }
+.ed-diffs:disabled .chev { display: none; }
+@media (hover: hover) { .ed-diffs:hover:not(:disabled) { background: var(--hover); } }
+/* the start's name, a rank under the view's title */
+#ed-start-name { font-size: var(--fs-4); font-weight: var(--fw-strong); letter-spacing: -.01em; }
+#ed-changes { font-weight: var(--fw-strong); }
+#ed-changes.diff::before, .ed-form .diff > .lab::before, .ed-form details.diff > summary > b::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; background: var(--accent); }
+#ed-changes.diff::before { margin-right: 6px; vertical-align: 1px; }
+.ed-turns { display: inline-flex; margin: 0 -6px; }
+.ed-turns .btn[aria-disabled="true"] { background: transparent; color: var(--line-control); cursor: not-allowed; }  /* off, yet there for the keyboard: as .quiet-btn:disabled */
+.ed-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s-2); }
+.ed-card { display: grid; align-content: start; gap: 2px; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-control); border-radius: var(--r-2); background-color: var(--card);
+  color: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.ed-card b { font-size: var(--fs-3); font-weight: var(--fw-strong); }
+.ed-card .muted { font-size: var(--fs-1); }
+@media (hover: hover) { .ed-card:hover { background-image: linear-gradient(var(--hover) 0 0); } }
+.ed-card[aria-pressed="true"] { border-color: var(--accent); background-color: var(--accent-soft); }
+.ed-change-box { display: grid; justify-items: start; gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--card); }
+.ed-head .changes { justify-self: stretch; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: var(--fs-2); }
+.ed-head .changes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.ed-head .changes button { min-height: calc(var(--control) - 8px); padding: 0; border: 0; background: transparent; color: var(--accent); font-weight: var(--fw-strong); cursor: pointer; }
+@media (hover: hover) { .ed-head .changes button:hover { text-decoration: underline; } }
+.ed-head .changes .mono { margin-left: auto; color: var(--muted); }
+
+/* the left column: the form (no scroll box of its own: the page scrolls) and under it the run
+   bar, which stays in sight above the sticky note while the form scrolls; the 3D view, right,
+   spans both rows and stays in sight too. The page order is the one seen: editor.js arrange(). */
+.ed-body { display: grid; grid-template-columns: clamp(330px, 36%, 400px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); margin-top: var(--s-3); align-items: start; }
+.ed-form { grid-column: 1; grid-row: 1; padding: 0 var(--s-4); }
+.ed-form > .skel, .ed-form > [aria-hidden], .ed-form > #ed-switching, .ed-form > .empty { margin: var(--s-4) 0; }
+/* a step: its number, name and values on one line; open, its fields under it */
+.ed-form .sec { min-width: 0; margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); }
+.ed-form .sec:last-child { border-bottom: 0; }
+.ed-form .sec > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 48px; margin: 0 calc(-1 * var(--s-4)); padding: var(--s-1) var(--s-4); }
+@media (hover: hover) { .ed-form .sec > summary:hover { background: var(--hover); } }
+.ed-form .sec:first-child > summary { border-radius: var(--r-3) var(--r-3) 0 0; }
+.ed-form .sec > summary:focus-visible { outline-offset: -2px; }
+.ed-form .sec > summary > b { flex: none; font-size: var(--fs-3); font-weight: var(--fw-strong); }
+.ed-form .sec > summary .n { flex: none; width: 1.1em; color: var(--muted); }
+.ed-form .sec[open] > summary .n { color: var(--accent); font-weight: var(--fw-strong); }
+.ed-form .sec > summary .sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.35; text-align: right; }
+.ed-form .sec[open] > summary .sum { visibility: hidden; }
+.ed-form .sec > summary .fix { flex: none; color: var(--bad-ink); font-size: var(--fs-1); font-weight: var(--fw-strong); }
+.ed-form .sec > summary .fix.clash { color: var(--accent); }
+.ed-form .sec > .rows, .ed-form fieldset.sec { display: grid; gap: var(--s-3); padding: var(--s-1) 0 var(--s-4); }
+.ed-form fieldset.sec { padding-top: var(--s-3); }
+.ed-form fieldset.sec > legend { float: left; padding: 0; font-size: var(--fs-3); font-weight: var(--fw-strong); }
+.ed-form .note { margin: 0; font-size: var(--fs-1); color: var(--muted); }
+
+/* a field: the label, the control with its unit inside, a slider; under them what it was */
+.ed-form .fld { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: var(--s-1) var(--s-2); font-size: var(--fs-2); }
+.ed-form .fld > .lab { color: var(--muted); }
+.ed-form .fld.diff > .lab { color: var(--fg); font-weight: var(--fw-strong); }
+.ed-form .diff > .lab::before, .ed-form details.diff > summary > b::before { margin-right: 6px; vertical-align: 1px; }
+.ed-form .fld > .was, .ed-form .fld > .ferr { grid-column: 2; }
+.ed-form .ctl { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.ed-form select { width: 100%; min-width: 0; }
+.ed-num { flex: 0 0 132px; min-width: 0; }  /* a .search box: the number, its unit and limits */
+.ed-num input { appearance: textfield; }
+.ed-num input::-webkit-inner-spin-button { display: none; }
+.ed-form .unit { flex: none; color: var(--muted); font-size: var(--fs-1); }
+.ed-num:has([aria-invalid="true"]), .ed-form select[aria-invalid="true"] { border-color: var(--bad); outline: 1px solid var(--bad); }
+.ed-form .was { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); color: var(--muted); font-size: var(--fs-1); }
+.ed-form .gone { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0; font-size: var(--fs-2); color: var(--muted); }
+.ed-form input[type="range"] { flex: 1; }
+/* .seg around the browser's own radio buttons and check boxes: the native part keeps the keys, its label is the cell */
+.ed-form .seg label { display: grid; place-items: center; min-width: calc(var(--control) + 8px); min-height: var(--control); border-left: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+.ed-form .seg label:first-child { border-left: 0; }
+.ed-form .seg input { position: absolute; opacity: 0; pointer-events: none; }
+.ed-form .seg :is(label:has(:checked), [aria-pressed="true"]) { background-color: var(--accent-soft); color: var(--accent); font-weight: var(--fw-strong); }
+.ed-form .seg label:has(:disabled) { color: var(--line-control); cursor: not-allowed; }
+.ed-form .seg label:has(:checked:disabled) { color: var(--accent); }  /* what holds stays readable */
+.ed-form .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (hover: hover) { .ed-form .seg label:hover:not(:has(:disabled)) { background-image: linear-gradient(var(--hover) 0 0); } }
+.ed-form .seg[role="radiogroup"] { flex: 1; }
+.ed-form .seg[role="radiogroup"] label { flex: 1; }
+.ed-form .seg.six { display: grid; grid-template-columns: repeat(6, 1fr); }
+.ed-form .seg.six button { padding: 0; }
+
+/* a load or a support: one line, or open */
+.ed-form .item { border-top: 1px solid var(--line); }
+.ed-form .item + .item { margin-top: calc(-1 * var(--s-3)); }
+.ed-form .item[data-unused="true"] > summary { opacity: .6; }
+.ed-form .item > summary { display: flex; align-items: center; gap: var(--s-2); min-height: max(38px, var(--control)); margin: 0 calc(-1 * var(--s-2)); padding: var(--s-1) var(--s-2); font-size: var(--fs-2); }
+@media (hover: hover) { .ed-form .item > summary:hover { background: var(--hover); } }
+.ed-form .item > summary > b { flex: none; max-width: 45%; font-weight: var(--fw-strong); }
+.ed-form .item > summary .sum { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s-2); min-width: 0; text-align: right; }
+.ed-form .item[open] > summary .sum > :not(.tag) { display: none; }
+.ed-form .item > .ferr { display: block; padding-bottom: var(--s-2); }
+.ed-form .item > .ferr[hidden] { display: none; }
+.ed-form .item > .rows { display: grid; gap: var(--s-3); padding: var(--s-1) 0 var(--s-3); }
+.ed-form .rowfoot, .ed-form .addrow { display: flex; justify-content: flex-end; gap: var(--s-2); }
+.ed-form .rowfoot .undo { color: var(--bad-ink); }
+.ed-form .addrow { justify-content: flex-start; }
+.ed-form .tag { padding: 0 5px; border-radius: var(--r-1); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-1); font-weight: var(--fw-strong); }
+.ed-form .cells { display: inline-flex; gap: 2px; }
+.ed-form .cells > span { width: 18px; font-size: var(--fs-1); line-height: 18px; text-align: center; background: var(--track); color: var(--muted); }
+.ed-form .cells > .on { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-strong); }
+.ed-form .tick { position: relative; display: inline-flex; align-items: center; min-height: var(--control); }
+.ed-form .tick input::after { content: ""; position: absolute; inset: 0; }
+.ed-form .locked { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-1); font-size: var(--fs-2); }
+
+/* the direction picker */
+.ed-form .fld.dir { align-items: start; }
+.ed-form .fld.dir > .lab { padding-top: 7px; }
+.ed-form .dir .ctl { display: grid; gap: var(--s-2); }
+.ed-form .turns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.ed-form .turn { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-1) var(--s-2); }
+.ed-form .turn .dial, .ed-form .turn .ferr { grid-column: 1 / -1; }
+.ed-form .turn .lab { color: var(--muted); font-size: var(--fs-1); }
+.ed-form .turn .ed-num { flex: none; }
+.ed-form .dial { display: block; width: 100%; max-width: 120px; margin: 0 auto; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+.ed-form .dial.held { touch-action: none; border-radius: var(--r-2); background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed-form .hold { display: none; margin: 0; font-size: var(--fs-1); }
+.ed-form .hold.on { display: block; color: var(--accent); font-weight: var(--fw-strong); }
+@media (pointer: coarse) { .ed-form .hold { display: block; } }
+.ed-form .dial .hit { fill: transparent; }
+.ed-form .dial .ring { fill: none; stroke: var(--line-strong); }
+.ed-form .dial .needle { stroke: var(--accent); stroke-width: 2.5; }
+.ed-form .dial .knob { fill: var(--accent); }
+.ed-form .dial text { fill: var(--muted); font-size: var(--fs-1); text-anchor: middle; }
+.ed-form .vec { margin: 0; font-size: var(--fs-1); white-space: pre-wrap; }
+
+/* the run bar: the most it can cost, why it may not run, the one button */
+.ed-runbar { grid-column: 1; grid-row: 2; position: sticky; bottom: 30px; z-index: 3; display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-color: var(--line-strong); }
+.ed-runbar p { margin: 0; }
+.ed-runbar .cost { font-size: var(--fs-1); font-weight: var(--fw-strong); }
+.ed-runbar .bar { display: flex; }
+.ed-runbar .bar > .used { background: var(--line-strong); }
+.ed-runbar .queued { font-size: var(--fs-2); }
+.ed-runbar .stop { font-size: var(--fs-1); color: var(--warn-ink); overflow-wrap: anywhere; }
+.ed-runbar .stop ul { margin: 0; padding: 0; list-style: none; }
+.ed-runbar .stop li { line-height: 24px; }
+.ed-go { display: flex; align-items: center; gap: var(--s-3); }
+.ed-go .btn { flex: none; }
+.ed-go-note { min-width: 0; font-size: var(--fs-1); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.ed-link { color: var(--accent); }
+
+/* the 3D view */
+.ed-view { grid-column: 2; grid-row: 1 / span 2; padding: 0; overflow: hidden; }
+@media (min-width: 901px) {
+  .editor .ed-view { position: sticky; top: calc(var(--band) + var(--s-2)); max-height: calc(100vh - 54px); overflow-y: auto; }
+}
+.ed-view-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-4); }
+.ed-view-head .v3d-tools { margin-left: auto; align-items: center; }
+/* solid blue is the run button's alone: a layer that is on is tinted */
+.ed-view-head .v3d-tools .tog { min-height: var(--control); }
+.ed-view-head .v3d-tools .tog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: var(--fw-strong); }
+.ed-view-head .v3d-thr { margin-left: 0; }
+.vbadge.pre { background: var(--accent-soft); color: var(--fg); border: 1px solid var(--accent); }
+/* under a finger the page scrolls from here too, until the view is held (editor.js holdStage) */
+.ed-stage { height: clamp(320px, calc(100vh - 310px), 680px); touch-action: pan-y; }
+.ed-stage.held { touch-action: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed-hold, .ed-old { position: absolute; margin: 0; background: var(--card); font-size: var(--fs-1); line-height: 18px; pointer-events: none; }
+.ed-hold { display: none; left: var(--s-3); top: var(--s-3); max-width: calc(100% - 132px); padding: 2px var(--s-2); border: 1px solid var(--line); border-radius: var(--r-1); color: var(--muted); }
+.ed-hold.on { display: block; border-color: var(--accent); color: var(--accent); font-weight: var(--fw-strong); }
+.ed-hold:empty { display: none; }
+@media (pointer: coarse) { .ed-hold:not(:empty) { display: block; } }
+/* the picture is not that of the conditions in the form: said on it, never by letting the form through */
+.ed-old { inset: auto 0 0; padding: var(--s-1) var(--s-3); border-top: 1px solid var(--line-strong); color: var(--fg); font-weight: var(--fw-strong); text-align: center; }
+.ed-old.bad { color: var(--bad-ink); }
+.ed-stage:has(.ed-old:not([hidden])) :is(.v3d-msg.note, .v3d-msg.err, .v3d-credits) { bottom: calc(27px + var(--s-3)); }
+.ed-stage.over .v3d-canvas { cursor: pointer; }
+/* the row pointed at in the form, framed by its corners */
+.ed-spots { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.editor[data-view="job"] .ed-spots { display: none; }
+.ed-spot { --c: var(--accent); --m: linear-gradient(var(--c) 0 0); position: absolute; left: 0; top: 0;
+  background: var(--m) 0 0 / 12px 2px, var(--m) 0 0 / 2px 12px, var(--m) 100% 0 / 12px 2px, var(--m) 100% 0 / 2px 12px,
+    var(--m) 0 100% / 12px 2px, var(--m) 0 100% / 2px 12px, var(--m) 100% 100% / 12px 2px, var(--m) 100% 100% / 2px 12px; background-repeat: no-repeat; }
+.ed-spot > span { position: absolute; left: 0; bottom: calc(100% + 4px); padding: 1px 6px; border-radius: var(--r-1); background: var(--accent-fill); color: var(--accent-on);
+  font-size: var(--fs-1); font-weight: var(--fw-strong); white-space: nowrap; }
+.ed-summary { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4) 0; font-size: var(--fs-2); }
+.ed-summary .facts { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); }
+.ed-summary .ok { color: var(--good-ink); font-weight: var(--fw-strong); }
+.ed-summary .bad { color: var(--bad-ink); overflow-wrap: anywhere; }
+.ed-summary pre { white-space: pre-wrap; margin: 6px 0 0; font-size: var(--fs-1); max-height: 260px; overflow: auto; }
+#ed-view-foot { margin-top: var(--s-2); padding: 0 var(--s-4) var(--s-3); }
+.ed-view:empty { display: none; }
+.editor[data-view="job"] .ed-summary { display: none; }
+/* the draft's, not the job's */
+.editor[data-stale="true"] .ed-summary { opacity: .4; }
+.ed-job-title { font-size: var(--fs-2); font-weight: var(--fw-strong); }
+.ed-curve { padding: var(--s-3) var(--s-4) 0; font-size: var(--fs-1); color: var(--muted); }
+.ed-curve p { margin: 0; }
+.ed-curve-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ed-curve-head b { font-size: var(--fs-4); font-weight: var(--fw-strong); color: var(--fg); }
+.ed-curve-plot { position: relative; height: 90px; margin-top: var(--s-1); padding-left: 5ch; border-block: 1px solid var(--line); }
+.ed-curve-plot .hi, .ed-curve-plot .lo { position: absolute; left: 0; line-height: 1; }
+.ed-curve-plot .hi { top: 4px; }
+.ed-curve-plot .lo { bottom: 4px; }
+.ed-curve-plot .area { position: relative; height: 100%; margin-right: 4px; }
+.ed-curve-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ed-curve-plot .now { position: absolute; width: 7px; height: 7px; margin: -3.5px; background: var(--accent); }
+.ed-curve-axis { display: flex; justify-content: space-between; padding: 2px 4px 0 5ch; }
+/* ---- the job list: rows like those of 실행 ---- */
+.ed-jobs { margin-top: var(--sec); }
+/* columns, shared by all rows: mark | name | stages | curve | cost | what to do | the sign that it opens.
+   An ended job has its reason where the stages were. */
+.ed-job-list { display: grid; grid-template-columns: auto minmax(0, 1fr) 196px 96px auto auto 16px; column-gap: var(--s-4); padding: var(--s-2) var(--pad) var(--s-3); }
+.ed-job-list > :not(.job) { grid-column: 1 / -1; }
+.ed-job-list .job { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0 calc(-1 * var(--s-2)); padding: 6px var(--s-2); border-bottom: 1px solid var(--line); font-size: var(--fs-2);
+  grid-template-areas: "state head steps curve cost acts go" "state head facts curve cap acts go" ". msg msg msg msg msg msg"; }
+.ed-job-list .job:last-child { border-bottom: 0; }
+/* what waits or runs ends here */
+.ed-job-list .job:is([data-state="queued"], [data-state="submitting"], [data-state="running"]):has(+ .job:not([data-state="queued"], [data-state="submitting"], [data-state="running"])) { border-bottom-color: var(--line-strong); }
+.ed-job-list .job:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed-job-list .job[aria-current="true"] { background-color: var(--accent-soft); }  /* in the 3D view now */
+.job-head { grid-area: head; display: grid; justify-items: start; min-width: 0; }
+.job-title { max-width: 100%; padding: 0; border: 0; background: none; font-size: var(--fs-3); font-weight: var(--fw-strong); text-align: left; color: var(--fg); cursor: pointer; }
+.job-title:disabled { cursor: default; }
+.job-title .h { white-space: nowrap; }  /* never cut: it tells two runs of one problem apart */
+.job-when { font-size: var(--fs-1); color: var(--muted); }
+/* one line of text for a screen reader; its parts sit in the row's columns */
+.job-status { display: contents; }
+.job-status .sep { display: none; }
+.job-state { grid-area: state; }
+.job-facts { grid-area: facts; font-size: var(--fs-1); color: var(--muted); }
+.job-cost { grid-area: cost; grid-row-end: span 2; text-align: right; white-space: nowrap; }
+.job-status:has(~ .job-cap) .job-cost { grid-row-end: auto; }  /* the cap under it */
+.job-cost.over { color: var(--bad-ink); }
+.job-cost small, .job-cap { display: block; font-size: var(--fs-1); color: var(--muted); text-align: right; }
+.job-cap { grid-area: cap; }
+.ed-job-list .job[data-state="queued"] .job-cap { grid-row: 1 / 3; }
+.job-actions { grid-area: acts; display: flex; justify-content: flex-end; gap: var(--s-2); }
+.ed-job-list .job > .chev { grid-area: go; }
+.job-why { grid-area: 1 / 3 / 3 / 5; margin: 0; overflow-wrap: anywhere; }
+.job-why p { margin: 0; }
+.job-why summary { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); }
+.job-why code { display: block; padding: var(--s-2) var(--s-3); background: var(--sunken); border-radius: var(--r-2); overflow-wrap: anywhere; }
+.job-msg { grid-area: msg; margin: 2px 0 0; color: var(--accent); }
+.job-curve { grid-area: curve; }
+.job-spark { display: block; width: 96px; height: 28px; overflow: visible; }
+.job-spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.job-spark rect { fill: var(--accent); }
+/* the stages as cells: behind, now (it fills with its steps), to come */
+.job-steps { grid-area: steps; list-style: none; display: grid; grid-template-columns: 1fr 1fr 2.4fr 1fr; gap: 3px; margin: 0; padding: 0; font-size: var(--fs-1); line-height: 16px; color: var(--muted); }
+.job-steps .cell { display: block; height: 6px; background: var(--track); overflow: hidden; }
+.job-steps .cell i { display: block; height: 100%; }
+.job-steps li[data-s="done"] .cell { background: color-mix(in srgb, var(--accent) 45%, var(--track)); }
+.job-steps li[data-s="now"] .cell { outline: 1px solid var(--accent); outline-offset: -1px; }
+.job-steps li[data-s="now"] .cell i { background: var(--accent); }
+.job-steps li[data-s="now"] { color: var(--fg); font-weight: var(--fw-strong); }
+/* wide: the stages and the reasons take the width the page gained, not a hole behind the name */
+@media (min-width: 1600px) { .ed-job-list { grid-template-columns: auto minmax(0, 1fr) minmax(196px, 1.2fr) 96px auto auto 16px; } }
+/* narrower: the stages, the curve or the reason under the name, in the room the name leaves */
+@media (max-width: 1240px) {
+  .ed-job-list { grid-template-columns: auto minmax(0, 1fr) 96px auto auto 16px; }
+  .ed-job-list .job { row-gap: 2px; grid-template-areas: "state head head cost acts go" "state steps curve cap acts go" "state facts curve cap acts go" ". msg msg msg msg msg"; }
+  .job-steps { max-width: 240px; }
+  .job-why { grid-area: 2 / 2 / 3 / 4; }
+  .job-cap { align-self: start; }  /* right under the cost */
+  .ed-job-list .job[data-state="queued"] .job-cap { grid-row: 1 / 3; align-self: center; }
+}
+/* fixed at the bottom of the editor: an editor run is never evidence for a research verdict */
+.ed-note { position: sticky; bottom: var(--views-foot); z-index: 2; height: 30px; margin: var(--s-4) 0 0; padding: 0 var(--s-3); line-height: 29px; text-align: center; font-size: var(--fs-1); font-weight: var(--fw-strong);
+  color: var(--fg); background: var(--card); border-top: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .ed-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  /* one column: the preview, then the fields under it, what the check says, the money and the run
+     button. The view's parts stand here themselves (editor.js arrange()), so its stage stays in sight. */
+  .ed-form, .ed-runbar { grid-column: auto; grid-row: auto; }
+  .ed-view-head { padding: 0; }
+  .ed-view-head .v3d-tools { margin-left: 0; }
+  .ed-stage { position: sticky; top: var(--band); z-index: 4; height: clamp(200px, 32vh, 300px); border: 1px solid var(--line); border-radius: var(--r-3); }
+  .ed-summary, .ed-curve { padding: 0; }
+  #ed-view-foot { margin: 0; padding: 0; }
+  .ed-runbar { position: static; z-index: auto; }  /* under the note as it scrolls */
+  .ed-body .ed-runbar :is(a, button, input) { scroll-margin: 0; }  /* no bar here: it scrolls like the fields (app.css) */
+  /* every target a finger presses is a full control high */
+  .undo, .ed-head .changes button, .ed-form .tick, .ed-summary summary { min-height: var(--control); min-width: var(--control); }
+  .ed-summary summary { align-content: center; }
+}
+@media (max-width: 900px) and (max-height: 560px) { .ed-stage { position: relative; top: 0; } }  /* a phone on its side */
+/* as the run list on a phone: the name with what to do beside it, the mark with the cost at its end, then
+   what is under way or why it ended */
+@media (max-width: 760px) {
+  .ed-job-list { display: block; padding-inline: var(--pad); }
+  .ed-job-list .job { grid-template-columns: auto minmax(0, 1fr) auto 16px; gap: var(--s-1) var(--s-2); padding-block: 10px;
+    grid-template-areas: "head head acts go" "state cost cost cost" "steps steps steps steps" "facts facts facts facts" "msg msg msg msg"; }
+  .ed-job-list .job:not(:has(.chev)) .job-actions { grid-column-end: span 2; }
+  .ed-job-list .job > .job-why { grid-area: steps; }
+  .ed-job-list .job > .job-status .job-cost { grid-row-end: auto; }
+  .job-cost small { display: inline; }
+  .ed-job-list .job > .job-cap { grid-area: facts; }  /* at the end of the line of facts */
+  .ed-job-list .job[data-state="queued"] > .job-cap { grid-area: cost; }
+  .job-steps { max-width: none; }
+  .job-curve { display: none; }  /* as in 실행: a phone has the figure, the curve is one press away */
+  .job-why summary { min-height: var(--control); }
+}
+@media (max-width: 560px) {
+  .ed-head { grid-template-columns: minmax(0, 1fr); }
+  .ed-start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); }
+  #ed-start-facts { grid-row: 2; }
+  .ed-start > .btn { grid-area: 1 / 2 / span 2; }
+  .ed-turns { margin-left: auto; }
+  .ed-form .fld.dir { grid-template-columns: minmax(0, 1fr); }
+  .ed-form .fld.dir > .was { grid-column: 1; }
+  .ed-form .ctl:has(> input[type="range"]) { flex-wrap: wrap; gap: 0; }  /* the track gets the column's width: a finger needs the room */
+  .ed-form .ctl > input[type="range"] { flex-basis: 100%; }
+  .ed-go { flex-direction: column; align-items: stretch; }
+  .ed-link { display: inline-flex; align-items: center; min-height: var(--control); }
+}

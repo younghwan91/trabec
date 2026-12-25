@@ -285,6 +285,7 @@ def test_pytest_and_cli_entries_become_commands(runner):
 def test_case_env_passes_threads_and_src(runner):
     env = runner.case_env({"PATH": "/bin", "OMP_NUM_THREADS": "99"}, "/r", threads=8)
     assert env["OMP_NUM_THREADS"] == env["MKL_NUM_THREADS"] == env["TRABEC_THREADS"] == "8"
+    assert env["OPENBLAS_NUM_THREADS"] == "8"
     assert env["PYTHONPATH"] == "/r/src" and env["PATH"] == "/bin"
     with pytest.raises(ValueError):
         runner.case_env({}, "/r", threads=0)

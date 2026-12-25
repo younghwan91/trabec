@@ -17,6 +17,7 @@ trajectories and data CPU seconds needed).
     trabec edit <scene.yaml> "<instruction>" --out <new.yaml> [--run <run dir>] [--photo <image>]
     trabec from-photo <image> --known-mm <L> --thickness-mm <T> [--description "..."] --out <dir>
     trabec export <run dir> [--format stl|3mf] [--out <file>] [--min-wall-mm 0.8] [--smooth 100]
+    trabec mesh-error <run dir> [--max-seconds 3600] [--max-gb <n>] [--out <file>]
 
 draft lets an agent pick the physics and write the scene (`trabec.agent.draft`), checked by the
 loader; a person confirms it before it runs. The agent is the Claude API when `ANTHROPIC_API_KEY` is
@@ -40,6 +41,11 @@ Prescribed solid cells and holes in the void cells stay in place.
 Thin walls only warn. The output says whether the run is a checked result;
 the smooth shape itself was not solved by FEM.
 
+mesh-error solves a finished run's 0/1 design again with every cell split 2 x 2 x 2 and 4 x 4 x 4
+(`trabec.topopt.mesh_error`; no optimisation, loads and supports keep their extent) and writes
+<run dir>/mesh_error.json: per load case the mean and std on each mesh, the increments, their ratio
+and, only if they shrink enough, an estimate of the error. Never part of a run.
+
 Every p0 command takes `--h`, `--device`, `--dtype` (default float64 on the CPU, float32 on CUDA),
 `--precond {mg,jacobi}`, `--threads`, `--max-iter` (default: `OptConfig`'s) and `--cut`, and
 records them with the record `trabec.runtime.configure(threads=...)` returns. Any problem file
@@ -57,7 +63,8 @@ comparison.json and the summary, and the status line says "보조 결과(연결 
 conditions drawn next to the design: `SceneSpec.to_json()` of `scene_from_problem(problem)`, the
 schema tag `trabec-scene-view/1` and the units, in the STL's coordinates; written last and never
 fatal: on any error it is skipped with a warning and the summary's `scene` says "unavailable:
-<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design) and
+<reason>"), check.json (printability, `ok`), final.json (`evaluate_binary` of the 0/1 design, with
+its von Mises stress under "stress": `trabec.topopt.stress`, a report, no strength check) and
 runtime.json (runtime record, options, wall seconds per phase, the status and, for a resumed run,
 this call's steps and seconds per step next to the run's totals over every call). The figures are
 drawn after the evaluation and carry the run's status (`_run_status`): steps, converged or not, any
@@ -387,7 +394,16 @@ def _config(args):
     return OptConfig() if args.max_iter is None else OptConfig(max_iter=args.max_iter)
 
 
+def _tolerances(args) -> tuple:
+    """(name, `TolSchedule`) of --tol-schedule; q4 has no such option and runs the default."""
+    from trabec.topopt.optimize import TOL_SCHEDULES
+
+    name = getattr(args, "tol_schedule", "default")
+    return name, TOL_SCHEDULES[name]
+
+
 def _options(args, problem, record: dict) -> dict:
+    tol_name, tol = _tolerances(args)
     return {
         "problem": str(args.problem),
         "name": problem.name,
@@ -398,6 +414,7 @@ def _options(args, problem, record: dict) -> dict:
         "threads": record["threads"],
         "threads_requested": args.threads,
         "max_iter": _config(args).max_iter,
+        "tol_schedule": {"name": tol_name, **asdict(tol)},
         "cut": args.cut,
     }
 
@@ -667,12 +684,15 @@ def _optimize(
 
     from trabec.topopt.optimize import FemEvaluator, OptSession
 
+    _, tol = _tolerances(args)
     ev = FemEvaluator(
         problem.domain,
         problem.basis,
         problem.cases if cases is None else cases,
         problem.settings,
         precond=args.precond,
+        tol_schedule=tol.steps,
+        stop_tol=tol.stop_tol,
         device=args.device,
         dtype=getattr(torch, _dtype_name(args)),
         scales=scales,
@@ -1008,6 +1028,7 @@ def cmd_run(args, record: dict) -> int:
 
     from trabec.problem.reference import design_volume_fraction
     from trabec.report.export import check_printable, to_mesh
+    from trabec.topopt.stress import headline
 
     if args.checkpoint_every < 0:
         raise UsageError(f"--checkpoint-every must be >= 0, got {args.checkpoint_every}")
@@ -1151,6 +1172,8 @@ def cmd_run(args, record: dict) -> int:
         final = _evaluate_binary(design, problem, args, what="design", scales=res.scales)
         check_out["connectivity"] = final["connectivity"]
         check_out["removed"] = _removal(final)
+        unfinished = "" if res.converged else " (the run did not converge: not a result)"
+        _say(f"trabec: {headline(final['stress'])}{unfinished}")
     except Refused as err:
         final = err.record
         check_out["refused"] = err.record
@@ -2083,6 +2106,13 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", parents=[common], help="one design")
     run.add_argument("--init", default=None, help="'reference' or an x.pt (default: uniform)")
     run.add_argument(
+        "--tol-schedule",
+        choices=("default", "relaxed"),
+        default="default",
+        help="solver tolerance while optimising: default (1e-2, then 1e-5 from step 20) or relaxed "
+        "(1e-2, 1e-3 from step 120, 1e-5 to confirm the stop); final.json is always solved at 1e-8",
+    )
+    run.add_argument(
         "--checkpoint-every",
         type=int,
         default=25,
@@ -2182,6 +2212,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--run", type=Path, default=None, metavar="RUN_DIR", help="a finished p0 run to learn from"
     )
     edit.add_argument("--photo", type=Path, default=None, help="a photo that shows what you mean")
+    bench = groups.add_parser("agent-bench", help="does the agent set up the physics it was asked?")
+    bench.add_argument("--repeats", type=int, default=3, help="answers per item (default 3)")
+    bench.add_argument("--item", action="append", default=[], metavar="ID", help="only this item")
+    bench.add_argument("--out", type=Path, default=None, help="JSON lines file to write (new)")
+    bench.add_argument("--live", action="store_true", help="ask the agent (costs money or usage)")
     photo = groups.add_parser("from-photo", help="measure a flat part in a photo, to upgrade it")
     photo.add_argument("photo", type=Path, help="a top-down photo of the part, plain background")
     photo.add_argument(
@@ -2218,6 +2253,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export.add_argument("--min-wall-mm", type=float, default=0.8, help="warn below this wall")
     export.add_argument("--smooth", type=int, default=100, metavar="N", help="Taubin passes")
+    mesh = groups.add_parser(
+        "mesh-error", help="solve a finished run's design again on finer cells, without optimising"
+    )
+    mesh.add_argument("run", type=Path, metavar="RUN_DIR", help="output folder of p0 run")
+    mesh.add_argument(
+        "--problem", type=Path, default=None, help="the run's problem file, if it has moved"
+    )
+    mesh.add_argument("--out", type=Path, default=None, help="file (RUN_DIR/mesh_error.json)")
+    mesh.add_argument("--threads", type=int, default=None, help="torch threads")
+    mesh.add_argument(
+        "--max-seconds", type=float, default=3600.0, help="skip a mesh expected to take longer"
+    )
+    mesh.add_argument(
+        "--max-gb", type=float, default=None,
+        help="skip a mesh expected to need more memory (default: 80 %% of what is free)",
+    )  # fmt: skip
     return parser
 
 
@@ -2373,6 +2424,17 @@ def cmd_edit(args) -> int:
     return EXIT_OK
 
 
+def cmd_agent_bench(args) -> int:
+    """Print how many agent calls the benchmark needs; with --live make them and report."""
+    from trabec.agent.bench import bench_command
+
+    try:
+        print(bench_command(args.repeats, args.item, args.out, args.live))
+    except ValueError as err:
+        raise UsageError(str(err)) from None
+    return EXIT_OK
+
+
 def _require_mesh_reachable(scene: Path, out: Path) -> None:
     """UsageError when `scene` reads a mesh that `out`, which keeps its relative path, would not
     find. A scene that cannot be read is left to the edit itself, which names the field."""
@@ -2424,6 +2486,72 @@ def cmd_export(args) -> int:
     for note in doc["warnings"]:
         _say(f"trabec: warning: {note}")
     print(json.dumps({"command": "export", "written": True, "out": str(out), **doc, "exit": 0}))
+    return EXIT_OK
+
+
+RECORD_TOLERANCE = 1e-5  # relative: how closely a rebuilt design must repeat its final.json
+
+
+def _finished_design(run: Path, problem_file: Path | None):
+    """(problem, 0/1 design, final.json) of a finished `p0 run` folder, rebuilt from rho.pt as the
+    run cut it. UsageError if files are missing, the run did not converge or was refused."""
+    import torch
+
+    try:
+        final, history, runtime_doc = (
+            json.loads((run / n).read_text())
+            for n in ("final.json", "history.json", "runtime.json")
+        )
+        rho = torch.load(run / "rho.pt", map_location="cpu", weights_only=True)
+    except (OSError, ValueError) as err:
+        raise UsageError(f"{run} is not the folder of a finished p0 run: {err}") from err
+    if final.get("refused") or not history["result"]["converged"]:
+        raise UsageError(f"{run} holds no result to check: {runtime_doc['status']}")
+    options = runtime_doc["options"]
+    args = argparse.Namespace(
+        problem=problem_file or Path(options["problem"]), h=options["h_mm"],
+        max_iter=options["max_iter"], cut=options["cut"],
+    )  # fmt: skip
+    if not args.problem.is_file():
+        raise UsageError(f"no problem file {args.problem}; give it with --problem")
+    problem = _load(args)
+    if rho.shape != problem.domain.design.shape:
+        raise UsageError(f"{args.problem} does not have the grid of {run}")
+    design, cut = _cut(problem, args, rho, final["volume_fraction_before_removal"])
+    _cut_refusal(cut, "design")
+    return problem, design, final
+
+
+def cmd_mesh_error(args, record: dict) -> int:
+    """mesh_error.json: a finished run's design solved at h, h/2 and h/4 (`topopt.mesh_error`)."""
+    from trabec.topopt.mesh_error import headline, mesh_error
+
+    problem, design, final = _finished_design(args.run, args.problem)
+
+    def same_run(got: dict) -> None:
+        off = max(
+            abs(got["cases"][name][key] - c[key]) / c["mean"]
+            for name, c in final["cases"].items()
+            for key in ("mean", "std")
+        )
+        if not off <= RECORD_TOLERANCE:
+            raise UsageError(
+                f"the design solved again misses {args.run / 'final.json'} by {off:.2g} "
+                "(relative): the problem file is not the one of this run"
+            )
+
+    if {c.name for c in problem.cases} != set(final["scales"]):
+        raise UsageError(f"{args.run}: the problem file now has other load cases")
+    doc = mesh_error(
+        design, problem.domain, problem.basis, problem.cases, problem.settings,
+        scales=final["scales"], max_seconds=args.max_seconds, max_gb=args.max_gb, check=same_run,
+    )  # fmt: skip
+    out = args.out or args.run / "mesh_error.json"
+    _write(out, {**doc, "problem": problem.name, "runtime": record, "code": code_version(),
+                 "credits": list(problem.credits)})  # fmt: skip
+    for line in headline(doc):
+        _say(f"trabec: {line}")
+    print(json.dumps({"command": "mesh-error", "out": str(out), "cases": doc["cases"], "exit": 0}))
     return EXIT_OK
 
 
@@ -2610,6 +2738,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_draft(args)
         if args.group == "edit":
             return cmd_edit(args)
+        if args.group == "agent-bench":
+            return cmd_agent_bench(args)
         if args.group == "from-photo":
             return cmd_from_photo(args)
         if args.group == "scene":
@@ -2617,6 +2747,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "export":
             return cmd_export(args)
         record = runtime.configure(threads=args.threads)
+        if args.group == "mesh-error":
+            return cmd_mesh_error(args, record)
         return COMMANDS[(args.group, args.command)](args, record)
     except UsageError as err:
         print(f"trabec: error: {err}", file=sys.stderr)

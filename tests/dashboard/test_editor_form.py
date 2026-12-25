@@ -3,6 +3,7 @@ to a scene revision, plain Python. The engine's own loader checks the scenes it 
 
 import copy
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ from dashboard.editor.form import (
 
 REPO = Path(__file__).resolve().parents[2]
 SCENES = REPO / "problems" / "scenes"
-AUTO = "하중·지지가 걸려 고체로 넣었습니다"
+AUTO = "하중이나 지지가 걸려 고체로 바꿨습니다"
 
 
 def _raw(path: Path) -> dict:
@@ -575,6 +576,59 @@ def test_a_changed_single_value_goes_to_every_case_and_support():
     assert doc["supports"][2] == {"region": "pad", "temperature_K": 293.15}
 
 
+def _aim(**force):
+    return lambda f: f["loads"]["tip"]["force"].update(force)
+
+
+@pytest.mark.parametrize(
+    ("edit", "what"),
+    [
+        (_aim(magnitude_N=150.0), "100 N, −z → 150 N, −z"),
+        (_aim(azimuth_deg=0.0, elevation_deg=0.0), "100 N, −z → 100 N, +x"),
+        (_aim(magnitude_N=150.0, elevation_deg=-45.0),
+         "100 N, −z → 150 N, x 106.1 y 0 z −106.1"),
+        # never so rounded that the two read the same, or that a slanted force reads as an axis
+        (_aim(magnitude_N=100.00001), "100 N, −z → 100.00001 N, −z"),
+        (_aim(elevation_deg=-89.999), "100 N, −z → 100 N, x 0.002 y 0 z −100"),
+    ],
+)  # fmt: skip
+def test_a_changed_force_is_told_as_size_and_direction(edit, what):
+    _, changes = _edit(CANT, edit)
+    assert {"field": "loads.tip.force_N", "what": what} in changes
+
+
+def test_two_different_forces_never_read_the_same():
+    slanted = [70.710678119, 0.0, -70.710678119]
+    for i in (0, 2):
+        for step in (1e-3, 1e-6, 1e-9):
+            near = list(slanted)
+            near[i] += step
+            was, now = form._force_change(slanted, near).split(" → ")
+            assert was != now, (i, step)
+    assert "[" not in form._force_change([1.0, 2.0, 3.0], [1.0, 2.0, math.nextafter(3.0, 4.0)])
+    assert form._force_change([math.inf, 0.0, 0.0], [1.0, 0.0, 0.0]) == "inf 0 0 → 1 0 0"
+
+
+def test_the_other_values_of_a_change_are_words_with_their_units():
+    def what(start, edit):
+        return {c["field"]: c["what"] for c in _edit(start, edit)[1]}
+
+    def edit(f):
+        f["loads"]["tip"].update(region="face_+x")
+        f.update(sigma_deg=20.0)
+        f["supports"][0].update(fix=["x", "z"])
+
+    got = what(CANT, edit)
+    assert got["loads.tip.region"] == "tip → 격자 면 +x"
+    assert got["supports[0].fix"] == "x y z → x z"
+    assert got["cases.swing.direction.sigma_deg"] == "30° → 20°"
+    got = what(
+        HEAT, lambda f: (f["loads"]["heat"].update(power_W=2.5), f.update(temperature_K=300))
+    )
+    assert got["loads.heat.power_W"] == "2 W → 2.5 W"
+    assert got["supports[0].temperature_K"] == "293.15 K → 300 K"
+
+
 def test_a_removed_load_takes_its_cases_with_it():
     f = form_from_scene(CANT)
     del f["loads"]["tip"]
@@ -643,7 +697,7 @@ def test_a_physics_without_its_material_is_refused():
     with pytest.raises(FormError) as e:
         _edit(CANT, lambda f: f.update(physics="conduction"))
     assert e.value.field == "physics"
-    assert e.value.message == "출발점에 k0 값이 없어 열전도(으)로 바꿀 수 없습니다"
+    assert e.value.message == "출발점의 재료에 k0 값이 없어 열전도로 바꿀 수 없습니다"
 
 
 def test_a_new_load_of_a_kind_the_physics_lacks_is_refused():
@@ -893,11 +947,10 @@ def test_new_blocks_round_trip_unchanged():
 
 def test_locked_lists_what_the_form_cannot_edit():
     assert locked_conditions(LOCKED) == [
-        {"field": "supports[0]", "text": "base 세 점 고정(three_node_clamp) (읽기 전용)"},
-        {"field": "loads.twist", "text": "짝힘 50 N mm, x 축, 부분 1개 (읽기 전용)"},
-        {"field": "inertia_relief", "text": "자유 물체: 질량 2곳 15 g (읽기 전용)"},
+        {"field": "supports[0]", "text": "base 세 점 고정"},
+        {"field": "loads.twist", "text": "twist: 짝힘 50 N·mm, x축, 부분 1개"},
+        {"field": "inertia_relief", "text": "자유 물체: 질량 2곳, 모두 15 g"},
     ]
-    assert all("읽기 전용" in x["text"] for x in locked_conditions(LOCKED))
     assert locked_conditions(CANTILEVER_RAW) == []
     for p in sorted(SCENES.glob("*.yaml")):  # no sample start has a read-only block yet
         raw = _raw(p)
@@ -915,7 +968,7 @@ def test_locked_conditions_follow_the_file_order():
     raw = copy.deepcopy(LOCKED)
     raw["supports"] = [{"region": "root", "fix": ["x"]}, {**LOCKED["supports"][0], "nodes": "all"}]
     assert locked_conditions(raw)[0] == {
-        "field": "supports[1]", "text": "base 모든 절점 고정(nodes: all) (읽기 전용)"
+        "field": "supports[1]", "text": "base 모든 절점 고정"
     }  # fmt: skip
 
 
@@ -926,7 +979,7 @@ def test_a_locked_support_cannot_change():
         apply_form(LOCKED, f)
     f = form_from_scene(LOCKED)
     f["supports"][0]["fix"] = ["x", "y"]
-    refusal = r"^supports\[0\]: 읽기 전용 지지는 바꾸거나 지울 수 없습니다$"
+    refusal = r"^supports\[0\]: 이 지지는 여기서 바꾸거나 지울 수 없습니다$"
     with pytest.raises(FormError, match=refusal):
         apply_form(LOCKED, f)
     f = form_from_scene(LOCKED)
@@ -948,14 +1001,14 @@ def test_a_locked_support_cannot_change():
 def test_a_couple_cannot_be_replaced_by_a_form_load():
     f = form_from_scene(LOCKED)
     f["loads"]["twist"] = copy.deepcopy(f["loads"]["tip"])
-    with pytest.raises(FormError, match=r"^loads\.twist: .*읽기 전용"):
+    with pytest.raises(FormError, match=r"^loads\.twist: .*짝힘"):
         apply_form(LOCKED, f)
 
 
 def test_physics_cannot_switch_under_locked_blocks():
     f = form_from_scene(LOCKED)
     f["physics"] = "thermoelastic"
-    with pytest.raises(FormError, match="^physics: .*읽기 전용"):  # before the material check
+    with pytest.raises(FormError, match="^physics: .*지금 물리에서만"):  # before the material check
         apply_form(LOCKED, f)
 
 
@@ -974,15 +1027,15 @@ def test_a_node_only_region_is_never_made_solid():
 def test_regions_under_a_couple_or_a_mass_are_kept_solid():
     f = form_from_scene(LOCKED)
     f["roles"]["tip"] = "keep_out"
-    with pytest.raises(FormError, match=r"^roles\.tip: 하중·질량이 걸린 영역은 비움"):
+    with pytest.raises(FormError, match=r"^roles\.tip: 하중·질량이 걸린 영역은 비울 수 없습니다"):
         apply_form(LOCKED, f)
     f = form_from_scene(LOCKED)
     f["roles"]["root"] = "keep_out"  # only a mass sits there: the refusal names the mass
-    with pytest.raises(FormError, match=r"^roles\.root: 질량이 걸린 영역은 비움\(keep_out\)"):
+    with pytest.raises(FormError, match=r"^roles\.root: 질량이 걸린 영역은 비울 수 없습니다"):
         apply_form(LOCKED, f)
     f = form_from_scene(CANT)
     f["roles"]["root"] = "keep_out"  # a support only
-    with pytest.raises(FormError, match=r"^roles\.root: 지지가 걸린 영역은 비움"):
+    with pytest.raises(FormError, match=r"^roles\.root: 지지가 걸린 영역은 비울 수 없습니다"):
         apply_form(CANT, f)
     f = form_from_scene(LOCKED)
     f["roles"]["root"] = "design"  # a mass sits there: made solid again, said so

@@ -506,6 +506,27 @@ def test_run_resumes_a_cut_off_optimisation(tmp_path, full_material, capsys):
     assert cli.main([*args, "--resume", str(out / "bad.pt")]) == cli.EXIT_USAGE
 
 
+def test_run_keeps_the_relaxed_schedule_across_a_resume(tmp_path, full_material, capsys):
+    """--tol-schedule relaxed reaches the solver (step 21 still solves at 1e-2, the default
+    schedule at 1e-5), is recorded with its numbers, and a resumed call must ask for it again."""
+    out = tmp_path / "run"
+    base = ["p0", "run", str(CANTILEVER), "--out", str(out), *COARSE]
+    args = [*base, "--tol-schedule", "relaxed"]
+    assert cli.main([*args, "--max-iter", "2"]) == cli.EXIT_OK
+    assert cli.main([*base, "--max-iter", "22", "--resume"]) == cli.EXIT_USAGE
+    assert "tol_schedule" in capsys.readouterr().err
+    assert cli.main([*args, "--max-iter", "22", "--resume"]) == cli.EXIT_OK
+    doc = _json(out / "history.json")
+    assert doc["rows"][21]["info"]["tol"] == 1e-2
+    assert doc["options"]["tol_schedule"] == {
+        "name": "relaxed", "steps": [[0, 1e-2], [120, 1e-3]], "stop_tol": 1e-5}  # fmt: skip
+    plain = tmp_path / "plain"
+    assert cli.main([*base[:3], "--out", str(plain), *COARSE, "--max-iter", "22"]) == cli.EXIT_OK
+    doc = _json(plain / "history.json")
+    assert doc["rows"][21]["info"]["tol"] == 1e-5
+    assert doc["options"]["tol_schedule"]["name"] == "default"
+
+
 def test_a_resumed_call_uses_the_saved_scales(tmp_path, full_material, capsys):
     """The per-case scales come from session.pt, not recomputed: with the saved scales doubled,
     the resumed step's J (a sum over cases divided by their scales) is exactly half."""

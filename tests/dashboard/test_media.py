@@ -10,6 +10,8 @@ import pytest
 from dashboard.files import Guard, Root
 from dashboard.media import HashCache, collect_media
 
+from .lab_files import address, settle
+
 T0 = 1_766_000_000
 
 
@@ -74,7 +76,7 @@ def test_shape(lib):
     assert set(run) >= {"run_id", "worktree", "time", "verification", "items", "older"}
     assert run["run_id"] == "wt-a/build/examples" and run["worktree"] == "wt-a"
     item = run["items"][0]
-    assert item["url"] == "/files/wt-a/build/examples/wall_bracket.png"
+    assert item["url"] == address(roots[0], "build/examples/wall_bracket.png")
     assert item["media"] == "image" and item["kind"] == "design" and item["places"] == 1
     assert set(body["hidden"]) >= {"count", "reasons"}
 
@@ -388,13 +390,14 @@ def test_hash_cache_reuses_hashes_on_a_second_scan(lib, monkeypatch):
     a, b, roots, guard = lib
     for k in range(3):
         put(a / f"build/r{k}/cantilever.png", f"p{k}", T0)
+    settle()
     cache = HashCache()
     first = scan(roots, guard, cache=cache)
     assert (cache.hits, cache.misses) == (0, 3)
 
     import dashboard.media as media
 
-    def boom(path):
+    def boom(path, algo):
         raise AssertionError(f"re-hashed {path}")
 
     monkeypatch.setattr(media, "_hash_file", boom)
@@ -647,3 +650,32 @@ def test_design_names_are_pictures_the_library_lists():
     from dashboard.media import DESIGN_NAMES, MEDIA_SUFFIXES
 
     assert all(Path(n).suffix in MEDIA_SUFFIXES for n in DESIGN_NAMES)
+
+
+def test_a_reference_shape_is_given_not_an_outcome(lib):
+    """R7-23: reference.png beside a run's records shows the shape the run was given. Its state says
+    nothing about the run's own design; a refused reference and synthetic data still do."""
+    a, _, roots, guard = lib
+    for name, over in {
+        "late": {"history.json": {"result": {"converged": False, "stopped_by": "max_iter"}}},
+        "done": {},
+        "refused": {"reference.json": {"refused": True}},
+        "both": {
+            "reference.json": {"refused": True},
+            "history.json": {"result": {"converged": False, "stopped_by": "max_iter"}},
+        },
+        "made": {"history.json": {**CONVERGED, "synthetic": True}},
+    }.items():
+        put_records(a / "build/runs" / name, cli_done(**over))
+        for pic in ("reference", "reference_v2", "design", "references_final"):
+            put(a / f"build/runs/{name}/{pic}.png", f"{name} {pic}")
+    put(a / "build/notes/reference.png", b"nobody's run")
+    body = scan(roots, guard)
+    given = {i["path"] for _, i in items(body) if i["given"]}
+    given |= {i["path"] for p in body["projects"] for r in p["runs"] for i in r["older_items"]
+              if i["given"]}  # fmt: skip
+    assert given == {
+        f"build/runs/{n}/reference{v}.png" for n in ("late", "done") for v in ("", "_v2")
+    }
+    design = by_path(body)["build/runs/late/design.png"][1]
+    assert design["verification"] == "unconverged" and design["given"] is False

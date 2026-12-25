@@ -4,14 +4,17 @@
 conditions plus a schema tag and units. The dashboard never imports trabec (it stays light and
 read-only), so this module checks the shape of the fields the viewer draws (grid, loads, supports,
 cases, credits, and the optional heat sources and cooled faces) with plain Python.
-`validate_scene` returns the document unchanged or raises `SceneError` naming the first bad field
-(in Korean: the reader sees it); the app answers 422 with that message and the viewer shows it
-instead of drawing.
+`validate_scene` returns the document unchanged (one from before the package was renamed gets
+today's schema tag, the only thing that differs: `records.format_name`) or raises `SceneError`
+naming the first bad field (in Korean: the reader sees it); the app answers 422 with that message
+and the viewer shows it instead of drawing.
 """
 
 from __future__ import annotations
 
-import math
+import json
+
+from .records import finite, format_name
 
 SCHEMA = "trabec-scene-view/1"
 UNITS = {"length": "mm", "force": "N"}
@@ -23,9 +26,10 @@ class SceneError(ValueError):
 
 
 def _num(v, where: str) -> float:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+    number = finite(v)
+    if number is None:
         raise SceneError(f"{where}: 유한한 숫자여야 합니다")
-    return float(v)
+    return number
 
 
 def _vec(v, where: str) -> None:
@@ -62,7 +66,7 @@ def _load(g, where: str) -> None:
     _vec(g.get("centroid"), f"{where}.centroid")
     _vec(g.get("force"), f"{where}.force")
     if "push" in g and not isinstance(g["push"], bool):
-        raise SceneError(f"{where}.push: true 또는 false 여야 합니다")
+        raise SceneError(f"{where}.push: true 또는 false여야 합니다")
     if g.get("band_deg") is not None:
         deg = _num(g["band_deg"], f"{where}.band_deg")
         if not 0.0 <= deg <= 180.0:
@@ -76,7 +80,7 @@ def _load(g, where: str) -> None:
         if g.get("sigma_deg") is not None:
             _num(g["sigma_deg"], f"{where}.sigma_deg")
         if "band_planar" in g and not isinstance(g["band_planar"], bool):
-            raise SceneError(f"{where}.band_planar: true 또는 false 여야 합니다")
+            raise SceneError(f"{where}.band_planar: true 또는 false여야 합니다")
         if g.get("band_normal") is not None:
             _vec(g["band_normal"], f"{where}.band_normal")
     scenarios = g.get("scenarios", [])
@@ -98,7 +102,7 @@ def _support(s, where: str) -> None:
     if s.get("normal_axis") not in (0, 1, 2) or isinstance(s.get("normal_axis"), bool):
         raise SceneError(f"{where}.normal_axis: 0, 1, 2 중 하나여야 합니다")
     if s.get("side") not in (-1, 1) or isinstance(s.get("side"), bool):
-        raise SceneError(f"{where}.side: -1 또는 1 이어야 합니다")
+        raise SceneError(f"{where}.side: -1 또는 1이어야 합니다")
 
 
 def _heat(g, where: str) -> None:
@@ -123,10 +127,12 @@ def _heat(g, where: str) -> None:
 def validate_scene(doc) -> dict:
     """`doc` if it is a scene the viewer can draw, else SceneError naming the first bad field."""
     doc = _obj(doc, "scene.json")
-    if doc.get("schema") != SCHEMA:
-        raise SceneError(f"schema: {SCHEMA!r} 여야 합니다 ({doc.get('schema')!r})")
+    if format_name(doc.get("schema")) != SCHEMA:
+        raise SceneError(f"schema: {SCHEMA!r}이어야 합니다 ({doc.get('schema')!r})")
+    if doc["schema"] != SCHEMA:
+        doc = {**doc, "schema": SCHEMA}
     if doc.get("units") != UNITS:
-        raise SceneError(f"units: {UNITS} 여야 합니다")
+        raise SceneError(f"units: {UNITS}이어야 합니다")
     grid = _obj(doc.get("grid"), "grid")
     shape = grid.get("shape")
     if (
@@ -149,4 +155,8 @@ def validate_scene(doc) -> dict:
     _num(doc.get("k", 0.0), "k")
     _strings(doc.get("cases", []), "cases")
     _strings(doc.get("credits", []), "credits")
+    try:  # the document goes out as it is, with whatever else it holds
+        json.dumps(doc, ensure_ascii=False, allow_nan=False).encode()
+    except (ValueError, RecursionError) as err:  # NaN, half a character, lists in lists
+        raise SceneError("답에 적을 수 없는 값이 있습니다") from err
     return doc
