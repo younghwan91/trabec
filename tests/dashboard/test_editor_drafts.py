@@ -362,6 +362,53 @@ def test_two_previews_at_once_at_most(repo, fake, monkeypatch):
     assert peak == 2
 
 
+def test_a_readers_preview_never_waits_for_the_ones_nobody_asked_for(repo, monkeypatch):
+    """Opening the editor on a cold cache warms every start's preview. All at once they took both
+    slots, and the reader's own came after them: more than 40 s in CI (2026-12-25)."""
+    names = [f"s{i}" for i in range(5)] + ["mine"]
+    for n in names:
+        (repo / f"problems/scenes/{n}.yaml").write_text(f"# {n}\n")
+    cold = [(repo / f"problems/scenes/s{i}.yaml", 2.5) for i in range(5)]
+    started: list[str] = []
+    ends: dict[str, asyncio.Event] = {}
+
+    async def held(self, args):
+        name = Path(next(a for a in args if a.endswith(".yaml"))).stem
+        started.append(name)
+        ends[name] = asyncio.Event()
+        await ends[name].wait()
+        return 0, json.dumps({"ok": True, "schema": pv.PREVIEW_SCHEMA})
+
+    monkeypatch.setattr(pv.Previewer, "_run", held)
+    p = Previewer(repo, command=("unused",))
+
+    async def turns(n=20):
+        for _ in range(n):
+            await asyncio.sleep(0)
+
+    async def story():
+        p.warm(cold)
+        await turns()
+        assert started == ["s0"]  # one at a time: the other slot stays free
+        p.warm(cold)  # a second listing meanwhile: nothing runs twice
+        mine = asyncio.create_task(p.preview(repo / "problems/scenes/mine.yaml", 2.5))
+        await turns()
+        assert started == ["s0", "mine"]
+        ends["s0"].set()
+        await turns()
+        assert started == ["s0", "mine"]  # no new one while the reader waits
+        ends["mine"].set()
+        assert (await mine)["ok"]
+        for i in range(1, 5):
+            await turns()
+            assert started[2:] == [f"s{k}" for k in range(1, i + 1)]
+            ends[f"s{i}"].set()
+        await p._warming
+
+    run(asyncio.wait_for(story(), 60))
+    assert len(started) == 6
+
+
 def test_the_same_preview_twice_at_once_runs_once(repo, fake, monkeypatch):
     monkeypatch.setenv("FAKE_SLEEP", "0.3")
     p = Previewer(repo, command=fake["command"])
@@ -571,10 +618,30 @@ def test_templates_fill_their_cells_from_previews(repo, fake, monkeypatch):
     with _app(repo, monkeypatch, command=fake["command"]) as c:
         first = c.get("/api/editor/templates").json()["templates"]
         assert all(t["cells"] is None for t in first)
-        n = _starts(fake["log"])
-        assert n == len(first)  # previews started behind the answer
-        second = c.get("/api/editor/templates").json()["templates"]
-        assert all(t["cells"] == 7 for t in second) and _starts(fake["log"]) == n
+        until = time.monotonic() + 60
+        while True:  # previews started behind the answer
+            second = c.get("/api/editor/templates").json()["templates"]
+            if all(t["cells"] == 7 for t in second) or time.monotonic() > until:
+                break
+            time.sleep(0.05)
+        assert all(t["cells"] == 7 for t in second)
+        assert _starts(fake["log"]) == len(first)  # each once, however often it was listed
+
+
+def test_the_server_ends_without_the_previews_nobody_waits_for(repo, fake, monkeypatch):
+    """Its end once waited for every start's preview."""
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    with _app(repo, monkeypatch, command=fake["command"]) as c:
+        assert c.get("/api/editor/templates").status_code == 200
+        until = time.monotonic() + 60
+        while "child" not in fake["log"].read_text() and time.monotonic() < until:
+            time.sleep(0.02)
+    lines = fake["log"].read_text().splitlines()
+    (child,) = [int(x.split()[1]) for x in lines if x.startswith("child")]
+    until = time.monotonic() + 30
+    while _alive(child) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not _alive(child)  # and none outlives it
 
 
 # the other collectors do not read the editor's folders
