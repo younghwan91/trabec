@@ -93,13 +93,6 @@ id, made by a fresh call and kept in session.pt and the recording; a session or 
 one is an unknown run), was made under other conditions, `--record-every` or `--record-uint8`, or
 does not end at the saved step, so a recording always covers its own run from step 0. A fresh
 (non-resumed) call removes <out>/recording.npz, and the `--record` PATH when inside <out>, first.
-`--coarse-start [STEPS]` (opt-in; `trabec.topopt.coarse_start`) does the first STEPS steps (80) at
-twice the voxel edge and starts the fine run from that design at the beta stage they reached, with
-a cold run's J0 and scales; refused (exit 2) with --init or when the problem does not halve.
-`--max-iter` bounds the fine steps; the coarse stage always finishes and counts in `--max-seconds`
-and in every total time. Its record (settings, steps, seconds, solver work, rows) is
-"coarse_start" in history.json, without the rows in runtime.json and the summary. `--resume`
-continues the fine run and never repeats the coarse stage.
 session.pt (`OptSession.state()`, the per-case scales, the optimisation seconds so far and the run's
 conditions; tensors and plain values, loaded with `weights_only=True`) is written with each
 checkpoint and after the optimisation; `--resume [SESSION]` continues it (<out>/session.pt, or a
@@ -653,51 +646,6 @@ def _say(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
-def _evaluator(problem, args, cases=None, scales=None):
-    import torch
-
-    from trabec.topopt.optimize import FemEvaluator
-
-    return FemEvaluator(
-        problem.domain,
-        problem.basis,
-        problem.cases if cases is None else cases,
-        problem.settings,
-        precond=args.precond,
-        device=args.device,
-        dtype=getattr(torch, _dtype_name(args)),
-        scales=scales,
-    )
-
-
-def _coarse_problem(args, problem):
-    """The checked problem at twice the voxel edge for --coarse-start; UsageError when refused."""
-    from trabec.examples import load_problem
-    from trabec.topopt.coarse_start import CoarseStartRefused, coarse_problem
-
-    if args.coarse_start < 1:
-        raise UsageError(f"--coarse-start: at least 1 coarse step, got {args.coarse_start}")
-    if args.init is not None:
-        raise UsageError("--coarse-start and --init both choose the start design; give one")
-    try:
-        return coarse_problem(lambda h: load_problem(args.problem, h_mm=h), problem)
-    except CoarseStartRefused as err:
-        raise UsageError(f"--coarse-start: {err}; run without it") from err
-
-
-def _run_coarse(args, problem, coarse):
-    from trabec.topopt.coarse_start import run_coarse
-
-    def progress(session, row):
-        _say(
-            f"coarse step {row['iteration']}: J {row['J']:.6g} f {row['f']:.6g} "
-            f"change {row['change']:.4f} beta {row['beta']:g} {row['seconds_total']:.2f} s"
-        )
-
-    return run_coarse(problem, coarse, lambda p: _evaluator(p, args), _config(args),
-                      args.coarse_start, on_step=progress)  # fmt: skip
-
-
 def _optimize(
     problem,
     args,
@@ -709,18 +657,27 @@ def _optimize(
     max_seconds: float | None = None,
     state: dict | None = None,
     scales=None,
-    coarse=None,
 ):
     """(OptResult, stopped_by) of the default optimisation: `optimize`'s loop, plus
     `on_step(session, row)` before the first step (row None) and after each, a wall-time bound
     (`max_seconds`: stop after the first step that ends past it) and a continuation (`state`:
     `OptSession.state()` of an earlier call under the same conditions, with `scales`, that call's
-    per-case scales, so they are not solved again). `coarse` (`topopt.coarse_start.CoarseStart`)
-    starts from a coarse grid's design instead of `x_init`. stopped_by is "rule", "max_iter" or
+    per-case scales, so they are not solved again). stopped_by is "rule", "max_iter" or
     "max_seconds"."""
-    from trabec.topopt.optimize import OptSession
+    import torch
 
-    ev = _evaluator(problem, args, cases, scales)
+    from trabec.topopt.optimize import FemEvaluator, OptSession
+
+    ev = FemEvaluator(
+        problem.domain,
+        problem.basis,
+        problem.cases if cases is None else cases,
+        problem.settings,
+        precond=args.precond,
+        device=args.device,
+        dtype=getattr(torch, _dtype_name(args)),
+        scales=scales,
+    )
 
     def progress(session, row):
         if every and (row["iteration"] % every == 0 or session.converged):
@@ -729,11 +686,8 @@ def _optimize(
                 f"change {row['change']:.4f} beta {row['beta']:g} {row['seconds_total']:.2f} s"
             )
 
-    start = {"x_init": x_init}
-    if coarse is not None:
-        start = coarse.session_args(problem, ev, _config(args))
     session = OptSession(
-        problem.domain, problem.settings, ev, _config(args), penalties=problem.penalties, **start
+        problem.domain, problem.settings, ev, _config(args), x_init, penalties=problem.penalties
     )
     if state is not None:
         session.restore(state)
@@ -888,7 +842,7 @@ def _cut_brief(record: dict) -> dict:
 # commands
 
 
-def _history(problem, args, options, record, res, stopped_by, coarse=None) -> dict:
+def _history(problem, args, options, record, res, stopped_by) -> dict:
     return {
         "command": "run",
         "settings": asdict(problem.settings),
@@ -897,7 +851,6 @@ def _history(problem, args, options, record, res, stopped_by, coarse=None) -> di
         "runtime": record,
         "result": {**_result_meta(res), "stopped_by": stopped_by},
         "rows": res.history,
-        **({} if coarse is None else {"coarse_start": coarse}),
     }
 
 
@@ -1064,7 +1017,6 @@ def cmd_run(args, record: dict) -> int:
         raise UsageError(f"--max-seconds must be positive, got {args.max_seconds}")
     t0 = time.perf_counter()
     problem = _load(args)
-    coarse_p = None if args.coarse_start is None else _coarse_problem(args, problem)
     x_init, init_label, reference = _initial_design(problem, args.init)
     vf_file = problem.settings.volume_fraction
     if reference is not None:
@@ -1097,11 +1049,6 @@ def cmd_run(args, record: dict) -> int:
     footer = "  ".join(problem.credits)  # every figure of a problem with credits carries them
 
     conditions = {**_conditions(args, problem), "init": init_label}
-    if coarse_p is not None:
-        options["coarse_start"] = conditions["coarse_start"] = {
-            "factor": round(coarse_p.domain.h_mm / problem.domain.h_mm),
-            "steps": args.coarse_start,
-        }
     saved = None
     if args.resume is not None:
         source = Path(args.resume) if args.resume else out
@@ -1135,10 +1082,6 @@ def cmd_run(args, record: dict) -> int:
     first_step = saved["state"]["iteration"] if saved else 0
     earlier_seconds = saved["optimize_seconds"] if saved else 0.0  # the earlier calls'
     last: dict = {}
-    coarse, coarse_record = None, saved.get("coarse_start") if saved else None
-    if coarse_p is not None and saved is None:  # a resumed run has it behind it
-        coarse = _run_coarse(args, problem, coarse_p)
-        coarse_record = coarse.record
 
     def save_session(session) -> None:
         doc = {
@@ -1149,8 +1092,6 @@ def cmd_run(args, record: dict) -> int:
         }
         if run_id is not None:
             doc["run_id"] = run_id
-        if coarse_record is not None:
-            doc["coarse_start"] = json.loads(json.dumps(coarse_record))
         if "max_iter_changes" in options:
             doc["max_iter_changes"] = options["max_iter_changes"]
         torch.save(doc, out / SESSION_FILE)
@@ -1169,8 +1110,7 @@ def cmd_run(args, record: dict) -> int:
             r = session.result()
             torch.save(r.x, out / "x.pt")
             save_session(session)
-            _write(out / "history.json", _history(problem, args, options, record, r, "running",
-                                                  coarse_record))  # fmt: skip
+            _write(out / "history.json", _history(problem, args, options, record, r, "running"))
             if recorder is not None:
                 _save_recording(recorder, record_path, session)
 
@@ -1179,13 +1119,9 @@ def cmd_run(args, record: dict) -> int:
         args,
         x_init,
         on_step=checkpoint,
-        # the coarse stage always finishes and its time counts
-        max_seconds=args.max_seconds
-        if coarse is None or args.max_seconds is None
-        else args.max_seconds - coarse.record["seconds"],
+        max_seconds=args.max_seconds,
         state=saved["state"] if saved else None,
         scales=saved["scales"] if saved else None,
-        coarse=coarse,
     )
     if live is not None:
         live.close(lambda: last["session"].rho)  # always the last step
@@ -1196,8 +1132,7 @@ def cmd_run(args, record: dict) -> int:
     t_opt = time.perf_counter()
     torch.save(res.x, out / "x.pt")
     torch.save(res.rho, out / "rho.pt")
-    history = _history(problem, args, options, record, res, stopped_by, coarse_record)
-    _write(out / "history.json", history)
+    _write(out / "history.json", _history(problem, args, options, record, res, stopped_by))
 
     design, cut = _cut(problem, args, res.rho, vf)
     mesh = to_mesh(design.double(), problem.domain)
@@ -1256,11 +1191,6 @@ def cmd_run(args, record: dict) -> int:
     t_eval = time.perf_counter()
     # the figures come last, so they can say what the evaluation found
     status = _run_status(res, stopped_by, final, comparison, ref_final, cut)
-    coarse_brief = None
-    if coarse_record is not None:
-        coarse_brief = {k: v for k, v in coarse_record.items() if k != "rows"}
-        status = (f"after {coarse_record['steps']} coarse steps at h = "
-                  f"{coarse_record['h_mm']:g} mm: {status}")  # fmt: skip
     _render_run(problem, vf, mesh, ref_mesh, status, out, footer)
     t_end = time.perf_counter()
     seconds = {
@@ -1270,12 +1200,7 @@ def cmd_run(args, record: dict) -> int:
         "total": t_end - t0,
     }
     steps_now = n - first_step  # the steps this call made (a resumed run's history has all)
-    optimize_total = earlier_seconds + seconds["optimize"]  # a coarse stage included
-    # the coarse stage and its J0 evaluation are not fine steps: out of the per-step means only
-    aside_total = 0.0
-    if coarse_record is not None:
-        aside_total = coarse_record["seconds"] + coarse_record["J0_evaluation"]["seconds"]
-    aside_now = aside_total if coarse is not None else 0.0
+    optimize_total = earlier_seconds + seconds["optimize"]
     _write(
         out / "runtime.json",
         {
@@ -1284,10 +1209,9 @@ def cmd_run(args, record: dict) -> int:
             "seconds": seconds,
             "iterations": n,
             "iterations_this_call": steps_now,
-            "seconds_per_step": (seconds["optimize"] - aside_now) / max(steps_now, 1),  # this call
+            "seconds_per_step": seconds["optimize"] / max(steps_now, 1),  # this call only
             "optimize_seconds_total": optimize_total,  # every call of the run
-            "seconds_per_step_total": (optimize_total - aside_total) / max(n, 1),
-            **({} if coarse_brief is None else {"coarse_start": coarse_brief}),
+            "seconds_per_step_total": optimize_total / max(n, 1),
             "status": status,
             "code": code_version(),
         },
@@ -1320,7 +1244,6 @@ def cmd_run(args, record: dict) -> int:
         "exit": code,
         "options": options,
         "runtime": record,
-        **({} if coarse_brief is None else {"coarse_start": coarse_brief}),
     }
     if comparison is not None and comparison.get("refused"):
         summary["comparison_refused"] = comparison["reason"]
@@ -2163,16 +2086,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run = commands.add_parser("run", parents=[common], help="one design")
     run.add_argument("--init", default=None, help="'reference' or an x.pt (default: uniform)")
-    run.add_argument(
-        "--coarse-start",
-        type=int,
-        nargs="?",
-        const=80,  # trabec.topopt.coarse_start.DEFAULT_STEPS (not imported: --help stays light)
-        default=None,
-        metavar="STEPS",
-        help="opt-in: do the first STEPS steps (80) at twice --h and go on from that design; "
-        "refused when the problem does not halve; not recommended (docs/results/README.md)",
-    )
     run.add_argument(
         "--checkpoint-every",
         type=int,

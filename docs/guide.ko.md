@@ -42,13 +42,6 @@ uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 �
 있고 바뀐 기록은 options 의 `max_iter_changes` 에 남습니다. Modal 에서는 앞 호출의 결과 폴더를 `TRABEC_MODAL_UPLOAD` 로 올리고
 `--resume <그 폴더>` 로 이어 갑니다.
 
-`--coarse-start`(선택 기능)는 처음 80 반복을 두 배 큰 격자에서 돌린 뒤, 그 설계에서 원래 격자로 이어 갑니다.
-`--coarse-start 40` 처럼 반복 수를 바꿀 수 있습니다. 원래 격자 실행의 목적함수, 부피 분율, 필터 반지름은 보통 실행과
-같고, 큰 격자에서 쓴 반복과 시간은 `history.json` 과 `runtime.json` 의 `coarse_start` 에 남습니다. 한 변의 셀 수가
-홀수이거나, 격자를 키웠을 때 하중, 고정면, 고정 재료, 비움 영역이 사라지면 이유를 알리고 거부합니다. `--resume` 은
-되지만 `--init` 과는 함께 쓸 수 없습니다. **권장하지 않습니다.** 시험한 세 문제 모두
-비용 기준에 못 미쳤고, 두 문제에서는 설계가 허용 편차보다 나빴습니다([결과](results/README.md#does-a-coarse-start-save-work)).
-
 최적화는 응력이 아니라 컴플라이언스를 줄입니다. 그래서 0/1 설계의 von Mises 응력도 `final.json` 의 `stress` 에
 함께 남깁니다. 하중 조건마다 다음 값이 있습니다.
 

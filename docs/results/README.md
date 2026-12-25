@@ -20,7 +20,7 @@ The question was fixed before the runs: is the design that knows about the load'
 
 ## Does a coarse start save work?
 
-**Not reliably, so it stays opt-in and is not recommended.** `p0 run --coarse-start` does the first 80 steps at twice the cell size. The rule was committed before the runs: per problem, the median work ratio is at most 0.7, and the mean J is worse by no more than the standard deviation of the normal runs. All three problems had to pass; none did.
+**Not reliably: tested as an option, not added.** The idea is to do the first 80 steps at twice the cell size and continue from that design at full resolution. The rule was committed before the runs: per problem, the median work ratio is at most 0.7, and the mean J is worse by no more than the standard deviation of the normal runs. All three problems had to pass; none did.
 
 | Example (h, random-start pairs) | Work, coarse / normal: median (range) | Fine steps, normal → coarse (median) | J normal, mean ± sd | J coarse start, mean ± sd | Change in J (allowed) | IoU of a pair (between normal runs) | Rule |
 |---|---|---|---|---|---|---|---|

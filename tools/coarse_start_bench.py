@@ -3,8 +3,10 @@
     uv run python tools/coarse_start_bench.py --out build/coarse_start --jobs 3
 
 Both sides are the default optimisation (`OptConfig()`, default `FemEvaluator`, float64); the
-coarse side does `DEFAULT_STEPS` steps at twice the voxel edge first
-(`trabec.topopt.coarse_start`). Pair r starts both sides from independent random design variables
+coarse side does `COARSE_STEPS` steps at twice the voxel edge first, carries its design variables
+over (`prolong_design`) and enters the fine run at the beta stage it reached (beta 4), with the
+cold run's J0 and case scales, as the "coarse-to-fine" entry of `trabec.hybrid.baselines` does.
+Pair r starts both sides from independent random design variables
 U(0, 2 vf) clipped to 1, seed 1000 + r (q4's independent starts); the coarse side draws its own on
 the coarse grid. One more pair per problem starts from the uniform design, as `p0 run` does; it is
 reported next to the verdict, never in it.
@@ -44,6 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # (problem, h in mm, random pairs): fixed before any run, more where a run is cheap
 PROBLEMS = (("cantilever", 2.5, 5), ("wall_bracket", 2.5, 3), ("heated_bracket", 1.5, 3))
+COARSE_STEPS = 80
 MAX_COST_RATIO = 0.7
 MIN_PAIRS = 3
 SEED0 = 1000
@@ -107,7 +110,6 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
 
     from trabec import runtime
     from trabec.examples import load_problem
-    from trabec.topopt.coarse_start import coarse_problem, run_coarse
     from trabec.topopt.optimize import (
         DesignRefused,
         FemEvaluator,
@@ -115,6 +117,7 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
         OptSession,
         binarize,
         evaluate_binary,
+        prolong_design,
     )
 
     key = f"{name}_{'uniform' if seed is None else seed}"
@@ -139,8 +142,7 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
         x = (2.0 * p.settings.volume_fraction * x).clamp(max=1.0)
         return torch.where(p.domain.design, x, 0.0)
 
-    fine = problem_at(h)
-    coarse = coarse_problem(problem_at, fine)
+    fine, coarse = problem_at(h), problem_at(2.0 * h)
     order = ["cold", "coarse"] if seed is None or seed % 2 == 0 else ["coarse", "cold"]
     pair: dict = {"problem": name, "h_mm": h, "seed": seed, "order": order, "runtime": record,
                   "grid": list(fine.domain.design.shape)}  # fmt: skip
@@ -148,12 +150,23 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
     for side in order:
         total["work"] = 0.0
         wall, cpu = time.perf_counter(), time.process_time()
-        ev, stage = evaluator(fine), None
+        ev, extra = evaluator(fine), {}
         args = {"x_init": start(fine)}
         if side == "coarse":
-            stage = run_coarse(fine, coarse, evaluator, opt, x_init=start(coarse))
-            coarse_work = total["work"]
-            args = stage.session_args(fine, ev, opt)
+            first = OptSession(coarse.domain, coarse.settings, evaluator(coarse), opt,
+                               start(coarse), penalties=coarse.penalties)  # fmt: skip
+            while first.iteration < COARSE_STEPS and not first.converged:
+                first.step()
+            extra = {
+                "coarse_steps": first.iteration,
+                "coarse_work": total["work"],
+                "coarse_wall_s": time.perf_counter() - wall,
+            }
+            args = {
+                "x_init": prolong_design(first.x, coarse.domain, fine.domain),
+                "beta_start": [b for at, b in opt.beta_schedule if at <= first.iteration][-1],
+                "J0": _cold_J0(fine, ev, opt),
+            }
         s = OptSession(fine.domain, fine.settings, ev, opt, penalties=fine.penalties, **args)
         while s.iteration < opt.max_iter and not s.converged:
             s.step()
@@ -166,11 +179,8 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
             "converged_by": s.converged_by,
             "J0": s.history[0]["J0"],
             "J_opt_last": s.history[-1]["J"],
+            **extra,
         }
-        if stage is not None:
-            row["coarse_steps"] = stage.record["steps"]
-            row["coarse_work"] = coarse_work
-            row["coarse_wall_s"] = stage.record["seconds"]
         designs[side] = binarize(s.rho, fine.domain, fine.settings.volume_fraction)
         try:
             final = evaluate_binary(designs[side], fine.domain, fine.basis, fine.cases,
@@ -184,6 +194,22 @@ def run_pair(name: str, h: float, seed: int | None, out: str) -> str:
     pair["iou"] = _iou(designs["cold"], designs["coarse"], fine.domain.design)
     path.write_text(json.dumps(pair, indent=1) + "\n")
     return key
+
+
+def _cold_J0(p, ev, opt) -> float:
+    """A cold run's J0: the uniform design at the first beta and schedule step 0. The warm-start
+    guesses are cleared afterwards, so the first step solves cold."""
+    import torch
+
+    from trabec.topopt.density import physical_density
+
+    uniform = torch.where(p.domain.design, p.settings.volume_fraction, 0.0).to(torch.float64)
+    radius = max(opt.radius_mm, 2.0 * p.domain.h_mm)  # as OptSession
+    with torch.no_grad():
+        rho = physical_density(uniform, p.domain, radius, opt.beta_schedule[0][1])
+    J0 = float(ev.evaluate(rho, 0).J)
+    ev.u = ev.theta = ev.lam = None
+    return J0
 
 
 def _iou(a, b, design) -> float:
