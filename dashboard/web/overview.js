@@ -102,7 +102,7 @@ function problems() {
     if (isNum(t.used) && isNum(t.cap) && t.used > t.cap) out.push({ level: "bad", cost: 0, title: "총예산을 넘었습니다", sub: `${fmtUsd(t.used)} / ${fmtUsd(t.cap)} USD`, view: "spend" });
     for (const p of phaseRows()) {
       const r = ratio(p.used, p.cap);
-      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", cost: 0, title: `${p.phase} 지출이 상한의 ${fmtPercent(r)}입니다`, sub: ovCapWords(p), view: "spend" });
+      if (r != null && r >= 80) out.push({ level: r > 100 ? "bad" : "warn", cost: 0, title: `${p.phase} 지출이 상한의 ${fmtPercent(r < 100 ? Math.floor(r) : r)}입니다`, sub: ovCapWords(p), view: "spend" });
     }
   }
   out.push(...runProblems((D.runs && D.runs.runs) || [], Date.now()));
