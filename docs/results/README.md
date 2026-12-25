@@ -12,7 +12,7 @@ The question was fixed before the runs: is the design that knows about the load'
 | Wall bracket | 2.5 | pass at all σ | pass / pass / pass | 48.4 % (0.04 % / 4.7 %) |
 | Bridge deck | 5 | **fail at all σ** | fail / fail / fail | 1.1 % (9.7 % / 4.2 %) |
 
-- The gain comes from giving the optimizer the direction distribution. What the variance term (k·σ) adds on top has not been separated: designs with k = 0, or with three fixed directions, did about as well or better in all but one case.
+- Most of the gain comes from giving the optimizer the direction distribution. A [separate test](ablation/), fixed in advance and run from 9 random starts, measured what the variance term (k·σ) adds over k = 0. With k = 1 at σ = 30° it cuts the std by 48 % (cantilever) and 31 % (bracket) at no resolved cost in the mean, and the mean of the worst 5 % of directions by 8.2 % [6.6, 9.8] and 7.2 % [6.3, 8.1]. On the cantilever at σ = 45° it brings no gain in that tail, and k = 3 pays for its lower std with a 7 to 14 % higher mean.
 - At h = 5 mm the bracket's 0/1 design falls into separate pieces and the engine refuses to evaluate it.
 - The bridge deck is one cell thick at h = 5 mm, so that test has little power.
 
