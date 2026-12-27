@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 from .config import DEFAULT_EXCLUDE_DIRS
 from .files import Guard, Refused, Root, file_url
 from .records import Lines, finite, load_json, reason_of
-from .walk import EDITOR_DIR, find_files, is_editor_path
+from .walk import SKIPPED, find_files, is_editor_path
 
 SCHEMA = "trabec.live/1"
 LIVE_DIR = "live"
@@ -129,7 +129,7 @@ def collect_live(
     lines = Lines()
     with guard.kept.scan("live"):
         for root in roots:
-            for f in find_files(root, "frame.json".__eq__, exclude_dirs, lines, (EDITOR_DIR,)):
+            for f in find_files(root, "frame.json".__eq__, exclude_dirs, lines, SKIPPED):
                 if f.path.parent.name != LIVE_DIR:
                     continue
                 where = f"{root.id}/{f.rel}"

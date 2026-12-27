@@ -79,11 +79,13 @@ class Previewer:
         limit: int = 2,
         timeout_s: float = 60.0,
         root_id: str | Callable[[], str] | None = None,
+        previews: Path = PREVIEWS,
     ):
         self.repo = Path(repo).resolve()
         self.command = tuple(command)
         self.limit = limit
         self.timeout_s = timeout_s
+        self.previews = Path(previews)
         self._root_id = root_id if root_id is not None else self.repo.name
         # asyncio primitives belong to one event loop; the server has one, a test may start
         # several in turn, so they are made again when the running loop changes
@@ -116,7 +118,7 @@ class Previewer:
         return f"{file_sha256(scene)}-h{_h_text(h_mm)}", h_mm
 
     def _out_rel(self, key: str) -> str:
-        return (PREVIEWS / key).as_posix()
+        return (self.previews / key).as_posix()
 
     def _with_url(self, doc: dict, out_rel: str | None) -> dict:
         written = doc.get("ok") is True and doc.get("scene_json_status") == "written"
@@ -131,7 +133,7 @@ class Previewer:
         return out
 
     def _read_cache(self, key: str) -> dict | None:
-        out = self.repo / PREVIEWS / key
+        out = self.repo / self.previews / key
         try:
             doc = json.loads((out / "preview.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -143,7 +145,7 @@ class Previewer:
         return doc
 
     def _write_cache(self, key: str, doc: dict) -> None:
-        out = self.repo / PREVIEWS / key
+        out = self.repo / self.previews / key
         out.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=out)
         try:

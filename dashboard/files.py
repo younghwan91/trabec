@@ -192,12 +192,14 @@ def expand_roots(patterns: list[str], home: Path | None = None) -> list[Root]:
     return roots
 
 
-def resolve_served(roots: list[Root], root_id: str, rel: str, guard: Guard) -> Path:
+def resolve_served(
+    roots: list[Root], root_id: str, rel: str, guard: Guard, under: str = "build"
+) -> Path:
     """The file to serve for `/files/<root_id>/<rel>`, or Refused.
 
     Only served files (media, `.stl` up to MAX_STL_BYTES, `scene.json`) under the root's
-    `build/` (where the gallery and the runs look), after resolving symlinks and `..`. An STL
-    over the cap is TooLarge (a Korean message).
+    `under` (`build/`, where the gallery and the runs look), after resolving symlinks and `..`.
+    An STL over the cap is TooLarge (a Korean message).
     """
     root = next((r for r in roots if r.id == root_id), None)
     if root is None:
@@ -210,8 +212,8 @@ def resolve_served(roots: list[Root], root_id: str, rel: str, guard: Guard) -> P
         raise Refused(f"no such file: {rel}") from err
     if not target.is_relative_to(root.path):
         raise Refused("path escapes its root")
-    if not target.is_relative_to((root.path / "build").resolve()):  # what the gallery lists
-        raise Refused("only files under the root's build/ are served")
+    if not target.is_relative_to((root.path / under).resolve()):
+        raise Refused(f"only files under the root's {under}/ are served")
     if target.suffix.lower() not in SERVED_SUFFIXES and target.name not in SERVED_NAMES:
         raise Refused(f"not a served media type: {target.suffix or '(none)'}")
     if not target.is_file():
