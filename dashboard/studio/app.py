@@ -40,13 +40,14 @@ from ..editor.preview import PREVIEW_SCHEMA, Previewer
 from ..editor.words import say
 from ..records import load_json
 from ..scene import SceneError, validate_scene
+from ..scenes import conditions_digest
 from . import results
 from .confirm import Confirmer, Refused
 from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
-from .scenes import MAX_CELLS, _fitting_h, check_run, open_scene
+from .scenes import MAX_CELLS, check_run, open_scene, start_h
 
 APP = "trabec-studio"
 STUDIO = "build/studio"
@@ -55,11 +56,8 @@ WEB = Path(__file__).with_name("web")
 DASHBOARD_WEB = Path(__file__).parents[1] / "web"
 # the modules of the research dashboard's page that the studio's page uses, and vendor/
 SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
-                    "editor-form.js", "css/view3d.css"})  # fmt: skip
+                    "editor-form.js", "ask.js", "css/view3d.css"})  # fmt: skip
 SHARED_FOLDER = "vendor/"
-# The engine shows the conditions at the file's own cell size, whatever the run's: a finer grid
-# than this one would cost it gigabytes
-MAX_OWN_CELLS = 2_000_000
 MAX_TITLE = 80
 _NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
 
@@ -125,38 +123,34 @@ class _Studio:
         changes = apply_form(start, got["form"])[1]
         opened = self.drafts._meta(self.drafts.base / id).get("opened", False)
         example = got["template"] if not opened and got["template"] in CARDS else None
-        own_h = float(start["geometry"]["h_mm"])
-        if example:
-            start_h = CARDS[example].h_mm
-        elif (cells(start, own_h) or 0) > MAX_CELLS:
-            start_h = _fitting_h(bounds_mm(start), own_h, MAX_CELLS)
-        else:
-            start_h = own_h
         return {
             **got,
             "changes": _changes(changes),
             "locked": [{"field": c["field"], **both(c["text"])} for c in got["locked"]],
             "example": example,
-            "own_h_mm": own_h,
-            "start_h_mm": start_h,
+            "own_h_mm": float(start["geometry"]["h_mm"]),
+            "start_h_mm": CARDS[example].h_mm if example else start_h(start),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
         }
+
+    def new_draft(self, id: str) -> dict:
+        """The answer for a draft just made; without an answer the draft does not stay."""
+        try:
+            return self.draft(id)
+        except BaseException:
+            shutil.rmtree(self.drafts.base / id, ignore_errors=True)
+            raise
 
     def from_example(self, example: object) -> dict:
         if not isinstance(example, str) or example not in CARDS:
             raise FormError("example", say("unknown_template"))
         try:
-            return self.draft(self.drafts.create(example, "local")["id"])
+            return self.new_draft(self.drafts.create(example, "local")["id"])
         except FormError as err:
             raise FormError("example", err.message) from None
 
     def from_file(self, name: str, text: str) -> dict:
-        id = open_scene(self.drafts, name, text.encode())["id"]
-        start = self._start(id)
-        if (cells(start, start["geometry"]["h_mm"]) or 0) > MAX_OWN_CELLS:
-            shutil.rmtree(self.drafts.base / id)
-            raise FormError("file", say("file_grid_too_fine", limit=MAX_OWN_CELLS))
-        return self.draft(id)
+        return self.new_draft(open_scene(self.drafts, name, text.encode())["id"])
 
     def revise(self, id: str, base_rev: object, form: object) -> dict:
         self.drafts.revision_path(id, 1)  # 404 before the body is judged
@@ -189,6 +183,28 @@ class _Studio:
             shutil.rmtree(folder, ignore_errors=True)
             raise
         return self.run_json(view)
+
+    def draft_of_run(self, id: str) -> dict:
+        """A new draft that starts from the conditions of a run, with the run's settings to preset.
+        It carries no confirmation; the run is only read."""
+        view = self.runner.get(id)
+        path = self.runs_dir / id / "scene.yaml"
+        try:
+            raw = _yaml(path)
+        except (OSError, ValueError, yaml.YAMLError):
+            raw = None
+        # only the very conditions a person confirmed for this run
+        same = isinstance(raw, dict) and view["digest"] == conditions_digest(
+            raw, path.parent, self.repo, self.guard
+        )
+        if not same:
+            raise Refused(409, "", say("run_scene_unusable"))
+        raw.pop("confirmation", None)
+        text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
+        made = self.drafts.create_from(view["title"], text.encode(), "local")
+        # a resumed run has more steps than a new one may ask for
+        run = {**view["run"], "max_iter": min(view["run"]["max_iter"], MAX_ITER)}
+        return {**self.new_draft(made["id"]), **run}
 
     def _url(self, path: Path) -> str | None:
         """The address of a file in the studio's folder, None when there is none."""
@@ -348,6 +364,11 @@ def _routes(studio: _Studio) -> list:
             return refusal(409, None, say("run_cannot_requeue"))
         return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
 
+    async def draft_of_run(request: Request) -> Response:
+        await body_of(request)
+        got = await run_in_threadpool(studio.draft_of_run, request.path_params["run"])
+        return JSONResponse(got, status_code=201)
+
     def live_part(answer):
         def endpoint(request: Request) -> Response:
             q = request.query_params
@@ -375,28 +396,40 @@ def _routes(studio: _Studio) -> list:
         p = request.path_params
         return studio.served(p["root"], p["path"], request.query_params.get("download") == "1")
 
-    revision = "/api/drafts/{draft}/revisions/{rev}"
-    return [
-        Route("/api/studio", about),
-        Route("/api/examples", examples),
-        Route("/api/drafts", create, methods=["POST"]),
-        Route("/api/drafts/{draft}", draft),
-        Route("/api/drafts/{draft}/revisions", revise, methods=["POST"]),
+    revision = "/drafts/{draft}/revisions/{rev}"
+    api = [
+        Route("/studio", about),
+        Route("/examples", examples),
+        Route("/drafts", create, methods=["POST"]),
+        Route("/drafts/{draft}", draft),
+        Route("/drafts/{draft}/revisions", revise, methods=["POST"]),
         Route(f"{revision}/preview", preview, methods=["POST"]),
         Route(f"{revision}/confirm", confirm, methods=["POST"]),
-        Route("/api/runs", add, methods=["POST"]),
-        Route("/api/runs", runs),
-        Route("/api/runs/{run}", run),
-        Route("/api/runs/{run}/stop", stop, methods=["POST"]),
-        Route("/api/runs/{run}/resume", resume, methods=["POST"]),
-        Route("/api/runs/{run}/requeue", requeue, methods=["POST"]),
-        Route("/api/live/frame", live_part(frame)),
-        Route("/api/live/rho", live_part(rho)),
-        Route("/api/live/steps", live_part(steps)),
+        Route("/runs", add, methods=["POST"]),
+        Route("/runs", runs),
+        Route("/runs/{run}", run),
+        Route("/runs/{run}/stop", stop, methods=["POST"]),
+        Route("/runs/{run}/resume", resume, methods=["POST"]),
+        Route("/runs/{run}/requeue", requeue, methods=["POST"]),
+        Route("/runs/{run}/draft", draft_of_run, methods=["POST"]),
+        Route("/live/frame", live_part(frame)),
+        Route("/live/rho", live_part(rho)),
+        Route("/live/steps", live_part(steps)),
+    ]
+    return [
+        # a group of its own: under "/" the page's files would answer for a wrong method
+        Mount("/api", routes=api),
         Route("/files/{root}/{path:path}", served),
         Mount("/shared", _Shared(directory=DASHBOARD_WEB)),
         Mount("/", StaticFiles(directory=WEB, html=True)),
     ]
+
+
+def _http_error(_: Request, e: HTTPException) -> Response:
+    said = say("wrong_method") if e.status_code == 405 else say("no_such_address")
+    answer = refusal(e.status_code, None, said)
+    answer.headers.update(e.headers or {})  # Allow
+    return answer
 
 
 # what the parts raise, as answers
@@ -410,7 +443,7 @@ _ANSWERS = {
     files.TooLarge: lambda _, e: refusal(413, None, say("stl_too_big",
                                                         mb=files.MAX_STL_BYTES >> 20)),
     files.Refused: lambda _, e: refusal(404, None, say("file_not_found")),
-    HTTPException: lambda _, e: refusal(e.status_code, None, say("no_such_address")),
+    HTTPException: _http_error,
 }  # fmt: skip
 
 

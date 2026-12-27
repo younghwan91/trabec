@@ -70,5 +70,5 @@ def cells(raw: dict, h_mm: float) -> int | float | None:
         return None
     try:
         return grid_cells(bounds, h_mm)
-    except OverflowError:
+    except (OverflowError, ValueError):  # an infinite side, or none (NaN)
         return math.inf

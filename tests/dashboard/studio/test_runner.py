@@ -84,6 +84,12 @@ def _events(repo) -> list[dict]:
     return [json.loads(ln) for ln in path.read_text().splitlines()] if path.exists() else []
 
 
+def _starts(repo, id) -> list[list[str]]:
+    """The arguments of every `p0 run` of `id`, in order."""
+    return [e["argv"] for e in _events(repo)
+            if (e["event"], e["what"], e["run"]) == ("start", "p0", id)]  # fmt: skip
+
+
 async def until(condition):
     end = time.monotonic() + DEADLINE_S
     while not (value := condition()):
@@ -97,6 +103,12 @@ async def started(repo, id, what="p0"):
     return await until(lambda: next(
         (e["pid"] for e in _events(repo)
          if (e["event"], e["what"], e["run"]) == ("start", what, id)), None))  # fmt: skip
+
+
+async def started_again(repo, id) -> list[str]:
+    """Until the fake engine works on `id` for the second time; its arguments."""
+    starts = await until(lambda: s if len(s := _starts(repo, id)) == 2 else None)
+    return starts[-1]
 
 
 async def ended(runner, id) -> dict:
@@ -113,7 +125,10 @@ async def ended(runner, id) -> dict:
         ({}, "done", None),
         ({"converged": False}, "not_converged", "2 steps, the engine's own status"),
         ({"refused": "not connected"}, "refused", "not connected"),
-        ({"refused": "not connected", "converged": False}, "refused", "not connected"),
+        # the engine exits 3 here too, but more steps may still connect the design
+        ({"refused": "not connected", "converged": False}, "not_converged",
+         "2 steps, the engine's own status"),
+        ({"exit": 3, "final": False, "say": ["odd"]}, "failed", "odd"),
         ({"exit": 2, "final": False, "say": ["step 1", "trabec: error: bad", ""]}, "failed",
          "trabec: error: bad"),
         ({"exit": 1}, "failed", None),
@@ -625,6 +640,128 @@ def test_a_continued_run_held_by_a_restart_still_continues(repo):
     asyncio.run(go())
 
 
+async def _continuing(repo, runner) -> str:
+    """A run of 40 steps, continued to 340 and at work on them."""
+    id = _add(runner, max_iter=40, converged=False, say=["first"])
+    await ended(runner, id)
+    _plan(repo, id, hold=True, say=["second"])
+    runner.resume(id)
+    await started_again(repo, id)
+    return id
+
+
+@pytest.mark.parametrize("crashed", [False, True])
+def test_an_interrupted_continuation_goes_on_from_its_session(repo, crashed):
+    async def go():
+        async with running(repo) as runner:
+            id = await _continuing(repo, runner)
+            record = _record(repo, id)
+            await runner.close()
+            assert runner.get(id)["state"] == "interrupted"
+        folder = _folder(repo, id)
+        if crashed:  # the record as the studio left it when it died
+            (folder / "run.json").write_text(json.dumps(record))
+        _plan(repo, id, say=["third"])
+        async with running(repo) as runner:
+            assert runner.get(id)["state"] == "interrupted"
+            blocker = _add(runner, hold=True)
+            await started(repo, blocker)
+            assert runner.requeue(id)["run"]["max_iter"] == 340
+            assert (folder / "run/session.pt").exists() and (folder / "run/design.stl").exists()
+            await runner.stop(blocker)
+            assert (await ended(runner, id))["state"] == "done"
+            _, second, third = _starts(repo, id)
+            assert third == second and third[-1] == "--resume" and "340" in third
+            assert (folder / "log.txt").read_text() == "first\nsecond\nthird\n"
+
+    asyncio.run(go())
+
+
+def test_an_interrupted_continuation_without_a_session_starts_again(repo):
+    async def go():
+        async with running(repo) as runner:
+            id = await _continuing(repo, runner)
+            await runner.close()
+        (_folder(repo, id) / "run/session.pt").unlink()
+        _plan(repo, id, converged=False)
+        async with running(repo) as runner:
+            runner.requeue(id)
+            assert (await ended(runner, id))["state"] == "not_converged"
+            argv = _starts(repo, id)[-1]
+            assert "--resume" not in argv and "340" in argv
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_a_cancelled_continuation_can_go_on_to_the_same_limit(repo, queued):
+    async def go():
+        async with running(repo) as runner:
+            if queued:  # cancelled before its continuation began
+                id = _add(runner, max_iter=40, converged=False)
+                await ended(runner, id)
+                blocker = _add(runner, hold=True)
+                await started(repo, blocker)
+                runner.resume(id)
+                await runner.stop(id)
+                await runner.stop(blocker)
+            else:
+                id = await _continuing(repo, runner)
+                await runner.stop(id)
+            assert runner.get(id)["state"] == "cancelled"
+            with pytest.raises(NotAllowed):
+                runner.requeue(id)
+            _plan(repo, id, converged=False)
+            assert runner.resume(id)["run"]["max_iter"] == 340
+            assert (await ended(runner, id))["state"] == "not_converged"
+            argv = _starts(repo, id)[-1]
+            assert argv[-1] == "--resume" and "340" in argv
+            assert runner.resume(id)["run"]["max_iter"] == 640  # it used up those steps
+
+    asyncio.run(go())
+
+
+def test_no_other_cancelled_run_can_continue(repo):
+    async def go():
+        async with running(repo) as runner:
+            first = _add(runner, hold=True)
+            await started(repo, first)
+            await runner.stop(first)
+            (_folder(repo, first) / "run/session.pt").write_text("a checkpoint")
+            with pytest.raises(NotAllowed):  # never a continuation
+                runner.resume(first)
+            id = await _continuing(repo, runner)
+            await runner.stop(id)
+            (_folder(repo, id) / "run/session.pt").unlink()
+            with pytest.raises(NotAllowed):  # nothing to continue from
+                runner.resume(id)
+            assert runner.get(id)["state"] == _record(repo, id)["state"] == "cancelled"
+
+    asyncio.run(go())
+
+
+def test_the_record_of_an_earlier_version_still_loads(repo):
+    """As written on 2026-12-28, before an interrupted continuation could go on."""
+    id = "r20261228T004700Zab12cd"
+    run = _folder(repo, id) / "run"
+    run.mkdir(parents=True)
+    (run / "session.pt").write_text("steps so far")
+    _plan(repo, id)
+    record = {"id": id, "title": "Part", "digest": "sha256:0", "by": "Kim",
+              "run": {"h_mm": 2.5, "max_iter": 340}, "resume": True, "created_at": 1798418820.0,
+              "state": "interrupted", "reason": None, "held": False, "started_at": 1798418821.0,
+              "ended_at": 1798418822.0, "export": None, "process": None}  # fmt: skip
+    (_folder(repo, id) / "run.json").write_text(json.dumps(record))
+
+    async def go():
+        async with running(repo) as runner:
+            runner.requeue(id)
+            assert (await ended(runner, id))["state"] == "done"
+            assert _starts(repo, id)[-1][-1] == "--resume"
+
+    asyncio.run(go())
+
+
 # ---- the export ------------------------------------------------------------------------------
 
 
@@ -694,35 +831,73 @@ def test_the_runner_uses_neither_the_engine_nor_the_modal_editor():
 # ---- the real engine -------------------------------------------------------------------------
 
 
-def test_the_real_engine_runs_a_confirmed_scene(repo):
-    """12 x 4 x 4 cells, two steps: not converged, so no numbers. Dense enough (0.9) that the 0/1
-    design stays connected and the engine does not refuse it."""
+def _real_scene(runner, max_iter, volume_fraction) -> dict:
+    """The cantilever in 12 x 4 x 4 cells, a test's own copy, as `Confirmer.accept` gives it."""
     from trabec.problem.scene import read_yaml
     from trabec.problem.scene_confirm import conditions_digest
 
+    accepted = _accepted(runner, h_mm=5.0, max_iter=max_iter)
+    scene = accepted["scene"]
+    text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
+    density = "volume_fraction: "
+    for old, new in (("author: human", "author: editor"),
+                     (f"{density}0.3", f"{density}{volume_fraction}")):  # fmt: skip
+        assert text.count(old) == 1
+        text = text.replace(old, new)
+    scene.write_text(text)
+    digest = conditions_digest(read_yaml(scene), scene.parent)
+    block = f'{{by: test, at: "2026-12-28", digest: "{digest}", via: studio}}'
+    scene.write_text(f"{text}\nconfirmation: {block}\n")
+    return accepted | {"digest": digest}
+
+
+async def _real_end(runner, id) -> dict:
+    end = time.monotonic() + 240
+    while runner.get(id)["state"] in ("queued", "running"):
+        assert time.monotonic() < end
+        await asyncio.sleep(0.05)
+    return runner.get(id)
+
+
+REAL = (sys.executable, "-m", "trabec.cli")
+
+
+def test_the_real_engine_runs_a_confirmed_scene(repo):
+    """Two steps: not converged, so no numbers. Dense enough (0.9) that the 0/1 design stays
+    connected and the engine does not refuse it."""
+
     async def go():
-        async with running(repo, engine=(sys.executable, "-m", "trabec.cli")) as runner:
-            accepted = _accepted(runner, h_mm=5.0, max_iter=2)
-            scene = accepted["scene"]
-            text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
-            for old, new in (("author: human", "author: editor"),
-                             ("volume_fraction: 0.3", "volume_fraction: 0.9")):  # fmt: skip
-                assert text.count(old) == 1
-                text = text.replace(old, new)
-            scene.write_text(text)
-            digest = conditions_digest(read_yaml(scene), scene.parent)
-            block = f'{{by: test, at: "2026-12-28", digest: "{digest}", via: studio}}'
-            scene.write_text(f"{text}\nconfirmation: {block}\n")
-            id = runner.add(accepted | {"digest": digest}, "Cantilever")["id"]
-            end = time.monotonic() + 240
-            while runner.get(id)["state"] in ("queued", "running"):
-                assert time.monotonic() < end
-                await asyncio.sleep(0.05)
-            view = runner.get(id)
+        async with running(repo, engine=REAL) as runner:
+            id = runner.add(_real_scene(runner, 2, 0.9), "Cantilever")["id"]
+            view = await _real_end(runner, id)
             assert view["state"] == "not_converged", view["reason"]
             assert view["reason"].startswith("2 steps, not converged")
             read = results.read(_folder(repo, id))
             assert not read["is_result"] and read["cases"] is None and read["stl"] is None
             assert (_folder(repo, id) / "run/live/frame.json").is_file()
+
+    asyncio.run(go())
+
+
+def test_the_real_engine_goes_on_from_a_design_that_is_not_connected_yet(repo, monkeypatch):
+    """At 0.3 the design of the first steps is in pieces: the engine refuses it (exit 3), and the
+    run can still continue from where it was."""
+    monkeypatch.setattr(runner_module, "EXTRA_STEPS", 10)
+
+    async def go():
+        async with running(repo, engine=REAL) as runner:
+            id = runner.add(_real_scene(runner, 2, 0.3), "Cantilever")["id"]
+            view = await _real_end(runner, id)
+            run = _folder(repo, id) / "run"
+            final = json.loads((run / "final.json").read_text())
+            assert final["refused"] is True and final["converged"] is False
+            assert (view["state"], view["reason"]) == ("not_converged", final["status"])
+            assert not results.read(_folder(repo, id))["is_result"]
+            runner.resume(id)
+            view = await _real_end(runner, id)
+            assert view["state"] == "not_converged", view["reason"]
+            assert view["reason"].startswith("12 steps, not converged")
+            assert "resuming" in (_folder(repo, id) / "log.txt").read_text()
+            assert json.loads((run / "runtime.json").read_text())["iterations_this_call"] == 10
 
     asyncio.run(go())

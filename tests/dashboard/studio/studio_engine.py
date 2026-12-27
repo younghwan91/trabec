@@ -35,7 +35,8 @@ with open("scenes.jsonl", "a") as f:
 path = Path(next(a for a in argv if a.endswith(".yaml")))
 raw = yaml.safe_load(path.read_text())
 if argv[1] == "confirm":
-    print(f"scene {raw.get('name')}: the conditions")
+    print(f"scene {raw.get('name')} ({path}): the conditions")
+    print(f"  grid at h {raw['geometry']['h_mm']:g} mm")
     print(f"digest of these conditions: {conditions_digest(raw, path.parent, Path.cwd(), Guard())}")
     print("not confirmed. If these conditions are right: trabec scene confirm x --yes")
     sys.exit(0)

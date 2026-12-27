@@ -11,14 +11,19 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
+import yaml
 
 pytest.importorskip("httpx2")
 
 from dashboard import app as research  # noqa: E402
+from dashboard.files import Guard  # noqa: E402
+from dashboard.scenes import conditions_digest  # noqa: E402
 from dashboard.studio import app as studio_app  # noqa: E402
 from dashboard.studio.app import create_app  # noqa: E402
+from dashboard.studio.confirm import confirmation_text  # noqa: E402
 from dashboard.studio.examples import CARDS  # noqa: E402
 from tests.dashboard.client import BASE, client_of  # noqa: E402
 from tests.dashboard.conftest import write_live  # noqa: E402
@@ -213,7 +218,18 @@ def test_a_bug_is_a_plain_500(studio, monkeypatch):
 
 def test_unknown_addresses_are_json(studio):
     studio.error(studio.get("/api/nothing", 404).json(), None)
-    studio.error(studio.client.put("/api/runs", headers={"origin": BASE}, json={}).json(), None)
+
+
+def test_a_wrong_method_has_its_own_message(studio):
+    unknown = studio.get("/api/nothing", 404).json()["error"]
+    for method, path in (("PUT", "/api/runs"), ("POST", "/api/examples"), ("DELETE", "/")):
+        r = studio.client.request(method, path, headers={"origin": BASE}, json={})
+        assert r.status_code == 405
+        assert studio.error(r.json(), None)["en"] != unknown["en"]
+    r = studio.client.get("/api/drafts/x/revisions")
+    assert (r.status_code, r.headers["allow"]) == (405, "POST")
+    r = studio.client.post("/api/nothing", headers={"origin": BASE}, json={})
+    assert r.status_code == 404 and r.json()["error"] == unknown
 
 
 # ---- what it is made of ----------------------------------------------------------------------
@@ -275,6 +291,31 @@ def test_the_page_and_the_shared_modules(studio):
     assert "viewer-words.js" in studio_app.SHARED
 
 
+IMPORT = re.compile(
+    r"""^\s*(?:import|export)\s*(?:[\w$*{},\s]+?\bfrom\s*)?["']([^"']+)["']|"""
+    r"""\bimport\(\s*["']([^"']+)["']""",
+    re.M,
+)
+
+
+def test_every_import_of_a_shared_module_is_served(studio):
+    here = {n for n in studio_app.SHARED if (ROOT / "dashboard/web" / n).exists()}
+    assert studio_app.SHARED - here <= {"viewer-words.js"}  # on another branch
+    left, seen = [f"/shared/{n}" for n in here if n.endswith(".js")], set()
+    while left:
+        if (url := left.pop()) in seen:
+            continue
+        seen.add(url)
+        for found in IMPORT.findall(studio.get(url).text):
+            name = "".join(found)
+            if name == "three":  # the page's import map
+                left.append("/shared/vendor/three/three.module.js")
+            else:
+                assert name.startswith("."), f"{url} imports {name}"
+                left.append(urljoin(url, name))
+    assert {"/shared/ask.js", "/shared/vendor/three/three.core.js"} <= seen
+
+
 @pytest.mark.parametrize(
     "name",
     ["app.js", "index.html", "editor.js", "enroll.html", "css/editor.css", "css", "vendor", "",
@@ -334,12 +375,65 @@ def test_a_draft_that_cannot_be_made(studio, body, field):
     studio.error(studio.post("/api/drafts", body, 422), field)
 
 
-def test_a_file_whose_own_grid_would_fill_the_memory_is_refused(studio):
+@pytest.mark.parametrize("own_h", ["0.01", "1.0e-300"])
+def test_a_file_with_very_fine_cells_opens_and_is_asked_for_at_a_coarser_h(studio, own_h):
     text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
-    for h in ("0.01", "1.0e-300"):
-        body = {"name": "x.yaml", "text": text.replace("h_mm: 2.5", f"h_mm: {h}")}
-        studio.error(studio.post("/api/drafts", body, 422), "file")
-    assert not list((studio.repo / "build/studio/drafts").iterdir())
+    text = text.replace("h_mm: 2.5", f"h_mm: {own_h}")
+    d = studio.post("/api/drafts", {"name": "x.yaml", "text": text}, 201)
+    studio.error(studio.preview(d["id"], float(own_h), status=422), "h_mm")
+    assert not (studio.repo / "scenes.jsonl").exists()  # the engine never saw its own h
+    assert studio.preview(d["id"], d["start_h_mm"])["grid"]["cells"] <= 200_000
+    studio.preview(d["id"])
+    asked = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", {"run": RUN})
+    assert "grid at h 2.5 mm" in asked["summary"]
+
+
+def _cantilever(length: str = "60.0", h: str = "2.5") -> dict:
+    text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
+    source = "source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0,"
+    assert source in text
+    text = text.replace(source, source.replace("60.0", length)).replace("h_mm: 2.5", f"h_mm: {h}")
+    return {"name": "x.yaml", "text": text}
+
+
+def _drafts(studio) -> list[str]:
+    base = studio.repo / "build/studio/drafts"
+    return [p.name for p in base.iterdir()] if base.exists() else []
+
+
+@pytest.mark.parametrize(
+    "length, h", [("1.0e+300", "1.0e-300"), ("1.7e+308", "0.5"), ("1.0e+10", "1.0e-300")]
+)
+def test_a_grid_that_cannot_be_counted_is_refused(studio, length, h):
+    err = studio.error(studio.post("/api/drafts", _cantilever(length, h), 422), "file")
+    assert "cells" in err["en"]
+    assert _drafts(studio) == []
+
+
+@pytest.mark.parametrize("length, h", [("1.0e+300", "2.5"), ("60.0", "1.0e-300")])
+def test_a_grid_that_can_be_counted_opens_at_a_size_that_fits(studio, length, h):
+    d = studio.post("/api/drafts", _cantilever(length, h), 201)
+    assert studio.get(f"/api/drafts/{d['id']}").json() == d
+    studio.preview(d["id"], d["start_h_mm"])  # no refusal: at most 200,000 cells
+    studio.error(studio.preview(d["id"], float(h), status=422), "h_mm")
+
+
+@pytest.mark.parametrize("where", ["the store", "the studio"])
+def test_a_draft_whose_answer_fails_is_removed(studio, monkeypatch, where):
+    id = studio.ended()["id"]
+    before = _drafts(studio)
+
+    def fail(*_):
+        raise RuntimeError("forced")
+
+    if where == "the store":
+        monkeypatch.setattr(studio_app.DraftStore, "get", fail)
+    else:
+        monkeypatch.setattr(studio_app, "apply_form", fail)
+    studio.error(studio.post("/api/drafts", {"example": "cantilever"}, 500), None)
+    studio.error(studio.post("/api/drafts", _cantilever(), 500), None)
+    studio.error(studio.post(f"/api/runs/{id}/draft", {}, 500), None)
+    assert _drafts(studio) == before
 
 
 def test_a_revision_says_its_changes_in_both_languages(studio):
@@ -545,9 +639,96 @@ def test_a_run_waits_for_a_click_after_a_restart(repo):
         assert two.until(id, *ENDED)["state"] == "done"
 
 
+def _files(folder: Path) -> dict:
+    return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in folder.rglob("*") if p.is_file()}
+
+
+def _digest(repo: Path, path: Path) -> str | None:
+    raw = yaml.safe_load(path.read_text())
+    return conditions_digest(raw, path.parent, repo, Guard())
+
+
+@pytest.mark.parametrize("state", ["done", "refused"])
+def test_a_past_run_gives_a_new_draft(repo, state):
+    with client_of(create_app(repo, ENGINE)) as client:
+        one = Studio(repo, client)
+        one.plan(**({"refused": "two pieces"} if state == "refused" else {}))
+        d = one.draft()
+        d["form"]["loads"]["tip"]["force"]["magnitude_N"] = 150.0
+        one.post(f"/api/drafts/{d['id']}/revisions", {"base_rev": 1, "form": d["form"]}, 201)
+        one.preview(d["id"], 5.0, rev=2)
+        body = {"run": {"h_mm": 5.0, "max_iter": 120}}
+        token = one.post(f"/api/drafts/{d['id']}/revisions/2/confirm", body)["token"]
+        id = one.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+        run = one.until(id, *ENDED)
+    shutil.rmtree(repo / "build/studio/drafts")  # the first draft may be long gone
+    with client_of(create_app(repo, ENGINE)) as client:
+        studio = Studio(repo, client)
+        before = _files(studio.folder(id))
+        new = studio.post(f"/api/runs/{id}/draft", {}, 201)
+        assert (new["h_mm"], new["max_iter"]) == (5.0, 120)
+        got = studio.get(f"/api/drafts/{new['id']}").json()
+        assert {**got, "h_mm": 5.0, "max_iter": 120} == new  # else as any other draft
+        assert new["form"]["loads"]["tip"]["force"]["magnitude_N"] == 150.0
+        assert new["changes"] == [] and new["own_h_mm"] == 2.5
+
+        path = repo / f"build/studio/drafts/{new['id']}/r1.yaml"
+        assert "confirm" not in path.read_text() and "Kim" not in path.read_text()
+        assert _digest(repo, path) == run["digest"]
+        # it runs only after a preview, a new question and a new answer
+        studio.error(studio.post("/api/runs", {"token": token, "by": "Kim"}, 409), "token")
+        url = f"/api/drafts/{new['id']}/revisions/1/confirm"
+        studio.error(studio.post(url, body, 409), "h_mm")
+        assert [r["id"] for r in studio.get("/api/runs").json()["runs"]] == [id]
+        assert studio.get(f"/api/runs/{id}").json() == run
+        assert _files(studio.folder(id)) == before
+        studio.preview(new["id"], 5.0)
+        token = studio.post(url, body)["token"]
+        assert studio.post("/api/runs", {"token": token, "by": "Lee"}, 201)["id"] != id
+
+
+def test_a_draft_of_a_longer_run_presets_what_a_new_run_may_have(studio):
+    id = studio.ended(converged=False)["id"]
+    studio.post(f"/api/runs/{id}/resume")
+    assert studio.until(id, "not_converged")["max_iter"] == 600
+    assert studio.post(f"/api/runs/{id}/draft", {}, 201)["max_iter"] == 300
+
+
+@pytest.mark.parametrize("name", CARDS)
+def test_the_draft_of_a_run_has_the_runs_conditions(studio, name):
+    """For every example: the frozen scene, read as a start again, keeps its digest."""
+    d = studio.draft(name)
+    r1 = studio.repo / f"build/studio/drafts/{d['id']}/r1.yaml"
+    folder = studio.client.app.state.runner.new_folder()
+    digest = _digest(studio.repo, r1)
+    block = {"by": "Kim", "at": "2026-12-28T00:00:00+00:00", "digest": digest, "via": "studio"}
+    (folder / "scene.yaml").write_text(confirmation_text(r1.read_text(), block))
+    accepted = {"scene": folder / "scene.yaml", "digest": digest, "by": "Kim", "run": RUN}
+    (folder / "plan.json").write_text("{}")
+    studio.client.app.state.runner.add(accepted, name)
+    new = studio.post(f"/api/runs/{folder.name}/draft", {}, 201)
+    assert _digest(studio.repo, studio.repo / f"build/studio/drafts/{new['id']}/r1.yaml") == digest
+
+
+@pytest.mark.parametrize("text", [None, "a: [", "- 1", "schema: trabec.scene/1", "force"])
+def test_a_run_whose_scene_was_damaged_gives_no_draft(studio, text):
+    id = studio.ended()["id"]
+    scene = studio.folder(id) / "scene.yaml"
+    scene.chmod(0o644)
+    if text is None:
+        scene.unlink()
+    elif text == "force":  # other conditions than those that were confirmed
+        scene.write_text(scene.read_text().replace("-100.0", "-900.0"))
+    else:
+        scene.write_text(text)
+    drafts = len(list((studio.repo / "build/studio/drafts").iterdir()))
+    studio.error(studio.post(f"/api/runs/{id}/draft", {}, 409), None)
+    assert len(list((studio.repo / "build/studio/drafts").iterdir())) == drafts
+
+
 def test_unknown_runs_are_404(studio):
     studio.error(studio.get("/api/runs/nothing", 404).json(), None)
-    for what in ("stop", "resume", "requeue"):
+    for what in ("stop", "resume", "requeue", "draft"):
         studio.error(studio.post(f"/api/runs/nothing/{what}", status=404), None)
 
 
@@ -558,7 +739,9 @@ def test_the_live_routes(studio):
     id = studio.run(hold=True)
     run = studio.until(id, "running")
     assert run["live"] == f"studio/build/studio/runs/{id}/run/live"
+    end = time.monotonic() + 60
     while not (studio.folder(id) / "run/live/frame.json").exists():
+        assert time.monotonic() < end
         time.sleep(0.01)
     shutil.rmtree(studio.folder(id) / "run/live")
     studio.error(studio.get("/api/live/frame", 404, params={"run": run["live"]}).json(), "run")
@@ -634,3 +817,13 @@ def test_the_real_engine_previews_and_shows_the_conditions(repo):
         assert studio.get(got["scene_url"]).json()["grid"]["shape"] == [24, 8, 8]
         asked = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})
         assert "tip: force" in asked["summary"]
+
+
+def test_the_real_engine_never_builds_the_grid_of_a_very_fine_file(repo):
+    with client_of(create_app(repo, REAL)) as client:
+        studio = Studio(repo, client)
+        # 1.5 million cells at its own h: over the limit, and harmless should this ever fail
+        d = studio.post("/api/drafts", _cantilever(h="0.25"), 201)["id"]
+        studio.preview(d)
+        summary = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})["summary"]
+        assert "grid 24 x 8 x 8 cells at h 2.5 mm" in summary

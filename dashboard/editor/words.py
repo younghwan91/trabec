@@ -219,6 +219,9 @@ KO: dict[str, Callable[..., str]] = {
     "mesh_scene": lambda: "메시 파일을 쓰는 장면은 스튜디오에서 열 수 없습니다",
     "scene_not_shown": lambda: "이 장면은 스튜디오의 입력 화면에 담을 수 없습니다",
     "bad_file_h": lambda: "파일의 geometry.h_mm에 0보다 큰 셀 크기를 숫자로 적어야 합니다",
+    "file_grid_uncountable": lambda: (
+        "파일의 크기와 셀 크기(geometry.h_mm)로는 셀을 셀 수 없습니다. 값을 확인해 주세요"
+    ),
     "bad_studio_h": lambda own, choices: (
         f"h는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
     ),
@@ -234,15 +237,14 @@ KO: dict[str, Callable[..., str]] = {
     "body_not_json": lambda: "요청 본문이 올바른 JSON 객체가 아닙니다",
     "server_failed": lambda: "스튜디오 안에서 오류가 났습니다. 자세한 내용은 터미널에 있습니다",
     "no_such_address": lambda: "스튜디오에 없는 주소입니다",
+    "wrong_method": lambda: "이 주소에서는 쓸 수 없는 방식의 요청입니다",
     "not_text": lambda: "글이어야 합니다",
     "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
     "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
-    "file_grid_too_fine": lambda limit: (
-        f"파일의 셀 크기(geometry.h_mm)로는 셀이 {limit:,}개를 넘습니다. 파일에 더 큰 값을 적으세요"
-    ),
     "run_not_found": lambda: "실행을 찾지 못했습니다",
     "run_cannot_resume": lambda: "수렴하지 않고 끝난 실행만 이어서 할 수 있습니다",
     "run_cannot_requeue": lambda: "멈춰 있거나 중단된 실행만 다시 시작할 수 있습니다",
+    "run_scene_unusable": lambda: "이 실행의 조건 파일을 읽을 수 없어 새 초안을 만들지 못했습니다",
     "live_not_found": lambda: "실행 중인 형상의 기록을 찾지 못했습니다",
     "file_not_found": lambda: "파일을 찾지 못했습니다",
     "stl_too_big": lambda mb: f"STL 파일이 {mb} MiB를 넘어 보낼 수 없습니다",
@@ -314,7 +316,7 @@ EN: dict[str, Callable[..., str]] = {
         "the name of a new load must start with an English letter and have at most 40 English "
         "letters, digits and underscores"
     ),
-    "force_or_heat": lambda: "must have either a force or a heat source, and only one of them",
+    "force_or_heat": lambda: "must have either a force or a heat source, not both",
     "bad_plane": lambda: "the swing plane must be xy, yz or xz",
     "heat_has_no_direction": lambda: "a heat source cannot have an uncertain direction",
     "no_delta_t_in_start": lambda: (
@@ -412,6 +414,9 @@ EN: dict[str, Callable[..., str]] = {
     "mesh_scene": lambda: "a scene that uses a mesh file cannot be opened in the studio",
     "scene_not_shown": lambda: "the studio's form cannot show this scene",
     "bad_file_h": lambda: "the file's geometry.h_mm must be a cell size: a number greater than 0",
+    "file_grid_uncountable": lambda: (
+        "the cells of this file cannot be counted; check its dimensions and geometry.h_mm"
+    ),
     "bad_studio_h": lambda own, choices: (
         f"h must be {own} mm or finer, a multiple of {own} mm, or one of {', '.join(choices)} mm"
     ),
@@ -426,18 +431,18 @@ EN: dict[str, Callable[..., str]] = {
     "body_not_json": lambda: "The request body is not a valid JSON object",
     "server_failed": lambda: "Something went wrong inside the studio. The terminal has the details",
     "no_such_address": lambda: "The studio has no such address",
+    "wrong_method": lambda: "This address does not take this kind of request",
     "not_text": lambda: "must be text",
     "draft_not_found": lambda: "The draft or its revision was not found",
     "draft_moved": lambda latest: (
         f"The draft has changed meanwhile. Make the change on the latest revision, {latest}"
     ),
-    "file_grid_too_fine": lambda limit: (
-        f"the file's cell size (geometry.h_mm) gives more than {limit:,} cells; write a larger one "
-        "in the file"
-    ),
     "run_not_found": lambda: "The run was not found",
     "run_cannot_resume": lambda: "Only a run that ended without converging can continue",
     "run_cannot_requeue": lambda: "Only a waiting or interrupted run can be started again",
+    "run_scene_unusable": lambda: (
+        "No draft could be made: the file with this run's conditions cannot be used"
+    ),
     "live_not_found": lambda: "No live shape of this run was found",
     "file_not_found": lambda: "The file was not found",
     "stl_too_big": lambda mb: f"The STL file is over {mb} MiB and cannot be sent",
