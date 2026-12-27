@@ -78,7 +78,9 @@ def drafts(repo: Path) -> dict[str, list[str]]:
 
 
 def previews(repo: Path) -> int:
-    return len((repo / "scenes.jsonl").read_text().splitlines())
+    """How often the engine was asked to draw; the window that confirms asks it for a summary."""
+    calls = [json.loads(line) for line in (repo / "scenes.jsonl").read_text().splitlines()]
+    return sum(argv[1] == "preview" for argv in calls)
 
 
 def past_run(repo: Path, id: str, title: str, state: str, created_at: float) -> None:

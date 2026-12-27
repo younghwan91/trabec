@@ -36,7 +36,7 @@ export async function run(root, { id }, app) {
   const strip = h("p", { class: "strip", hidden: true }), noView = h("p", { class: "noview", hidden: true }, () => t("run.noView"));
   const place = h("div", { class: "place" }, stage.box, strip), picture = h("section", { class: "picture card", "aria-label": () => t("run.picture") }, place, noView);
   const facts = h("p", { class: "muted small" });
-  const screen = h("div", { id: "run" }, h("div", { class: "lead" }, h("h1", { tabindex: "-1" }, name), facts),
+  const screen = h("div", { id: "run" }, h("div", { class: "lead" }, h("p", {}, h("a", { href: "#/" }, () => t("page.back"))), h("h1", { tabindex: "-1" }, name), facts),
     h("div", { class: "split" }, picture, h("section", { class: "card side", "aria-label": () => t("run.label") }, status, wrong, panel)));
 
   // ---- the answers ----
