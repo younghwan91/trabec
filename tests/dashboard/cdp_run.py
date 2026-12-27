@@ -18,9 +18,12 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
+
+from tests.dashboard.studio import procs
 
 DRIVER = Path(__file__).with_name("editor_cdp.mjs")
 TIMEOUT_S = 300.0
@@ -29,18 +32,23 @@ STARTUP_S = 60.0  # how long Chromium may take to be ready (a cold runner builds
 NOT_STARTED = 4  # the driver's exit code when Chromium did not start
 
 
-def _stat(pid: int) -> tuple[str, int, int] | None:
-    """(state, process group, start time) of `pid` from /proc, or None when it is gone."""
+def _stat(pid: int) -> tuple[str, int, str] | None:
+    """(state, process group, start time) of `pid`, or None when it is gone: from /proc, on a Mac
+    from `ps`."""
+    if sys.platform == "darwin":
+        return procs.table().get(pid)
     try:
         text = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         return None
     fields = text.rsplit(")", 1)[1].split()  # after "pid (comm)": state is field 3
-    return fields[0], int(fields[2]), int(fields[19])
+    return fields[0], int(fields[2]), fields[19]
 
 
-def group(pgid: int) -> dict[int, int]:
+def group(pgid: int) -> dict[int, str]:
     """{pid: start time} of the live (not zombie) processes in process group `pgid`."""
+    if sys.platform == "darwin":
+        return {p: t for p, (state, of, t) in procs.table().items() if of == pgid and state != "Z"}
     out = {}
     for entry in os.scandir("/proc"):
         if entry.name.isdigit():
@@ -50,7 +58,7 @@ def group(pgid: int) -> dict[int, int]:
     return out
 
 
-def alive(pids: dict[int, int]) -> list[int]:
+def alive(pids: dict[int, str]) -> list[int]:
     """Those of `pids` ({pid: start time}) still running: same pid, same start, not a zombie."""
     return [p for p, t in pids.items() if (st := _stat(p)) and st[0] != "Z" and st[2] == t]
 

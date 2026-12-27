@@ -49,6 +49,7 @@ let log = "";
 const args = ["--no-sandbox", `--user-data-dir=${profile}`, "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
   "--hide-scrollbars", "--disable-smooth-scrolling", "--mute-audio", "--remote-debugging-port=0", "about:blank"];
 if (!chrome.includes("headless-shell")) args.unshift("--headless=new");
+if (process.platform === "darwin") args.unshift("--use-mock-keychain", "--no-first-run");  // else macOS may ask for a password in a window
 const proc = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"] });  // same process group
 proc.stderr.setEncoding("utf8");
 proc.stderr.on("data", d => { log = (log + d).slice(-4000); });

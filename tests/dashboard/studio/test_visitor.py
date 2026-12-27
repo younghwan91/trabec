@@ -29,6 +29,7 @@ pytest.importorskip("uvicorn")
 
 import trimesh  # noqa: E402
 
+from tests.dashboard.studio import procs  # noqa: E402
 from tests.dashboard.studio import test_page_browser as page  # noqa: E402
 from tests.dashboard.studio.page_server import ROOT  # noqa: E402
 from tests.dashboard.studio.test_run_browser import NAMED, STATE, STEP  # noqa: E402
@@ -76,6 +77,9 @@ CELLS = 16 * 6 * 6  # at most 1,000
 # computer's fonts, and an empty folder that `import torch._dynamo` makes among the temporary files.
 IN_HOME = re.compile(r"[.]config(/matplotlib)?|[.]cache(/matplotlib(/fontlist-[^/]*[.]json)?)?")
 IN_TEMP = re.compile(r"torchinductor_[^/]*")
+if sys.platform == "darwin":  # matplotlib's folder there; the cache of Apple's `git`
+    IN_HOME = re.compile(r"[.]matplotlib(/fontlist-[^/]*[.]json)?")
+    IN_TEMP = re.compile(rf"{IN_TEMP.pattern}|xcrun_db.*")
 
 # ---- what the clone's processes do ---------------------------------------------------------------
 
@@ -85,7 +89,7 @@ NOT_THERE = ("anthropic", "cbor2", "cryptography", "httpx2", "jsonschema", "moda
 # Each line of the log: [what, ...]. An audit hook sees Python's own calls, not those of a library
 # written in C; the folders are compared as well.
 WATCH = """
-import atexit, json, os, sys
+import atexit, fcntl, json, os, sys
 
 log = os.open({log!r}, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
 for name in {not_there!r}:
@@ -101,10 +105,16 @@ def tell(*what):
     os.write(log, (json.dumps(what) + "\\n").encode())
 
 
+def folder_of(fd):
+    if sys.platform == "darwin":
+        return os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\\0")[0])
+    return os.readlink(f"/proc/self/fd/{{fd}}")
+
+
 def wrote(path, dir_fd=-1):
     if isinstance(path, int):
         return
-    at = os.getcwd() if dir_fd in (-1, None) else os.readlink(f"/proc/self/fd/{{dir_fd}}")
+    at = os.getcwd() if dir_fd in (-1, None) else folder_of(dir_fd)
     tell("wrote", os.path.normpath(os.path.join(at, os.fsdecode(path))))
 
 
@@ -127,11 +137,9 @@ def hook(event, args):
 
 @atexit.register
 def ran():
-    with open("/proc/self/cmdline", "rb") as f:
-        argv = [os.fsdecode(a) for a in f.read().split(b"\\0")[:-1]]
     code = [m.__file__ for n, m in list(sys.modules.items())
             if n.split(".")[0] in ("trabec", "dashboard") and getattr(m, "__file__", None)]
-    tell("ran", argv, code)
+    tell("ran", sys.orig_argv, code)
 
 
 sys.addaudithook(hook)
@@ -175,21 +183,6 @@ def contents(folder: Path) -> dict[str, str]:
             else:
                 what = f"{path.stat().st_mode:o} {hashlib.sha256(path.read_bytes()).hexdigest()}"
             found[path.relative_to(folder).as_posix()] = what
-    return found
-
-
-def processes(home: Path) -> dict[int, str]:
-    """{pid: command line} of the live processes whose home is `home`: the studio and whatever it
-    started, in whatever session."""
-    found, mark = {}, os.fsencode(f"HOME={home}")
-    for entry in Path("/proc").iterdir():
-        if entry.name.isdigit():
-            try:
-                if mark in (entry / "environ").read_bytes().split(b"\0"):
-                    said = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
-                    found[int(entry.name)] = os.fsdecode(said)
-            except OSError:  # another user's, or gone
-                continue
     return found
 
 
@@ -313,7 +306,7 @@ def visitor(tmp_path, monkeypatch):
     folder, home, log = base / "anywhere/trabec", base / "home", base / "watched.jsonl"
     home.mkdir()
     yield folder, clone(folder, log), home, log
-    for pid in processes(home):
+    for pid in procs.at_home(home):
         os.kill(pid, signal.SIGKILL)
 
 
@@ -354,10 +347,10 @@ def test_a_visitor_goes_from_the_clone_to_an_stl(visitor, tmp_path):
                    for lo, hi, size in zip(*mesh.bounds, SIZE, strict=True))  # fmt: skip
 
     # Ctrl+C goes to the group in the foreground of the terminal
-    assert studio.pid in processes(home)
+    assert studio.pid in procs.at_home(home)
     os.killpg(studio.pid, signal.SIGINT)
     code = studio.wait(60)
-    assert processes(home) == {}  # looked at at once: what is still there outlived the studio
+    assert procs.at_home(home) == {}  # looked at at once: what is still there outlived the studio
     assert (code, studio.stdout.read(), errors.read_text()) == (0, "", "")
 
     seen = [json.loads(row) for row in log.read_text().splitlines()]
