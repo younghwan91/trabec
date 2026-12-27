@@ -4,6 +4,7 @@ processes on the system the tests run on, and macOS's answers as recorded text a
 from __future__ import annotations
 
 import contextlib
+import errno
 import glob
 import os
 import signal
@@ -33,8 +34,9 @@ def process(*args: str, python: str = sys.executable, code: str = SLEEP):
         assert proc.stdout.readline() == b"up\n"
         yield proc, command
     finally:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        if proc.returncode is None:  # else the test has ended it, and the number may be another's
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
         proc.stdout.close()
 
@@ -140,6 +142,86 @@ def test_the_table_of_ps():
             "  348   348 ?Es\n99999 99999 Us\n")  # fmt: skip
     assert processes._table(text) == {1: 1, 345: 345, 346: None, 347: 345, 348: 348, 99999: 99999}
     assert processes._table("") == {}
+
+
+def _ps_says(monkeypatch, code: int, out: str = "", err: str = "") -> None:
+    done = subprocess.CompletedProcess([], code, out, err)
+    monkeypatch.setattr(processes.subprocess, "run", lambda *_, **__: done)
+
+
+def test_only_a_silent_1_for_one_process_means_that_it_is_gone(monkeypatch):
+    _ps_says(monkeypatch, 1)
+    assert processes._mac_live_group(7) is None
+    with pytest.raises(OSError):
+        processes._mac_pids()
+
+
+@pytest.mark.parametrize("said", [
+    (-9,), (-9, "  7  7 S\n"), (1, "  7  7 S\n"), (1, "", "ps: no"), (2,), (0,),
+])  # fmt: skip
+@pytest.mark.parametrize("ask", [processes._mac_pids, lambda: processes._mac_live_group(7)])
+def test_a_ps_that_failed_is_an_error(monkeypatch, said, ask):
+    _ps_says(monkeypatch, *said)
+    with pytest.raises(OSError):
+        ask()
+
+
+def _kernel_fails(monkeypatch, on: int, *codes: int) -> None:
+    """The kernel refuses the value `on` with each code in turn, then with the last one."""
+    left = list(codes)
+
+    def kernel(size, *name):
+        if name[1] != on:
+            return struct.pack("=i", 1 << 20)
+        raise OSError(left.pop(0) if len(left) > 1 else left[0], "sysctl failed")
+
+    processes._argmax.cache_clear()
+    monkeypatch.setattr(processes, "_kernel", kernel)
+    monkeypatch.setattr(processes, "RETRY_S", 0.0)
+
+
+@pytest.mark.parametrize("code", [errno.EINVAL, errno.ESRCH, errno.EPERM])
+def test_a_process_without_arguments_to_read_runs_nothing(monkeypatch, code):
+    _kernel_fails(monkeypatch, processes.KERN_PROCARGS2, code)
+    assert processes._mac_cmdline(7) == []
+
+
+def test_arguments_that_could_not_be_read_are_an_error(monkeypatch):
+    args, size = processes.KERN_PROCARGS2, processes.KERN_ARGMAX
+    for on, code in ((args, errno.ENOMEM), (args, errno.EIO), (size, errno.EINVAL)):
+        _kernel_fails(monkeypatch, on, code)
+        with pytest.raises(OSError):
+            processes._mac_cmdline(7)
+
+
+def test_a_process_that_was_just_ending_is_asked_again(monkeypatch):
+    _kernel_fails(monkeypatch, processes.KERN_PROCARGS2, errno.EIO, errno.EINVAL)
+    assert processes._mac_cmdline(7) == []
+
+
+@pytest.mark.parametrize("table, refused", [
+    ("  7  7 Z\n  8  8 S\n", False), ("  7  7 Z\n  9  7 S\n", True),
+])  # fmt: skip
+def test_on_a_mac_a_refused_signal_is_told_from_a_group_of_zombies(monkeypatch, table, refused):
+    def killpg(pgid, sig):
+        raise PermissionError(errno.EPERM, "refused")
+
+    monkeypatch.setattr(processes.os, "killpg", killpg)
+    monkeypatch.setattr(processes, "_MAC", True)
+    _ps_says(monkeypatch, 0, table)
+    assert processes.group_alive(7) is refused
+    with pytest.raises(PermissionError) if refused else contextlib.nullcontext():
+        processes.signal_group(7, signal.SIGINT)
+
+
+def test_on_linux_a_refused_signal_is_an_error(monkeypatch):
+    def killpg(pgid, sig):
+        raise PermissionError(errno.EPERM, "refused")
+
+    monkeypatch.setattr(processes.os, "killpg", killpg)
+    monkeypatch.setattr(processes, "_MAC", False)
+    with pytest.raises(PermissionError):
+        processes.signal_group(7, signal.SIGINT)
 
 
 def _args(argc: int, path: bytes, *strings: bytes, pad: int = 5) -> bytes:

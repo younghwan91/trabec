@@ -65,7 +65,8 @@ class NotAllowed(ValueError):
 def _engine_groups(process: dict, out: Path) -> set[int]:
     """The process groups still running a recorded process of the run whose --out is `out`. A pid
     is trusted only while its command line is the recorded one, which must name that folder;
-    without such a pid (the studio died before it wrote it) every process is looked at."""
+    without such a pid (the studio died before it wrote it) every process is looked at. Each is
+    asked again once its group is known: the pid may have passed to another process in between."""
     command, pid = process["command"], process["pid"]
     if str(out) not in command:
         return set()
@@ -73,7 +74,8 @@ def _engine_groups(process: dict, out: Path) -> set[int]:
         pids = [pid]
     else:
         pids = [p for p in processes.pids() if processes.runs(p, command)]
-    return {processes.live_group(p) for p in pids} - {None, os.getpgrp()}
+    groups = [(processes.live_group(p), p) for p in pids]
+    return {g for g, p in groups if processes.runs(p, command)} - {None, os.getpgrp()}
 
 
 def _stop_group(pgid: int, grace_s: float, proc: subprocess.Popen | None = None) -> None:
@@ -88,11 +90,9 @@ def _stop_group(pgid: int, grace_s: float, proc: subprocess.Popen | None = None)
         if not alive():
             return
         try:
-            os.killpg(pgid, sig)
+            processes.signal_group(pgid, sig)
         except ProcessLookupError:
             return
-        except PermissionError:
-            pass  # macOS, when the last of them became a zombie just now: `alive` tells
         end = time.monotonic() + grace_s
         while alive() and time.monotonic() < end:
             time.sleep(0.05)

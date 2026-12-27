@@ -526,6 +526,53 @@ def test_a_recorded_pid_that_is_another_process_is_left_alone(repo):
     asyncio.run(go())
 
 
+async def _left_running(repo) -> tuple[str, dict, subprocess.Popen]:
+    """(run, its record, its engine) as a studio that died leaves them."""
+    async with running(repo) as runner:
+        id = _add(runner, hold=True)
+        await started(repo, id)
+        crashed = await until(lambda: (r := _record(repo, id))["process"]["pid"] and r)
+        await runner.close()
+    engine = subprocess.Popen(crashed["process"]["command"], cwd=repo, start_new_session=True)
+    await until(lambda: [e for e in _events(repo) if e["pid"] == engine.pid])
+    crashed["process"]["pid"] = engine.pid
+    (_folder(repo, id) / "run.json").write_text(json.dumps(crashed))
+    return id, crashed, engine
+
+
+@pytest.mark.parametrize("broken", ["cmdline", "pids", "live_group", "group_alive", "killpg"])
+def test_a_start_that_cannot_look_or_signal_keeps_the_record(repo, monkeypatch, broken):
+    """The engine may still work: a run marked interrupted could be queued again beside it."""
+
+    def fails(*_):
+        raise PermissionError("cannot tell")
+
+    async def go():
+        id, crashed, engine = await _left_running(repo)
+        try:
+            if broken == "pids":  # asked only when the recorded pid is not the engine's
+                crashed["process"]["pid"] = None
+                (_folder(repo, id) / "run.json").write_text(json.dumps(crashed))
+            with monkeypatch.context() as m:
+                m.setattr(os if broken == "killpg" else processes, broken, fails)
+                with pytest.raises(PermissionError):
+                    await Runner(repo, FAKE, grace_s=5.0).start()
+            assert _record(repo, id) == crashed and engine.poll() is None
+        finally:
+            engine.kill()
+            engine.wait()
+
+    asyncio.run(go())
+
+
+def test_a_pid_that_changes_hands_while_it_is_looked_up_is_not_signalled(repo, monkeypatch):
+    out = repo / "run"
+    process, seen = {"command": ["engine", "--out", str(out)], "pid": 7}, [True, False]
+    monkeypatch.setattr(processes, "runs", lambda pid, command: seen.pop(0))
+    monkeypatch.setattr(processes, "live_group", lambda pid: 7)
+    assert runner_module._engine_groups(process, out) == set()
+
+
 DAMAGED = [
     "{", "[]", {"state": "odd"}, {"state": []}, {"id": "other"}, {"title": 1},
     {"process": {}}, {"process": {"pid": None}}, {"process": {"command": ["x"]}},
@@ -568,7 +615,7 @@ def test_a_recorded_command_that_does_not_name_the_run_stops_nothing(repo):
         command = [sys.executable, "-c", "import time; time.sleep(60)"]
         other = subprocess.Popen(command, start_new_session=True)
         try:
-            await until(lambda: processes.cmdline(other.pid) == command)
+            await until(lambda: processes.runs(other.pid, command))
             record = _record(repo, id)
             record |= {"state": "running", "process": {"command": command, "pid": other.pid}}
             (_folder(repo, id) / "run.json").write_text(json.dumps(record))

@@ -4,6 +4,7 @@ was asked to open."""
 
 from __future__ import annotations
 
+import errno
 import http.client
 import json
 import os
@@ -227,6 +228,19 @@ def test_a_port_that_another_server_holds_on_every_address_is_taken(repo, start)
         taken.listen(1)
         port = taken.getsockname()[1]
         assert port < start("--port", str(port), "--no-browser").port() < port + 20
+
+
+@pytest.mark.parametrize("code, taken", [
+    (0, True), (errno.EAGAIN, True), (errno.ETIMEDOUT, True), (errno.ECONNREFUSED, False),
+])  # fmt: skip
+def test_on_a_mac_only_a_refused_connection_means_a_free_port(monkeypatch, code, taken):
+    """A server that is too busy to answer in time holds its port as well."""
+    port, bound = free_port(), []
+    monkeypatch.setattr(main_module.sys, "platform", "darwin")
+    monkeypatch.setattr(main_module.socket.socket, "connect_ex",
+                        lambda s, at: code if at[1] == port else errno.ECONNREFUSED)  # fmt: skip
+    monkeypatch.setattr(main_module, "bind", lambda p: bound.append(p) or p)
+    assert main_module._bind(port) == port + taken and bound == [port + taken]
 
 
 @pytest.mark.parametrize("env, asked", [

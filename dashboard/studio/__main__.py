@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import fcntl
 import http.client
 import json
@@ -121,18 +122,19 @@ def _open_first(repo: Path, browser: bool) -> int:
         time.sleep(0.2)
 
 
-def _answered(port: int) -> bool:
-    """Whether some server takes connections at `port`. macOS lets the studio bind 127.0.0.1 beside
-    a server on every address, whose local visitors would then get the studio."""
+def _taken(port: int) -> bool:
+    """Whether a server may hold `port`: only a refused connection says that none does, a busy one
+    may not answer in time. macOS lets the studio bind 127.0.0.1 beside a server on every address,
+    whose local visitors would then get the studio."""
     with socket.socket() as s:
         s.settimeout(1.0)
-        return s.connect_ex((HOST, port)) == 0
+        return s.connect_ex((HOST, port)) != errno.ECONNREFUSED
 
 
 def _bind(port: int):
     """A socket on `port` or the next free one of PORTS; None when all are taken. (0: any.)"""
     for p in range(port, min(port + PORTS, 65536)):
-        if sys.platform == "darwin" and p and _answered(p):
+        if sys.platform == "darwin" and p and _taken(p):
             continue
         try:
             return bind(p)

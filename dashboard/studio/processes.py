@@ -1,6 +1,7 @@
 """What the system says about running processes, on Linux and macOS: who runs, with which command
 line, in which process group. A zombie (it has exited, and its parent has not asked how) runs
-nothing: it has no command line and no group here.
+nothing: it has no command line and no group here. An answer that could not be had is an OSError,
+never "gone": a run whose engine still works must not be taken for one that ended.
 
 Linux answers in /proc. macOS has none: `ps` tells the processes, groups and states, and the kernel
 (sysctl KERN_PROCARGS2) the arguments one by one, which `ps` joins with spaces.
@@ -9,12 +10,14 @@ Linux answers in /proc. macOS has none: `ps` tells the processes, groups and sta
 from __future__ import annotations
 
 import ctypes
+import errno
 import functools
 import os
 import re
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # ---- Linux -----------------------------------------------------------------------------------
@@ -47,6 +50,7 @@ def _proc_group_alive(pgid: int) -> bool:
 
 # ---- macOS -----------------------------------------------------------------------------------
 
+RETRY_S = 0.05
 CTL_KERN, KERN_ARGMAX, KERN_PROCARGS2 = 1, 8, 49  # <sys/sysctl.h>
 FRAMEWORK_PYTHON = re.compile(r"(.*/(PythonT?)\.framework/Versions/[^/]+)/bin/python[^/]*")
 
@@ -64,7 +68,9 @@ def _ps(*which: str) -> dict[int, int | None]:
         ["/bin/ps", *which, "-o", "pid=", "-o", "pgid=", "-o", "stat="],
         stdin=subprocess.DEVNULL, capture_output=True, text=True, process_group=0,
     )  # fmt: skip
-    if done.returncode and (done.stdout or done.stderr):  # it also fails, in silence, on no match
+    if done.returncode == 1 and which[0] == "-p" and not (done.stdout or done.stderr):
+        return {}  # there is no such process
+    if done.returncode or not done.stdout.strip():
         raise OSError(f"ps failed ({done.returncode}): {done.stderr.strip()}")
     return _table(done.stdout)
 
@@ -78,12 +84,15 @@ def _mac_live_group(pid: int) -> int | None:
 
 
 def _mac_group_alive(pgid: int) -> bool:
-    """Signal 0 finds the live processes of a group: it is refused (EPERM) when only zombies are
-    left, and there is no such group (ESRCH) once those are gone too."""
+    """Signal 0 finds the live processes of a group; there is none (ESRCH) once all are gone. It is
+    refused (EPERM) when only zombies are left, and also when none of them may be signalled: `ps`
+    tells which."""
     try:
         os.killpg(pgid, 0)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError:
         return False
+    except PermissionError:
+        return pgid in _ps("-ax").values()
     return True
 
 
@@ -125,10 +134,17 @@ def _arguments(data: bytes) -> list[str]:
 
 
 def _mac_cmdline(pid: int) -> list[str]:
-    try:
-        return _arguments(_kernel(_argmax(), CTL_KERN, KERN_PROCARGS2, pid))
-    except OSError:  # gone, a zombie, or somebody else's
-        return []
+    size, tries = _argmax(), 3
+    while True:
+        try:
+            return _arguments(_kernel(size, CTL_KERN, KERN_PROCARGS2, pid))
+        except OSError as err:
+            if err.errno in (errno.EINVAL, errno.ESRCH, errno.EPERM):
+                return []  # gone, a zombie, or somebody else's
+            tries -= 1
+            if not tries:
+                raise
+        time.sleep(RETRY_S)  # a process that is just ending may not be readable, and is gone soon
 
 
 def _framework_program(python: str) -> str | None:
@@ -180,3 +196,13 @@ def live_group(pid: int) -> int | None:
 def group_alive(pgid: int) -> bool:
     """Whether a process of the group is there that is not a zombie."""
     return _mac_group_alive(pgid) if _MAC else _proc_group_alive(pgid)
+
+
+def signal_group(pgid: int, sig: int) -> None:
+    """Send `sig` to the group: ProcessLookupError when there is none, PermissionError when it is
+    refused. macOS also refuses when only zombies are left, which is no error here."""
+    try:
+        os.killpg(pgid, sig)
+    except PermissionError:
+        if not _MAC or _mac_group_alive(pgid):
+            raise
