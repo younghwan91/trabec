@@ -251,6 +251,21 @@ def test_the_same_conditions_are_known_again(tmp_path):
 
 
 @needs_node
+def test_a_layer_has_one_name_in_the_switch_and_in_the_legend(tables):
+    _, ko = tables
+    for layer in ("solid", "void"):
+        assert ko[f"stage.{layer}"].startswith(ko[f"view.{layer}"] + " ")
+
+
+@needs_node
+def test_a_swing_is_what_is_usual_and_no_limit(tables):
+    """It is one standard deviation: one time out of three the direction lies outside."""
+    en, ko = tables
+    assert "usually swings" in en["view.spread"] and "보통" in ko["view.spread"]
+    assert not re.search(r"\bmay\b|\bup to\b|at most", en["view.spread"])
+
+
+@needs_node
 def test_a_list_reads_as_words(tmp_path):
     got = node(tmp_path, """
         const l = [["1"], ["1", "2"], ["1", "2", "3"]], en = l.map(words.listOf);

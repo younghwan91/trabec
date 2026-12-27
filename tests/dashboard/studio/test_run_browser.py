@@ -4,6 +4,7 @@ engine is studio_engine.py except where a test says so. Skipped as test_page_bro
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shutil
@@ -20,8 +21,10 @@ pytest.importorskip("uvicorn")
 from tests.dashboard.studio import test_page_browser as page  # noqa: E402
 from tests.dashboard.studio.page_server import checkout, serve  # noqa: E402
 from tests.dashboard.studio.test_page_browser import (  # noqa: E402
+    ABOVE_THE_FOLD,
     CANTILEVER,
     ENGINE,
+    LOW,
     OPEN,
     PC,
     PHONE,
@@ -52,6 +55,16 @@ HEAT = {
     "cases": {"hot_spot": {"mean": 122.839, "std": 1.41468, "weight": 1.0, "scale": 3337.7}},
     "stress": {"computed": False, "reason": "not applicable: heat conduction has no stress"},
 }
+# what the stand-in draws, when a test asks for it: an arrow, a solid and an empty area (at 2.5 mm)
+VIEW = {
+    "loads": [{"case": "down", "centroid": [60.0, 10.0, 10.0], "force": [0.0, 0.0, -100.0]}],
+    "masks": {
+        "encoding": "packbits-base64",
+        "solid": base64.b64encode(b"\xff" * 8 + b"\0" * 184).decode(),
+        "void": base64.b64encode(b"\0" * 184 + b"\xff" * 8).decode(),
+    },
+}
+LAYERS = "(q('#stage')?.dataset.layers || '')"
 # what no screen but a result's may say
 NUMBERS = (
     r"!/88[.]89|96[.]25|MPa|N·mm|W·K|STL/.test(q('#main').innerText) && !q('a[href*=\"stl\"]')"  # noqa: E501
@@ -262,6 +275,8 @@ def test_a_lost_answer_does_not_say_that_nothing_started(repo):
         walk(base, steps)
 
 
+DRAFT = """{ method: 'POST', headers: { 'content-type': 'application/json' },
+  body: '{"example": "cantilever"}' }"""
 SLOW_START = """window.real = window.fetch; window.sent = 0; window.fetch = async (u, o) => {
   if (o?.method === "POST" && String(u) === "/api/runs") { window.sent++;
     await new Promise(ok => { window.letGo = ok; });
@@ -760,6 +775,115 @@ def test_all_but_the_picture_works_without_the_3d_view(repo):
             ["a result", f"location.hash = '#/run/{a}'", f"{STATE} === 'done' && q('#compliance') && q('#download')"],  # noqa: E501
         ]  # fmt: skip
         walk(base, steps)
+
+
+def test_a_run_begins_without_the_areas_shown_among_the_conditions(repo):
+    """No switch of its own screen could turn them off."""
+    plan(repo, steps=[3, 0.05], shape=True, hold=True, final_json=RESULT, view=VIEW)
+    ticks = "[...document.querySelectorAll('.under input')]"
+    bare = f"{LAYERS}.includes('loads') && !/solid|void/.test({LAYERS})"
+    agree = (f"{LAYERS}.includes('loads') && {ticks}.length === 2 && {ticks}.every((e, i) => "
+             f"!e.disabled && e.checked === {LAYERS}.split(',').includes(['solid', 'void'][i]))")  # fmt: skip  # noqa: E501
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *CANTILEVER,
+            ["both on", f"window.was = location.hash; {ticks}.forEach(e => e.click())",
+             f"/solid,void/.test({LAYERS}) && {agree}"],
+            ["the window", "q('#review').click()", "q('#confirm')?.dataset.state === 'ready'"],
+            ["the run", GO, f"{STATE} === 'running' && {STEP} >= 2 && {bare}"],
+            ["back", "location.hash = window.was", f"state() === 'ready' && {agree}"],
+            ["one on", f"{ticks}[0].click()", f"/solid/.test({LAYERS}) && {agree}"],
+            ["the run again", "history.back()", f"{STATE} === 'running' && {bare}"],
+            ["its result", f"fetch('/api/drafts', {DRAFT})", f"{STATE} === 'done' && {bare}"],
+            ["change", "press('Change and run again')", f"state() === 'ready' && {agree}"],
+        ]  # fmt: skip
+        n = len(list((repo / "build/studio/drafts").iterdir())) if (repo / "build").exists() else 0
+
+        def end():  # the engine ends once the page has made its second draft
+            until(lambda: len(drafts_of(repo)) > n + 1, 120)
+            (runs(repo)[0].parent / "go").touch()
+
+        threading.Thread(target=end, daemon=True).start()
+        walk(base, steps)
+
+
+def drafts_of(repo: Path) -> list[Path]:
+    return list((repo / "build/studio/drafts").glob("d*"))
+
+
+BALANCE = "q('#balance')?.checkVisibility()"
+
+
+@pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
+def test_the_arrows_of_a_free_body_are_explained_beside_its_run(repo, size):
+    said = "This part is not held, so its own inertia balances the loads."
+    beside = ("(() => { const a = q('#balance').getBoundingClientRect(), b = q('.picture')"
+              ".getBoundingClientRect(); return a.bottom <= b.top && b.top - a.bottom < 24; })()")  # fmt: skip  # noqa: E501
+    with serve(repo, ENGINE) as base:
+        more = {"steps": [3, 0.05], "shape": True, "final_json": RESULT, "view": VIEW}
+        held = finished(base, repo, **more)
+        done = finished(base, repo, example="drone_frame", **more)
+        plain = finished(base, repo, example="drone_frame", **{**more, "view": {}})
+        gone = finished(base, repo, example="drone_frame", **more)
+        for file in (folder(repo, gone) / "run").glob("*.stl"):
+            file.unlink()
+        id = start(base, repo, example="drone_frame", hold=True, **more)
+        until((folder(repo, id) / "plan.json").exists)
+        waits = start(base, repo, example="drone_frame", **more)
+        arrows = f"{LAYERS}.includes('loads')"
+        rest = "setTimeout(() => { window.rested = true; }, 1500); window.rested = false"
+        to = "location.hash = '#/run/{}'".format
+        steps = [
+            *look(id, "running", arrows, BALANCE, beside),
+            ["said", "", f"q('#balance').innerText.startsWith({json.dumps(said)})"],
+            ["Korean", "q('[lang=ko]').click()", "/관성을 더한 값/.test(q('#balance').innerText)"],
+            ["the result", to(done), f"{STATE} === 'done' && {arrows} && {BALANCE} && {beside}"],
+            ["a part that is held", to(held), f"{STATE} === 'done' && {arrows} && !{BALANCE}"],
+            ["no arrows", to(plain), f"{STATE} === 'done' && q('#stage canvas') "
+             f"&& /결과 형상/.test(q('#stage canvas').getAttribute('aria-label')) && !{BALANCE}"],
+            ["no picture", f"{to(gone)}; {rest}",
+             f"window.rested && {STATE} === 'done' && !q('.picture')?.checkVisibility() && !{BALANCE}"],  # noqa: E501
+            ["not begun", f"{to(waits)}; {rest}", f"window.rested && {STATE} === 'queued' && !{BALANCE}"],  # noqa: E501
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{id}", **size)
+
+
+@pytest.mark.parametrize("size", LOW, ids=["720", "800"])
+def test_what_a_picture_is_worth_is_seen_without_scrolling(repo, size):
+    label = "/{}/.test(q('.strip:not([hidden])')?.textContent)".format
+    with serve(repo, ENGINE) as base:
+        many = [{**VIEW["loads"][0], "case": f"case {i}"} for i in range(24)]
+        more = {"steps": [3, 0.05], "shape": True, "view": {**VIEW, "loads": many}}
+        over = finished(base, repo, example="drone_frame", converged=False, **more)
+        id = start(base, repo, hold=True, **more)
+        steps = [
+            *look(id, "running", label("Not a result: the shape so far"), ABOVE_THE_FOLD),
+            ["Korean", "q('[lang=ko]').click()", f"{label('결과 아님')} && {ABOVE_THE_FOLD}"],
+            ["with the arrows explained", f"location.hash = '#/run/{over}'",
+             f"{STATE} === 'not_converged' && {BALANCE} && {label('결과가 아닙니다')} && {ABOVE_THE_FOLD}"],  # noqa: E501
+            ["English", "q('[lang=en]').click()", f"{BALANCE} && {ABOVE_THE_FOLD}"],
+            ["still large", "", "q('#stage').offsetHeight >= 380"],
+            ["the legend ends above the label", "", "q('.v3d-legend').scrollHeight > 0 && "
+             "q('.v3d-legend').getBoundingClientRect().bottom <= q('.strip').getBoundingClientRect().top"],  # noqa: E501
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{id}", **size)
+
+
+def test_a_changed_run_starts_at_its_own_cell_size(repo):
+    """Also after a reset and in a browser that has kept nothing. The bracket's file says 5 mm."""
+    same = "state() === 'ready' && val('h') === '4'"
+    with serve(repo, ENGINE) as base:
+        id = finished(base, repo, example="wall_bracket", h=4.0)
+        steps = [
+            *look(id, "done"),
+            ["change", "press('Change and run again')", same],
+            ["another", "put('h', '10')", "state() === 'ready' && val('h') === '10'"],
+            ["reset", "q('#reset').click()", same],
+            ["another browser", "localStorage.clear(); location.reload()",
+             "document.readyState === 'complete' && !window.HIST"],
+            ["the same", page.START, same],
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{id}")
 
 
 def test_a_continued_run_keeps_the_label_of_the_old_shape(repo):

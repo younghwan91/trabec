@@ -13,6 +13,7 @@ and exit codes. `<folder>/plan.json` says what a run does (all optional):
     steps: [n, s]      n live frames of a growing block, one every s seconds, before `hold`
     shape: true        design.stl, design_smooth.stl and scene.json that can be drawn
     final_json: {...}  put over what final.json says, e.g. its cases and stress
+    view: {...}        put over the scene view, e.g. its loads and masks
 
 Every call appends {at, event, what, run, argv, pid} lines to `events.jsonl` in the
 working directory.
@@ -54,6 +55,9 @@ VIEW = {
     "loads": [],
     "supports": [],
 }
+
+
+VIEW |= plan.get("view", {})
 
 
 def solid(name):

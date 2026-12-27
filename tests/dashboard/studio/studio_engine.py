@@ -2,8 +2,8 @@
 `fake_engine.py`, `scene preview` and `scene confirm` are played here for the cantilever's box.
 
 `<cwd>/plan.json` is the plan of every run without one of its own (see `fake_engine.py`), and
-`preview: "refuse"` or `"nonsense"` in it says how a preview ends. Each `scene` call adds its
-arguments to `scenes.jsonl`.
+`preview: "refuse"` or `"nonsense"` in it says how a preview ends, `view` what it draws.
+Each `scene` call adds its arguments to `scenes.jsonl`.
 """
 
 import json
@@ -55,6 +55,7 @@ view = {
     "grid": {"shape": shape, "h": h, "origin": [0.0, 0.0, 0.0]},
     "loads": [],
     "supports": [],
+    **plan.get("view", {}),
 }
 (Path(argv[argv.index("--out") + 1]) / "scene.json").write_text(json.dumps(view))
 grid = {"shape": shape, "h_mm": h, "cells": shape[0] * shape[1] * shape[2],

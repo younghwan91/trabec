@@ -236,7 +236,67 @@ def test_a_screen_that_was_left_does_not_touch_the_first_screen(repo, first):
     assert not (repo / "scenes.jsonl").exists()  # nor does it ask the engine for anything
 
 
+def test_past_runs_of_one_part_are_told_apart(repo):
+    """By their cell size and their material, also where the row has the width of a phone."""
+    made = [("a", "cantilever", 2.5, None), ("b", "cantilever", 1, "volume_fraction: 0.125"),
+            ("c", "shelf_bracket", 2, None)]  # fmt: skip
+    for i, (id, scene, h, amount) in enumerate(made):
+        past_run(repo, f"r{id}", scene, "done", 1_798_279_200 + i)
+        folder = repo / "build/studio/runs" / f"r{id}"
+        text = (repo / f"problems/scenes/{scene}.yaml").read_text()
+        text = text.replace("volume_fraction: 0.3", amount) if amount else text
+        (folder / "scene.yaml").write_text(text)
+        record = json.loads((folder / "run.json").read_text())
+        record["run"]["h_mm"] = h
+        (folder / "run.json").write_text(json.dumps(record))
+    past_run(repo, "rd", "own part", "failed", 1_798_279_300)  # its scene file is gone
+    row = "document.querySelectorAll('.runs a')"
+
+    def says(*texts: str) -> str:
+        seen = f"[...{row}].map(a => a.querySelector('.settings').innerText)"
+        return f"JSON.stringify({seen}) === {json.dumps(json.dumps(texts, ensure_ascii=False, separators=(',', ':')))}"  # noqa: E501
+
+    whole = (
+        f"[...{row}].every(a => [...a.children].every(e => e.scrollWidth <= e.clientWidth + 1 "
+        "&& e.getBoundingClientRect().right <= innerWidth && e.offsetHeight < 24))"
+    )  # noqa: E501
+    steps = [
+        *OPEN,
+        ["told apart", "", says("2.5 mm cells", "2 mm cells, 60 g of material",
+                                "1 mm cells, 12.5% material", "2.5 mm cells, 30% material")],
+        ["in one line each", "", whole],
+        ["Korean", "q('[lang=ko]').click()", says("셀 2.5 mm", "셀 2 mm, 재료 60 g",
+                                                  "셀 1 mm, 재료 12.5%", "셀 2.5 mm, 재료 30%")],
+        ["in one line each", "", whole],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        for size in (PC, PHONE):
+            walk(base, steps, allow=set(), **size)
+
+
 # ---- the conditions --------------------------------------------------------------------------
+
+
+# Everything of the picture's card is in the window as the page opens, nothing scrolled.
+ABOVE_THE_FOLD = """scrollY === 0 && q('#stage canvas') && [q('.picture'),
+  ...document.querySelectorAll('.picture :is(.strip, .under, .tick)')]
+  .filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect())
+  .every(r => r.top >= 0 && r.bottom <= innerHeight)"""
+LOW = [{**PC, "height": 720}, {**PC, "height": 800}]
+
+
+@pytest.mark.parametrize("size", LOW, ids=["720", "800"])
+@pytest.mark.parametrize("example", ["cantilever", "drone_frame"])
+def test_the_switches_under_the_picture_are_seen_without_scrolling(repo, size, example):
+    there = f"{ABOVE_THE_FOLD} && document.querySelectorAll('.picture .tick').length === 2"
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *opened(base, example),
+            ["seen", "", there],
+            ["Korean", "q('[lang=ko]').click()", there],
+            ["still large", "", "q('#stage').offsetHeight >= 380"],
+        ]
+        walk(base, steps, allow=set(), **size)
 
 
 def test_a_change_is_one_revision_and_a_new_picture(repo):
@@ -607,6 +667,34 @@ def test_a_free_body_says_why_its_arrows_differ(repo, size):
              f"&& !{note}.length"],
         ]  # fmt: skip
         walk(base, steps, allow=set(), **size)
+
+
+@pytest.mark.parametrize("example", ["cantilever", "heat_sink"])
+def test_the_loads_say_what_a_load_case_is(repo, example):
+    said = "Load cases, named in the legend and in the result, combine these loads."
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *opened(base, example),
+            ["said once", "", f"at('loads').innerText.split({json.dumps(said)}).length === 2"],
+            ["Korean", "q('[lang=ko]').click()", "at('loads').innerText.includes('하중 조건은')"],
+        ]
+        walk(base, steps, allow=set())
+
+
+def test_the_legend_uses_the_words_of_the_page(repo):
+    """The research dashboard keeps its own (tests/dashboard/test_viewer_words_js.py)."""
+    legend = "q('#stage .v3d-legend').innerText"
+    both = "for (const e of document.querySelectorAll('.under input')) e.click()"
+    with serve(repo, REAL) as base:
+        steps = [
+            *opened(base, "wall_bracket"),
+            ["the layers", both, "/solid/.test(q('#stage').dataset.layers)"],
+            ["a swing is no limit", "", f"/usually swings/.test({legend}) && !/may swing/.test({legend})"],  # noqa: E501
+            ["Korean", "q('[lang=ko]').click()", f"/보통/.test({legend}) "
+             f"&& /채우는 곳/.test({legend}) && !/고체/.test({legend}) "
+             "&& /채우는 곳/.test(q('.under').innerText)"],
+        ]  # fmt: skip
+        walk(base, steps, allow=set())
 
 
 def test_a_load_also_used_as_it_is_names_that_too(repo):

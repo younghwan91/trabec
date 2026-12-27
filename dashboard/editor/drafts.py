@@ -2,7 +2,8 @@
 
 On disk, under the editor's repo (`editor.repo`):
 
-    build/editor/drafts/<id>/meta.json      {template, template_sha256, created_at, login}
+    build/editor/drafts/<id>/meta.json      {template, template_sha256, created_at, login},
+                                            for the studio opened, start_h_mm (`create_from`)
     build/editor/drafts/<id>/r<n>.yaml      revision n, written once and never changed
     build/editor/drafts/<id>/r<n>.json      {changes} of revision n against the start
 
@@ -213,9 +214,11 @@ class DraftStore:
             raise FormError("template", say("unusable_template"))
         return self.create_from(template, got[0], login, opened=False)
 
-    def create_from(self, name: str, data: bytes, login: str, *, opened: bool = True) -> dict:
+    def create_from(self, name: str, data: bytes, login: str, *, opened: bool = True,
+                    start_h_mm: float | None = None) -> dict:  # fmt: skip
         """A new draft from `data`, the already checked UTF-8 bytes of a scene called `name`: an
-        opened file, or with `opened=False` the template of that stem (`create`)."""
+        opened file, or with `opened=False` the template of that stem (`create`). `start_h_mm` is
+        kept in its meta.json for the studio: the cell size to start at, when not the file's."""
         # YAML refuses control characters even in the header comment, UTF-8 a lone surrogate
         name = "".join(c for c in name if c.isprintable() or c.isspace())
         if not name.strip():
@@ -242,6 +245,8 @@ class DraftStore:
                 }
                 if opened:
                     meta["opened"] = True  # later revisions name the file, not a template
+                if start_h_mm is not None:
+                    meta["start_h_mm"] = start_h_mm
                 self._write_revision(d, draft_id, 1, meta, doc, changes)
                 _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
             except BaseException:  # no half-written draft stays

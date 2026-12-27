@@ -161,7 +161,7 @@ export async function conditions(root, { id }, app) {
       }, `loads.${n}.region`);
     };
     const only = used.length + locked.filter(x => x.field.startsWith("loads.")).length === 1;
-    return group("loads", "form.loads", ...used.map(([n, l]) => loadItem(n, l, used.length <= FEW, only)),
+    return group("loads", "form.loads", h("p", { class: "help" }, () => t("form.cases")), ...used.map(([n, l]) => loadItem(n, l, used.length <= FEW, only)),
       idle.length ? h("p", { class: "help" }, () => t("form.leftOut", { names: idle.join(", ") })) : null,
       swings(form) ? field("sigma", "form.sigma", numeric(() => form.sigma_deg, v => { form.sigma_deg = v; }, { min: 0, max: 60 }), { unit: "°", help: "form.sigmaHelp" }) : null,
       form.physics === "thermoelastic" && start.delta_T_K != null ? field("delta", "form.delta", numeric(() => form.delta_T_K, v => { form.delta_T_K = v; }), { unit: "K", help: "form.deltaHelp", times: () => timesOf("delta_T_K", "delta", form.delta_T_K, "K") }) : null,
@@ -398,7 +398,7 @@ export async function conditions(root, { id }, app) {
     const on = h("input", { type: "checkbox", disabled: true, onchange: async () => { const v = await stage.viewer(); if (!signal.aborted) v?.setLayer(name, on.checked); } });
     return [h("label", { class: "tick" }, on, h("span", {}, () => t(words))), on, name];
   };
-  const layers = [layer("solid", "stage.solid"), layer("void", "stage.void")];
+  const layers = stage.AREAS.map(name => layer(name, `stage.${name}`));
   const place = h("div", { class: "place" }, stage.box, strip);
   // a free body's arrows are its loads with its own inertia, not the numbers of the form
   const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;

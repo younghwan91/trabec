@@ -3,12 +3,19 @@
 import { ask } from "./api.js";
 import { starting, unclear } from "./confirm.js";
 import { fill, h } from "./dom.js";
+import { percent } from "./fields.js";
 import { EN, nameOf, number, say, t, when } from "./words.js";
 
 const MAX_FILE_KB = 256;  // drafts.py MAX_TEMPLATE_BYTES
 const RUNS_MS = 3000;  // how often a list with a run under way is asked for again
 const ACTIVE = new Set(["queued", "running"]);
 export const TONE = { done: "good", running: "on", queued: "on", not_converged: "warn", interrupted: "warn", cancelled: "", refused: "bad", failed: "bad" };
+
+// What tells two runs of one part apart: the cell size and the material they may use.
+function settings({ h_mm: size, material: m }) {
+  const amount = !m ? null : "mass_g" in m ? t("run.mass", { g: number(m.mass_g) }) : t("run.share", { part: number(percent(m.volume_fraction)) });
+  return [t("run.size", { h: number(size) }), amount].filter(Boolean).join(", ");
+}
 
 export async function pick(root, _, app) {
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
@@ -81,7 +88,7 @@ export async function pick(root, _, app) {
       got.ok ? null : h("div", { class: "own" }, h("p", { class: "ferr", role: "alert" }, () => `${t("pick.runsFailed")} ${say(got.error)}`),
         h("button", { class: "btn", type: "button", onclick: reload }, () => t("page.again"))),
       all.length ? h("ul", { class: "runs card" }, all.map(r => h("li", {},
-      h("a", { href: `#/run/${encodeURIComponent(r.id)}` }, h("b", {}, () => nameOf(r.title)),
+      h("a", { href: `#/run/${encodeURIComponent(r.id)}` }, h("b", {}, () => nameOf(r.title)), h("span", { class: "settings num" }, () => settings(r)),
         h("span", { class: `mark ${TONE[r.state] ?? ""}` }, () => t(`state.${r.held ? "held" : r.state}`)),
         h("time", { class: "muted", datetime: new Date(1000 * r.created_at).toISOString() }, () => when(r.created_at)))))) : null);
     if (held) past.querySelector("button, a")?.focus();

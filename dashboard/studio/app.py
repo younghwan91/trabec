@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -79,6 +80,16 @@ def _file_name(title: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", title)[:60].strip("-_") or "part"
 
 
+def _material(raw: dict) -> dict | None:
+    """How much material a scene may use, `{"volume_fraction": x}` or `{"mass_g": x}`."""
+    constraint = raw.get("constraint")
+    for key in ("volume_fraction", "mass_g") if isinstance(constraint, dict) else ():
+        amount = constraint.get(key)
+        if isinstance(amount, int | float) and 0 < amount < math.inf:
+            return {key: amount}
+    return None
+
+
 class _Studio:
     """The routes' work. All of it but `preview` and `ask` blocks on the disk and runs in a
     thread."""
@@ -116,9 +127,9 @@ class _Studio:
         start = self._start(id)
         # the stored changes are Korean text without their codes
         changes = apply_form(start, got["form"])[1]
-        opened = self.drafts._meta(self.drafts.base / id).get("opened", False)
+        meta = self.drafts._meta(self.drafts.base / id)
         newest = _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
-        example = got["template"] if not opened and got["template"] in CARDS else None
+        example = got["template"] if not meta.get("opened") and got["template"] in CARDS else None
         return {
             **got,
             "changes": _changes(changes),
@@ -129,7 +140,8 @@ class _Studio:
             "example": example,
             "title": example or title_of(start.get("name"), got["template"]),
             "own_h_mm": float(start["geometry"]["h_mm"]),
-            "start_h_mm": CARDS[example].h_mm if example else start_h(start),
+            "start_h_mm": meta.get("start_h_mm")
+            or (CARDS[example].h_mm if example else start_h(start)),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
         }  # fmt: skip
 
@@ -190,7 +202,8 @@ class _Studio:
 
     def draft_of_run(self, id: str) -> dict:
         """A new draft that starts from the conditions of a run, with the run's settings to preset.
-        It carries no confirmation; the run is only read."""
+        It starts at the run's cell size, since the file's own may be one that was refused. It
+        carries no confirmation; the run is only read."""
         view = self.runner.get(id)
         path = self.runs_dir / id / "scene.yaml"
         try:
@@ -205,7 +218,8 @@ class _Studio:
             raise Refused(409, "", say("run_scene_unusable"))
         raw.pop("confirmation", None)
         text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
-        made = self.drafts.create_from(view["title"], text.encode(), "local")
+        made = self.drafts.create_from(view["title"], text.encode(), "local",
+                                       start_h_mm=view["run"]["h_mm"])  # fmt: skip
         # a resumed run has more steps than a new one may ask for
         run = {**view["run"], "max_iter": min(view["run"]["max_iter"], MAX_ITER)}
         return {**self.new_draft(made["id"]), **run}
@@ -218,17 +232,19 @@ class _Studio:
             return None
 
     def _facts(self, view: dict) -> dict:
-        """{cells, physics, finer_h_mm} of the run's scene at the run's cell size, None for what
-        cannot be read."""
+        """{cells, physics, finer_h_mm, material, inertia_relief} of the run's scene at the run's
+        cell size, None for what cannot be read."""
         id, h = view["id"], view["run"]["h_mm"]
         if id not in self._run_facts:
             try:
                 raw = _yaml(self.runs_dir / id / "scene.yaml")
                 physics = raw["physics"][0]
             except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
-                return {"cells": None, "physics": None, "finer_h_mm": None}
+                return dict.fromkeys(("cells", "physics", "finer_h_mm", "material",
+                                      "inertia_relief"))  # fmt: skip
             self._run_facts[id] = {"cells": cells(raw, h), "physics": physics,
-                                   "finer_h_mm": finer_h(raw, h)}  # fmt: skip
+                                   "finer_h_mm": finer_h(raw, h), "material": _material(raw),
+                                   "inertia_relief": "inertia_relief" in raw}  # fmt: skip
         return self._run_facts[id]
 
     def run_json(self, view: dict) -> dict:

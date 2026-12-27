@@ -722,7 +722,7 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         got = studio.get(f"/api/drafts/{new['id']}").json()
         assert {**got, "h_mm": 5.0, "max_iter": 120} == new  # else as any other draft
         assert new["form"]["loads"]["tip"]["force"]["magnitude_N"] == 150.0
-        assert new["changes"] == [] and new["own_h_mm"] == 2.5
+        assert new["changes"] == [] and new["own_h_mm"] == 2.5 and new["start_h_mm"] == 5.0
 
         path = repo / f"build/studio/drafts/{new['id']}/r1.yaml"
         assert "confirm" not in path.read_text() and "Kim" not in path.read_text()
@@ -737,6 +737,58 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         studio.preview(new["id"], 5.0)
         token = studio.post(url, body)["token"]
         assert studio.post("/api/runs", {"token": token, "by": "Lee"}, 201)["id"] != id
+
+
+def test_the_draft_of_a_run_starts_at_the_runs_cell_size(repo):
+    """The wall bracket's file says 5 mm, which its card does not use, since that is refused."""
+    with client_of(create_app(repo, ENGINE)) as client:
+        studio = Studio(repo, client)
+        studio.plan()
+        d = studio.draft("wall_bracket")
+        studio.preview(d["id"], 4.0)
+        body = {"run": {"h_mm": 4.0, "max_iter": 120}}
+        token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
+        id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+        studio.until(id, *ENDED)
+        new = studio.post(f"/api/runs/{id}/draft", {}, 201)
+        assert (new["own_h_mm"], new["start_h_mm"]) == (5.0, 4.0)
+        new["form"]["constraint"]["volume_fraction"] = 0.2
+        url = f"/api/drafts/{new['id']}/revisions"
+        studio.post(url, {"base_rev": 1, "form": new["form"]}, 201)
+    with client_of(create_app(repo, ENGINE)) as client:  # another day, another browser
+        assert Studio(repo, client).get(f"/api/drafts/{new['id']}").json()["start_h_mm"] == 4.0
+
+
+def test_a_run_tells_its_material_and_whether_its_part_is_held(studio):
+    def told(example: str) -> tuple:
+        studio.plan()
+        d = studio.draft(example)
+        h = d["start_h_mm"]
+        studio.preview(d["id"], h)
+        url = f"/api/drafts/{d['id']}/revisions/1/confirm"
+        token = studio.post(url, {"run": {"h_mm": h, "max_iter": 9}})["token"]
+        run = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+        listed = next(r for r in studio.get("/api/runs").json()["runs"] if r["id"] == run["id"])
+        assert all(listed[k] == run[k] for k in ("h_mm", "material", "inertia_relief"))
+        return run["material"], run["inertia_relief"]
+
+    assert told("cantilever") == ({"volume_fraction": 0.3}, False)
+    assert told("shelf_bracket") == ({"mass_g": 60.0}, False)
+    assert told("drone_frame") == ({"volume_fraction": 0.082}, True)
+
+
+@pytest.mark.parametrize("constraint", [None, {}, {"mass_g": "a lot"}, {"mass_g": float("nan")}])
+def test_a_run_whose_material_cannot_be_read_is_still_listed(repo, constraint):
+    with client_of(create_app(repo, ENGINE)) as client:
+        studio = Studio(repo, client)
+        scene = studio.folder(studio.ended()["id"]) / "scene.yaml"
+    raw = yaml.safe_load(scene.read_text())
+    raw["constraint"] = constraint
+    scene.chmod(0o644)
+    scene.write_text(yaml.safe_dump(raw))
+    with client_of(create_app(repo, ENGINE)) as client:
+        (run,) = client.get("/api/runs").json()["runs"]
+    assert run["material"] is None and run["h_mm"] == 2.5
 
 
 def test_a_draft_of_a_longer_run_presets_what_a_new_run_may_have(studio):

@@ -37,9 +37,11 @@ export async function run(root, { id }, app) {
   const panel = h("div", { class: "groups" }), wrong = h("p", { class: "ferr", role: "alert", hidden: true });
   const strip = h("p", { class: "strip", hidden: true }), noView = h("p", { class: "noview", hidden: true }, () => t("run.noView"));
   const place = h("div", { class: "place" }, stage.box, strip), picture = h("section", { class: "picture card", "aria-label": () => t("run.picture") }, place, noView);
+  // as beside the conditions: a free body's arrows are its loads with its own inertia
+  const balance = R.inertia_relief ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
   const facts = h("p", { class: "muted small" });
   const screen = h("div", { id: "run" }, h("div", { class: "lead" }, h("p", {}, h("a", { href: "#/" }, () => t("page.back"))), h("h1", { tabindex: "-1" }, name), facts),
-    h("div", { class: "split" }, picture, h("section", { class: "card side", "aria-label": () => t("run.label") }, status, wrong, panel)));
+    h("div", { class: "split" }, h("div", { class: "beside" }, balance, picture), h("section", { class: "card side", "aria-label": () => t("run.label") }, status, wrong, panel)));
 
   // ---- the answers ----
   function take(got, n) {
@@ -242,6 +244,8 @@ export async function run(root, { id }, app) {
     if (words) fill(strip, () => t(words));
     stage.call(() => t(drawn === "result" ? "run.nameResult" : "run.nameOpen", { name: name() }));
   }
+  function show(on) { picture.hidden = !on; arrows(); }
+  function arrows() { if (balance) balance.hidden = picture.hidden || !stage.layers().includes("loads"); }
   function pictures() {
     const mine = ++turn, now = () => !signal.aborted && mine === turn;
     [rho, live] = [null, false];
@@ -250,7 +254,7 @@ export async function run(root, { id }, app) {
       [loading, drawn] = [null, null];
     }
     clearTimeout(watcher);
-    picture.hidden = false;
+    show(true);
     label();
     if (working()) { watching = false; watch(); } else if (!waiting()) end(now);
   }
@@ -259,7 +263,7 @@ export async function run(root, { id }, app) {
     if (!now() || !view) return;
     if (!at) {  // no file: its last frame, if it had one; that of a result is not its shape
       const f = R.live && !isResult() ? await frame(now) : null;
-      if (now() && !f) picture.hidden = true;
+      if (now() && !f) show(false);
       return;
     }
     loading = view;
@@ -320,9 +324,10 @@ export async function run(root, { id }, app) {
   const seen = () => { if (!document.hidden) { watch(); look(); } };
   function stop() { clearTimeout(timer); clearTimeout(watcher); clearInterval(ticking); document.removeEventListener("visibilitychange", seen); }
   fill(root, screen);
+  stage.onLayers(arrows, signal);
   stage.viewer().then(v => {
     if (signal.aborted) return;
-    if (v) v.resize(); else { place.hidden = true; noView.hidden = false; }
+    if (v) { v.resize(); stage.bare(v); } else { place.hidden = true; noView.hidden = false; }
   });
   draw();
   ticking = setInterval(figures, 1000);

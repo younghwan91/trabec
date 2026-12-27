@@ -5,6 +5,7 @@
 import { h } from "./dom.js";
 import { lang, onLang, t } from "./words.js";
 
+export const AREAS = ["solid", "void"];  // the layers with a switch of their own
 let made = null, words = null, name = () => "";
 export const box = h("div", { class: "v3d-stage", id: "stage" });
 
@@ -13,6 +14,7 @@ function speak() {
   const table = words[lang().toUpperCase()];
   words.setWords({ ...table, lengthForce: t("view.length"), lengthForceDashed: t("view.lengthDashed"),
     // one standard deviation in a plane is about two times out of three; anything else is said without odds
+    solid: t("view.solid"), voids: t("view.void"), spreadNote: t("view.spread"),  // the words of the layers' switches
     swing: (deg, shape, k) => t(k === "1" && shape === table.fan ? "view.swing" : "view.swingUpTo", { deg }) });
 }
 async function make() {
@@ -49,6 +51,17 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolour);
 export function drop(view) {
   view.release();
   view.resize();  // release() leaves a canvas of one pixel
+}
+
+// A screen without the switches of the conditions takes `view`: the areas that they show are off.
+export function bare(view) { for (const name of AREAS) view.setLayer(name, false); }
+
+// Calls `f` whenever other layers are drawn, until `signal` is aborted; layers() names them.
+export const layers = () => (box.dataset.layers || "").split(",");
+export function onLayers(f, signal) {
+  const seen = new MutationObserver(f);
+  seen.observe(box, { attributes: true, attributeFilter: ["data-layers"] });
+  signal.addEventListener("abort", () => seen.disconnect());
 }
 
 // The screen that has the view in `place` lets go of it: what it drew is gone. Nothing happens when another
