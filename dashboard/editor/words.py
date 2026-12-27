@@ -219,6 +219,9 @@ KO: dict[str, Callable[..., str]] = {
     "mesh_scene": lambda: "메시 파일을 쓰는 장면은 스튜디오에서 열 수 없습니다",
     "scene_not_shown": lambda: "이 장면은 스튜디오의 입력 화면에 담을 수 없습니다",
     "bad_file_h": lambda: "파일의 geometry.h_mm에 0보다 큰 셀 크기를 숫자로 적어야 합니다",
+    "file_grid_uncountable": lambda: (
+        "파일의 크기와 셀 크기(geometry.h_mm)로는 셀을 셀 수 없습니다. 값을 확인해 주세요"
+    ),
     "bad_studio_h": lambda own, choices: (
         f"h는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
     ),
@@ -234,6 +237,7 @@ KO: dict[str, Callable[..., str]] = {
     "body_not_json": lambda: "요청 본문이 올바른 JSON 객체가 아닙니다",
     "server_failed": lambda: "스튜디오 안에서 오류가 났습니다. 자세한 내용은 터미널에 있습니다",
     "no_such_address": lambda: "스튜디오에 없는 주소입니다",
+    "wrong_method": lambda: "이 주소에서는 쓸 수 없는 방식의 요청입니다",
     "not_text": lambda: "글이어야 합니다",
     "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
     "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
@@ -410,6 +414,9 @@ EN: dict[str, Callable[..., str]] = {
     "mesh_scene": lambda: "a scene that uses a mesh file cannot be opened in the studio",
     "scene_not_shown": lambda: "the studio's form cannot show this scene",
     "bad_file_h": lambda: "the file's geometry.h_mm must be a cell size: a number greater than 0",
+    "file_grid_uncountable": lambda: (
+        "the cells of this file cannot be counted; check its dimensions and geometry.h_mm"
+    ),
     "bad_studio_h": lambda own, choices: (
         f"h must be {own} mm or finer, a multiple of {own} mm, or one of {', '.join(choices)} mm"
     ),
@@ -424,6 +431,7 @@ EN: dict[str, Callable[..., str]] = {
     "body_not_json": lambda: "The request body is not a valid JSON object",
     "server_failed": lambda: "Something went wrong inside the studio. The terminal has the details",
     "no_such_address": lambda: "The studio has no such address",
+    "wrong_method": lambda: "This address does not take this kind of request",
     "not_text": lambda: "must be text",
     "draft_not_found": lambda: "The draft or its revision was not found",
     "draft_moved": lambda latest: (

@@ -57,16 +57,18 @@ def repo(tmp_path):
 
 
 class Process:
-    def __init__(self, repo: Path, *argv: str):
+    def __init__(self, repo: Path, *argv: str, nohup: bool = False):
         self.repo, self.opened = repo, repo / "opened.txt"
         browser = repo / "browser.sh"
         browser.write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
         browser.chmod(0o755)
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        hup = signal.SIG_IGN if nohup else signal.SIG_DFL
         self.proc = subprocess.Popen(
             [sys.executable, "-c", START.format(engine=ENGINE), str(repo), *argv],
             cwd=ROOT, env={**env, "BROWSER": f"{browser} %s"}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            preexec_fn=lambda: signal.signal(signal.SIGHUP, hup),
         )  # fmt: skip
 
     def port(self) -> int:
@@ -87,8 +89,8 @@ class Process:
 def start(repo):
     made = []
 
-    def go(*argv: str) -> Process:
-        made.append(Process(repo, *argv))
+    def go(*argv: str, **how) -> Process:
+        made.append(Process(repo, *argv, **how))
         return made[-1]
 
     yield go
@@ -163,6 +165,15 @@ def test_the_end_of_the_studio_ends_its_run(repo, start, sig):
     assert code == 0 and "Traceback" not in err
     record = json.loads((repo / f"build/studio/runs/{id}/run.json").read_text())
     assert record["state"] == "interrupted" and _naming(repo) == []
+
+
+def test_under_nohup_a_closed_terminal_changes_nothing(start):
+    p = start("--port", str(free_port()), "--no-browser", nohup=True)
+    port = p.port()
+    p.proc.send_signal(signal.SIGHUP)
+    time.sleep(0.5)  # the server looks for its end ten times a second
+    assert p.proc.poll() is None and ask(port, "GET", "/api/runs")[0] == 200
+    assert p.end(signal.SIGTERM)[0] == 0
 
 
 def test_an_impatient_second_ctrl_c_still_ends_the_run(repo, start):

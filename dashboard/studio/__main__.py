@@ -5,7 +5,8 @@ There is one studio per checkout. It holds an exclusive lock on `build/studio/se
 before its queue starts until the process ends, however it ends, and writes `{port, pid}` to
 `server.json`. A second start finds the lock taken, opens the first one's address and ends.
 
-Ctrl+C, SIGTERM and a closed terminal stop the server and with it the run that is under way.
+Ctrl+C, SIGTERM and, unless it was started with `nohup`, a closed terminal stop the server and with
+it the run that is under way.
 """
 
 from __future__ import annotations
@@ -163,7 +164,8 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
                             proxy_headers=False, timeout_graceful_shutdown=GRACEFUL_S)  # fmt: skip
     # the server ends in order on a signal and then raises it again, for these
     signal.signal(signal.SIGTERM, _interrupt)
-    signal.signal(signal.SIGHUP, _hung_up)
+    if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:  # ignored under nohup: stay
+        signal.signal(signal.SIGHUP, _hung_up)
     try:
         _Server(config, browser).run(sockets=[sock])
     except KeyboardInterrupt:

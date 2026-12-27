@@ -218,7 +218,18 @@ def test_a_bug_is_a_plain_500(studio, monkeypatch):
 
 def test_unknown_addresses_are_json(studio):
     studio.error(studio.get("/api/nothing", 404).json(), None)
-    studio.error(studio.client.put("/api/runs", headers={"origin": BASE}, json={}).json(), None)
+
+
+def test_a_wrong_method_has_its_own_message(studio):
+    unknown = studio.get("/api/nothing", 404).json()["error"]
+    for method, path in (("PUT", "/api/runs"), ("POST", "/api/examples"), ("DELETE", "/")):
+        r = studio.client.request(method, path, headers={"origin": BASE}, json={})
+        assert r.status_code == 405
+        assert studio.error(r.json(), None)["en"] != unknown["en"]
+    r = studio.client.get("/api/drafts/x/revisions")
+    assert (r.status_code, r.headers["allow"]) == (405, "POST")
+    r = studio.client.post("/api/nothing", headers={"origin": BASE}, json={})
+    assert r.status_code == 404 and r.json()["error"] == unknown
 
 
 # ---- what it is made of ----------------------------------------------------------------------
@@ -375,6 +386,54 @@ def test_a_file_with_very_fine_cells_opens_and_is_asked_for_at_a_coarser_h(studi
     studio.preview(d["id"])
     asked = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", {"run": RUN})
     assert "grid at h 2.5 mm" in asked["summary"]
+
+
+def _cantilever(length: str = "60.0", h: str = "2.5") -> dict:
+    text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
+    source = "source: {kind: box, min_mm: [0.0, 0.0, 0.0], max_mm: [60.0,"
+    assert source in text
+    text = text.replace(source, source.replace("60.0", length)).replace("h_mm: 2.5", f"h_mm: {h}")
+    return {"name": "x.yaml", "text": text}
+
+
+def _drafts(studio) -> list[str]:
+    base = studio.repo / "build/studio/drafts"
+    return [p.name for p in base.iterdir()] if base.exists() else []
+
+
+@pytest.mark.parametrize(
+    "length, h", [("1.0e+300", "1.0e-300"), ("1.7e+308", "0.5"), ("1.0e+10", "1.0e-300")]
+)
+def test_a_grid_that_cannot_be_counted_is_refused(studio, length, h):
+    err = studio.error(studio.post("/api/drafts", _cantilever(length, h), 422), "file")
+    assert "cells" in err["en"]
+    assert _drafts(studio) == []
+
+
+@pytest.mark.parametrize("length, h", [("1.0e+300", "2.5"), ("60.0", "1.0e-300")])
+def test_a_grid_that_can_be_counted_opens_at_a_size_that_fits(studio, length, h):
+    d = studio.post("/api/drafts", _cantilever(length, h), 201)
+    assert studio.get(f"/api/drafts/{d['id']}").json() == d
+    studio.preview(d["id"], d["start_h_mm"])  # no refusal: at most 200,000 cells
+    studio.error(studio.preview(d["id"], float(h), status=422), "h_mm")
+
+
+@pytest.mark.parametrize("where", ["the store", "the studio"])
+def test_a_draft_whose_answer_fails_is_removed(studio, monkeypatch, where):
+    id = studio.ended()["id"]
+    before = _drafts(studio)
+
+    def fail(*_):
+        raise RuntimeError("forced")
+
+    if where == "the store":
+        monkeypatch.setattr(studio_app.DraftStore, "get", fail)
+    else:
+        monkeypatch.setattr(studio_app, "apply_form", fail)
+    studio.error(studio.post("/api/drafts", {"example": "cantilever"}, 500), None)
+    studio.error(studio.post("/api/drafts", _cantilever(), 500), None)
+    studio.error(studio.post(f"/api/runs/{id}/draft", {}, 500), None)
+    assert _drafts(studio) == before
 
 
 def test_a_revision_says_its_changes_in_both_languages(studio):
@@ -680,7 +739,9 @@ def test_the_live_routes(studio):
     id = studio.run(hold=True)
     run = studio.until(id, "running")
     assert run["live"] == f"studio/build/studio/runs/{id}/run/live"
+    end = time.monotonic() + 60
     while not (studio.folder(id) / "run/live/frame.json").exists():
+        assert time.monotonic() < end
         time.sleep(0.01)
     shutil.rmtree(studio.folder(id) / "run/live")
     studio.error(studio.get("/api/live/frame", 404, params={"run": run["live"]}).json(), "run")
@@ -756,3 +817,13 @@ def test_the_real_engine_previews_and_shows_the_conditions(repo):
         assert studio.get(got["scene_url"]).json()["grid"]["shape"] == [24, 8, 8]
         asked = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})
         assert "tip: force" in asked["summary"]
+
+
+def test_the_real_engine_never_builds_the_grid_of_a_very_fine_file(repo):
+    with client_of(create_app(repo, REAL)) as client:
+        studio = Studio(repo, client)
+        # 1.5 million cells at its own h: over the limit, and harmless should this ever fail
+        d = studio.post("/api/drafts", _cantilever(h="0.25"), 201)["id"]
+        studio.preview(d)
+        summary = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})["summary"]
+        assert "grid 24 x 8 x 8 cells at h 2.5 mm" in summary
