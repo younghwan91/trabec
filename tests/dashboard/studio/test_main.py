@@ -294,6 +294,21 @@ def test_a_studio_that_cannot_start_says_so_in_one_sentence(repo, start):
     main_module.take_lock(repo).close()  # it was given back
 
 
+ENDS = """
+from dashboard.studio import __main__ as studio
+async def main_loop(self):
+    raise SystemExit(5)
+studio._Server.main_loop = main_loop
+"""
+
+
+def test_an_end_after_the_start_is_not_called_a_failed_start(start):
+    p = start("--port", str(free_port()), "--no-browser", before=ENDS)
+    p.port()
+    code, _, err = p.end()
+    assert code == 5 and "could not start" not in err
+
+
 def test_the_engine_and_the_port_are_the_commands():
     assert main_module.DEFAULT_PORT == cli.STUDIO_PORT
     assert main_module.ENGINE == (sys.executable, "-m", "trabec.cli")

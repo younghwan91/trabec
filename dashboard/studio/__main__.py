@@ -183,11 +183,14 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
     signal.signal(signal.SIGTERM, _interrupt)
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:  # ignored under nohup: stay
         signal.signal(signal.SIGHUP, _hung_up)
+    server = _Server(config, browser)
     try:
-        _Server(config, browser).run(sockets=[sock])
+        server.run(sockets=[sock])
     except KeyboardInterrupt:
         pass
     except SystemExit:  # uvicorn's, after the traceback of what the app raised as it started
+        if server.started:
+            raise
         _say("the studio could not start (the reason is the last error above): start it again.")
         return 1
     finally:
