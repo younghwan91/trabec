@@ -9,6 +9,8 @@
 // Pure functions only (no three.js, no DOM), so tests run it under node and compare it with the
 // Python. Keep the constants in step with overlays.py; tests/dashboard/test_viewer_js.py checks.
 
+import { W } from "./viewer-words.js";
+
 export const SCHEMA = "trabec-scene-view/1";
 export const CASE_COLOURS = [
   [0.93, 0.36, 0.05], [0.80, 0.11, 0.38], [0.52, 0.26, 0.78], [0.05, 0.60, 0.42], [0.83, 0.62, 0.02],
@@ -55,10 +57,10 @@ const clip = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 // ---- validation (the backend checks the same; this keeps a bad file from crashing the page) -----
 const finite = v => typeof v === "number" && Number.isFinite(v);
 function vec(v, where) {
-  if (!Array.isArray(v) || v.length !== 3 || !v.every(finite)) throw new Error(`${where}: 유한한 숫자 3개여야 합니다`);
+  if (!Array.isArray(v) || v.length !== 3 || !v.every(finite)) throw new Error(W.vector(where));
 }
 function list(v, where) {
-  if (!Array.isArray(v)) throw new Error(`${where}: 목록이어야 합니다`);
+  if (!Array.isArray(v)) throw new Error(W.list(where));
   return v;
 }
 // Strict twins of dashboard/scene.py's _num, _vec, _list and _obj, with its field names, for the
@@ -66,72 +68,72 @@ function list(v, where) {
 // records through both validators). A key that is present must be valid: null is not "absent".
 export const MAX_ITEMS = 10000;  // dashboard/scene.py MAX_ITEMS
 function num(v, where) {
-  if (!finite(v)) throw new Error(`${where}: 유한한 숫자여야 합니다`);
+  if (!finite(v)) throw new Error(W.finite(where));
   return v;
 }
 function vec3(v, where) {
-  if (!Array.isArray(v) || v.length !== 3) throw new Error(`${where}: 숫자 3개 목록이어야 합니다`);
+  if (!Array.isArray(v) || v.length !== 3) throw new Error(W.triple(where));
   v.forEach((x, i) => num(x, `${where}[${i}]`));
 }
 function capped(v, where) {
-  if (!Array.isArray(v)) throw new Error(`${where}: 목록이어야 합니다`);
-  if (v.length > MAX_ITEMS) throw new Error(`${where}: 항목이 ${v.length}개로 상한 ${MAX_ITEMS}개를 넘습니다`);
+  if (!Array.isArray(v)) throw new Error(W.list(where));
+  if (v.length > MAX_ITEMS) throw new Error(W.tooMany(where, v.length, MAX_ITEMS));
   return v;
 }
 function obj(v, where) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`${where}: 객체여야 합니다`);
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(W.object(where));
   return v;
 }
 const opt = (o, key) => (key in o ? o[key] : []);  // Python's d.get(key, [])
 export function validateScene(doc) {
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("scene.json: 객체가 아닙니다");
-  if (doc.schema !== SCHEMA) throw new Error(`schema: ${SCHEMA}이어야 합니다 (${doc.schema})`);
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(W.notScene);
+  if (doc.schema !== SCHEMA) throw new Error(W.schema(SCHEMA, doc.schema));
   const u = doc.units || {};
-  if (u.length !== "mm" || u.force !== "N") throw new Error("units: mm와 N이어야 합니다");
+  if (u.length !== "mm" || u.force !== "N") throw new Error(W.units);
   const g = doc.grid || {};
-  if (!Array.isArray(g.shape) || g.shape.length !== 3 || !g.shape.every(n => Number.isInteger(n) && n > 0)) throw new Error("grid.shape: 양의 정수 3개가 아닙니다");
-  if (!finite(g.h) || g.h <= 0) throw new Error("grid.h: 양수가 아닙니다");
+  if (!Array.isArray(g.shape) || g.shape.length !== 3 || !g.shape.every(n => Number.isInteger(n) && n > 0)) throw new Error(W.gridShape);
+  if (!finite(g.h) || g.h <= 0) throw new Error(W.gridH);
   vec(g.origin, "grid.origin");
   list(doc.loads, "loads").forEach((l, i) => {
     const w = `loads[${i}]`;
-    if (!l || typeof l.case !== "string") throw new Error(`${w}.case: 문자열이 아닙니다`);
+    if (!l || typeof l.case !== "string") throw new Error(W.notString(`${w}.case`));
     vec(l.centroid, w + ".centroid"); vec(l.force, w + ".force");
     if (l.band_deg != null) {
-      if (!finite(l.band_deg) || l.band_deg < 0 || l.band_deg > 180) throw new Error(`${w}.band_deg: 0–180 밖입니다`);
-      if (!Array.isArray(l.band_edges) || l.band_edges.length !== 2) throw new Error(`${w}.band_edges: 벡터 2개가 아닙니다`);
+      if (!finite(l.band_deg) || l.band_deg < 0 || l.band_deg > 180) throw new Error(W.bandDeg(`${w}.band_deg`));
+      if (!Array.isArray(l.band_edges) || l.band_edges.length !== 2) throw new Error(W.bandEdges(`${w}.band_edges`));
       l.band_edges.forEach((e, j) => vec(e, `${w}.band_edges[${j}]`));
-      if (!finite(l.band_k)) throw new Error(`${w}.band_k: 숫자가 아닙니다`);
+      if (!finite(l.band_k)) throw new Error(W.notNumber(`${w}.band_k`));
       if (l.band_normal != null) vec(l.band_normal, w + ".band_normal");
     }
     const sc = list(l.scenarios || [], w + ".scenarios");
     sc.forEach((s, j) => vec(s, `${w}.scenarios[${j}]`));
-    if (list(l.probs || [], w + ".probs").length !== sc.length) throw new Error(`${w}.probs: 시나리오 수와 다릅니다`);
+    if (list(l.probs || [], w + ".probs").length !== sc.length) throw new Error(W.probsCount(`${w}.probs`));
     if (l.moment != null) vec(l.moment, w + ".moment");
   });
   const patch = name => (s, i) => {
     const w = `${name}[${i}]`;
     obj(s, w);
     for (const key of ["centroid", "lo", "hi"]) vec3(s[key], `${w}.${key}`);
-    if (![0, 1, 2].includes(s.normal_axis)) throw new Error(`${w}.normal_axis: 0, 1, 2 중 하나여야 합니다`);
-    if (![-1, 1].includes(s.side)) throw new Error(`${w}.side: -1 또는 1이어야 합니다`);
+    if (![0, 1, 2].includes(s.normal_axis)) throw new Error(W.axis(`${w}.normal_axis`));
+    if (![-1, 1].includes(s.side)) throw new Error(W.side(`${w}.side`));
   };
   capped(doc.supports, "supports").forEach(patch("supports"));
   capped(opt(doc, "heat"), "heat").forEach((q, i) => {
     const w = `heat[${i}]`;
     obj(q, w);
-    if (typeof q.case !== "string") throw new Error(`${w}.case: 문자열이어야 합니다`);
+    if (typeof q.case !== "string") throw new Error(W.mustBeString(`${w}.case`));
     for (const key of ["centroid", "lo", "hi"]) vec3(q[key], `${w}.${key}`);
     num(q.power_W, `${w}.power_W`);
     if (q.area_mm2 != null) num(q.area_mm2, `${w}.area_mm2`);
     const sc = capped(opt(q, "scenarios_W"), `${w}.scenarios_W`);
     sc.forEach((x, j) => num(x, `${w}.scenarios_W[${j}]`));
     const probs = capped(opt(q, "probs"), `${w}.probs`);
-    if (probs.length !== sc.length) throw new Error(`${w}.probs: 시나리오마다 하나씩 있어야 합니다`);
+    if (probs.length !== sc.length) throw new Error(W.probsEach(`${w}.probs`));
     probs.forEach((x, j) => num(x, `${w}.probs[${j}]`));
   });
   capped(opt(doc, "cooled"), "cooled").forEach(patch("cooled"));
-  if (doc.cases != null && !list(doc.cases, "cases").every(c => typeof c === "string")) throw new Error("cases: 문자열이 아닌 값이 있습니다");
-  if (doc.credits != null && !list(doc.credits, "credits").every(c => typeof c === "string")) throw new Error("credits: 문자열이 아닌 값이 있습니다");
+  if (doc.cases != null && !list(doc.cases, "cases").every(c => typeof c === "string")) throw new Error(W.casesStrings);
+  if (doc.credits != null && !list(doc.credits, "credits").every(c => typeof c === "string")) throw new Error(W.creditsStrings);
   return doc;
 }
 
@@ -289,10 +291,10 @@ export function sceneItems(scene) {
 const cellCount = scene => scene.grid.shape[0] * scene.grid.shape[1] * scene.grid.shape[2];
 function maskBytes(scene, name) {
   const m = scene.masks;
-  if (!m || m.encoding !== "packbits-base64" || typeof m[name] !== "string") throw new Error(`masks.${name}: packbits-base64가 아닙니다`);
+  if (!m || m.encoding !== "packbits-base64" || typeof m[name] !== "string") throw new Error(W.notPackbits(name));
   const raw = atob(m[name]), need = (cellCount(scene) + 7) >> 3;
   // a short mask would silently lose cells (SceneSpec.from_json refuses it too)
-  if (raw.length !== need) throw new Error(`masks.${name}: ${raw.length}바이트로 격자에 필요한 ${need}바이트와 다릅니다`);
+  if (raw.length !== need) throw new Error(W.maskBytes(name, raw.length, need));
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
@@ -332,7 +334,7 @@ function maskAny(scene, name) {
   return false;
 }
 
-// ---- legend (overlays.legend_rows / legend_notes, in Korean, rows only for visible layers) ------
+// ---- legend (overlays.legend_rows / legend_notes, in the page's words, rows only for visible layers) ------
 // Python's "{:.3g}"
 export function g3(v) {
   if (!finite(v)) return "—";
@@ -352,7 +354,8 @@ export function amount(values, unitName) {
   return vals.length === 1 ? `${g3(vals[0])} ${unitName}` : `${g3(vals[0])}–${g3(vals[vals.length - 1])} ${unitName}`;
 }
 
-// rows: {kind: "arrow" | "dashed" | "ring" | "support", text, colour, case?}; notes: strings. `has`
+// rows: {kind: "arrow" | "dashed" | "ring" | "support", text, colour, case?, band?: the text shows a direction
+// spread}; notes: strings. `has`
 // (hasLayers of the same scene, when the caller kept it) spares decoding the masks again.
 export function legend(scene, layers, has = null) {
   const rows = [], fmax = maxForce(scene);
@@ -362,7 +365,7 @@ export function legend(scene, layers, has = null) {
       if (!groups.length) continue;
       const g = groups[0], colour = caseColour(scene, name);
       if (g.moment != null) {
-        if (layers.loads) rows.push({ kind: "ring", text: `${name}  짝힘 ${amount(groups.filter(x => x.moment != null).map(x => norm(x.moment)), "N·mm")}`, colour, case: name });
+        if (layers.loads) rows.push({ kind: "ring", text: `${name}  ${W.couple} ${amount(groups.filter(x => x.moment != null).map(x => norm(x.moment)), "N·mm")}`, colour, case: name });
         continue;
       }
       const forces = (g.scenarios || []).length
@@ -374,38 +377,38 @@ export function legend(scene, layers, has = null) {
       const b = turning.length ? turning.reduce((a, x) => norm(x.force) > norm(a.force) * (1 + 1e-9) ? x : a) : null;
       const enlarged = forces.map(f => isEnlarged(f, fmax));
       const band = b && layers.uncertainty
-        ? `  ±${b.band_deg.toFixed(0)}° ${b.band_planar !== false ? "부채꼴" : "원뿔"} (${gShort(b.band_k)}σ${b.sigma_deg != null ? `, σ=${b.sigma_deg.toFixed(0)}°` : ""})`
+        ? `  ±${b.band_deg.toFixed(0)}° ${b.band_planar !== false ? W.fan : W.cone} (${gShort(b.band_k)}σ${b.sigma_deg != null ? `, σ=${b.sigma_deg.toFixed(0)}°` : ""})`
         : "";
       if (!layers.loads) {  // only the band is drawn
-        if (band) rows.push({ kind: "band", text: `${name}${band}`, colour, case: name });
+        if (band) rows.push({ kind: "band", text: `${name}${band}`, colour, case: name, band: true });
         continue;
       }
       let text = `${name}  ${amount(forces.map(norm), "N")}${band}`;
-      if (!b && (g.scenarios || []).length) text +=`  시나리오 ${(g.probs || []).filter(q => q > 0).length}개`;
-      if (enlarged.some(Boolean) && !enlarged.every(Boolean)) text += "  (일부 점선)";
-      rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour, case: name });
+      if (!b && (g.scenarios || []).length) text += `  ${W.scenarios((g.probs || []).filter(q => q > 0).length)}`;
+      if (enlarged.some(Boolean) && !enlarged.every(Boolean)) text += `  ${W.someDashed}`;
+      rows.push({ kind: enlarged.some(Boolean) ? "dashed" : "arrow", text, colour, case: name, ...(band && { band: true }) });
     }
   }
-  if (layers.supports && scene.supports.length) rows.push({ kind: "support", text: "고정 지지", colour: SUPPORT });
+  if (layers.supports && scene.supports.length) rows.push({ kind: "support", text: W.fixedSupport, colour: SUPPORT });
   const heat = scene.heat || [];
   if (layers.heat) {
     for (const name of [...new Set(heat.map(q => q.case))]) {
       const groups = heat.filter(q => q.case === name);
       const scen = groups.some(q => (q.scenarios_W || []).length);
       const powers = scen ? groups.flatMap(q => (q.scenarios_W || []).filter(w => w !== 0)) : groups.map(q => q.power_W);
-      let text = `${name}  열원 ${amount(powers, "W")}`;
-      if (scen) text += `  시나리오 ${(groups[0].probs || []).filter(q => q > 0).length}개`;
+      let text = `${name}  ${W.heatSource} ${amount(powers, "W")}`;
+      if (scen) text += `  ${W.scenarios((groups[0].probs || []).filter(q => q > 0).length)}`;
       rows.push({ kind: "heat", text, colour: HEAT, case: name });
     }
-    if ((scene.cooled || []).length) rows.push({ kind: "cooled", text: "냉각면", colour: COOLED });
+    if ((scene.cooled || []).length) rows.push({ kind: "cooled", text: W.cooledFace, colour: COOLED });
   }
   const present = k => has ? !!has[k] : maskAny(scene, k);
-  if (layers.solid && present("solid")) rows.push({ kind: "solid", text: "고체", colour: KEEP_IN });
-  if (layers.void && present("void")) rows.push({ kind: "void", text: "비움", colour: KEEP_OUT });
+  if (layers.solid && present("solid")) rows.push({ kind: "solid", text: W.solid, colour: KEEP_IN });
+  if (layers.void && present("void")) rows.push({ kind: "void", text: W.voids, colour: KEEP_OUT });
   const notes = [];
   if (layers.loads && fmax > 0) {
-    notes.push(rows.some(r => r.kind === "dashed") ? "길이 ∝ 힘, 점선 = 보이도록 늘림" : "길이 ∝ 힘");
-    notes.push(`가장 긴 화살표 = ${g3(fmax)} N`);
+    notes.push(rows.some(r => r.kind === "dashed") ? W.lengthForceDashed : W.lengthForce);
+    notes.push(W.longestArrow(g3(fmax)));
   }
   return { rows, notes };
 }
