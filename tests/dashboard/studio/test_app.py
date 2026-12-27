@@ -121,6 +121,11 @@ def test_another_host_is_refused(studio, host, path):
     assert BASE in studio.error(answer, None)["en"]
 
 
+def test_the_page_says_that_the_server_runs(studio):
+    page = studio.get("/").text
+    assert "The server is running" in page and "the next version" in page
+
+
 @pytest.mark.parametrize("host", ["127.0.0.1:4770", "localhost:4770", "LOCALHOST:4770"])
 def test_its_own_names_are_answered(studio, host):
     studio.get("/api/examples", headers={"host": host})
