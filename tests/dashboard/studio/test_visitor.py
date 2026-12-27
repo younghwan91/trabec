@@ -252,6 +252,7 @@ def walk_through(lang: str) -> list:
     caught = " && ".join(f"wrong({json.dumps(bad)}, false)" for bad in (
         "cells of h 2 mm", "sigma 30", "a voxel", "Traceback (most recent call last):",
         "draft_not_found", "see form.load"))  # fmt: skip
+    named = "q('h1').textContent === 'my hook'"  # the scene's own name, not the file's
     listed = "q('.runs a') && q('.runs a').innerText"
     return [
         first,
@@ -262,17 +263,18 @@ def walk_through(lang: str) -> list:
         ["the language", f"click:#top [lang={lang}]",
          f"document.documentElement.lang === '{lang}' && "
          f"{says}('{'Your own part' if en else '내 부품'}')"],
-        ["the file", page.choose_file("my-hook.yaml", SCENE), "ready(1)"],
-        ["its conditions", "", "q('#stage canvas') && val('loads.pull.size') === '100' "
+        ["the file", page.choose_file("part-3.yaml", SCENE), "ready(1)"],
+        ["its conditions", "", f"{named} && q('#stage canvas') && val('loads.pull.size') === '100' "
          f"&& q('.status').textContent.includes('{CELLS}')"],
         ["a load", "put('loads.pull.size', '120')", "ready(2)"],
         ["the window", "click:#review", "q('#confirm')?.dataset.state === 'ready'"],
-        ["the engine's summary", "", "q('#confirm pre').textContent.includes('120')"],
+        ["the engine's summary", "", "q('#confirm pre').textContent.includes('120') "
+         "&& q('#confirm pre').textContent.startsWith('scene my hook: ')"],
         ["a name", NAMED, "!q('#confirm .go').disabled"],
         ["confirmed", "click:#confirm .go", f"{STATE} === 'running'"],
         ["it grows", "", f"{STATE} === 'done' || ({STEP} > 0 && q('#stage canvas'))"],
         *waits,
-        ["the result", "", f"{STATE} === 'done' "
+        ["the result", "", f"{STATE} === 'done' && {named} "
          "&& document.querySelectorAll('#compliance tbody tr').length === 2 "
          "&& /MPa/.test(q('#stress').innerText) && q('#limits')"],
         ["the button", "", f"q('#download').innerText === '{download}'"],
@@ -282,8 +284,8 @@ def walk_through(lang: str) -> list:
         ["a reload", "location.reload()", "!window.texts && document.readyState === 'complete'"],
         first,
         ["the past runs", "", f"document.documentElement.lang === '{lang}' && {listed}"
-         f".includes('{'Done' if en else '완료'}') && {listed}.includes('hook')"],
-        ["the run again", "click:.runs a", f"{STATE} === 'done' && q('#download')"],
+         f".includes('{'Done' if en else '완료'}') && {listed}.includes('my hook')"],
+        ["the run again", "click:.runs a", f"{STATE} === 'done' && {named} && q('#download')"],
     ]  # fmt: skip
 
 

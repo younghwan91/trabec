@@ -357,6 +357,58 @@ def test_an_opened_file(studio):
     studio.preview(d["id"], d["start_h_mm"])
 
 
+def named(line: str) -> str:
+    """The cantilever with `line` in place of its name."""
+    text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
+    return text.replace("name: cantilever\n", line)
+
+
+@pytest.mark.parametrize(
+    "line, title",
+    [("name: my hook\n", "my hook"), ('name: " a\\nb "\n', "a b"),
+     ("name: heat_sink\n", "heat_sink"), ("", "File 3"),
+     ("name:\n", "File 3"), ('name: ""\n', "File 3"), ('name: " \\u200b"\n', "File 3")],
+)  # fmt: skip
+def test_an_opened_part_has_one_name(studio, line, title):
+    """The scene's own; the file's when the scene has none."""
+    d = studio.post("/api/drafts", {"name": "File 3.YAML", "text": named(line)}, 201)
+    assert (d["title"], d["example"]) == (title, None)
+    assert studio.get(f"/api/drafts/{d['id']}").json()["title"] == title
+    studio.preview(d["id"])
+    token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", {"run": RUN})["token"]
+    run = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    assert run["title"] == title
+    assert studio.get("/api/runs").json()["runs"][0]["title"] == title
+    url = studio.until(run["id"], "done")["result"]["stl_url"]
+    said = studio.get(url + "&download=1").headers["content-disposition"]
+    assert f'"{title.replace(" ", "-")}-{run["id"]}.stl"' in said
+    assert studio.post(f"/api/runs/{run['id']}/draft", {}, 201)["title"] == title
+
+
+@pytest.mark.parametrize("line, title", [("name: my hook\n", "my hook"), ("", "File 3")])
+def test_the_engine_calls_an_opened_part_by_that_name(repo, line, title):
+    with client_of(create_app(repo, REAL)) as client:
+        studio = Studio(repo, client)
+        d = studio.post("/api/drafts", {"name": "File 3.yaml", "text": named(line)}, 201)["id"]
+        studio.preview(d)
+        asked = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})
+    assert asked["summary"].startswith(f"scene {title}: ")
+
+
+def test_a_name_the_engine_refuses_is_left_to_it(studio):
+    text = named("name: 3\n")
+    d = studio.post("/api/drafts", {"name": "File 3.yaml", "text": text}, 201)
+    assert d["title"] == "File 3"
+    r1 = studio.repo / "build/studio/drafts" / d["id"] / "r1.yaml"
+    assert yaml.safe_load(r1.read_text())["name"] == 3
+
+
+@pytest.mark.parametrize("example", list(CARDS))
+def test_an_example_is_called_as_its_card(studio, example):
+    scene = yaml.safe_load((ROOT / f"problems/scenes/{example}.yaml").read_text())
+    assert studio.draft(example)["title"] == example == scene["name"]  # a run has the scene's
+
+
 @pytest.mark.parametrize(
     "body, field",
     [

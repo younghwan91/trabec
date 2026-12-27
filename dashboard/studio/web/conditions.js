@@ -35,8 +35,8 @@ export async function conditions(root, { id }, app) {
   if (signal.aborted) return null;
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
-  const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, example, template } = got.body;
-  const name = () => nameOf(example || template.replace(/\.ya?ml$/i, ""));
+  const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, title } = got.body;
+  const name = () => nameOf(title);
   const sending = f => copy(toSend(f, start));
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
