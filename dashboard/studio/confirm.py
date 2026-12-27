@@ -3,7 +3,9 @@ frozen, confirmed copy of the scene.
 
 `Confirmer.ask` shows what `trabec scene confirm <file> --by studio` prints (without `--yes` it
 only prints) for the latest revision of a draft with a passing preview at the run's h, and gives a
-token that holds the file's sha256, the conditions' digest and the run settings. `accept` spends
+token that holds the file's sha256, the conditions' digest and the run settings. The engine reads
+a temporary copy of the revision at the run's h, so the cells and nodes it counts are the run's;
+h is not covered by the digest, which stays the revision's. `accept` spends
 the token on its first use, whatever comes of it, reads the revision again and refuses it if
 anything changed. Then it writes `scene.yaml`: the revision's bytes plus the block
 `{by, at, digest, via: studio}` in the engine's own text form. The copy is read back and removed
@@ -20,7 +22,9 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import signal
+import tempfile
 import threading
 import time
 import unicodedata
@@ -32,6 +36,7 @@ from pathlib import Path
 import yaml
 
 from ..editor.drafts import DraftStore, NotFound
+from ..editor.form import dump_scene
 from ..editor.preview import Previewer
 from ..editor.words import Said, say
 from ..files import Guard
@@ -45,7 +50,8 @@ SUMMARIES = Path("build/studio/confirm")
 # = trabec.problem.scene_confirm.MARKER (the test keeps it)
 MARKER = "# confirmed by a person with `trabec scene confirm`; editing the conditions voids it"
 DIGEST_LINE = "digest of these conditions: "
-TERMINAL_LINE = "not confirmed. If these conditions are right: "  # then the command with --yes
+# lines left out of the summary: the command with --yes, and a file that is deleted again
+LEFT_OUT = ("not confirmed. If these conditions are right: ", "scene.json for the viewer: ")
 # the settings are checked before a preview is looked for: a zero box is one cell at every h
 _NO_CELLS = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 
@@ -149,14 +155,14 @@ class Confirmer:
         first = self._read(self.drafts.revision_path(draft, 1))
         if got is None or first is None:
             raise Refused(409, "", say("confirm_unusable"))
-        data, _, digest = got
+        data, raw, digest = got
         own_h = first[1]["geometry"]["h_mm"]  # the form shows no scene without it
         h = self._checked(run, _NO_CELLS, own_h)["h_mm"]
         preview = await self.previewer.ok_preview(path, h)
         if preview is None:
             raise Refused(409, "h_mm", say("confirm_needs_preview", h=f"{h:g}"))
         run = self._checked(run, preview["grid"]["bounds_mm"], own_h)
-        summary = await self._summary(path.relative_to(self.repo).as_posix(), digest)
+        summary = await self._summary(raw, path.name, run["h_mm"], digest)
         token, expires = secrets.token_urlsafe(32), self.now() + TOKEN_TTL_S
         sha = hashlib.sha256(data).hexdigest()
         with self._lock:
@@ -166,10 +172,33 @@ class Confirmer:
         return {"token": token, "summary": summary, "digest": digest, "run": run,
                 "expires": expires}  # fmt: skip
 
-    async def _summary(self, rel: str, digest: str) -> str:
-        """What the engine prints of the conditions in `rel`, once its digest is `digest`; the
-        line that sends the reader to a terminal is left out."""
-        out = (SUMMARIES / digest.removeprefix("sha256:")).as_posix()
+    async def _summary(self, raw: dict, name: str, h_mm: float, digest: str) -> str:
+        """What the engine prints of the scene `raw` at `h_mm`, once its digest is `digest`. It
+        reads a copy called `name` in a temporary folder, which is gone afterwards."""
+        copy = {**raw, "geometry": {**raw["geometry"], "h_mm": h_mm}}
+        folder = None
+        try:
+            try:
+                (self.repo / SUMMARIES).mkdir(parents=True, exist_ok=True)
+                folder = Path(tempfile.mkdtemp(dir=self.repo / SUMMARIES))
+                text = dump_scene(copy, "the conditions at the run's h, for the summary")
+                (folder / name).write_text(text, encoding="utf-8")
+            except OSError:
+                raise Refused(500, "", say("confirm_not_started")) from None
+            rel = (folder / name).relative_to(self.repo).as_posix()
+            lines = await self._printed(rel)
+        finally:
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+        # the engine escapes what a scene says, so no text of the file can be a line like this
+        if [x for x in lines if x.startswith(DIGEST_LINE)] != [DIGEST_LINE + digest]:
+            raise Refused(409, "digest", say("confirm_digest_differs"))
+        lines[0] = lines[0].replace(f" ({rel})", "")  # "scene <name> (<file>): ..."
+        return "\n".join(x for x in lines if not x.startswith(LEFT_OUT))
+
+    async def _printed(self, rel: str) -> list[str]:
+        """The lines `scene confirm` prints of the file `rel`; it writes beside that file."""
+        out = Path(rel).parent.as_posix()
         args = [*self.engine, "scene", "confirm", rel, "--by", "studio", "--out", out]
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -194,11 +223,7 @@ class Confirmer:
             raise
         if proc.returncode != 0:
             raise Refused(500, "", say("confirm_engine_failed", exit_code=proc.returncode))
-        lines = stdout.decode("utf-8", errors="replace").splitlines()
-        # the engine escapes what a scene says, so no text of the file can be a line like this
-        if [x for x in lines if x.startswith(DIGEST_LINE)] != [DIGEST_LINE + digest]:
-            raise Refused(409, "digest", say("confirm_digest_differs"))
-        return "\n".join(x for x in lines if not x.startswith(TERMINAL_LINE))
+        return stdout.decode("utf-8", errors="replace").splitlines()
 
     # accepting
 
