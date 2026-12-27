@@ -40,6 +40,7 @@ from ..editor.preview import PREVIEW_SCHEMA, Previewer
 from ..editor.words import say
 from ..records import load_json
 from ..scene import SceneError, validate_scene
+from ..scenes import conditions_digest
 from . import results
 from .confirm import Confirmer, Refused
 from .examples import CARDS
@@ -55,11 +56,8 @@ WEB = Path(__file__).with_name("web")
 DASHBOARD_WEB = Path(__file__).parents[1] / "web"
 # the modules of the research dashboard's page that the studio's page uses, and vendor/
 SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
-                    "editor-form.js", "css/view3d.css"})  # fmt: skip
+                    "editor-form.js", "ask.js", "css/view3d.css"})  # fmt: skip
 SHARED_FOLDER = "vendor/"
-# The engine shows the conditions at the file's own cell size, whatever the run's: a finer grid
-# than this one would cost it gigabytes
-MAX_OWN_CELLS = 2_000_000
 MAX_TITLE = 80
 _NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
 
@@ -151,12 +149,7 @@ class _Studio:
             raise FormError("example", err.message) from None
 
     def from_file(self, name: str, text: str) -> dict:
-        id = open_scene(self.drafts, name, text.encode())["id"]
-        start = self._start(id)
-        if (cells(start, start["geometry"]["h_mm"]) or 0) > MAX_OWN_CELLS:
-            shutil.rmtree(self.drafts.base / id)
-            raise FormError("file", say("file_grid_too_fine", limit=MAX_OWN_CELLS))
-        return self.draft(id)
+        return self.draft(open_scene(self.drafts, name, text.encode())["id"])
 
     def revise(self, id: str, base_rev: object, form: object) -> dict:
         self.drafts.revision_path(id, 1)  # 404 before the body is judged
@@ -189,6 +182,28 @@ class _Studio:
             shutil.rmtree(folder, ignore_errors=True)
             raise
         return self.run_json(view)
+
+    def draft_of_run(self, id: str) -> dict:
+        """A new draft that starts from the conditions of a run, with the run's settings to preset.
+        It carries no confirmation; the run is only read."""
+        view = self.runner.get(id)
+        path = self.runs_dir / id / "scene.yaml"
+        try:
+            raw = _yaml(path)
+        except (OSError, ValueError, yaml.YAMLError):
+            raw = None
+        # only the very conditions a person confirmed for this run
+        same = isinstance(raw, dict) and view["digest"] == conditions_digest(
+            raw, path.parent, self.repo, self.guard
+        )
+        if not same:
+            raise Refused(409, "", say("run_scene_unusable"))
+        raw.pop("confirmation", None)
+        text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
+        made = self.drafts.create_from(view["title"], text.encode(), "local")
+        # a resumed run has more steps than a new one may ask for
+        run = {**view["run"], "max_iter": min(view["run"]["max_iter"], MAX_ITER)}
+        return {**self.draft(made["id"]), **run}
 
     def _url(self, path: Path) -> str | None:
         """The address of a file in the studio's folder, None when there is none."""
@@ -348,6 +363,11 @@ def _routes(studio: _Studio) -> list:
             return refusal(409, None, say("run_cannot_requeue"))
         return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
 
+    async def draft_of_run(request: Request) -> Response:
+        await body_of(request)
+        got = await run_in_threadpool(studio.draft_of_run, request.path_params["run"])
+        return JSONResponse(got, status_code=201)
+
     def live_part(answer):
         def endpoint(request: Request) -> Response:
             q = request.query_params
@@ -390,6 +410,7 @@ def _routes(studio: _Studio) -> list:
         Route("/api/runs/{run}/stop", stop, methods=["POST"]),
         Route("/api/runs/{run}/resume", resume, methods=["POST"]),
         Route("/api/runs/{run}/requeue", requeue, methods=["POST"]),
+        Route("/api/runs/{run}/draft", draft_of_run, methods=["POST"]),
         Route("/api/live/frame", live_part(frame)),
         Route("/api/live/rho", live_part(rho)),
         Route("/api/live/steps", live_part(steps)),

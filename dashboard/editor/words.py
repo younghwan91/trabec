@@ -234,12 +234,10 @@ KO: dict[str, Callable[..., str]] = {
     "not_text": lambda: "글이어야 합니다",
     "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
     "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
-    "file_grid_too_fine": lambda limit: (
-        f"파일의 셀 크기(geometry.h_mm)로는 셀이 {limit:,}개를 넘습니다. 파일에 더 큰 값을 적으세요"
-    ),
     "run_not_found": lambda: "실행을 찾지 못했습니다",
     "run_cannot_resume": lambda: "수렴하지 않고 끝난 실행만 이어서 할 수 있습니다",
     "run_cannot_requeue": lambda: "멈춰 있거나 중단된 실행만 다시 시작할 수 있습니다",
+    "run_scene_unusable": lambda: "이 실행의 조건 파일을 읽을 수 없어 새 초안을 만들지 못했습니다",
     "live_not_found": lambda: "실행 중인 형상의 기록을 찾지 못했습니다",
     "file_not_found": lambda: "파일을 찾지 못했습니다",
     "stl_too_big": lambda mb: f"STL 파일이 {mb} MiB를 넘어 보낼 수 없습니다",
@@ -425,13 +423,12 @@ EN: dict[str, Callable[..., str]] = {
     "draft_moved": lambda latest: (
         f"The draft has changed meanwhile. Make the change on the latest revision, {latest}"
     ),
-    "file_grid_too_fine": lambda limit: (
-        f"the file's cell size (geometry.h_mm) gives more than {limit:,} cells; write a larger one "
-        "in the file"
-    ),
     "run_not_found": lambda: "The run was not found",
     "run_cannot_resume": lambda: "Only a run that ended without converging can continue",
     "run_cannot_requeue": lambda: "Only a waiting or interrupted run can be started again",
+    "run_scene_unusable": lambda: (
+        "No draft could be made: the file with this run's conditions cannot be used"
+    ),
     "live_not_found": lambda: "No live shape of this run was found",
     "file_not_found": lambda: "The file was not found",
     "stl_too_big": lambda mb: f"The STL file is over {mb} MiB and cannot be sent",
