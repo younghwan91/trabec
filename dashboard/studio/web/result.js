@@ -24,7 +24,8 @@ export function result({ physics, result: r }, ...ways) {
   return [
     h("section", { class: "group" },
       h("p", {}, h("b", {}, () => t("result.proof"))),
-      h("div", { class: "adds" }, href ? h("a", { class: "btn primary large", id: "download", href, download: "" }, () => t("result.download")) : h("p", {}, () => t("result.noFile")), ...ways),
+      href ? null : h("p", {}, () => t("result.noFile")),
+      h("div", { class: "adds" }, href ? h("a", { class: "btn primary large", id: "download", href, download: "" }, () => t("result.download")) : null, ...ways),
       r.stl_raw ? h("p", { class: "help" }, h("span", {}, () => t(r.stl_note ? "result.raw" : "result.rawNoReason")), " ", r.stl_note ? h("span", { class: "engine", lang: "en" }, r.stl_note) : null) : null),
     part("compliance", "result.compliance", h("p", {}, () => t(physics === "conduction" ? "result.cooler" : "result.stiffer")),
       table("compliance", unitOf(physics), r.cases, c => c), h("p", { class: "help" }, () => t("result.spreadHelp"))),
