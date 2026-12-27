@@ -172,6 +172,68 @@ def test_an_unknown_address_leads_back(repo, hash):
         walk(base, steps, hash=hash)
 
 
+# ---- one screen after another ----------------------------------------------------------------
+
+# The first answer of `address` comes 2.5 s late; `after`: true once it has been there for a while.
+LATE = """const real = window.fetch; window.fetch = async (u, o) => {
+  const r = await real(u, o);
+  if (String(u) !== ADDRESS || window.held) return r;
+  window.held = true;
+  await new Promise(ok => setTimeout(ok, 2500));
+  setTimeout(() => { window.after = true; }, 500);
+  return r; };"""
+
+
+def late(address: str) -> str:
+    return LATE.replace("ADDRESS", json.dumps(address))
+
+
+def left_behind(first: str, then: str, there: str, still: str) -> list:
+    """`first` is opened, its answer is late, and `then` is opened meanwhile: `still` holds after
+    the late answer as well."""
+    return [
+        *OPEN,
+        ["the cards", "", "q('[data-example]')"],
+        ["the first", late(f"/api/{first}") + f"location.hash = {json.dumps(address(first))}",
+         "window.held"],
+        ["the second", f"location.hash = {json.dumps(then)}", there],
+        ["the late answer changes nothing", "", f"window.after && {there} && {still}"],
+    ]  # fmt: skip
+
+
+def address(route: str) -> str:
+    kind, id = route.split("/")
+    return f"#/{kind.removesuffix('s')}/{id}"
+
+
+@pytest.mark.parametrize("first", ["draft", "run"])
+def test_a_screen_that_was_left_does_not_touch_the_next_draft(repo, first):
+    past_run(repo, "r20261226T100000Zaaaaaa", "heat_sink", "done", 1_798_279_200)
+    with serve(repo, ENGINE) as base:
+        b = new_draft(base, "wall_bracket")
+        a = new_draft(base, "heat_sink").replace("#/draft/", "drafts/")
+        a = a if first == "draft" else "runs/r20261226T100000Zaaaaaa"
+        there = f"ready(1) && q('#conditions').dataset.draft === {json.dumps(b.split('/')[-1])}"
+        still = (
+            "document.title.startsWith('Wall bracket') && q('#main #stage canvas') "
+            "&& q('#stage canvas').getAttribute('aria-label').includes('Wall bracket') "
+            "&& document.activeElement === q('h1')"
+        )
+        walk(base, left_behind(a, b, there, still), allow=set())
+
+
+@pytest.mark.parametrize("first", ["draft", "run"])
+def test_a_screen_that_was_left_does_not_touch_the_first_screen(repo, first):
+    past_run(repo, "r20261226T100000Zaaaaaa", "heat_sink", "done", 1_798_279_200)
+    with serve(repo, ENGINE) as base:
+        a = new_draft(base, "heat_sink").replace("#/draft/", "drafts/")
+        a = a if first == "draft" else "runs/r20261226T100000Zaaaaaa"
+        there = "document.querySelectorAll('[data-example]').length === 8"
+        still = "document.title === 'trabec studio' && !q('#stage') && !q('#conditions')"
+        walk(base, left_behind(a, "#/", there, still), allow=set())
+    assert not (repo / "scenes.jsonl").exists()  # nor does it ask the engine for anything
+
+
 # ---- the conditions --------------------------------------------------------------------------
 
 
