@@ -121,15 +121,18 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
 
 def case_factors(raw: dict) -> dict[str, list[float]]:
     """How the cases multiply what the form shows: for each load or couple (`loads.<name>`, the
-    temperature difference as `delta_T_K`) the factors other than 1 that a case or one of its
-    scenarios uses, sorted; a load only used as it is has no entry. (0 leaves a load out.) Cases
-    that cannot be read give none: the engine says what is wrong with them."""
+    temperature difference as `delta_T_K`) every factor a case or one of its scenarios uses it at,
+    sorted; a direction case uses its load at 1. A load only ever used at 1 has no entry. (0 leaves
+    a load out.) Cases that cannot be read give none: the engine says what is wrong with them."""
     found: dict[str, set[float]] = {}
     loads = raw.get("loads") or {}
     cases = raw.get("cases")
     for case in cases.values() if isinstance(cases, dict) else ():
         case = case if isinstance(case, dict) else {}
-        scenarios = case.get("scenarios")
+        scenarios, swing = case.get("scenarios"), case.get("direction")
+        load = swing.get("load") if isinstance(swing, dict) else None
+        if isinstance(load, str):
+            found.setdefault(f"loads.{load}", set()).add(1.0)
         for part in (case, *(scenarios if isinstance(scenarios, list) else ())):
             mean = part.get("mean") if isinstance(part, dict) else None
             for name, factor in mean.items() if isinstance(mean, dict) else ():
@@ -137,10 +140,10 @@ def case_factors(raw: dict) -> dict[str, list[float]]:
                     value = float(factor)
                 except (TypeError, ValueError, OverflowError):
                     continue
-                if math.isfinite(value) and value not in (0.0, 1.0):
+                if math.isfinite(value) and value:
                     delta = "delta_T_K" in (loads.get(name) or {})
                     found.setdefault("delta_T_K" if delta else f"loads.{name}", set()).add(value)
-    return {field: sorted(factors) for field, factors in found.items()}
+    return {field: sorted(factors) for field, factors in found.items() if factors != {1.0}}
 
 
 # run settings

@@ -35,7 +35,7 @@ export async function conditions(root, { id }, app) {
   if (signal.aborted) return null;
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
-  const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, example, template } = got.body;
+  const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, example, template } = got.body;
   const name = () => nameOf(example || template.replace(/\.ya?ml$/i, ""));
   const sending = f => copy(toSend(f, start));
   const kept = sizes()[id];
@@ -221,7 +221,7 @@ export async function conditions(root, { id }, app) {
     physics.disabled = !!locked.length;
     fill(body, field("physics", "form.physics", physics, { help: locked.length ? "form.physicsLocked" : null }), loads(), supports(), roles(), material(),
       locked.length ? h("section", { class: "group", id: "locked" }, h("h2", {}, () => t("form.locked")), h("p", { class: "help" }, () => t("form.lockedHelp")),
-        h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple")].filter(Boolean).join(". "))))) : null,
+        h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple", moments[x.field], "N·mm")].filter(Boolean).join(". "))))) : null,
       h("div", { class: "adds" }, reset));
   }
   const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; folds.clear(); }, "physics"), "small");
@@ -399,10 +399,12 @@ export async function conditions(root, { id }, app) {
   };
   const layers = [layer("solid", "stage.solid"), layer("void", "stage.void")];
   const place = h("div", { class: "place" }, stage.box, strip);
+  // a free body's arrows are its loads with its own inertia, not the numbers of the form
+  const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small" }, () => t("stage.balance")) : null;
   const screen = h("div", { id: "conditions", "data-state": "busy", "data-draft": id },
     h("div", { class: "lead" }, h("h1", { tabindex: "-1" }, name), h("p", {}, () => t("form.lead"))),
     h("div", { class: "split" },
-      h("section", { class: "picture card", "aria-label": () => t("stage.label") }, place, noView, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0])))),
+      h("div", { class: "beside" }, balance, h("section", { class: "picture card", "aria-label": () => t("stage.label") }, place, noView, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0]))))),
       h("form", { class: "conditions card", novalidate: true, "aria-label": () => t("form.label"), onsubmit: e => e.preventDefault() }, body,
         h("div", { class: "foot" }, status, general, acts, review))));
   fill(root, screen);
@@ -414,7 +416,7 @@ export async function conditions(root, { id }, app) {
     S.canDraw = !!v;
     if (signal.aborted) return;
     if (v) { v.resize(); for (const [, on, name] of layers) { on.checked = v.layers[name]; on.disabled = false; } }
-    else { place.hidden = true; noView.hidden = false; screen.querySelector(".under").hidden = true; }
+    else { place.hidden = true; noView.hidden = false; balance?.remove(); screen.querySelector(".under").hidden = true; }
     phase(S.phase);
   });
   stage.call(() => t("stage.name", { name: name() }));

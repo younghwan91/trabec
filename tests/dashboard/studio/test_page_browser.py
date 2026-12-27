@@ -554,11 +554,44 @@ def test_a_load_says_how_its_cases_multiply_it(repo):
             ["read with the field", "", "(() => { const i = at('loads.thrust_0.size')"
              ".querySelector('input'); return i.getAttribute('aria-describedby').split(' ')"
              ".some(n => document.getElementById(n).textContent.includes('15 times')); })()"],
-            ["the couple", "", "q('#locked').textContent.includes('150 times')"],
+            ["the couple", "", "q('#locked').textContent.includes('150 times this couple: 150 N·mm.')"],  # noqa: E501
             ["a load used as it is", "", "!at('loads.crash_0').textContent.includes('times')"],
             ["Korean", "q('[lang=ko]').click()",
              f"{thrust}.textContent.includes('1.6배') && q('#locked').textContent.includes('150배')"],  # noqa: E501
         ]  # fmt: skip
+        walk(base, steps, allow=set())
+
+
+@pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
+def test_a_free_body_says_why_its_arrows_differ(repo, size):
+    note = "[...document.querySelectorAll('#balance')].filter(e => e.checkVisibility())"
+    beside = (
+        "(() => { const a = q('#balance').getBoundingClientRect(), "
+        "b = q('.picture').getBoundingClientRect(); return a.top > 0 && a.bottom <= b.top && b.top - a.bottom < 24; })()"  # noqa: E501
+    )
+    with serve(repo, ENGINE) as base:
+        held = new_draft(base, "wall_bracket")
+        steps = [
+            *opened(base, "drone_frame"),
+            ["said", "", f"{note}.length === 1 && {note}[0].innerText === "
+             "'This part is not held, so its own inertia balances the loads. The arrows show each "
+             "load together with that inertia, so their numbers differ from the ones you enter.'"],
+            ["next to the picture", "scrollTo(0, 0)", beside],
+            ["Korean", "q('[lang=ko]').click()", f"{note}[0].innerText.includes('관성을 더한 값')"],
+            ["a part that is held", f"location.hash = {json.dumps(held)}",
+             f"ready(1) && q('#conditions').dataset.draft === {json.dumps(held.split('/')[-1])} "
+             f"&& !{note}.length"],
+        ]  # fmt: skip
+        walk(base, steps, allow=set(), **size)
+
+
+def test_a_load_also_used_as_it_is_names_that_too(repo):
+    with serve(repo, ENGINE) as base:
+        said = "0.5, 1 and 2 times this heat: 1 W, 2 W and 4 W."
+        steps = [
+            *opened(base, "heated_bracket"),
+            ["all three", "", f"at('loads.heat').textContent.includes('{said}')"],
+        ]
         walk(base, steps, allow=set())
 
 
