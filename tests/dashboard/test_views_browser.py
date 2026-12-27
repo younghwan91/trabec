@@ -739,7 +739,7 @@ TURNED = [
 # Nothing of the 3D library before a press (a hand over a button is none), then all at once (R9-09).
 ASKED = (
     "performance.getEntriesByType('resource').filter(e => "
-    "/three|viewer3d|-geom|\\.stl|scene\\.json/.test(e.name))"
+    "/three|viewer3d|viewer-words|-geom|\\.stl|scene\\.json/.test(e.name))"
 )
 LIBRARY = [
     ["the list, a hand over its 3D buttons", "goTo('runs'); "
