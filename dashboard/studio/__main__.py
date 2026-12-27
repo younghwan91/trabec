@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import fcntl
 import http.client
 import json
 import os
 import signal
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -93,8 +96,11 @@ def answers(port: object, pid: object, repo: Path) -> bool:
 
 def _browse(port: int) -> None:
     """Open the page in a browser with a window: without a display Python would start a text one in
-    this terminal."""
-    if any(os.environ.get(k) for k in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY")):
+    this terminal. macOS has no such variable; there `open` takes the default browser."""
+    if sys.platform == "darwin" and not os.environ.get("BROWSER"):
+        subprocess.run(["/usr/bin/open", _url(port)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    elif any(os.environ.get(k) for k in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY")):
         webbrowser.open(_url(port))
 
 
@@ -116,9 +122,20 @@ def _open_first(repo: Path, browser: bool) -> int:
         time.sleep(0.2)
 
 
+def _taken(port: int) -> bool:
+    """Whether a server may hold `port`: only a refused connection says that none does, a busy one
+    may not answer in time. macOS lets the studio bind 127.0.0.1 beside a server on every address,
+    whose local visitors would then get the studio."""
+    with socket.socket() as s:
+        s.settimeout(1.0)
+        return s.connect_ex((HOST, port)) != errno.ECONNREFUSED
+
+
 def _bind(port: int):
     """A socket on `port` or the next free one of PORTS; None when all are taken. (0: any.)"""
     for p in range(port, min(port + PORTS, 65536)):
+        if sys.platform == "darwin" and p and _taken(p):
+            continue
         try:
             return bind(p)
         except OSError:

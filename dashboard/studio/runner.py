@@ -13,7 +13,7 @@ A run that did not converge can be continued (`resume`) from the engine's `sessi
 a continuation that was cancelled; an interrupted one goes on from there when it is queued again.
 
 After a restart queued runs are held until `requeue`, and an engine that outlived the studio is
-stopped. Linux only: processes are looked up in /proc.
+stopped. Processes are looked up by `processes.py`, on Linux and macOS.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from dashboard.studio import processes
 from dashboard.studio.results import RECORD, RUN_DIR, SMOOTH, accepted, load, load_dict
 
 STATES = ("queued", "running", "done", "not_converged", "refused", "failed", "cancelled",
@@ -61,45 +62,20 @@ class NotAllowed(ValueError):
 # ---- processes -------------------------------------------------------------------------------
 
 
-def _pids() -> list[int]:
-    return [int(e.name) for e in os.scandir("/proc") if e.name.isdigit()]
-
-
-def _cmdline(pid: int) -> list[str]:
-    """The arguments of `pid`; [] when it is gone or a zombie."""
-    try:
-        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
-        return []
-    return [os.fsdecode(a) for a in raw.split(b"\0")[:-1]]
-
-
-def _live_group(pid: int) -> int | None:
-    """The process group of `pid`; None when it is gone or a zombie."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_bytes()
-    except OSError:
-        return None
-    state, _ppid, pgrp = stat[stat.rindex(b")") + 1 :].split()[:3]  # the name may hold spaces
-    return None if state in (b"Z", b"X") else int(pgrp)
-
-
-def group_alive(pgid: int) -> bool:
-    return any(_live_group(pid) == pgid for pid in _pids())
-
-
 def _engine_groups(process: dict, out: Path) -> set[int]:
     """The process groups still running a recorded process of the run whose --out is `out`. A pid
     is trusted only while its command line is the recorded one, which must name that folder;
-    without such a pid (the studio died before it wrote it) every process is looked at."""
+    without such a pid (the studio died before it wrote it) every process is looked at. Each is
+    asked again once its group is known: the pid may have passed to another process in between."""
     command, pid = process["command"], process["pid"]
     if str(out) not in command:
         return set()
-    if pid is not None and _cmdline(pid) == command:
+    if pid is not None and processes.runs(pid, command):
         pids = [pid]
     else:
-        pids = [p for p in _pids() if _cmdline(p) == command]
-    return {_live_group(p) for p in pids} - {None, os.getpgrp()}
+        pids = [p for p in processes.pids() if processes.runs(p, command)]
+    groups = [(processes.live_group(p), p) for p in pids]
+    return {g for g, p in groups if processes.runs(p, command)} - {None, os.getpgrp()}
 
 
 def _stop_group(pgid: int, grace_s: float, proc: subprocess.Popen | None = None) -> None:
@@ -108,13 +84,13 @@ def _stop_group(pgid: int, grace_s: float, proc: subprocess.Popen | None = None)
     def alive() -> bool:
         if proc is not None and proc.poll() is None:  # polling also reaps the leader
             return True
-        return group_alive(pgid)
+        return processes.group_alive(pgid)
 
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
         if not alive():
             return
         try:
-            os.killpg(pgid, sig)
+            processes.signal_group(pgid, sig)
         except ProcessLookupError:
             return
         end = time.monotonic() + grace_s

@@ -185,6 +185,7 @@ import importlib.util
 import json
 import math
 import os
+import platform
 import statistics
 import sys
 import time
@@ -2368,8 +2369,15 @@ def _port(text: str) -> int:
 def cmd_studio(args) -> int:
     """Become the studio's server (dashboard/studio, outside the package), in the checkout this
     package lies in. Returns only when it cannot."""
-    if sys.platform != "linux":  # it needs /proc, flock and process groups
-        raise UsageError("the studio runs on Linux only so far; on Windows, run it inside WSL")
+    if sys.platform not in ("linux", "darwin"):  # it needs flock and process groups
+        raise UsageError("the studio runs on Linux and macOS; on Windows, run it inside WSL")
+    if sys.platform == "darwin":  # the locked PyTorch has no build for any other Mac
+        version, machine = platform.mac_ver()[0], platform.machine()
+        if machine != "arm64" or (version and int(version.split(".")[0]) < 14):
+            raise UsageError(
+                "on a Mac the studio needs Apple silicon, macOS 14 or later and an arm64 Python "
+                f"(this is macOS {version}, {machine})"
+            )
     root = Path(__file__).resolve().parents[2]  # <root>/src/trabec/cli.py
     if not (root / "dashboard" / "studio" / "__main__.py").is_file():
         raise UsageError(
