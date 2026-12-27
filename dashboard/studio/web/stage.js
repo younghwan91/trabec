@@ -1,0 +1,46 @@
+// The 3D view of the studio's page: one viewer (the research dashboard's, /shared/viewer3d.js) that the
+// screens take in turn, since a browser gives a page only so many graphics contexts. Loaded when a
+// screen first asks for it; without WebGL there is none and the screen goes on without a picture.
+
+import { h } from "./dom.js";
+import { lang, onLang } from "./words.js";
+
+let made = null, words = null, name = () => "";
+export const box = h("div", { class: "v3d-stage", id: "stage" });
+
+async function make() {
+  let Viewer;
+  [{ Viewer }, words] = await Promise.all([import("/shared/viewer3d.js"), import("/shared/viewer-words.js")]);
+  words.setWords(words[lang().toUpperCase()]);
+  return new Viewer(box);  // throws without WebGL
+}
+
+// The viewer, or null when this browser cannot draw.
+export function viewer() {
+  return made ??= make().catch(e => { console.warn("no 3D view:", e); return null; });
+}
+
+// What the picture shows, in words: a function, asked again after a change of language.
+export async function call(says) {
+  name = says;
+  (await viewer())?.called(name());
+}
+
+onLang(async () => {
+  const v = await made;
+  if (!v) return;
+  words.setWords(words[lang().toUpperCase()]);
+  v.setLayer("loads", v.layers.loads);  // the legend, drawn again
+  v.called(name());
+});
+
+// The colours of the page have changed.
+export async function recolour() { (await made)?.theme(); }
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolour);
+
+// A screen lets go of the view: what it drew is gone, and so is its place on the page.
+export async function release() {
+  box.remove();
+  const v = await made;
+  if (v && !box.isConnected) v.release();
+}

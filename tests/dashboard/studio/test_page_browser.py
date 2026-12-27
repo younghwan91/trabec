@@ -1,0 +1,465 @@
+"""The studio's page in a real browser: a part is picked and its conditions are set. Each test has
+its own studio on a free port with a scratch checkout; the engine is played by studio_engine.py
+except where a test says so. No test confirms or starts a run. Skipped without Chromium, Node or
+the `studio` extra."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("starlette")
+pytest.importorskip("uvicorn")
+
+from tests.dashboard.studio.page_server import ROOT, checkout, serve  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("dashboard_shots", ROOT / "tools/dashboard_shots.py")
+shots = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(shots)
+CHROME = shots.find_chrome()  # looked for here: in a test, ~ is an empty folder (conftest.py)
+pytestmark = [
+    pytest.mark.skipif(CHROME is None, reason="needs Chromium (TRABEC_CHROMIUM)"),
+    pytest.mark.skipif(shutil.which("node") is None, reason="needs node (drives Chromium)"),
+]
+
+ENGINE = (sys.executable, str(Path(__file__).with_name("studio_engine.py")))
+REAL = (sys.executable, "-m", "trabec.cli")
+PC = {"width": 1280, "height": 900, "scale": 1, "phone": False}
+PHONE = {"width": 390, "height": 844, "scale": 1, "phone": True}
+# answers a test asks for on purpose
+REFUSED = {"HTTP 404", "HTTP 409", "HTTP 422", "HTTP 500"}
+# read by the driver when a step fails; and what the steps are written with
+START = """window.HIST = {};
+window.q = s => document.querySelector(s);
+window.at = place => q(`[data-field="${place}"]`);
+window.val = place => at(place).querySelector("select, input").value;
+window.ready = n => state() === "ready" && rev() === String(n);
+window.said = (place, words) => { const e = at(place)?.querySelector(".ferr"); return !!e && !e.hidden && e.textContent.includes(words); };
+window.state = () => q("#conditions")?.dataset.state;
+window.rev = () => q("#conditions")?.dataset.rev;
+window.put = (place, v) => { const e = at(place).querySelector("select, input"); e.value = v;
+  e.dispatchEvent(new Event(e.localName === "select" ? "change" : "input", { bubbles: true })); };
+window.press = words => [...document.querySelectorAll("button")].find(b => b.textContent === words).click();
+"""  # noqa: E501
+OPEN = [["start", START, "document.readyState === 'complete'"]]
+CANTILEVER = [
+    *OPEN,
+    ["the cards", "", "q('[data-example=cantilever]')"],
+    ["the conditions", "q('[data-example=cantilever]').click()", "state() === 'ready'"],
+]
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRABEC_CHROMIUM", CHROME)
+    return checkout(tmp_path)
+
+
+def walk(base: str, steps: list, *, hash: str = "#/", allow: set[str] = REFUSED, **job) -> None:
+    """The steps, each true in its turn, with nothing on the console and no failed request."""
+    assert all(len(step) == 3 for step in steps), "what, what to do, what must come true"
+    whole = {"key": "walk", "hash": hash, "scenario": "none", "dark": False, "focus": False,
+             "wait": None, **PC, "steps": steps, **job}  # fmt: skip
+    (page,) = shots.visit(base, [whole], {"none": {"bodies": {}}}, None, browsers=1, tabs=1)
+    found = [f for f in page["findings"] if f["detail"] not in allow]
+    assert not found, json.dumps(found, indent=1, ensure_ascii=False)
+    assert page["steps"] == len(steps)
+
+
+def drafts(repo: Path) -> dict[str, list[str]]:
+    folder = repo / "build/studio/drafts"
+    return {d.name: sorted(p.name for p in d.glob("r*.yaml")) for d in folder.iterdir()}
+
+
+def previews(repo: Path) -> int:
+    return len((repo / "scenes.jsonl").read_text().splitlines())
+
+
+def past_run(repo: Path, id: str, title: str, state: str, created_at: float) -> None:
+    folder = repo / "build/studio/runs" / id
+    folder.mkdir(parents=True)
+    rec = {"id": id, "title": title, "digest": "sha256:0", "by": "someone", "resume": False,
+           "run": {"h_mm": 2.5, "max_iter": 300}, "state": state, "reason": None, "held": False,
+           "created_at": created_at, "started_at": created_at, "ended_at": created_at + 40,
+           "export": {"ok": True, "reason": None}, "process": None}  # fmt: skip
+    (folder / "run.json").write_text(json.dumps(rec))
+
+
+# ---- the first screen ------------------------------------------------------------------------
+
+
+def test_the_first_screen_offers_the_examples_and_the_past_runs(repo):
+    past_run(repo, "r20261226T100000Zaaaaaa", "cantilever", "done", 1_798_279_200)
+    past_run(repo, "r20261227T100000Zbbbbbb", "own part", "not_converged", 1_798_365_600)
+    order = ["cantilever", "wall_bracket", "heat_sink", "chip_cooler", "heated_bracket",
+             "bridge_deck", "shelf_bracket", "drone_frame"]  # fmt: skip
+    ids = "[...document.querySelectorAll('[data-example]')].map(e => e.dataset.example).join()"
+    first = "document.querySelectorAll('.runs a')[0]"
+    steps = [
+        *OPEN,
+        ["eight cards", "", f"{ids} === '{','.join(order)}'"],
+        ["a time",
+         "",
+         "q('[data-example=cantilever]').innerText.includes('44 s on a 4-core cloud CPU')"],
+        ["no time", "", "q('[data-example=shelf_bracket]').innerText.includes('not timed yet')"],
+        ["a long run", "", "q('[data-example=drone_frame]').innerText.includes('long run')"],
+        ["its own computer", "", "q('.lead p').textContent.includes('on your own computer')"],
+        ["the newest run first", "", f"{first}.innerText.includes('own part')"],
+        ["not a result", "", f"{first}.innerText.includes('no result')"],
+        ["a date", "", f"/2026/.test({first}.querySelector('time').textContent)"],
+        ["Korean", "q('[lang=ko]').click()", "document.documentElement.lang === 'ko' "
+         "&& q('h1').textContent.includes('부품') && q('[data-example=cantilever]').innerText.includes('44초')"],  # noqa: E501
+        ["its address", f"{first}.click()", "location.hash === '#/run/r20261227T100000Zbbbbbb' "
+         "&& q('#main').innerText.includes('결과 아님')"],
+        ["back", "q('#main a').click()", "q('[data-example]')"],
+        ["Korean is kept", "location.reload()", "document.documentElement.lang === 'ko' "
+         "&& document.querySelectorAll('[data-example]').length === 8"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_no_list_of_past_runs_when_there_are_none(repo):
+    with serve(repo, ENGINE) as base:
+        walk(base, [*OPEN, ["cards alone", "", "q('[data-example]') && !q('.runs a') "
+                            "&& !q('#main').innerText.includes('Past runs')"]])  # fmt: skip
+
+
+def choose_file(name: str, text: str) -> str:
+    return (
+        f"const d = new DataTransfer(); d.items.add(new File([{json.dumps(text)}], {json.dumps(name)}));"  # noqa: E501
+        "const f = q('input[type=file]'); f.files = d.files; f.dispatchEvent(new Event('change'));"
+    )
+
+
+def test_a_file_leads_to_its_conditions_or_to_why_not(repo):
+    text = (ROOT / "problems/scenes/heat_sink.yaml").read_text()
+    text = re.sub(r"^name: .*$", "name: my_sink", text, flags=re.M)
+    steps = [
+        *OPEN,
+        ["the button", "", "q('#open-file')"],
+        ["not a scene", choose_file("x.yaml", "{"), "q('#pick .ferr').innerText.length > 10"],
+        ["still here", "", "location.hash === '#/' || location.hash === ''"],
+        ["a scene", choose_file("my_sink.yaml", text), "state() === 'ready'"],
+        [
+            "its name",
+            "",
+            "q('h1').textContent === 'my_sink' && location.hash.startsWith('#/draft/')",
+        ],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+@pytest.mark.parametrize("hash", ["#/draft/d-none", "#/run/none", "#/other"])
+def test_an_unknown_address_leads_back(repo, hash):
+    steps = [
+        *OPEN,
+        ["said", "", "q('#main .gone h1') && q('#main a[href=\"#/\"]')"],
+        [
+            "back",
+            "q('#main a').click()",
+            "document.querySelectorAll('[data-example]').length === 8",
+        ],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, hash=hash)
+
+
+# ---- the conditions --------------------------------------------------------------------------
+
+
+def test_a_change_is_one_revision_and_a_new_picture(repo):
+    steps = [
+        *CANTILEVER,
+        ["the picture", "", "q('#stage canvas') && !q('.strip:not([hidden])')"],
+        ["two quick edits", "put('loads.tip.size', '12'); put('loads.tip.size', '120')",
+         "state() === 'busy' && q('#review').disabled && q('.status').textContent.length > 5"],
+        ["saved", "", "ready(2) && !q('#review').disabled"],
+        ["reload", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+        ["the same", START, "ready(2) "
+         "&& val('loads.tip.size') === '120'"],
+        ["review", "q('#review').click()", "q('dialog[open]')"],
+        ["Korean",
+         "press('Close'); q('[lang=ko]').click()",
+         "at('loads.tip.size').innerText.includes('힘') "
+         "&& val('loads.tip.size') === '120' && /[가-힣]/.test(q('#stage canvas').getAttribute('aria-label'))"],  # noqa: E501
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+    (revisions,) = drafts(repo).values()
+    assert len(revisions) == 2
+    assert previews(repo) == 2
+    assert not (repo / "build/studio/runs").exists() or not list(
+        (repo / "build/studio/runs").glob("*/run.json")
+    )
+
+
+def test_an_older_answer_never_takes_the_place_of_a_newer_one(repo):
+    slow = """const real = window.fetch; let n = 0; window.fetch = async (u, o) => {
+      const mine = String(u).endsWith("/revisions") ? ++n : 0, r = await real(u, o);
+      if (mine === 1) await new Promise(ok => setTimeout(ok, 2500));
+      return r; };"""
+    steps = [
+        *CANTILEVER,
+        ["the first is on its way", slow + "put('loads.tip.size', '50')",
+         "q('.status').textContent.startsWith('Saving')"],
+        ["another",
+         "setTimeout(() => put('loads.tip.size', '70'), 1000)",
+         "val('loads.tip.size') === '70'"],
+        ["the newer one stands", "", "ready(3) "
+         "&& val('loads.tip.size') === '70'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+    ((id, revisions),) = drafts(repo).items()
+    assert len(revisions) == 3
+    assert "-70" in (repo / "build/studio/drafts" / id / revisions[-1]).read_text()
+
+
+def test_a_refusal_of_the_engine_stands_at_its_field(repo):
+    (repo / "plan.json").write_text('{"preview": "refuse"}')
+    bad = "said('loads.tip', \"the engine's own words\")"
+    steps = [
+        *CANTILEVER[:-1],
+        ["refused", "q('[data-example=cantilever]').click()", f"state() === 'refused' && {bad}"],
+        ["its words are English",
+         "",
+         "at('loads.tip').querySelector('.ferr .detail').lang === 'en'"],
+        ["announced",
+         "",
+         "at('loads.tip').querySelector('.ferr').getAttribute('role') === 'alert'"],
+        ["no run", "", "q('#review').disabled"],
+        ["shown", "press('Show the field')", "at('loads.tip').contains(document.activeElement)"],
+        ["Korean above them",
+         "q('[lang=ko]').click()",
+         f"{bad} && /[가-힣]/.test(at('loads.tip').querySelector('.ferr').textContent)"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_a_cell_size_over_the_limit_offers_one_that_fits(repo):
+    steps = [
+        *CANTILEVER,
+        ["too many", "put('h', '0.1')", "state() === 'refused' && said('h', '24,000,000')"],
+        ["tied to its input",
+         "",
+         "(() => { const i = at('h').querySelector('input'); return i.getAttribute('aria-invalid') === 'true' "  # noqa: E501
+         "&& i.getAttribute('aria-describedby').split(' ').includes(at('h').querySelector('.ferr').id); })()"],  # noqa: E501
+        ["taken", "press('Use 1 mm')", "state() === 'ready' && val('h') === '1'"],
+        ["no revision for it", "", "rev() === '1'"],
+        ["kept", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+        ["the same size", START, "state() === 'ready' && val('h') === '1'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_a_missing_number_is_not_sent(repo):
+    steps = [
+        *CANTILEVER,
+        ["empty",
+         "put('loads.tip.size', '')",
+         "state() === 'refused' && said('loads.tip.size', 'Enter a number')"],
+        ["out of range",
+         "put('loads.tip.size', '5'); put('amount', '90')",
+         "state() === 'refused' && said('amount', '60') && !said('loads.tip.size', '')"],
+        ["right", "put('amount', '25')", "ready(2)"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+def test_a_failed_save_and_a_lost_studio_keep_what_was_typed(repo):
+    gone = "window.real = window.fetch; window.fetch = () => Promise.reject(new TypeError('gone'));"
+    broken = "window.fetch = async (u, o) => String(u).endsWith('/revisions') ? new Response('{}', { status: 500 }) : real(u, o);"  # noqa: E501
+    typed = "val('loads.tip.size')"
+    steps = [
+        *CANTILEVER,
+        ["gone", gone + "put('loads.tip.size', '55')", "state() === 'error' && !q('#lost').hidden"],
+        ["how to start it",
+         "",
+         "q('#lost').textContent.includes('uv run --extra studio trabec studio')"],
+        ["kept", "", f"{typed} === '55' && q('#review').disabled"],
+        ["by itself", "window.fetch = window.real", "ready(2) && q('#lost').hidden"],
+        ["a failure", broken + "put('loads.tip.size', '66')",
+         f"state() === 'error' && {typed} === '66' && q('#lost').hidden"],
+        ["again",
+         "window.fetch = window.real; press('Try again')",
+         f"ready(3) && {typed} === '66'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+@pytest.mark.parametrize(("choice", "size", "rev"), [("Keep mine", "33", "3"),
+                                                     ("Take the other window's", "44", "2")])  # fmt: skip  # noqa: E501
+def test_another_window_changed_the_same_conditions(repo, choice, size, rev):
+    other = """const url = "/api/drafts/" + location.hash.split("/")[2];
+      fetch(url).then(r => r.json()).then(d => { d.form.loads.tip.force.magnitude_N = 44;
+        return fetch(url + "/revisions", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ base_rev: 1, form: d.form }) }); }).then(() => { window.other = true; });"""  # noqa: E501
+    steps = [
+        *CANTILEVER,
+        ["the other window", other, "window.other"],
+        ["said",
+         "put('loads.tip.size', '33')",
+         "state() === 'error' && q('.status').textContent.includes('another window')"],
+        ["chosen",
+         f"press({json.dumps(choice)})",
+         f"ready({rev}) && val('loads.tip.size') === '{size}'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_leaving_at_once_loses_nothing(repo):
+    steps = [
+        *CANTILEVER,
+        ["left",
+         "put('loads.tip.size', '81'); window.was = location.hash; location.hash = '#/'",
+         "q('[data-example]')"],
+        ["back", "location.hash = window.was", "ready(2) && val('loads.tip.size') === '81'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+    (revisions,) = drafts(repo).values()
+    assert len(revisions) == 2
+
+
+def test_loads_and_supports_are_added_and_removed(repo):
+    steps = [
+        *CANTILEVER,
+        ["a force", "press('Add a force')", "ready(2) && at('loads.load1') "
+         "&& at('loads.load1.region').contains(document.activeElement)"],
+        ["a direction",
+         "put('loads.load1.dir', 'other'); put('loads.load1.az', '45'); put('loads.load1.el', '10')",  # noqa: E501
+         "ready(3)"],
+        ["a support", "press('Add a support')", "ready(4) && at('supports[1]')"],
+        ["away",
+         "at('supports[1]').querySelector('.end button').click()",
+         "ready(5) && !at('supports[1]')"],
+        ["heat",
+         "put('physics', 'conduction')",
+         "at('loads').textContent.includes('Not used') && !at('loads.tip')"],
+        ["the start",
+         "q('#reset').click()",
+         "state() === 'ready' && at('loads.tip') && !at('loads.load1')"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_what_the_file_fixes_is_listed_and_not_offered(repo):
+    steps = [
+        *OPEN,
+        ["the drone", "", "q('[data-example=drone_frame]')"],
+        ["open", "q('[data-example=drone_frame]').click()", "state() === 'ready'"],
+        ["listed",
+         "",
+         "q('#locked li') && !q('#locked input') && !at('supports[0]') "
+         "&& at('physics').querySelector('select').disabled"],
+        ["another value is saved", "put('amount', '10')", "ready(2)"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+def test_the_form_works_without_the_3d_view(repo):
+    none = "HTMLCanvasElement.prototype.getContext = () => null; console.error = () => {};"
+    steps = [
+        *CANTILEVER[:-1],
+        ["the form alone", none + "q('[data-example=cantilever]').click()",
+         "state() === 'ready' && q('#main').innerText.includes('cannot show the 3D view')"],
+        ["it saves", "put('loads.tip.size', '9')", "ready(2)"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_the_keyboard_is_enough(repo):
+    on = "document.activeElement"
+    size = f"{on}.closest('[data-field=\"loads.tip.size\"]')"
+    # Tab until the focus is where `there` is true: the driver's keys, one step each
+    steps = [
+        *OPEN,
+        ["the cards", "", "q('[data-example]')"],
+        ["the first card", "q('#pick h1').focus()", f"{on}.localName === 'h1'"],
+        ["on it",
+         "key:Tab",
+         f"{on}.dataset.example === 'cantilever' && {on}.matches(':focus-visible')"],
+        ["opened", "key:Enter", f"state() === 'ready' && {on}.localName === 'h1'"],
+        ["into the form",
+         "at('loads.tip.region').querySelector('select').focus()",
+         f"{on}.localName === 'select'"],
+        ["the next field", "key:Tab", size],
+        ["all of it is chosen", f"{on}.select()", size],
+        ["typed", "key:7", f"{on}.value === '7'"],
+        ["saved", "", "ready(2)"],
+        ["the button", "q('#review').focus()", f"{on}.id === 'review'"],
+        ["pressed", "key:Enter", "q('dialog[open]')"],
+        ["closed", "key:Escape", f"!q('dialog') && {on}.id === 'review'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_the_screens_fit_and_read_well(repo, lang):
+    """Sideways scrolling, names, contrast, focus, sizes for a finger: the dashboard's own checks."""  # noqa: E501
+    past_run(repo, "r20261226T100000Zaaaaaa", "cantilever", "done", 1_798_279_200)
+    with serve(repo, ENGINE, lang) as base:
+        jobs = [{"key": f"{name}-{size['width']}-{dark}", "hash": hash, "scenario": "none",
+                 "dark": dark, "focus": not dark, "wait": wait, **size}
+                for name, hash, wait in (("pick", "#/", None), ("draft", new_draft(base, "wall_bracket"), "conditions"))  # noqa: E501
+                for size in (PC, PHONE) for dark in (False, True)]  # fmt: skip
+        pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1, tabs=2)
+    found = {p["key"]: p["findings"] for p in pages if p["findings"]}
+    assert not found, json.dumps(found, indent=1, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
+def test_no_stop_of_the_keyboard_is_covered(repo, size):
+    """The picture and the foot stay in place while the form scrolls: neither hides the focus."""
+    clear = "!window.__t.stop().findings.length"
+    steps = [
+        *CANTILEVER,
+        ["the top", "q('#conditions h1').focus()", "document.activeElement.localName === 'h1'"],
+        *([f"stop {i + 1}", "key:Tab", clear] for i in range(24)),
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set(), **size)
+
+
+def new_draft(base: str, example: str) -> str:
+    import urllib.request
+
+    ask = urllib.request.Request(f"{base}/api/drafts", json.dumps({"example": example}).encode(),
+                                 {"content-type": "application/json", "origin": base})  # fmt: skip
+    with urllib.request.urlopen(ask, timeout=30) as answer:
+        return f"#/draft/{json.load(answer)['id']}"
+
+
+def test_the_engine_itself_draws_and_refuses(repo):
+    steps = [
+        *CANTILEVER,
+        ["drawn", "", "q('#stage canvas') && !q('.strip:not([hidden])')"],
+        ["out of its plane",
+         "put('loads.tip.dir', '+x')",
+         "state() === 'refused' "
+         "&& [...document.querySelectorAll('.ferr .detail')].some(e => e.textContent.includes('plane'))"],  # noqa: E501
+        ["at the plane", "", "at('loads.tip.plane').querySelector('.ferr .detail')"],
+        ["the old picture", "", "q('.strip:not([hidden])')"],
+        ["in it again",
+         "put('loads.tip.dir', '+y')",
+         "state() === 'ready' && !q('.ferr .detail') && !q('.strip:not([hidden])')"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
