@@ -130,7 +130,8 @@ input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accen
 /* ---- the conditions: the picture stays in sight, the form scrolls with the page ---- */
 #conditions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 34%, 440px); gap: var(--s-4); align-items: start; }
-.picture { position: sticky; top: var(--s-3); overflow: hidden; }
+.beside { position: sticky; top: var(--s-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+.picture { overflow: hidden; }
 .place { position: relative; }
 .picture .v3d-stage { height: clamp(320px, calc(100vh - 150px), 720px); }
 .picture .v3d-legend-tog { min-width: var(--control); }  /* a short word is still a finger wide */
@@ -183,7 +184,8 @@ dialog::backdrop { background: var(--scrim); }
 
 @media (max-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .picture { top: 0; z-index: 4; }
+  .beside { display: contents; }  /* the picture alone stays in sight, what is said of it scrolls */
+  .picture { position: sticky; top: 0; z-index: 4; }
   .picture .v3d-stage { height: clamp(200px, 32vh, 300px); }
   .under .long { display: none; }
   .under .short { display: inline; }

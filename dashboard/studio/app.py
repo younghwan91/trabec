@@ -122,19 +122,20 @@ class _Studio:
         # the stored changes are Korean text without their codes
         changes = apply_form(start, got["form"])[1]
         opened = self.drafts._meta(self.drafts.base / id).get("opened", False)
+        newest = _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
         example = got["template"] if not opened and got["template"] in CARDS else None
         return {
             **got,
             "changes": _changes(changes),
             "locked": [{"field": c["field"], **both(c["text"])} for c in got["locked"]],
-            "factors": case_factors(
-                _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
-            ),
+            "factors": case_factors(newest),
+            "moments_Nmm": {f"loads.{n}": float(load["moment_Nmm"])
+                            for n, load in newest["loads"].items() if "moment_Nmm" in load},
             "example": example,
             "own_h_mm": float(start["geometry"]["h_mm"]),
             "start_h_mm": CARDS[example].h_mm if example else start_h(start),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
-        }
+        }  # fmt: skip
 
     def new_draft(self, id: str) -> dict:
         """The answer for a draft just made; without an answer the draft does not stay."""

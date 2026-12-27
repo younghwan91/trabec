@@ -48,7 +48,7 @@ def test_a_draft_names_the_factors_its_cases_use(client):
 
 @pytest.mark.parametrize(
     ("example", "factors"),
-    [("cantilever", {}), ("heat_sink", {}), ("heated_bracket", {"loads.heat": [0.5, 2.0]})],
+    [("cantilever", {}), ("heat_sink", {}), ("heated_bracket", {"loads.heat": [0.5, 1.0, 2.0]})],
 )
 def test_a_load_used_as_it_is_has_no_factor(client, example, factors):
     assert new_draft(client, example)["factors"] == factors
@@ -67,11 +67,24 @@ def test_the_factors_are_those_of_the_newest_revision(client):
 def test_factors_are_sorted_and_each_named_once():
     mean = [{"a": 3, "b": 1}, {"a": 0.5, "b": -1.0}, {"a": "3", "b": 0}]
     raw = {"cases": {"x": {"mean": mean[0]}, "y": {"scenarios": [{"mean": m} for m in mean[1:]]}}}
-    assert case_factors(raw) == {"loads.a": [0.5, 3.0], "loads.b": [-1.0]}
+    assert case_factors(raw) == {"loads.a": [0.5, 3.0], "loads.b": [-1.0, 1.0]}
+
+
+def test_a_direction_case_uses_its_load_as_it_is():
+    swing = {"direction": {"load": "a", "plane": "xy", "sigma_deg": 30.0}}
+    assert case_factors({"cases": {"swing": swing}}) == {}
+    both = {"swing": swing, "push": {"mean": {"a": 2.0, "b": 1.0}}}
+    assert case_factors({"cases": both}) == {"loads.a": [1.0, 2.0]}
+
+
+def test_a_couple_comes_with_its_moment(client):
+    assert new_draft(client, "drone_frame")["moments_Nmm"] == {"loads.yaw": 1.0}
+    assert new_draft(client, "cantilever")["moments_Nmm"] == {}
 
 
 @pytest.mark.parametrize("cases", [None, [], {"x": 1}, {"x": {"mean": {"a": "many"}}},
-                                   {"x": {"scenarios": 3}}, {"x": {"scenarios": [None]}}])  # fmt: skip  # noqa: E501
+                                   {"x": {"scenarios": 3}}, {"x": {"scenarios": [None]}},
+                                   {"x": {"direction": 3}}, {"x": {"direction": {"load": [1]}}}])  # fmt: skip  # noqa: E501
 def test_cases_that_cannot_be_read_have_no_factors(cases):
     """The engine says what is wrong with them; the draft is still shown."""
     assert case_factors({"cases": cases}) == {}
