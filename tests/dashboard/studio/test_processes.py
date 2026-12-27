@@ -116,6 +116,30 @@ def test_a_group_lives_as_long_as_a_child_of_its_dead_leader():
             time.sleep(0.01)
 
 
+@pytest.mark.parametrize("ask", [
+    lambda: processes._proc_cmdline(7), lambda: processes._proc_live_group(7),
+    lambda: processes._proc_group_alive(7),
+])  # fmt: skip
+@pytest.mark.parametrize("code, gone", [
+    (errno.ENOENT, True), (errno.ESRCH, True), (errno.EACCES, True), (errno.EPERM, True),
+    (errno.EMFILE, False), (errno.ENFILE, False), (errno.EIO, False), (errno.ENOMEM, False),
+])  # fmt: skip
+def test_on_linux_only_a_process_that_is_gone_or_anothers_is_nothing(monkeypatch, ask, code, gone):
+    """With no file descriptor left, say, nothing is known: an engine at work is not "gone"."""
+
+    def fails(path):
+        raise OSError(code, os.strerror(code), str(path))
+
+    monkeypatch.setattr(processes.Path, "read_bytes", fails)
+    monkeypatch.setattr(processes, "_proc_pids", lambda: [7])
+    if gone:
+        assert not ask()
+    else:
+        with pytest.raises(OSError) as err:
+            ask()
+        assert err.value.errno == code
+
+
 FRAMEWORK_PYTHONS = (
     "/opt/homebrew/opt/python@3.*/bin/python3.*[0-9]",
     "/usr/local/opt/python@3.*/bin/python3.*[0-9]",

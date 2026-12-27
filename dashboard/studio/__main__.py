@@ -187,6 +187,9 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         _Server(config, browser).run(sockets=[sock])
     except KeyboardInterrupt:
         pass
+    except SystemExit:  # uvicorn's, after the traceback of what the app raised as it started
+        _say("the studio could not start (the reason is the last error above): start it again.")
+        return 1
     finally:
         # a second Ctrl+C makes the server skip the app's own end: no run may outlive the studio.
         # It takes at most three grace periods of the runner, so nothing interrupts it
