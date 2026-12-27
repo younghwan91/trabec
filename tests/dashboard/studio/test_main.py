@@ -20,6 +20,7 @@ import pytest
 pytest.importorskip("uvicorn")
 
 from dashboard.studio import __main__ as main_module  # noqa: E402
+from tests.dashboard.studio import procs  # noqa: E402
 from tests.dashboard.studio.test_app import ENGINE, ROOT, RUN  # noqa: E402
 from trabec import cli  # noqa: E402
 
@@ -32,25 +33,12 @@ raise SystemExit(main(argv, repo=Path(repo), engine={engine!r}))
 """
 
 
-def _naming(path: Path) -> list[int]:
-    """Live processes with `path` in their command line."""
-    found = []
-    for entry in Path("/proc").iterdir():
-        if entry.name.isdigit():
-            try:
-                if os.fsencode(path) in (entry / "cmdline").read_bytes():
-                    found.append(int(entry.name))
-            except OSError:
-                continue
-    return found
-
-
 @pytest.fixture
 def repo(tmp_path):
     repo = (tmp_path / "checkout").resolve()
     shutil.copytree(ROOT / "problems/scenes", repo / "problems/scenes")
     yield repo
-    left = _naming(repo)
+    left = procs.naming(repo)
     for pid in left:
         os.kill(pid, signal.SIGKILL)
     assert not left
@@ -164,7 +152,7 @@ def test_the_end_of_the_studio_ends_its_run(repo, start, sig):
     code, _, err = p.end(sig)
     assert code == 0 and "Traceback" not in err
     record = json.loads((repo / f"build/studio/runs/{id}/run.json").read_text())
-    assert record["state"] == "interrupted" and _naming(repo) == []
+    assert record["state"] == "interrupted" and procs.naming(repo) == []
 
 
 def test_under_nohup_a_closed_terminal_changes_nothing(start):
@@ -186,7 +174,7 @@ def test_an_impatient_second_ctrl_c_still_ends_the_run(repo, start):
     time.sleep(0.05)
     code, _, _ = p.end(signal.SIGINT)
     record = json.loads((repo / f"build/studio/runs/{id}/run.json").read_text())
-    assert code == 0 and record["state"] == "interrupted" and _naming(repo) == []
+    assert code == 0 and record["state"] == "interrupted" and procs.naming(repo) == []
 
 
 def test_a_second_start_opens_the_first(repo, start):
@@ -230,6 +218,32 @@ def test_a_taken_port_moves_to_the_next(repo, start):
         taken.listen(1)
         port = taken.getsockname()[1]
         assert port < start("--port", str(port), "--no-browser").port() < port + 20
+
+
+def test_a_port_that_another_server_holds_on_every_address_is_taken(repo, start):
+    """macOS would let the studio have 127.0.0.1 beside it, and the studio would answer for it."""
+    with socket.socket() as taken:
+        taken.bind(("0.0.0.0", 0))
+        taken.listen(1)
+        port = taken.getsockname()[1]
+        assert port < start("--port", str(port), "--no-browser").port() < port + 20
+
+
+@pytest.mark.parametrize("env, asked", [
+    ({}, ["open"]), ({"DISPLAY": ":0"}, ["open"]), ({"BROWSER": "mine"}, ["webbrowser"]),
+])  # fmt: skip
+def test_a_mac_opens_its_own_browser_without_a_display(monkeypatch, env, asked):
+    seen = []
+    for name in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(main_module.sys, "platform", "darwin")
+    browser = main_module.webbrowser
+    monkeypatch.setattr(browser, "open", lambda url: seen.append(["webbrowser", url]))
+    monkeypatch.setattr(main_module.subprocess, "run", lambda argv, **_: seen.append(argv))
+    main_module._browse(8780)
+    assert [[Path(a[0]).name, *a[1:]] for a in seen] == [[*asked, "http://127.0.0.1:8780/"]]
 
 
 def test_twenty_taken_ports_are_an_error(repo, monkeypatch, capsys):

@@ -4,7 +4,6 @@ tmp_path. A stand-in engine prints what `trabec scene confirm` does; one test ru
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import sys
 import threading
@@ -22,6 +21,7 @@ from dashboard.editor.preview import Previewer, file_sha256
 from dashboard.editor.words import EN, KO, Said, render, say
 from dashboard.studio import confirm as cf
 from dashboard.studio.confirm import Confirmer, Refused
+from tests.dashboard.studio import procs
 from trabec.problem import scene_confirm as sc
 from trabec.problem.scene import read_yaml
 
@@ -219,13 +219,9 @@ def test_ask_refuses_when_the_engine_fails_or_does_not_start(ctx):
 
 
 def _gone(pid: int) -> bool:
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except OSError:
-        return True
+    return procs.state(pid) in (None, "Z")
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="reads /proc")
 def test_an_engine_that_hangs_is_stopped_with_its_children(ctx, monkeypatch):
     monkeypatch.setattr(cf, "SUMMARY_TIMEOUT_S", 3.0)
     refused(lambda: ctx.ask(ctx.with_engine("hangs")), 500, "confirm_timeout")

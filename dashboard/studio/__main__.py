@@ -18,6 +18,7 @@ import http.client
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -93,8 +94,11 @@ def answers(port: object, pid: object, repo: Path) -> bool:
 
 def _browse(port: int) -> None:
     """Open the page in a browser with a window: without a display Python would start a text one in
-    this terminal."""
-    if any(os.environ.get(k) for k in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY")):
+    this terminal. macOS has no such variable; there `open` takes the default browser."""
+    if sys.platform == "darwin" and not os.environ.get("BROWSER"):
+        subprocess.run(["/usr/bin/open", _url(port)], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    elif any(os.environ.get(k) for k in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY")):
         webbrowser.open(_url(port))
 
 

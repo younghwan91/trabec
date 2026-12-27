@@ -10,9 +10,9 @@ condition preview, live view, result viewer), but it is built for the author. In
 an empty home folder (2026-12-27) it listed no runs and no scenes, because it reads `~/git/trabec`;
 the editor was off, needs a Tailscale origin and a passkey, and starts runs only on paid Modal.
 
-**Done when** someone who has never seen the project clones it anywhere on Linux, runs one command,
-changes a load on an example, sees the shape grow, and downloads an STL, without editing a config
-file and without an account.
+**Done when** someone who has never seen the project clones it anywhere on Linux or on a Mac with
+Apple silicon, runs one command, changes a load on an example, sees the shape grow, and downloads
+an STL, without editing a config file and without an account.
 
 ## Goals
 
@@ -26,7 +26,8 @@ file and without an account.
 - The agent (`trabec draft`, `trabec edit`), Modal, a hosted site, accounts.
 - STL upload as a design space, and drawing or resizing geometry in the browser. A visitor's own
   part comes in as a scene file; the form edits its conditions, not its shape.
-- Windows and macOS support. Only Linux is tested, as the README says.
+- Windows (the command names WSL, which is untested), Intel Macs and macOS before 14: the locked
+  PyTorch has no build for such Macs.
 
 ## It has failed if
 
@@ -95,6 +96,8 @@ process group. Stop sends SIGINT, then SIGTERM. States: queued, running, done, n
 refused, failed, cancelled, interrupted. After a restart, a run whose process is gone is
 interrupted. Closing the studio stops the current run, so nothing keeps using the CPU unseen; queued
 runs wait for a click after a restart. The STL comes from `trabec export` once a run is done.
+Processes are looked up in /proc on Linux, and on macOS with `ps` and the kernel's own list of
+arguments.
 
 **Step limit.** A run stops at 300 steps by default. One that has not converged by then offers
 [Continue], which resumes the same confirmed copy with a higher limit (`--resume`). So does one whose
@@ -169,6 +172,7 @@ the others.
 - Unit tests for the token, the frozen copy, the queue, stop and restart.
 - The research dashboard's existing tests pass unchanged.
 - A browser test of all four steps on the cantilever, in English and Korean.
+- The studio's tests and a real run to its STL on GitHub's macOS runner (Apple silicon).
 - A fresh-clone test with an empty home folder, in a path other than `~/git/trabec`.
 
 ## Delivery

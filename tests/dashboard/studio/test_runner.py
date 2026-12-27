@@ -14,31 +14,21 @@ from pathlib import Path
 
 import pytest
 
-from dashboard.studio import results
+from dashboard.studio import processes, results
 from dashboard.studio import runner as runner_module
 from dashboard.studio.runner import NotAllowed, Runner, UnknownRun
+from tests.dashboard.studio import procs
 
 ROOT = Path(__file__).resolve().parents[3]
 FAKE = (sys.executable, str(Path(__file__).with_name("fake_engine.py")))
 DEADLINE_S = 30.0
 
 
-def _pids_naming(path: Path) -> list[int]:
-    """Live processes with `path` in their command line."""
-    found = []
-    for entry in Path("/proc").iterdir():
-        if entry.name.isdigit():
-            with contextlib.suppress(OSError):
-                if os.fsencode(path) in (entry / "cmdline").read_bytes():
-                    found.append(int(entry.name))
-    return found
-
-
 @pytest.fixture
 def repo(tmp_path):
     """A repository folder; no process that names it may outlive the test."""
     yield tmp_path
-    left = _pids_naming(tmp_path)
+    left = procs.naming(tmp_path)
     for pid in left:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
@@ -268,8 +258,8 @@ def test_stop_leaves_no_process_of_the_group(repo, plan):
             pid = await started(repo, id)
             await runner.stop(id)
             assert runner.get(id)["state"] == "cancelled"
-            assert not runner_module.group_alive(pid)
-            assert not _pids_naming(repo)
+            assert not processes.group_alive(pid)
+            assert not procs.naming(repo)
 
     asyncio.run(go())
 
@@ -292,7 +282,7 @@ def test_a_child_left_by_a_finished_run_is_ended(repo):
         async with running(repo, grace_s=0.2) as runner:
             id = _add(runner, child=True, converged=False)
             assert (await ended(runner, id))["state"] == "not_converged"
-            assert not _pids_naming(repo)
+            assert not procs.naming(repo)
 
     asyncio.run(go())
 
@@ -305,7 +295,7 @@ def test_a_stop_after_the_runs_own_end_changes_nothing(repo):
             id = _add(runner, hold=True, child=True, converged=False)
             pid = await started(repo, id)
             (_folder(repo, id) / "go").touch()
-            await until(lambda: not Path(f"/proc/{pid}").exists())  # the runner saw it exit
+            await until(lambda: procs.state(pid) is None)  # the runner saw it exit
             assert runner.get(id)["state"] == "running"
             await runner.stop(id)
             assert runner.get(id)["state"] == "not_converged"
@@ -326,16 +316,13 @@ def test_a_stop_between_the_exit_and_the_next_look_changes_nothing(
 ):
     monkeypatch.setattr(runner_module, "POLL_S", 60.0)  # only the stop wakes the worker
 
-    def zombie(pid):
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
-
     async def go():
         async with running(repo) as runner:
             id = _add(runner, hold=True, **plan)
             pid = await started(repo, id)
             await until(lambda: (_record(repo, id)["process"] or {}).get("pid"))
             (_folder(repo, id) / "go").touch()
-            await until(lambda: zombie(pid))
+            await until(lambda: procs.state(pid) == "Z")
             await (runner.stop(id) if how == "stop" else runner.close())
             view = runner.get(id)
             assert (view["state"], view["reason"]) == (state, reason)
@@ -445,7 +432,7 @@ def test_close_interrupts_the_run_and_keeps_the_queue(repo):
             first, second = _add(runner, hold=True), _add(runner)
             await started(repo, first)
             await runner.close()
-            assert not _pids_naming(repo)
+            assert not procs.naming(repo)
             assert runner.get(first)["state"] == _record(repo, first)["state"] == "interrupted"
             assert runner.get(second)["state"] == _record(repo, second)["state"] == "queued"
             with pytest.raises(RuntimeError):
@@ -581,7 +568,7 @@ def test_a_recorded_command_that_does_not_name_the_run_stops_nothing(repo):
         command = [sys.executable, "-c", "import time; time.sleep(60)"]
         other = subprocess.Popen(command, start_new_session=True)
         try:
-            await until(lambda: runner_module._cmdline(other.pid) == command)
+            await until(lambda: processes.cmdline(other.pid) == command)
             record = _record(repo, id)
             record |= {"state": "running", "process": {"command": command, "pid": other.pid}}
             (_folder(repo, id) / "run.json").write_text(json.dumps(record))
@@ -816,7 +803,7 @@ def test_an_export_cut_short_leaves_the_run_done_and_is_made_at_the_next_start(r
 
 def test_the_runner_uses_neither_the_engine_nor_the_modal_editor():
     banned = {"trabec", "torch", "numpy", "scipy", "jobs", "confirm", "passkey", "budget"}
-    for name in ("runner.py", "results.py"):
+    for name in ("runner.py", "results.py", "processes.py"):
         tree = ast.parse((ROOT / "dashboard/studio" / name).read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -875,6 +862,31 @@ def test_the_real_engine_runs_a_confirmed_scene(repo):
             read = results.read(_folder(repo, id))
             assert not read["is_result"] and read["cases"] is None and read["stl"] is None
             assert (_folder(repo, id) / "run/live/frame.json").is_file()
+
+    asyncio.run(go())
+
+
+def test_the_real_engine_is_stopped_continued_and_reaches_its_stl(repo):
+    """At 0.5 the 0/1 design holds together, and it converges after about 130 steps (7 s)."""
+
+    async def go():
+        async with running(repo, engine=REAL, grace_s=60.0) as runner:
+            id = runner.add(_real_scene(runner, 2, 0.5), "Cantilever")["id"]
+            view = await _real_end(runner, id)
+            assert view["state"] == "not_converged", view["reason"]
+            runner.resume(id)
+            said, steps = _folder(repo, id) / "log.txt", _folder(repo, id) / "run/live/steps.jsonl"
+            await until(lambda: steps.exists() and '"step": 10,' in steps.read_text())
+            await runner.stop(id)
+            assert runner.get(id)["state"] == "cancelled"
+            assert not procs.naming(repo) and not results.read(_folder(repo, id))["is_result"]
+            runner.resume(id)
+            view = await _real_end(runner, id)
+            assert (view["state"], view["reason"]) == ("done", None), said.read_text()[-2000:]
+            read = results.read(_folder(repo, id))
+            assert read["is_result"] and set(read["cases"]) == {"down", "swing"}
+            assert (read["stl"], read["stl_note"]) == ("design_smooth.stl", None)
+            assert (_folder(repo, id) / "run/design_smooth.stl").stat().st_size > 1000
 
     asyncio.run(go())
 
