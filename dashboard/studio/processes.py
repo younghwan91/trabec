@@ -48,7 +48,7 @@ def _proc_group_alive(pgid: int) -> bool:
 # ---- macOS -----------------------------------------------------------------------------------
 
 CTL_KERN, KERN_ARGMAX, KERN_PROCARGS2 = 1, 8, 49  # <sys/sysctl.h>
-FRAMEWORK_PYTHON = re.compile(r"/Python(T?)\.app/Contents/MacOS/Python\1\Z")
+FRAMEWORK_PYTHON = re.compile(r"(.*/(PythonT?)\.framework/Versions/[^/]+)/bin/python[^/]*")
 
 
 def _table(text: str) -> dict[int, int | None]:
@@ -131,14 +131,24 @@ def _mac_cmdline(pid: int) -> list[str]:
         return []
 
 
+def _framework_program(python: str) -> str | None:
+    """The program a framework build of Python (Homebrew's, python.org's) starts itself again as,
+    for the interpreter at `python`, a venv's too; None for any other interpreter."""
+    found = FRAMEWORK_PYTHON.fullmatch(os.path.realpath(python))
+    if not found:
+        return None
+    inside, name = found.groups()
+    return os.path.realpath(f"{inside}/Resources/{name}.app/Contents/MacOS/{name}")
+
+
 def _same_but_framework(seen: list[str], command: list[str]) -> bool:
-    """Whether `seen` is `command`. A framework build of Python (Homebrew's, python.org's) starts
-    itself again as the program inside its Python.app and puts that path in argv[0]; nothing else
-    may differ, and there must be something else."""
+    """Whether `seen` is `command`. A framework build puts the path of the program inside it in
+    argv[0]: that is accepted for the interpreter `command` names, and nothing else may differ."""
     if seen == command:
         return True
-    return (len(seen) > 1 and seen[1:] == command[1:]
-            and FRAMEWORK_PYTHON.search(seen[0]) is not None)  # fmt: skip
+    if not seen or not command or seen[1:] != command[1:]:
+        return False
+    return os.path.realpath(seen[0]) == _framework_program(command[0])
 
 
 # ---- the system this runs on -----------------------------------------------------------------

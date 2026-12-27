@@ -17,6 +17,10 @@ import pytest
 from dashboard.studio import processes
 from tests.dashboard.studio import procs
 
+# argv[0] of a process of this Python: a framework build of macOS puts its own program there
+ITSELF = sys.executable
+if getattr(sys, "_framework", ""):
+    ITSELF = f"{sys.base_prefix}/Resources/Python.app/Contents/MacOS/Python"
 SLEEP = "import sys, time; print('up', flush=True); time.sleep(60)"
 
 
@@ -55,7 +59,7 @@ def exited(proc: subprocess.Popen) -> None:
 ])  # fmt: skip
 def test_a_command_line_is_read_argument_by_argument(args):
     with process(*args) as (proc, command):
-        assert processes.cmdline(proc.pid) == command
+        assert processes.cmdline(proc.pid) == [ITSELF, *command[1:]]
         assert processes.runs(proc.pid, command)
 
 
@@ -158,15 +162,31 @@ def test_a_buffer_without_all_arguments_is_no_command(data):
     assert processes._arguments(data) == []
 
 
-INSIDE = "/opt/homebrew/Cellar/python@3.12/3.12.9/Frameworks/Python.framework/Versions/3.12"
+@pytest.fixture
+def pythons(tmp_path):
+    """Two versions of a framework build, 3.12 and 3.13, and a venv of the first."""
+    for version in ("3.12", "3.13"):
+        inside = tmp_path / "Python.framework/Versions" / version
+        for program in ("Resources/Python.app/Contents/MacOS/Python", f"bin/python{version}"):
+            (inside / program).parent.mkdir(parents=True)
+            (inside / program).touch()
+    (tmp_path / "opt").symlink_to(tmp_path / "Python.framework/Versions/3.12")
+    (tmp_path / "venv/bin").mkdir(parents=True)
+    (tmp_path / "venv/bin/python").symlink_to(tmp_path / "opt/bin/python3.12")
+    (tmp_path / "venv/bin/python3").symlink_to("python")
+    return tmp_path
 
 
-def test_a_framework_build_may_differ_in_its_own_name_only():
-    command = ["/co/.venv/bin/python3", "-m", "trabec.cli", "p0", "run", "--out", "/a b/run"]
-    app = f"{INSIDE}/Resources/Python.app/Contents/MacOS/Python"
-    assert processes._same_but_framework([app, *command[1:]], command)
-    assert processes._same_but_framework(list(command), command)
+def test_a_framework_build_may_differ_in_its_own_name_only(pythons):
+    command = [f"{pythons}/venv/bin/python3", "-m", "trabec.cli", "--out", "/a b/run"]
+    program = "Resources/Python.app/Contents/MacOS/Python"
+    app, inside = f"{pythons}/opt/{program}", f"{pythons}/Python.framework/Versions"
+    for name in (command[0], app, f"{inside}/3.12/{program}"):
+        assert processes._same_but_framework([name, *command[1:]], command)
     for seen in ([app, *command[1:-1], "/a b/other"], [app, *command[1:], "x"], [app], [],
-                 [f"{INSIDE}/bin/python3", *command[1:]], [app + "x", *command[1:]]):  # fmt: skip
+                 [f"{inside}/3.13/{program}", *command[1:]],
+                 [f"{inside}/3.12/bin/python3.12", *command[1:]]):  # fmt: skip
         assert not processes._same_but_framework(seen, command)
-    assert not processes._same_but_framework([app], ["/co/.venv/bin/python3"])
+    for other in ("/other/python", f"{inside}/3.13/bin/python3.13", "python3", ""):
+        assert not processes._same_but_framework([app, *command[1:]], [other, *command[1:]])
+    assert not processes._same_but_framework([app], [])

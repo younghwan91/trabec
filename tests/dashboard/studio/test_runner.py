@@ -866,8 +866,18 @@ def test_the_real_engine_runs_a_confirmed_scene(repo):
     asyncio.run(go())
 
 
-def test_the_real_engine_is_stopped_continued_and_reaches_its_stl(repo):
-    """At 0.5 the 0/1 design holds together, and it converges after about 130 steps (7 s)."""
+@pytest.fixture
+def handles_sigint():
+    """As the studio's server does, so that its engines start with the default: a test run in a
+    shell's background ignores SIGINT, and they would inherit that."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_the_real_engine_is_stopped_continued_and_reaches_its_stl(repo, handles_sigint):
+    """At 0.5 the 0/1 design holds together, and it converges after about 130 steps (7 s). The
+    long grace period leaves the stop to SIGINT."""
 
     async def go():
         async with running(repo, engine=REAL, grace_s=60.0) as runner:
