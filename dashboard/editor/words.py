@@ -78,6 +78,22 @@ def _count(n: int, one: str, more: str) -> str:
 
 
 KO: dict[str, Callable[..., str]] = {
+    # the studio: confirming a run
+    "confirm_name_missing": lambda: "확인하는 사람의 이름을 적어 주세요",
+    "confirm_name_too_long": lambda limit: f"이름은 {limit}자까지 적을 수 있습니다",
+    "confirm_name_characters": lambda: "이름에 줄바꿈이나 보이지 않는 문자를 넣을 수 없습니다",
+    "confirm_old_revision": lambda: "더 새로운 판이 있습니다. 마지막 판을 확인해 주세요",
+    "confirm_unusable": lambda: "이 판의 장면 파일은 확인할 수 없습니다",
+    "confirm_needs_preview": lambda h: f"h {h} mm에서 통과한 미리보기가 있어야 확인할 수 있습니다",
+    "confirm_not_started": lambda: "조건을 보여 줄 엔진을 시작하지 못했습니다",
+    "confirm_timeout": lambda seconds: f"엔진이 조건을 {seconds}초 안에 보여 주지 못했습니다",
+    "confirm_engine_failed": lambda exit_code: (
+        f"엔진이 조건을 보여 주지 못하고 끝났습니다(종료 코드 {exit_code})"
+    ),
+    "confirm_digest_differs": lambda: "엔진이 읽은 조건이 이 판의 조건과 다릅니다",
+    "confirm_expired": lambda: "확인 시간이 지났거나 이미 쓴 확인입니다. 조건을 다시 확인해 주세요",
+    "confirm_changed": lambda: "이 창을 연 뒤 조건이 바뀌었습니다. 조건을 다시 확인해 주세요",
+    "confirm_copy_failed": lambda: "실행할 장면의 사본을 쓰지 못했습니다",
     # names
     "elasticity": lambda: "탄성",
     "conduction": lambda: "열전도",
@@ -193,6 +209,30 @@ KO: dict[str, Callable[..., str]] = {
 }
 
 EN: dict[str, Callable[..., str]] = {
+    # the studio: confirming a run
+    "confirm_name_missing": lambda: "Enter the name of the person confirming",
+    "confirm_name_too_long": lambda limit: f"The name can have at most {limit} characters",
+    "confirm_name_characters": lambda: "The name cannot hold line breaks or invisible characters",
+    "confirm_old_revision": lambda: "There is a newer revision. Confirm the latest one",
+    "confirm_unusable": lambda: "The scene file of this revision cannot be confirmed",
+    "confirm_needs_preview": lambda h: f"Confirming needs a preview that passed at h {h} mm",
+    "confirm_not_started": lambda: "The engine that shows the conditions could not be started",
+    "confirm_timeout": lambda seconds: (
+        f"The engine did not show the conditions within {seconds} seconds"
+    ),
+    "confirm_engine_failed": lambda exit_code: (
+        f"The engine ended without showing the conditions (exit code {exit_code})"
+    ),
+    "confirm_digest_differs": lambda: (
+        "The conditions the engine read are not those of this revision"
+    ),
+    "confirm_expired": lambda: (
+        "This confirmation has expired or was already used. Read the conditions again"
+    ),
+    "confirm_changed": lambda: (
+        "The conditions changed since you opened this window. Read them again"
+    ),
+    "confirm_copy_failed": lambda: "The copy of the scene for the run could not be written",
     # names
     "elasticity": lambda: "elasticity",
     "conduction": lambda: "heat conduction",
