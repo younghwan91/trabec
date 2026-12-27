@@ -69,6 +69,17 @@ def _load(data: bytes) -> object:
         raise _refuse(say("file_not_yaml")) from None
 
 
+def _usable_h(h: object) -> bool:
+    """Whether `h` is a cell size: a finite number above 0. Compared, never converted, so NaN,
+    infinity and a huge integer all fail."""
+    return isinstance(h, int | float) and not isinstance(h, bool) and 0 < h <= sys.float_info.max
+
+
+def _check_own_h(h: object) -> None:
+    if not _usable_h(h):
+        raise _refuse(say("bad_file_h"))
+
+
 def _check_shown(raw: dict) -> None:
     """Everything the draft store does with a scene (`create_from`, then `get`), without the
     disk: the form, the revision, its text and the revision read back."""
@@ -92,6 +103,8 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
         raise _refuse(say("not_a_scene"))
     if _is_mesh(raw):  # a mesh path is relative to the scene; a draft lives elsewhere
         raise _refuse(say("mesh_scene"))
+    geometry = raw.get("geometry")  # the form never reads h_mm, but every run needs it
+    _check_own_h(geometry.get("h_mm") if isinstance(geometry, dict) else None)
     _check_shown(raw)
     return drafts.create_from(name, data, login="local")
 
@@ -100,19 +113,21 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
 
 
 def _multiple(h: float, own_h: float) -> bool:
-    k = h / own_h
-    return math.isfinite(k) and math.isclose(k, round(k), rel_tol=1e-9)
+    k = h / own_h  # infinite for an absurdly fine own_h: every size is then a multiple
+    return math.isinf(k) or math.isclose(k, round(k), rel_tol=1e-9)
 
 
 def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
     """The smallest of H_CHOICES and the multiples of `own_h` whose grid stays within
     `max_cells`."""
 
+    step = max(own_h, 1e-9)  # a finer own_h would overflow the search
+
     def fits(h: float) -> bool:
         return grid_cells(bounds_mm, h) <= max_cells
 
     def multiple(k: int) -> float:
-        return float(f"{k * own_h:.12g}")  # exactly the number the message names
+        return float(f"{k * step:.12g}")  # exactly the number the message names
 
     lo, hi = 0, 1  # cells never grow with h, so bisect for the first k that fits
     while not fits(multiple(hi)):
@@ -126,6 +141,7 @@ def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
 def check_run(run: dict, bounds_mm: list, own_h: float, max_cells: int = MAX_CELLS) -> dict:
     """`{h_mm, max_iter}` checked: h the file's own `own_h` or finer, a multiple of it or one
     of H_CHOICES, with a grid within `max_cells`; 1 <= max_iter <= 300 (an integer)."""
+    _check_own_h(own_h)
     _keys(run, "", RUN_KEYS)
     h = run["h_mm"]
     lo, hi = bounds_mm

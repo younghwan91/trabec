@@ -231,3 +231,31 @@ def test_max_iter_is_1_to_300(it):
 )
 def test_unknown_and_missing_keys_are_refused(run, field):
     _no(run, field)
+
+
+# the file's own cell size
+
+NO_SIZE = [0, -2.5, "2.5", True, None, math.nan, math.inf, 10**400]
+
+
+@pytest.mark.parametrize("own", ["missing", *NO_SIZE])
+def test_a_file_without_a_usable_cell_size_is_refused(drafts, own):
+    def edit(raw):
+        if own == "missing":
+            del raw["geometry"]["h_mm"]
+        else:
+            raw["geometry"]["h_mm"] = own
+
+    e = _refused(drafts, _edited(edit), "bad_file_h")
+    assert "geometry.h_mm" in e.message and "geometry.h_mm" in render(e.message, "en")
+
+
+@pytest.mark.parametrize("own", NO_SIZE)
+def test_check_run_refuses_a_cell_size_that_is_no_size(own):
+    assert _no(_run(2.5), "file", own=own).code == "bad_file_h"
+
+
+def test_an_absurdly_fine_file_still_gets_a_size_that_fits():
+    m = _no(_run(1.0), "h_mm", BIG, 5e-324, max_cells=1000)
+    named = float(m.values["fits"])
+    assert check_run(_run(named), BIG, 5e-324, max_cells=1000)["h_mm"] == named
