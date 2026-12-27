@@ -223,7 +223,7 @@ KO: dict[str, Callable[..., str]] = {
         "파일의 크기와 셀 크기(geometry.h_mm)로는 셀을 셀 수 없습니다. 값을 확인해 주세요"
     ),
     "bad_studio_h": lambda own, choices: (
-        f"h는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
+        f"셀 크기는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
     ),
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm에서는 셀이 {cells:,}개로 상한 {limit:,}개를 넘습니다. "
@@ -418,7 +418,8 @@ EN: dict[str, Callable[..., str]] = {
         "the cells of this file cannot be counted; check its dimensions and geometry.h_mm"
     ),
     "bad_studio_h": lambda own, choices: (
-        f"h must be {own} mm or finer, a multiple of {own} mm, or one of {', '.join(choices)} mm"
+        f"the cell size must be {own} mm or finer, a multiple of {own} mm, "
+        f"or one of {', '.join(choices)} mm"
     ),
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"

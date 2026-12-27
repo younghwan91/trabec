@@ -13,7 +13,6 @@ import pytest
 
 pytest.importorskip("starlette")
 
-from dashboard.editor.words import render, say  # noqa: E402
 from dashboard.studio.app import SHARED  # noqa: E402
 from dashboard.studio.examples import CARDS  # noqa: E402
 from tests.dashboard.test_editor_js import SPACED_PARTICLE  # noqa: E402
@@ -226,13 +225,43 @@ def test_a_percent_is_shown_and_sent_without_noise(tmp_path):
 
 
 @needs_node
-@pytest.mark.parametrize("fits", ["1", "0.6", "1.25"])
-def test_the_cell_size_that_fits_is_read_from_the_refusal(tmp_path, fits):
-    said = say("too_many_cells_fits", h="0.1", cells=24_000_000, limit=200_000, fits=fits)
-    error = {"field": "h_mm", "en": render(said, "en"), "ko": render(said, "ko")}
-    other = {"field": "h_mm", "en": render(say("bad_studio_h", own="2", choices=("1",)), "en")}
-    got = node(tmp_path, "return given.map(fields.fittingSize)", [error, other])
-    assert got == [float(fits), None]
+def test_the_same_conditions_are_known_again(tmp_path):
+    """What the server gives back of a form it saved: a force from its vector, the regions under a
+    load kept solid, its own order of the loads."""
+    got = node(
+        tmp_path,
+        """
+        const at = change => { const f = structuredClone(given); change(f); return fields.sameConditions(f, given); };
+        return [
+          at(f => { f.loads = Object.fromEntries(Object.entries(f.loads).reverse()); }),
+          at(f => { f.loads.tip.force.azimuth_deg = 123; }),  // straight down has no angle around z
+          at(f => { f.loads.tip.force.magnitude_N = 100.00000000001; }),
+          at(f => { f.roles.tip = "design"; }),  // the load on it keeps it solid
+          at(f => { f.roles["face_-x"] = "keep_solid"; }),
+          at(f => { f.loads.tip.force.magnitude_N = 101; }),
+          at(f => { f.loads.tip.force.elevation_deg = 90; }),
+          at(f => { delete f.loads["a.b"]; }),
+          at(f => { f.sigma_deg = null; }),
+          at(f => { f.supports.push(f.supports[0]); }),
+        ];
+        """,  # noqa: E501
+        FORM,
+    )
+    assert got == [True] * 4 + [False] * 6
+
+
+@needs_node
+def test_a_list_reads_as_words(tmp_path):
+    got = node(tmp_path, """
+        const l = [["1"], ["1", "2"], ["1", "2", "3"]], en = l.map(words.listOf);
+        words.setLang("ko");
+        return [en, l.map(words.listOf)];""")  # fmt: skip
+    assert got == [["1", "1 and 2", "1, 2 and 3"], ["1", "1, 2", "1, 2, 3"]]
+
+
+@needs_node
+def test_the_heated_bracket_in_korean(tables):
+    assert tables[1]["example.heated_bracket"] == "가열되는 브래킷"
 
 
 @needs_node

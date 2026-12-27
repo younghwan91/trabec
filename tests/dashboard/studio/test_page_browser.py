@@ -525,3 +525,229 @@ def test_the_engine_itself_draws_and_refuses(repo):
     ]  # fmt: skip
     with serve(repo, REAL) as base:
         walk(base, steps)
+
+
+# ---- the review of the first round -----------------------------------------------------------
+
+
+def opened(base: str, example: str) -> list:
+    """The conditions of a new draft of `example`, on a page that starts elsewhere."""
+    there = new_draft(base, example)
+    return [
+        *OPEN,
+        ["the conditions", f"location.hash = {json.dumps(there)}", "state() === 'ready'"],
+    ]
+
+
+def test_a_load_says_how_its_cases_multiply_it(repo):
+    thrust, short = "at('loads.thrust_0')", "at('loads.thrust_0').querySelector('.sum').textContent"
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *opened(base, "drone_frame"),
+            ["the factors", "",
+             f"{thrust}.textContent.includes('1.6 and 15 times this force: 1.6 N and 15 N')"],
+            ["shut", "", f"{short}.includes('×1.6') && {short}.includes('×15')"],
+            ["while typing", "put('loads.thrust_0.size', '15')",
+             f"state() === 'busy' && {thrust}.textContent.includes('24 N and 225 N')"],
+            ["no number", "put('loads.thrust_0.size', '')",
+             f"{thrust}.textContent.includes('1.6 and 15 times this force.')"],
+            ["read with the field", "", "(() => { const i = at('loads.thrust_0.size')"
+             ".querySelector('input'); return i.getAttribute('aria-describedby').split(' ')"
+             ".some(n => document.getElementById(n).textContent.includes('15 times')); })()"],
+            ["the couple", "", "q('#locked').textContent.includes('150 times')"],
+            ["a load used as it is", "", "!at('loads.crash_0').textContent.includes('times')"],
+            ["Korean", "q('[lang=ko]').click()",
+             f"{thrust}.textContent.includes('1.6배') && q('#locked').textContent.includes('150배')"],  # noqa: E501
+        ]  # fmt: skip
+        walk(base, steps, allow=set())
+
+
+# Everything the page says, folded or not, and what a screen reader is told; the engine's own words
+# (.detail under a refusal) are not the page's.
+JARGON = (
+    r"/voxel|SIMP|sigma|\u03c3|volume fraction|elasticity|conduction"
+    r"|(?<![A-Za-z])h(?![A-Za-z])|복셀|시그마|부피 분율/i"
+)
+SAID = """window.HIST.said = () => {
+  const own = document.body.cloneNode(true), told = [];
+  for (const e of own.querySelectorAll(".detail, script, style")) e.remove();
+  const walk = document.createTreeWalker(own, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) told.push(walk.currentNode.data);
+  for (const e of own.querySelectorAll("[aria-label], [title]"))
+    told.push(e.getAttribute("aria-label") || "", e.getAttribute("title") || "");
+  return told;
+};
+window.jargon = () => HIST.said().filter(s => JARGON.test(s));
+window.plain = () => HIST.said().length > 50 && !jargon().length;""".replace("JARGON", JARGON)
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+@pytest.mark.parametrize(("example", "said"), [("wall_bracket", "30°"), ("heat_sink", "W")])
+def test_the_page_and_its_legend_use_plain_words(repo, lang, example, said):
+    legend = "q('#stage .v3d-legend')"
+    with serve(repo, REAL, lang) as base:
+        steps = [
+            *opened(base, example),
+            ["the legend", "", f"{legend} && {legend}.textContent.includes('{said}')"],
+            [
+                "it is looked for",
+                SAID + "document.body.append(h1 = document.createElement('h1')); "
+                "h1.id = 'bad'; h1.textContent = 'the h of it, σ'",
+                "jargon().join() === 'the h of it, σ'",
+            ],
+            ["plain", "q('#bad').remove()", "plain()"],
+            ["too fine", "put('h', '0.1')", "state() === 'refused' && said('h', '200,000')"],
+            ["plain as well", "", "plain()"],
+            ["not on offer", "put('h', '5.3')", "state() === 'refused' && said('h', '4')"],
+            ["and plain", "", "plain()"],
+        ]
+        walk(base, steps)
+
+
+FAILING = """window.real = window.fetch; window.failing = true;
+window.fetch = async (u, o) => String(u) === "/api/runs" && window.failing
+  ? new Response("{}", { status: 500 }) : real(u, o);"""
+
+
+def test_past_runs_that_cannot_be_read_say_so_and_come_back(repo):
+    past_run(repo, "r20261226T100000Zaaaaaa", "cantilever", "done", 1_798_279_200)
+    elsewhere = [*OPEN, ["away", "location.hash = '#/other'", "q('.gone')"]]
+    error = "q('#past [role=alert]') && !q('#past').hidden && !q('.runs a')"
+    steps = [
+        *elsewhere,
+        ["they fail", FAILING + "location.hash = '#/'", f"q('[data-example]') && {error}"],
+        ["again, still not", "press('Try again')", error],
+        ["again", "window.failing = false; press('Try again')",
+         "q('.runs a') && !q('#past [role=alert]')"],
+    ]  # fmt: skip
+    alone = [*steps[:-2], ["by itself", "window.failing = false",
+                           "q('.runs a') && !q('#past [role=alert]')"]]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+        walk(base, alone)
+
+
+def test_a_save_whose_answer_was_lost_is_not_another_windows(repo):
+    lost = """window.real = window.fetch; window.lost = 0; window.fetch = async (u, o) => {
+      const r = await real(u, o);
+      if (String(u).endsWith("/revisions") && !window.lost++) throw new TypeError("cut off");
+      return r; };"""
+    steps = [
+        *CANTILEVER,
+        ["it landed", lost + "put('loads.tip.size', '50')", "state() === 'error' && window.lost"],
+        ["the next", "put('loads.tip.size', '90')", "ready(3) && val('loads.tip.size') === '90'"],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_edits_wait_for_a_rest_of_600_ms(repo):
+    typed = "".join(f"setTimeout(() => put('loads.tip.size', '{v}'), {ms});"
+                    for v, ms in (("12", 1), ("13", 300), ("14", 600), ("15", 900)))  # fmt: skip
+    steps = [
+        *CANTILEVER,
+        ["still typing", typed, "val('loads.tip.size') === '15'"],
+        ["one revision", "", "ready(2)"],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+    ((id, revisions),) = drafts(repo).items()
+    assert len(revisions) == 2
+    assert "-15" in (repo / "build/studio/drafts" / id / revisions[-1]).read_text()
+
+
+def test_a_late_preview_does_not_replace_a_newer_one(repo):
+    """The late answer comes even though its request was given up: as from a slow server."""
+    slow = """const real = window.fetch; window.fetch = async (u, o) => {
+      if (!String(u).endsWith("/preview") || JSON.parse(o.body).h_mm !== 2) return real(u, o);
+      const r = await real(u, { ...o, signal: undefined });
+      window.held = true;
+      await new Promise(ok => setTimeout(ok, 2500));
+      setTimeout(() => { window.after = true; }, 500);
+      return r; };"""
+    now = "state() === 'ready' && q('.status').textContent.includes('192 cells')"
+    steps = [
+        *CANTILEVER,
+        ["the first is late", slow + "put('h', '2')", "window.held"],
+        ["another", "put('h', '5')", now],
+        ["it stands", "", f"window.after && {now}"],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+def test_conditions_that_are_gone_say_so_and_keep_what_was_typed(repo):
+    """The studio keeps the newest drafts only: another window may have made this one the oldest."""
+    gone = """const real = window.fetch, id = q("#conditions").dataset.draft;
+      window.fetch = (u, o) => real(String(u).replace(id, "d20200101T000000-000000"), o);"""
+    foot = "q('.foot')"
+    said = (
+        "state() === 'error' && val('loads.tip.size') === '77' "
+        f"&& {foot}.textContent.includes('These conditions are not here') "
+        f"&& {foot}.querySelector('a[href=\"#/\"]') && !{foot}.textContent.includes('Try again')"
+    )
+    steps = [
+        *CANTILEVER,
+        ["a save", gone + "put('loads.tip.size', '77')", said],
+        ["back", f"{foot}.querySelector('a').click()", "q('[data-example]')"],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+        walk(base, [*CANTILEVER, ["a check", gone + "put('h', '5')",
+                                  f"state() === 'error' && {foot}.querySelector('a') "
+                                  f"&& {foot}.textContent.includes('not here')"]])  # fmt: skip
+
+
+@pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
+def test_the_preview_is_always_called_one(repo, size):
+    with serve(repo, ENGINE) as base:
+        walk(base, [*CANTILEVER, ["said", "", "/preview/i.test(q('.under').innerText)"]], **size)
+
+
+def test_a_refused_change_keeps_the_last_picture_dimmed(repo):
+    dim = "Number(getComputedStyle(q('.v3d-stage canvas')).opacity)"
+    steps = [
+        *CANTILEVER,
+        ["drawn", "import('/stage.js').then(m => m.viewer()).then(v => { window.view = v; })",
+         f"window.view && view.sceneDoc && {dim} === 1"],
+        ["refused", "put('loads.tip.dir', '+x')", "state() === 'refused' && view.sceneDoc "
+         f"&& {dim} < 0.7 && q('.strip').innerText === 'Picture of the last conditions that passed'"],  # noqa: E501
+        ["right again", "put('loads.tip.dir', '+y')",
+         f"state() === 'ready' && {dim} === 1 && !q('.strip:not([hidden])')"],
+        ["refused at once", "put('loads.tip.dir', '+x')", "state() === 'refused'"],
+        ["opened anew", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+        ["never one", START, "state() === 'refused' "
+         "&& q('.strip').innerText.includes('once the conditions pass')"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_the_policy_lets_the_whole_page_work(repo):
+    """The driver hears of every violation as an error of the console (the test below)."""
+    save = """q("#stage canvas").toBlob(b => { const a = document.createElement("a");
+      a.href = URL.createObjectURL(b); a.download = "x.png"; a.click(); window.saved = true; });"""
+    has = "fetch('/').then(r => { window.policy = r.headers.get('content-security-policy'); })"
+    steps = [
+        *OPEN,
+        ["the policy", has, "(window.policy || '').includes('sha256-')"],
+        ["the typeface", "", "document.fonts.check('14px \"Pretendard Variable\"')"],
+        ["the first script ran", "localStorage.setItem('trabec-theme', 'dark'); location.reload()",
+         "document.documentElement.dataset.theme === 'dark' && !window.HIST"],
+        *CANTILEVER,
+        ["drawn", "", "q('#stage canvas') && !q('.strip:not([hidden])')"],
+        ["the picture is saved", save, "window.saved"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps, allow=set())
+
+
+def test_the_policy_stops_a_script_that_is_not_the_pages(repo):
+    put = """const s = document.createElement("script"); s.textContent = "window.bad = true";
+      document.body.append(s); window.tried = true;"""
+    job = {"key": "walk", "hash": "#/", "scenario": "none", "dark": False, "focus": False,
+           "wait": None, **PC, "steps": [*OPEN, ["tried", put, "window.tried && !window.bad"]]}  # fmt: skip  # noqa: E501
+    with serve(repo, ENGINE) as base:
+        (page,) = shots.visit(base, [job], {"none": {"bodies": {}}}, None, browsers=1, tabs=1)
+    (found,) = page["findings"]
+    assert found["check"] == "console" and "Content Security Policy" in found["detail"]

@@ -90,10 +90,25 @@ export function missing(form, h) {
   return out;
 }
 
-// The cell size that a refusal of too many cells says would fit (words.py too_many_cells_fits), or null.
-export function fittingSize(error) {
-  const m = /; ([\d.]+(?:e[+-]?\d+)?) mm fits$/.exec(error.en || "");
-  return m ? Number(m[1]) : null;
+// Whether two forms ask for the same conditions, though one has been through a scene file: the order of the
+// loads, a force made anew from its vector and the regions that a load or a support keeps solid tell nothing.
+export function sameConditions(a, b) {
+  const plain = form => {
+    const held = new Set([...Object.values(form.loads), ...form.supports].map(x => x.region)), out = structuredClone(form);
+    for (const l of Object.values(out.loads)) if (l.force) l.force = vector(l.force);
+    for (const n of held) if (n in out.roles) out.roles[n] = "keep_solid";
+    return out;
+  };
+  return alike(plain(a), plain(b));
+}
+const RAD = Math.PI / 180;
+const vector = ({ magnitude_N: n, azimuth_deg: az, elevation_deg: el }) =>
+  [n * Math.cos(el * RAD) * Math.cos(az * RAD), n * Math.cos(el * RAD) * Math.sin(az * RAD), n * Math.sin(el * RAD), n];
+function alike(a, b, size = 1) {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9 * Math.max(size, Math.abs(a), Math.abs(b));
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b;
+  const keys = Object.keys(a), within = Array.isArray(a) && typeof a.at(-1) === "number" ? Math.abs(a.at(-1)) : 1;
+  return keys.length === Object.keys(b).length && keys.every(k => k in b && alike(a[k], b[k], within));
 }
 
 // The first free "load<i>", which neither the form, the start nor a condition that cannot be changed uses.

@@ -34,6 +34,8 @@ export const KO = {
   couple: "짝힘",
   fan: "부채꼴",
   cone: "원뿔",
+  // how far a load's direction swings: degrees, W.fan or W.cone, how many sigmas that is, sigma in degrees or null
+  swing: (deg, shape, k, sigma) => `±${deg}° ${shape} (${k}σ${sigma != null ? `, σ=${sigma}°` : ""})`,
   spreadNote: "부채꼴·원뿔 = 힘 방향이 흔들리는 범위",
   scenarios: n => `시나리오 ${n}개`,
   someDashed: "(일부 점선)",
@@ -118,6 +120,7 @@ export const EN = {
   couple: "couple",
   fan: "fan",
   cone: "cone",
+  swing: (deg, shape, k, sigma) => `±${deg}° ${shape} (${k}σ${sigma != null ? `, σ=${sigma}°` : ""})`,
   spreadNote: "fan, cone = how far the force direction may swing",
   scenarios: n => `${n} scenario${n === 1 ? "" : "s"}`,
   someDashed: "(some dashed)",
