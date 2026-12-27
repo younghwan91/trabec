@@ -41,7 +41,7 @@ from .ended import case_closed, silent
 from .files import Guard, Refused, Root
 from .records import Lines, fit, not_numbers, number, reason_of
 from .state import mtime_iso
-from .walk import EDITOR_DIR, STAMP, find_files, is_editor_path
+from .walk import SKIPPED, STAMP, find_files, is_editor_path
 
 QUESTIONS = ("Q1", "Q2", "Q3", "Q4")
 NAME = re.compile(r"^q([1-4])\.json$")
@@ -199,7 +199,7 @@ def _collect(roots: list[Root], guard: Guard, names: set[str], exclude_dirs: lis
     lines = Lines()
     unread = dict.fromkeys(QUESTIONS, 0)
     for root in roots:
-        for f in find_files(root, names.__contains__, exclude_dirs, lines, (EDITOR_DIR,)):
+        for f in find_files(root, names.__contains__, exclude_dirs, lines, SKIPPED):
             m, rel = NAME.match(f.path.name), f.rel
             if not m or is_editor_path(rel):  # editor runs are not research evidence
                 continue
