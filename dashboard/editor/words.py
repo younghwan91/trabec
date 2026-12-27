@@ -212,6 +212,9 @@ KO: dict[str, Callable[..., str]] = {
     "file_not_yaml": lambda: "YAML 문서 하나로 읽을 수 없는 파일입니다",
     "file_has_alias": lambda: "YAML 별칭(*이름)을 쓴 파일은 열 수 없습니다",
     "file_too_deep": lambda limit: f"목록과 객체가 {limit}단계보다 깊게 겹친 파일은 열 수 없습니다",
+    "file_too_many_items": lambda limit: (
+        f"값, 목록, 객체가 모두 {limit:,}개를 넘는 파일은 열 수 없습니다"
+    ),
     "not_a_scene": lambda: "trabec.scene/1 장면 파일이 아닙니다",
     "mesh_scene": lambda: "메시 파일을 쓰는 장면은 스튜디오에서 열 수 없습니다",
     "scene_not_shown": lambda: "이 장면은 스튜디오의 입력 화면에 담을 수 없습니다",
@@ -401,6 +404,9 @@ EN: dict[str, Callable[..., str]] = {
     "file_has_alias": lambda: "a file that uses YAML aliases (*name) cannot be opened",
     "file_too_deep": lambda limit: (
         f"a file with lists and objects nested more than {limit} deep cannot be opened"
+    ),
+    "file_too_many_items": lambda limit: (
+        f"a file with more than {limit:,} values, lists and objects cannot be opened"
     ),
     "not_a_scene": lambda: "the file is not a trabec.scene/1 scene",
     "mesh_scene": lambda: "a scene that uses a mesh file cannot be opened in the studio",

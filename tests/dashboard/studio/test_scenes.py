@@ -2,6 +2,7 @@
 
 import math
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from dashboard.editor.drafts import MAX_TEMPLATE_BYTES, DraftStore
 from dashboard.editor.form import H_CHOICES, FormError, grid_cells
 from dashboard.editor.words import render
 from dashboard.studio.examples import CARDS
-from dashboard.studio.scenes import check_run, open_scene
+from dashboard.studio.scenes import MAX_NODES, check_run, open_scene
 
 SCENES = Path(__file__).resolve().parents[3] / "problems" / "scenes"
 CANTILEVER = (SCENES / "cantilever.yaml").read_bytes()
@@ -123,6 +124,52 @@ def test_nested_aliases_are_refused_before_the_document_is_built(drafts):
     start = time.monotonic()
     _refused(drafts, "\n".join(lines).encode(), "file_has_alias")
     assert time.monotonic() - start < 1.0
+
+
+def _names(n: int) -> str:
+    return ", ".join(f"q{i:x}" for i in range(n))  # short, so many fit within the size limit
+
+
+def _added(after: str, text: str) -> bytes:
+    """The cantilever with `text` put in after `after`."""
+    assert after.encode() in CANTILEVER
+    return CANTILEVER.replace(after.encode(), (after + text).encode(), 1)
+
+
+# within the size limit, but the form code is quadratic in the number of items
+CROWDED = {
+    "keep_solid_6000": lambda: _added("keep_solid: [root, tip", ", " + _names(6000)),
+    "keep_solid_12000": lambda: _added("keep_solid: [root, tip", ", " + _names(12_000)),
+    "design_36000": lambda: _added("roles:\n", f"  design: [{_names(36_000)}]\n"),
+    "loads_4000": lambda: _added(
+        "loads:\n",
+        "".join(f"  n{i}: {{region: tip, force_N: [0, 0, -1]}}\n" for i in range(4000)),
+    ),
+    "unused_30000": lambda: (
+        CANTILEVER + f"unused: {{{_names(30_000)}}}\n".encode()
+    ),  # a mapping of 30,000 keys
+}
+
+
+@pytest.mark.parametrize("kind", CROWDED)
+def test_a_file_with_too_many_items_is_refused_at_once(drafts, kind):
+    data = CROWDED[kind]()
+    assert len(data) <= MAX_TEMPLATE_BYTES  # not the size limit's doing
+    start = time.monotonic()
+    _refused(drafts, data, "file_too_many_items")
+    assert time.monotonic() - start < 1.0
+
+
+def test_the_item_limit_counts_every_node(drafts):
+    def nodes(data: bytes) -> int:
+        events = yaml.parse(data, Loader=yaml.SafeLoader)
+        return sum(isinstance(e, yaml.ScalarEvent | yaml.CollectionStartEvent) for e in events)
+
+    room = MAX_NODES - nodes(CANTILEVER) - 2  # the added key and its list
+    full = CANTILEVER + f"unused: [{_names(room)}]\n".encode()
+    assert nodes(full) == MAX_NODES and open_scene(drafts, "mine.yaml", full)["id"]
+    shutil.rmtree(drafts.base)
+    _refused(drafts, full.replace(b"unused: [", b"unused: [one_more, "), "file_too_many_items")
 
 
 def _recursive_name(raw):
