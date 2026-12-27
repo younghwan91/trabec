@@ -259,14 +259,15 @@ def test_stop_leaves_no_process_of_the_group(repo, plan):
     asyncio.run(go())
 
 
-def test_sigterm_waits_for_the_grace_period(repo):
+def test_sigterm_follows_an_ignored_sigint_after_the_grace_period(repo):
     async def go():
-        async with running(repo, grace_s=0.6) as runner:
+        async with running(repo, grace_s=2.0) as runner:
             id = _add(runner, hold=True, on_int="ignore")
             await started(repo, id)
             t0 = time.monotonic()
             await runner.stop(id)
-            assert time.monotonic() - t0 >= 0.6
+            last = _events(repo)[-1]
+            assert last["event"] == "terminated" and last["at"] - t0 >= 2.0
 
     asyncio.run(go())
 
@@ -293,6 +294,37 @@ def test_a_stop_after_the_runs_own_end_changes_nothing(repo):
             assert runner.get(id)["state"] == "running"
             await runner.stop(id)
             assert runner.get(id)["state"] == "not_converged"
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("how", ["stop", "close"])
+@pytest.mark.parametrize(
+    ("plan", "state", "reason"),
+    [
+        ({"converged": False}, "not_converged", "2 steps, the engine's own status"),
+        ({"refused": "not connected"}, "refused", "not connected"),
+    ],
+)
+def test_a_stop_between_the_exit_and_the_next_look_changes_nothing(
+    repo, monkeypatch, how, plan, state, reason
+):
+    monkeypatch.setattr(runner_module, "POLL_S", 60.0)  # only the stop wakes the worker
+
+    def zombie(pid):
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
+
+    async def go():
+        async with running(repo) as runner:
+            id = _add(runner, hold=True, **plan)
+            pid = await started(repo, id)
+            await until(lambda: (_record(repo, id)["process"] or {}).get("pid"))
+            (_folder(repo, id) / "go").touch()
+            await until(lambda: zombie(pid))
+            await (runner.stop(id) if how == "stop" else runner.close())
+            view = runner.get(id)
+            assert (view["state"], view["reason"]) == (state, reason)
+            assert _record(repo, id)["state"] == state
 
     asyncio.run(go())
 
@@ -492,14 +524,58 @@ def test_a_recorded_pid_that_is_another_process_is_left_alone(repo):
     asyncio.run(go())
 
 
+DAMAGED = [
+    "{", "[]", {"state": "odd"}, {"state": []}, {"id": "other"}, {"title": 1},
+    {"process": {}}, {"process": {"pid": None}}, {"process": {"command": ["x"]}},
+    {"process": "x"}, {"process": {"command": "x", "pid": None}},
+    {"process": {"command": [], "pid": None}}, {"process": {"command": [1], "pid": None}},
+    {"process": {"command": ["x"], "pid": "1"}}, {"process": {"command": ["x"], "pid": 0}},
+    {"run": None}, {"run": {"h_mm": 2.5}}, {"run": {"h_mm": "2.5", "max_iter": 300}},
+    {"run": {"h_mm": 2.5, "max_iter": 1.5}}, {"created_at": None}, {"created_at": "now"},
+    {"started_at": "now"}, {"held": None}, {"resume": "no"}, {"reason": 3},
+    {"export": True}, {"export": {}}, {"export": {"ok": False, "reason": 1}},
+]  # fmt: skip
+
+
 def test_a_damaged_record_does_not_keep_the_studio_from_starting(repo):
+    """Each is skipped; the good record beside them is kept."""
+
     async def go():
-        for name, text in (("r1", "{"), ("r2", "[]"), ("r3", '{"id": "r3", "state": "odd"}')):
-            _folder(repo, name).mkdir(parents=True)
+        async with running(repo) as runner:
+            good = _add(runner, converged=False)
+            await ended(runner, good)
+        for k, damage in enumerate(DAMAGED):
+            name = f"r{k}"
+            _folder(repo, name).mkdir()
+            text = damage
+            if isinstance(damage, dict):
+                text = json.dumps(_record(repo, good) | {"id": name, "state": "running"} | damage)
             (_folder(repo, name) / "run.json").write_text(text)
         async with running(repo) as runner:
-            assert runner.list() == []
+            assert [v["id"] for v in runner.list()] == [good]
             assert (await ended(runner, _add(runner)))["state"] == "done"
+
+    asyncio.run(go())
+
+
+def test_a_recorded_command_that_does_not_name_the_run_stops_nothing(repo):
+    async def go():
+        async with running(repo) as runner:
+            id = _add(runner, converged=False)
+            await ended(runner, id)
+        command = [sys.executable, "-c", "import time; time.sleep(60)"]
+        other = subprocess.Popen(command, start_new_session=True)
+        try:
+            await until(lambda: runner_module._cmdline(other.pid) == command)
+            record = _record(repo, id)
+            record |= {"state": "running", "process": {"command": command, "pid": other.pid}}
+            (_folder(repo, id) / "run.json").write_text(json.dumps(record))
+            async with running(repo) as runner:
+                assert runner.get(id)["state"] == "interrupted"
+                assert other.poll() is None
+        finally:
+            other.kill()
+            other.wait()
 
     asyncio.run(go())
 

@@ -1,1 +1,1 @@
-"""The local visitor app: run a part of your own in the browser, on this machine."""
+"""The studio: a visitor's own runs in the browser, on their own machine."""

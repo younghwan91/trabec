@@ -49,7 +49,8 @@ def read(folder: Path) -> dict:
     if out["state"] != "done" or not accepted(final):
         return out
     out.update(is_result=True, cases=final["cases"], stress=final.get("stress"))
-    export = record.get("export") or {}
+    export = record.get("export")
+    export = export if isinstance(export, dict) else {}
     if export.get("ok") and (folder / RUN_DIR / SMOOTH).is_file():
         out["stl"] = SMOOTH
     elif (folder / RUN_DIR / DESIGN).is_file():
