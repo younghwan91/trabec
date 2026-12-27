@@ -45,6 +45,7 @@ from .form import (
     locked_conditions,
     void_allowed,
 )
+from .words import say
 
 DRAFT_ID = re.compile(r"^d\d{8}T\d{6}-[0-9a-f]{6}$")
 REV = re.compile(r"^[1-9]\d{0,3}$")
@@ -206,10 +207,10 @@ class DraftStore:
         draft as `get` gives it. FormError("template") for a name that is not a template."""
         path = self._template_paths().get(template) if isinstance(template, str) else None
         if path is None:
-            raise FormError("template", "출발점 목록에 없는 이름입니다")
+            raise FormError("template", say("unknown_template"))
         got = self._read_template(path)
         if got is None:
-            raise FormError("template", "편집기에서 쓸 수 있는 출발점이 아닙니다")
+            raise FormError("template", say("unusable_template"))
         data, raw = got
         doc, changes = apply_form(raw, form_from_scene(raw))
         with self._lock:
@@ -318,7 +319,7 @@ class DraftStore:
         if base_rev != latest:
             raise Conflict(latest)
         if latest >= MAX_REV:
-            raise FormError("base_rev", f"초안의 판은 {MAX_REV}개까지입니다")
+            raise FormError("base_rev", say("too_many_revisions", limit=MAX_REV))
         doc, changes = apply_form(self._start(d), form)
         rev = latest + 1
         try:
