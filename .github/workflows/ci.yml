@@ -54,7 +54,12 @@ jobs:
           if grep "^SKIPPED" pytest.txt; then exit 1; fi
       # The image's Python is a framework build, whose processes go by another name; uv's is not.
       - run: |
-          uv run --isolated --managed-python --locked --extra dashboard \
+          uv python install --managed-python 3.12
+          python=$(uv python find --managed-python --system 3.12)
+          "$python" -c "import sys; print(sys.version, sys.executable); assert not sys._framework"
+          uv run --isolated --python "$python" --locked --extra dashboard \
+            python -c "import sys; print(sys.version, sys.base_prefix); assert not sys._framework"
+          uv run --isolated --python "$python" --locked --extra dashboard \
             pytest -n auto tests/dashboard/studio/test_processes.py tests/dashboard/studio/test_runner.py -k "not real_engine"
         if: ${{ !cancelled() }}
       # The command itself, as a reader types it, from start to end.
