@@ -10,7 +10,9 @@
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true (STEP_MS)], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys, "click:<selector>" the mouse in the middle of that element, "serve" ends
+//     or "key:Tab*3" presses real keys, "click:<selector>" the mouse in the middle of that element,
+//     "mouse:move .5 .5 <selector>" (or down, up) the mouse at that part of the element's box, where it is,
+//     "shoot:<name>" photographs the window once the step is true (into `film`, with the mouse's place), "serve" ends
 //     the scenario's `fail`: the server is back, "again" writes
 //     its files again: `then` {bodies, files: {path on disk: path of the new content}}),
 //     downloads (a folder: files the page offers are saved there; window.__saved counts the finished ones),
@@ -614,6 +616,17 @@ async function visit(browser, job) {
       const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
   };
+  // One movement of the mouse; the page is not scrolled for it.
+  const mouse = { x: 0, y: 0, down: false, clicked: false };
+  const TYPES = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased" };
+  const point = async (what, fx, fy, selector) => {
+    [mouse.x, mouse.y] = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return [r.x + r.width * ${Number(fx)}, r.y + r.height * ${Number(fy)}]; })()`);
+    if (what !== "move") mouse.down = what === "down";
+    if (what === "down") mouse.clicked = true;
+    await send("Input.dispatchMouseEvent", { type: TYPES[what], x: mouse.x, y: mouse.y, button: mouse.down || what === "up" ? "left" : "none",
+      buttons: mouse.down ? 1 : 0, clickCount: what === "move" ? 0 : 1 });
+  };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async (what, connected = false) => {
     const held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
@@ -634,6 +647,13 @@ async function visit(browser, job) {
     const name = `${job.key}${kind}.png`;
     writeFileSync(join(plan.out, name), Buffer.from((await send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true, ...params })).data, "base64"));
     page.shots[kind ? "full" : "first"] = name;
+  };
+  const film = async name => {
+    await frames();
+    const file = `${job.key}-${name}.png`;
+    writeFileSync(join(plan.out, file), Buffer.from((await send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })).data, "base64"));
+    (page.film ||= []).push({ name, file, ...mouse });
+    mouse.clicked = false;
   };
   try {
     await Promise.all([send("Page.enable"), send("Runtime.enable"), send("Log.enable"), send("Network.enable"), send("DOM.enable"),
@@ -679,13 +699,14 @@ async function visit(browser, job) {
     }
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
-        const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else if (act.startsWith("click:")) await click(act.slice(6)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
+        const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act), move = /^mouse:(move|down|up) (\S+) (\S+) (.+)$/.exec(act), shot = /^shoot:([\w-]+)$/.exec(act);
+        if (shot) { /* below, once it is true */ } else if (move) await point(...move.slice(1)); else if (key) await press(key[1], Number(key[2] || 1)); else if (act.startsWith("click:")) await click(act.slice(6)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass
         for (let seen = 0; !ok && Date.now() < until; await sleep(60)) { seen = await evaluate(`!!(${want})`).catch(() => false) ? seen + 1 : 0; ok = seen > 1; }
         if (!ok) { found("step", what, `not so after ${STEP_MS / 1000} s: ${want}`, await evaluate("__t.where() + (HIST.moving ? ', a step of the history is on its way' : '')")); break; }
+        if (shot) await film(shot[1]);
       }
       page.steps = job.steps.length;
       return page;
