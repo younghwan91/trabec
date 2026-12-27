@@ -2368,6 +2368,8 @@ def _port(text: str) -> int:
 def cmd_studio(args) -> int:
     """Become the studio's server (dashboard/studio, outside the package), in the checkout this
     package lies in. Returns only when it cannot."""
+    if sys.platform != "linux":  # it needs /proc, flock and process groups
+        raise UsageError("the studio runs on Linux only so far; on Windows, run it inside WSL")
     root = Path(__file__).resolve().parents[2]  # <root>/src/trabec/cli.py
     if not (root / "dashboard" / "studio" / "__main__.py").is_file():
         raise UsageError(
