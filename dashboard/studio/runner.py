@@ -42,7 +42,6 @@ LOG_TAIL_BYTES = 65536
 REASON_CHARS = 500
 VIEW_KEYS = ("id", "title", "digest", "by", "run", "state", "reason", "held", "created_at",
              "started_at", "ended_at")  # fmt: skip
-RECORD_KEYS = {*VIEW_KEYS, "resume", "export", "process"}
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +84,13 @@ def group_alive(pgid: int) -> bool:
     return any(_live_group(pid) == pgid for pid in _pids())
 
 
-def _engine_groups(process: dict) -> set[int]:
-    """The process groups still running a recorded process. A pid is trusted only while its command
-    line is the recorded one, which names the run's folder; without such a pid (the studio died
-    before it wrote it) every process is looked at."""
+def _engine_groups(process: dict, out: Path) -> set[int]:
+    """The process groups still running a recorded process of the run whose --out is `out`. A pid
+    is trusted only while its command line is the recorded one, which must name that folder;
+    without such a pid (the studio died before it wrote it) every process is looked at."""
     command, pid = process["command"], process["pid"]
+    if str(out) not in command:
+        return set()
     if pid is not None and _cmdline(pid) == command:
         pids = [pid]
     else:
@@ -117,6 +118,48 @@ def _stop_group(pgid: int, grace_s: float, proc: subprocess.Popen | None = None)
             time.sleep(0.05)
     if alive():
         log.error("process group %d is still there after SIGKILL", pgid)
+
+
+# ---- records ---------------------------------------------------------------------------------
+
+
+def _number(v) -> bool:
+    return isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _count(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _text(v) -> bool:
+    return isinstance(v, str)
+
+
+def _maybe(check):
+    return lambda v: v is None or check(v)
+
+
+def _shape(**checks):
+    """A dict with these keys, each value passing its check."""
+    return lambda v: isinstance(v, dict) and all(k in v and ok(v[k]) for k, ok in checks.items())
+
+
+def _flag(v) -> bool:
+    return isinstance(v, bool)
+
+
+def _command(v) -> bool:
+    return isinstance(v, list) and bool(v) and all(map(_text, v))
+
+
+_is_record = _shape(
+    id=_text, title=_text, digest=_text, by=_text,
+    run=_shape(h_mm=_number, max_iter=_count), resume=_flag,
+    state=lambda v: v in STATES, reason=_maybe(_text), held=_flag,
+    created_at=_number, started_at=_maybe(_number), ended_at=_maybe(_number),
+    export=_maybe(_shape(ok=_flag, reason=_maybe(_text))),
+    process=_maybe(_shape(command=_command, pid=_maybe(_count))),
+)  # fmt: skip
 
 
 # ---- the engine's words ----------------------------------------------------------------------
@@ -197,7 +240,7 @@ class Runner:
         runs = self._load()
         for rec in runs.values():  # nobody sees these yet: no lock while an engine is stopped
             if rec["process"]:
-                for pgid in _engine_groups(rec["process"]):
+                for pgid in _engine_groups(rec["process"], self._folder(rec) / RUN_DIR):
                     _stop_group(pgid, self.grace_s)
                 self._set(rec, process=None)
             if rec["state"] == "running":
@@ -235,8 +278,7 @@ class Runner:
         found = []
         for path in sorted((self.repo / RUNS_DIR).glob(f"*/{RECORD}")):
             rec = load_dict(path)
-            if (rec.keys() >= RECORD_KEYS and rec["id"] == path.parent.name
-                    and rec["state"] in STATES):  # fmt: skip
+            if _is_record(rec) and rec["id"] == path.parent.name:
                 found.append(rec)
             else:
                 log.warning("%s is not a run's record; skipped", path)
@@ -413,8 +455,9 @@ class Runner:
     def _execute(self, rec: dict, command: list[str], output: Path, *, append: bool = False,
                  limit_s: float = math.inf) -> tuple[int | None, str | None]:  # fmt: skip
         """Run `command` in a session of its own until it ends, the run is stopped or `limit_s` is
-        over: (its exit code if it ended by itself, the cause of a stop that came before that).
-        No process of its group is left either way."""
+        over: (its exit code, None) if it ended before any signal was sent, even when a stop came
+        before the exit was seen; else (None, the cause of the stop, None for the limit). No
+        process of its group is left either way."""
         with self._cond:
             if self._cause is not None:
                 return None, self._cause
@@ -431,9 +474,9 @@ class Runner:
                 self._set(rec, process={"command": command, "pid": proc.pid})
                 while (code := proc.poll()) is None:
                     if self._cause is not None or time.monotonic() >= end:
-                        break
+                        return None, self._cause
                     self._cond.wait(POLL_S)
-                return code, self._cause
+                return code, None
         finally:
             if proc is not None:
                 _stop_group(proc.pid, self.grace_s, proc)

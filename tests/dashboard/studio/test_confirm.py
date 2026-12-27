@@ -37,6 +37,8 @@ FAKE = f"""
 import json, subprocess, sys, time
 from pathlib import Path
 mode, args = sys.argv[1], sys.argv[2:]
+Path(args[-1]).mkdir(parents=True, exist_ok=True)
+(Path(args[-1]) / "scene.json").write_text("{{}}")
 if mode == "hangs":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     Path("pids.json").write_text(json.dumps([child.pid]))
@@ -45,15 +47,17 @@ sys.path.insert(0, {str(REPO)!r})
 import yaml
 from dashboard.files import Guard
 from dashboard.scenes import conditions_digest
-Path("args.json").write_text(json.dumps(args))
 path = Path(args[2])
+scene = yaml.safe_load(path.read_text())
+Path("seen.json").write_text(json.dumps([args, scene["geometry"]["h_mm"]]))
 if mode == "fails":
     sys.exit(2)
-digest = conditions_digest(yaml.safe_load(path.read_text()), path.parent, Path.cwd(), Guard())
+digest = conditions_digest(scene, path.parent, Path.cwd(), Guard())
 if mode == "other":
     digest = "sha256:{NEVER}"
 print(f"scene x ({{path}}): elasticity\\nloads:\\n  tip: force")
 print(f"digest of these conditions: {{digest}}")
+print(f"scene.json for the viewer: {{args[-1]}}/scene.json (written)")
 print("not confirmed. If these conditions are right: uv run trabec scene confirm x --yes")
 """
 
@@ -101,6 +105,10 @@ class Ctx:
     def ask(self, confirmer: Confirmer | None = None, rev: int = 1, **run) -> dict:
         return asyncio.run((confirmer or self.confirmer).ask(self.draft, rev, {**RUN, **run}))
 
+    def left(self) -> list[Path]:
+        """What the summaries left behind."""
+        return list((self.repo / cf.SUMMARIES).glob("*"))
+
     def folder(self, name: str = "r1") -> Path:
         d = self.runs / name
         d.mkdir()
@@ -140,10 +148,22 @@ def test_ask_gives_what_the_engine_prints_and_the_checked_run(ctx):
     assert got["run"] == RUN and got["expires"] == ctx.clock.t + 600
     assert "tip: force" in got["summary"] and got["summary"].endswith(got["digest"])
     assert "--yes" not in got["summary"]  # nothing sends the reader to a terminal
-    rel = ctx.path.relative_to(ctx.repo).as_posix()
-    out = f"build/studio/confirm/{got['digest'].removeprefix('sha256:')}"
-    args = yaml.safe_load((ctx.repo / "args.json").read_text())
-    assert args == ["scene", "confirm", rel, "--by", "studio", "--out", out]
+
+
+def test_the_engine_reads_a_temporary_copy_at_the_runs_h(ctx):
+    before = ctx.path.read_bytes()
+    ctx.preview(1.25)
+    got = ctx.ask(h_mm=1.25)
+    args, h = yaml.safe_load((ctx.repo / "seen.json").read_text())
+    copy = Path(args[2])
+    assert args == ["scene", "confirm", str(copy), "--by", "studio", "--out", str(copy.parent)]
+    assert copy.parent.parent == cf.SUMMARIES and h == 1.25
+    assert got["summary"].splitlines()[0] == "scene x: elasticity"
+    assert copy.parent.name not in got["summary"] and "build/" not in got["summary"]
+    assert ctx.left() == [] and ctx.path.read_bytes() == before
+    folder = ctx.folder()
+    ctx.confirmer.accept(got["token"], "Ann", folder)  # the token is of the revision itself
+    assert (folder / "scene.yaml").read_bytes().startswith(before)
 
 
 def test_the_run_is_checked_with_the_previews_bounds_and_the_first_revisions_h(ctx):
@@ -187,13 +207,15 @@ def test_ask_refuses_a_revision_that_cannot_be_confirmed(ctx):
 
 def test_ask_refuses_when_the_engine_shows_other_conditions(ctx):
     err = refused(lambda: ctx.ask(ctx.with_engine("other")), 409, "confirm_digest_differs")
-    assert err.field == "digest"
+    assert err.field == "digest" and ctx.left() == []
 
 
 def test_ask_refuses_when_the_engine_fails_or_does_not_start(ctx):
     refused(lambda: ctx.ask(ctx.with_engine("fails")), 500, "confirm_engine_failed")
+    assert ctx.left() == []
     gone = Confirmer(ctx.repo, ctx.drafts, ctx.previewer, ("/no/such/engine",), check_run=stand_in)
     refused(lambda: ctx.ask(gone), 500, "confirm_not_started")
+    assert ctx.left() == []
 
 
 def _gone(pid: int) -> bool:
@@ -207,6 +229,7 @@ def _gone(pid: int) -> bool:
 def test_an_engine_that_hangs_is_stopped_with_its_children(ctx, monkeypatch):
     monkeypatch.setattr(cf, "SUMMARY_TIMEOUT_S", 3.0)
     refused(lambda: ctx.ask(ctx.with_engine("hangs")), 500, "confirm_timeout")
+    assert ctx.left() == []
     (child,) = yaml.safe_load((ctx.repo / "pids.json").read_text())
     until = time.monotonic() + 5
     while not _gone(child) and time.monotonic() < until:
@@ -353,7 +376,7 @@ def test_accept_makes_no_folder_and_replaces_no_copy(ctx):
 
 
 def test_at_most_32_tokens_are_kept_and_the_oldest_goes(ctx, monkeypatch):
-    async def summary(self, rel, digest):
+    async def summary(self, *of):
         return "the conditions"
 
     monkeypatch.setattr(Confirmer, "_summary", summary)
@@ -405,3 +428,19 @@ def test_the_real_engine_shows_the_conditions_and_takes_the_copy(ctx):
 def test_ask_refuses_a_revision_that_is_not_the_latest(ctx):
     ctx.drafts.add_revision(ctx.draft, 1, ctx.form)
     refused(lambda: ctx.ask(), 409, "confirm_old_revision")
+
+
+def test_the_real_summary_is_of_the_grid_that_runs(ctx):
+    ctx.preview(5.0)
+    confirmer = Confirmer(ctx.repo, ctx.drafts, ctx.previewer, REAL,
+                          check_run=lambda run, bounds, own_h: dict(run))  # fmt: skip
+    asked = ctx.ask(confirmer, h_mm=5.0)
+    raw = read_yaml(ctx.path)
+    assert raw["geometry"]["h_mm"] == 2.5
+    assert asked["digest"] == sc.conditions_digest(raw, ctx.path.parent)
+    lines = asked["summary"].splitlines()
+    assert "  grid 12 x 4 x 4 cells at h 5 mm (h is not covered)" in lines
+    nodes = [int(n) for n in re.findall(r"-- (\d+) nodes", asked["summary"])]
+    assert nodes == [25, 9]  # the support's, the load's
+    assert lines[0].startswith(f"scene {raw['name']}: elasticity")
+    assert "build/" not in asked["summary"] and ctx.left() == []
