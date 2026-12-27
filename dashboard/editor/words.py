@@ -190,6 +190,23 @@ KO: dict[str, Callable[..., str]] = {
     ),
     "preview_exit_code": lambda exit_code: f"미리보기가 종료 코드({exit_code})로 끝났습니다",
     "scene_unreadable": lambda: "장면 파일을 읽지 못했습니다",
+    # the studio: opened files and run settings
+    "file_too_big": lambda kb: f"파일이 너무 큽니다. {kb} KiB까지 열 수 있습니다",
+    "file_not_utf8": lambda: "UTF-8로 저장한 파일이 아닙니다",
+    "file_not_yaml": lambda: "YAML 문서 하나로 읽을 수 없는 파일입니다",
+    "file_has_alias": lambda: "YAML 별칭(*이름)을 쓴 파일은 열 수 없습니다",
+    "file_too_deep": lambda limit: f"목록과 객체가 {limit}단계보다 깊게 겹친 파일은 열 수 없습니다",
+    "not_a_scene": lambda: "trabec.scene/1 장면 파일이 아닙니다",
+    "mesh_scene": lambda: "메시 파일을 쓰는 장면은 스튜디오에서 열 수 없습니다",
+    "scene_not_shown": lambda: "이 장면은 스튜디오의 입력 화면에 담을 수 없습니다",
+    "bad_file_h": lambda: "파일의 geometry.h_mm에 0보다 큰 셀 크기를 숫자로 적어야 합니다",
+    "bad_studio_h": lambda own, choices: (
+        f"h는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
+    ),
+    "too_many_cells_fits": lambda h, cells, limit, fits: (
+        f"h {h} mm에서는 셀이 {cells:,}개로 상한 {limit:,}개를 넘습니다. "
+        f"{fits} mm로 하면 들어갑니다"
+    ),
 }
 
 EN: dict[str, Callable[..., str]] = {
@@ -315,4 +332,22 @@ EN: dict[str, Callable[..., str]] = {
     ),
     "preview_exit_code": lambda exit_code: f"The preview ended with exit code {exit_code}",
     "scene_unreadable": lambda: "The scene file could not be read",
+    # the studio: opened files and run settings
+    "file_too_big": lambda kb: f"the file is too big; at most {kb} KiB can be opened",
+    "file_not_utf8": lambda: "the file is not saved as UTF-8",
+    "file_not_yaml": lambda: "the file cannot be read as one YAML document",
+    "file_has_alias": lambda: "a file that uses YAML aliases (*name) cannot be opened",
+    "file_too_deep": lambda limit: (
+        f"a file with lists and objects nested more than {limit} deep cannot be opened"
+    ),
+    "not_a_scene": lambda: "the file is not a trabec.scene/1 scene",
+    "mesh_scene": lambda: "a scene that uses a mesh file cannot be opened in the studio",
+    "scene_not_shown": lambda: "the studio's form cannot show this scene",
+    "bad_file_h": lambda: "the file's geometry.h_mm must be a cell size: a number greater than 0",
+    "bad_studio_h": lambda own, choices: (
+        f"h must be {own} mm or finer, a multiple of {own} mm, or one of {', '.join(choices)} mm"
+    ),
+    "too_many_cells_fits": lambda h, cells, limit, fits: (
+        f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
+    ),
 }
