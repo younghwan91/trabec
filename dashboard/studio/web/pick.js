@@ -61,19 +61,28 @@ export async function pick(root, _, app) {
   } });
   const choose = h("button", { class: "btn", type: "button", id: "open-file", onclick: () => file.click() }, () => t("pick.open"));
 
-  const past = h("section", { "aria-labelledby": "runs-title", hidden: true });
+  // The past runs. An answer that did not come is said, above the list as it last was, and asked for again.
+  const past = h("section", { id: "past", "aria-labelledby": "runs-title", hidden: true });
+  let all = [];
+  const reload = async () => list(await read("/api/runs"));
   function list(got) {
-    if (signal.aborted || !got.ok) return;
-    const all = got.body.runs, text = JSON.stringify(all);
+    if (signal.aborted) return;
+    if (got.ok) all = got.body.runs;
+    const text = JSON.stringify([all, got.error]);
     clearTimeout(timer);
-    if (all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(async () => list(await read("/api/runs")), RUNS_MS);
+    if (!got.ok || all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(reload, RUNS_MS);
     if (text === shown) return;
     shown = text;
-    past.hidden = !all.length;
-    fill(past, h("h2", { id: "runs-title" }, () => t("pick.runs")), h("ul", { class: "runs card" }, all.map(r => h("li", {},
+    const held = past.contains(document.activeElement);
+    past.hidden = got.ok && !all.length;
+    fill(past, h("h2", { id: "runs-title" }, () => t("pick.runs")),
+      got.ok ? null : h("div", { class: "own" }, h("p", { class: "ferr", role: "alert" }, () => `${t("pick.runsFailed")} ${say(got.error)}`),
+        h("button", { class: "btn", type: "button", onclick: reload }, () => t("page.again"))),
+      all.length ? h("ul", { class: "runs card" }, all.map(r => h("li", {},
       h("a", { href: `#/run/${encodeURIComponent(r.id)}` }, h("b", {}, () => nameOf(r.title)),
         h("span", { class: `mark ${TONE[r.state] ?? ""}` }, () => t(`state.${r.held ? "held" : r.state}`)),
-        h("time", { class: "muted", datetime: new Date(1000 * r.created_at).toISOString() }, () => when(r.created_at)))))));
+        h("time", { class: "muted", datetime: new Date(1000 * r.created_at).toISOString() }, () => when(r.created_at)))))) : null);
+    if (held) past.querySelector("button, a")?.focus();
   }
 
   fill(root, h("div", { id: "pick", class: "view", "data-state": "ready" },
@@ -87,6 +96,6 @@ export async function pick(root, _, app) {
   list(runs);
   return {
     leave() { clearTimeout(timer); },
-    async back() { list(await read("/api/runs")); },
+    back: reload,
   };
 }

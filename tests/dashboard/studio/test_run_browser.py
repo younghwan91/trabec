@@ -90,8 +90,8 @@ def get(base: str, url: str) -> dict:
 def start(
     base: str, repo: Path, example: str = "cantilever", h: float | None = None, **what
 ) -> str:  # noqa: E501
-    """The id of a run of a scratch checkout, confirmed by this script, once its engine has read
-    its plan."""
+    """The id of a run of a scratch checkout, confirmed by this script. Its engine reads its plan
+    when it begins, so the next start waits for that (folder(...)/plan.json) or for its end."""
     plan(repo, **what)
     d = post(base, "/api/drafts", {"example": example})
     url, h = f"/api/drafts/{d['id']}/revisions/1", h or d["start_h_mm"]
@@ -102,6 +102,12 @@ def start(
 
 def folder(repo: Path, id: str) -> Path:
     return repo / "build/studio/runs" / id
+
+
+def finished(base: str, repo: Path, **what) -> str:
+    id = start(base, repo, **what)
+    ended(base, id)
+    return id
 
 
 def until(true, seconds: float = 60.0):
@@ -593,6 +599,37 @@ def test_all_but_the_picture_works_without_the_3d_view(repo):
         walk(base, steps)
 
 
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_the_screens_of_a_run_use_plain_words(repo, lang):
+    """All but the engine's own text, which is English and shown as it is."""
+    said = page.SAID.replace(".detail,", ".detail, pre, .engine,")
+    assert said != page.SAID
+    with serve(repo, ENGINE, lang) as base:
+        ids = {
+            "done": finished(base, repo, shape=True, final_json=RESULT, export="refuse"),
+            "not_converged": finished(base, repo, converged=False, shape=True),
+            "refused": finished(base, repo, refused="two pieces", shape=True),
+            "failed": finished(base, repo, say=["Error: no"], final=False, exit=1),
+        }
+        ids["running"] = start(base, repo, hold=True, steps=[20, 0.02])
+        until((folder(repo, ids["running"]) / "plan.json").exists)
+        ids["queued"] = start(base, repo)
+        steps = [*OPEN, ["cards", said, "q('[data-example]')"]]
+        for state, id in ids.items():
+            drawn = "q('.curve path')" if state == "running" else "true"
+            steps.append(
+                [state, f"location.hash = '#/run/{id}'", f"{STATE} === '{state}' && {drawn}"]
+            )
+            steps.append([f"{state} is plain", "", "HIST.said().length > 20 && !jargon().length"])
+        steps += [
+            ["a part", f"location.hash = {json.dumps(page.new_draft(base, 'cantilever'))}",
+             "ready(1)"],
+            ["the window", "q('#review').click()", "q('#confirm')?.dataset.state === 'ready'"],
+            ["the window is plain", "", "plain()"],
+        ]  # fmt: skip
+        walk(base, steps)
+
+
 # ---- how it looks ----------------------------------------------------------------------------
 
 
@@ -600,13 +637,11 @@ def test_all_but_the_picture_works_without_the_3d_view(repo):
 def test_the_screens_of_a_run_fit_and_read_well(repo, lang):
     with serve(repo, ENGINE, lang) as base:
         ids = {
-            "elastic": start(base, repo, shape=True, final_json=RESULT, export="refuse"),
-            "open": start(base, repo, converged=False, shape=True),
-            "refused": start(base, repo, refused="evaluate_binary: design is not connected: loads and supports lie in 2 different components", shape=True),  # noqa: E501
-            "failed": start(base, repo, say=["x" * 200], final=False, exit=1),
+            "elastic": finished(base, repo, shape=True, final_json=RESULT, export="refuse"),
+            "open": finished(base, repo, converged=False, shape=True),
+            "refused": finished(base, repo, refused="evaluate_binary: design is not connected: loads and supports lie in 2 different components", shape=True),  # noqa: E501
+            "failed": finished(base, repo, say=["x" * 200], final=False, exit=1),
         }  # fmt: skip
-        for id in ids.values():
-            ended(base, id)
         ids["running"] = start(base, repo, hold=True, steps=[20, 0.02])
         until((folder(repo, ids["running"]) / "plan.json").exists)
         ids["waiting"] = start(base, repo)

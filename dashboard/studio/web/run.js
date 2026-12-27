@@ -86,7 +86,7 @@ export async function run(root, { id }, app) {
   const button = (words, does, cls = "") => h("button", { class: `btn ${cls}`, type: "button", onclick: does }, words);
   const change = (cls = "") => button(() => t("run.change"), () => again(R.h_mm), cls);
   const ways = (...all) => h("div", { class: "adds" }, ...all);
-  const why = () => R.reason ? h("div", { class: "why" }, h("p", { class: "help" }, () => t("run.engine")), h("p", { class: "engine", lang: "en" }, R.reason)) : null;
+  const why = () => R.reason ? h("div", { class: "why" }, h("p", { class: "help" }, () => t(R.state === "failed" ? "run.reported" : "run.engine")), h("p", { class: "engine", lang: "en" }, R.reason)) : null;
   const text = key => h("p", {}, () => t(key));
   const group = (...inside) => h("section", { class: "group" }, ...inside);
 

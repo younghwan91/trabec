@@ -3,15 +3,22 @@
 // screen first asks for it; without WebGL there is none and the screen goes on without a picture.
 
 import { h } from "./dom.js";
-import { lang, onLang } from "./words.js";
+import { lang, onLang, t } from "./words.js";
 
 let made = null, words = null, name = () => "";
 export const box = h("div", { class: "v3d-stage", id: "stage" });
 
+// The view's own words in the page's language, with plain ones where it speaks to engineers.
+function speak() {
+  const table = words[lang().toUpperCase()];
+  words.setWords({ ...table, lengthForce: t("view.length"), lengthForceDashed: t("view.lengthDashed"),
+    // one standard deviation in a plane is about two times out of three; anything else is said without odds
+    swing: (deg, shape, k) => t(k === "1" && shape === table.fan ? "view.swing" : "view.swingUpTo", { deg }) });
+}
 async function make() {
   let Viewer;
   [{ Viewer }, words] = await Promise.all([import("/shared/viewer3d.js"), import("/shared/viewer-words.js")]);
-  words.setWords(words[lang().toUpperCase()]);
+  speak();
   return new Viewer(box);  // throws without WebGL
 }
 
@@ -29,7 +36,7 @@ export async function call(says) {
 onLang(async () => {
   const v = await made;
   if (!v) return;
-  words.setWords(words[lang().toUpperCase()]);
+  speak();
   v.setLayer("loads", v.layers.loads);  // the legend, drawn again
   v.called(name());
 });

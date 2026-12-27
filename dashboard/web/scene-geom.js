@@ -377,7 +377,7 @@ export function legend(scene, layers, has = null) {
       const b = turning.length ? turning.reduce((a, x) => norm(x.force) > norm(a.force) * (1 + 1e-9) ? x : a) : null;
       const enlarged = forces.map(f => isEnlarged(f, fmax));
       const band = b && layers.uncertainty
-        ? `  ±${b.band_deg.toFixed(0)}° ${b.band_planar !== false ? W.fan : W.cone} (${gShort(b.band_k)}σ${b.sigma_deg != null ? `, σ=${b.sigma_deg.toFixed(0)}°` : ""})`
+        ? `  ${W.swing(b.band_deg.toFixed(0), b.band_planar !== false ? W.fan : W.cone, gShort(b.band_k), b.sigma_deg != null ? b.sigma_deg.toFixed(0) : null)}`
         : "";
       if (!layers.loads) {  // only the band is drawn
         if (band) rows.push({ kind: "band", text: `${name}${band}`, colour, case: name, band: true });

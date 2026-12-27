@@ -43,6 +43,7 @@ export const EN = {
   "pick.ownHelp": "A trabec scene is a .yaml file. The studio changes its conditions, not its shape, and works on a copy.",
   "pick.opening": "Opening…",
   "pick.runs": "Past runs",
+  "pick.runsFailed": "The past runs could not be read.",
   "card.time": "{s} s on a 4-core cloud CPU",
   "card.noTime": "not timed yet",
   "card.long": "long run",
@@ -98,6 +99,11 @@ export const EN = {
   "form.azHelp": "Counted from +x towards +y.",
   "form.el": "Angle upwards",
   "form.elHelp": "90 is straight up, −90 straight down.",
+  "form.times.force": "The load cases use {times} times this force",
+  "form.times.heat": "The load cases use {times} times this heat",
+  "form.times.delta": "The load cases use {times} times this difference",
+  "form.times.couple": "The load cases use {times} times this couple",
+  "form.factor": "{n}",
   "form.plane": "Direction swings",
   "form.planeNone": "No, it is fixed",
   "form.planeIn": "Yes, in the {plane} plane",
@@ -134,6 +140,7 @@ export const EN = {
   "form.massHelp": "What the finished part should weigh.",
   "form.h": "Cell size",
   "form.hHelp": "The part is built from small cubes. Smaller ones show finer detail and take much longer.",
+  "form.tooMany": "{cells} cells of {h} mm are more than the {limit} the studio takes. Cells of {fits} mm fit.",
   "form.useSize": "Use {h} mm",
   "form.locked": "Fixed by the file",
   "form.lockedHelp": "These conditions stay as they are.",
@@ -159,8 +166,9 @@ export const EN = {
   "stage.label": "The part and its conditions in 3D",
   "stage.name": "{name}, a preview of the conditions, nothing is computed yet",
   "stage.tag": "Preview of the conditions, not computed yet",
+  "stage.tagShort": "Preview, not computed",
   "stage.drawing": "Drawing the conditions…",
-  "stage.old": "The picture shows the last conditions that passed the check.",
+  "stage.old": "Picture of the last conditions that passed",
   "stage.none": "There is a picture once the conditions pass the check.",
   "stage.noView": "This browser cannot show the 3D view. The form works without it.",
   "stage.noPicture": "The picture could not be loaded. The form works without it.",
@@ -227,6 +235,7 @@ export const EN = {
   "run.stopNo": "Keep running",
   "run.stoppingWhy": "The engine is being ended. This can take half a minute.",
   "run.engine": "In the engine's own words:",
+  "run.reported": "What was reported:",
   "run.openWhy": "The shape was still changing when the run reached its last step. It can go on from there with more steps.",
   "run.refusedWhy": "The steps are over, but the engine found that the shape cannot work as a part.",
   "run.finer": "Smaller cells often help, because thin places then hold together. They take longer.",
@@ -276,6 +285,11 @@ export const EN = {
   "result.assumed": "Most loads and material values are assumptions.",
   "result.stronger": "Stiffer does not mean stronger. The stress depends on the cell size and on assumed loads, so it is no strength check.",
   "result.noFlow": "Fluid flow, lasting deformation, contact and fatigue are not considered.",
+
+  "view.swing": "within ±{deg}° 2 times out of 3",
+  "view.swingUpTo": "swings by about ±{deg}°",
+  "view.length": "Longer arrow = larger force",
+  "view.lengthDashed": "Longer arrow = larger force, dashed = enlarged to be seen",
 };
 
 export const KO = {
@@ -319,6 +333,7 @@ export const KO = {
   "pick.ownHelp": "trabec 장면은 .yaml 파일입니다. 스튜디오는 사본을 만들어 모양은 그대로 두고 조건만 바꿉니다.",
   "pick.opening": "여는 중입니다…",
   "pick.runs": "지난 실행",
+  "pick.runsFailed": "지난 실행을 읽지 못했습니다.",
   "card.time": "4코어 클라우드 CPU에서 {s}초",
   "card.noTime": "아직 재지 않음",
   "card.long": "오래 걸림",
@@ -331,7 +346,7 @@ export const KO = {
   "about.heat_sink": "칩의 열을 차가운 막대 두 개로 보냅니다",
   "example.chip_cooler": "칩 쿨러",
   "about.chip_cooler": "뜨거운 곳이 있는 칩을 양쪽에서 식힙니다",
-  "example.heated_bracket": "열 받는 브래킷",
+  "example.heated_bracket": "가열되는 브래킷",
   "about.heated_bracket": "열을 내는 장치를 받칩니다",
   "example.bridge_deck": "다리 상판",
   "about.bridge_deck": "위로 차가 지나고 옆에서 바람이 붑니다",
@@ -374,6 +389,11 @@ export const KO = {
   "form.azHelp": "+x에서 +y 쪽으로 잽니다.",
   "form.el": "위로 든 각도",
   "form.elHelp": "90은 똑바로 위, −90은 똑바로 아래입니다.",
+  "form.times.force": "하중 조건에서는 이 힘의 {times}를 씁니다",
+  "form.times.heat": "하중 조건에서는 이 열의 {times}를 씁니다",
+  "form.times.delta": "하중 조건에서는 이 온도 차이의 {times}를 씁니다",
+  "form.times.couple": "하중 조건에서는 이 짝힘의 {times}를 씁니다",
+  "form.factor": "{n}배",
   "form.plane": "방향의 흔들림",
   "form.planeNone": "흔들리지 않음",
   "form.planeIn": "{plane} 평면에서 흔들림",
@@ -410,6 +430,7 @@ export const KO = {
   "form.massHelp": "완성된 부품의 목표 무게입니다.",
   "form.h": "셀 크기",
   "form.hHelp": "부품은 작은 정육면체로 만듭니다. 작을수록 세밀하지만 훨씬 오래 걸립니다.",
+  "form.tooMany": "{h} mm 셀은 {cells}개로 스튜디오가 받는 {limit}개를 넘습니다. {fits} mm로 하면 들어갑니다.",
   "form.useSize": "{h} mm로 하기",
   "form.locked": "파일에서 정한 조건",
   "form.lockedHelp": "이 조건은 그대로 유지됩니다.",
@@ -435,8 +456,9 @@ export const KO = {
   "stage.label": "부품과 조건의 3D 그림",
   "stage.name": "{name}, 조건 미리보기, 아직 계산하지 않았습니다",
   "stage.tag": "조건 미리보기, 아직 계산하지 않음",
+  "stage.tagShort": "미리보기, 계산 전",
   "stage.drawing": "조건을 그리는 중입니다…",
-  "stage.old": "그림은 검사를 통과한 마지막 조건입니다.",
+  "stage.old": "검사를 통과한 마지막 조건의 그림",
   "stage.none": "조건이 검사를 통과하면 그림이 나옵니다.",
   "stage.noView": "이 브라우저에서는 3D 그림을 볼 수 없습니다. 조건은 그대로 바꿀 수 있습니다.",
   "stage.noPicture": "그림을 불러오지 못했습니다. 조건은 그대로 바꿀 수 있습니다.",
@@ -503,6 +525,7 @@ export const KO = {
   "run.stopNo": "계속 실행",
   "run.stoppingWhy": "엔진을 끝내는 중입니다. 30초쯤 걸릴 수 있습니다.",
   "run.engine": "엔진이 영어로 쓴 설명입니다.",
+  "run.reported": "보고된 내용입니다.",
   "run.openWhy": "마지막 단계까지 왔지만 형상이 아직 바뀌고 있었습니다. 단계를 늘려 그 자리에서 이어서 할 수 있습니다.",
   "run.refusedWhy": "단계는 모두 마쳤지만 이 형상은 부품으로 쓸 수 없다고 엔진이 판단했습니다.",
   "run.finer": "셀을 더 작게 하면 가는 부분이 이어져 나아질 때가 많습니다. 대신 더 오래 걸립니다.",
@@ -552,6 +575,11 @@ export const KO = {
   "result.assumed": "하중과 재료 값은 대부분 가정입니다.",
   "result.stronger": "단단하다고 튼튼한 것은 아닙니다. 응력은 셀 크기와 가정한 하중에 따라 달라지므로 강도 검사가 아닙니다.",
   "result.noFlow": "유체 흐름, 영구 변형, 접촉, 피로는 고려하지 않습니다.",
+
+  "view.swing": "세 번에 두 번쯤 ±{deg}° 안에서 흔들림",
+  "view.swingUpTo": "±{deg}° 정도 흔들림",
+  "view.length": "화살표가 길수록 큰 힘",
+  "view.lengthDashed": "화살표가 길수록 큰 힘, 점선 = 보이도록 늘림",
 };
 
 const KEPT = "trabec-studio-language", TABLES = { en: EN, ko: KO }, told = [];
@@ -572,6 +600,8 @@ export const t = (key, values = {}) => TABLES[now][key].replace(/\{(\w+)\}/g, (_
 export const say = message => message[now];  // a message of the server's: {en, ko}
 const LOCALE = { en: "en-GB", ko: "ko-KR" };
 export const number = v => v.toLocaleString(LOCALE[now], { maximumFractionDigits: 6 });
+const AND = new Intl.ListFormat(LOCALE.en);
+export const listOf = words => now === "en" ? AND.format(words) : words.join(", ");
 export const when = seconds => new Date(1000 * seconds).toLocaleString(LOCALE[now], { dateStyle: "medium", timeStyle: "short" });
 export const nameOf = id => Object.hasOwn(EN, `example.${id}`) ? t(`example.${id}`) : id;
 export const regionOf = name => name.startsWith("face_") ? t("region.face", { face: name.slice(5).replace("-", "\u2212") }) : name;

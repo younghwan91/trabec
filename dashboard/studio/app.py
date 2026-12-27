@@ -47,7 +47,7 @@ from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
-from .scenes import MAX_CELLS, check_run, finer_h, open_scene, start_h
+from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h
 
 APP = "trabec-studio"
 STUDIO = "build/studio"
@@ -127,6 +127,9 @@ class _Studio:
             **got,
             "changes": _changes(changes),
             "locked": [{"field": c["field"], **both(c["text"])} for c in got["locked"]],
+            "factors": case_factors(
+                _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
+            ),
             "example": example,
             "own_h_mm": float(start["geometry"]["h_mm"]),
             "start_h_mm": CARDS[example].h_mm if example else start_h(start),
@@ -438,9 +441,17 @@ def _http_error(_: Request, e: HTTPException) -> Response:
     return answer
 
 
+def _form_error(_: Request, e: FormError) -> Response:
+    more = {}
+    if getattr(e.message, "code", "") == "too_many_cells_fits":  # the page says it in its own words
+        said = e.message.values
+        more = {"cells": said["cells"], "limit": said["limit"], "fits_mm": float(said["fits"])}
+    return refusal(422, e.field, e.message, **more)
+
+
 # what the parts raise, as answers
 _ANSWERS = {
-    FormError: lambda _, e: refusal(422, e.field, e.message),
+    FormError: _form_error,
     Refused: lambda _, e: refusal(e.status, e.field, e.message),
     NotFound: lambda _, e: refusal(404, None, say("draft_not_found")),
     Conflict: lambda _, e: refusal(409, "base_rev", say("draft_moved", latest=e.latest),
@@ -465,7 +476,8 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
         finally:
             await studio.runner.close()
 
-    app = Starlette(routes=_routes(studio), middleware=[Middleware(Gate)], lifespan=lifespan,
+    gate = Middleware(Gate, page=WEB / "index.html")
+    app = Starlette(routes=_routes(studio), middleware=[gate], lifespan=lifespan,
                     exception_handlers=_ANSWERS)  # fmt: skip
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
     return app

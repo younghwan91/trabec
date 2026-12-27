@@ -4,12 +4,18 @@ The server answers only under its own two names on this machine (a website can p
 127.0.0.1, but the browser still sends that name as Host), and only its own page may make it do
 something: whatever is not a GET or HEAD needs the Origin of the very address it was sent to and a
 JSON body. A refusal is `{"error": {"field", "ko", "en"}}`.
+
+Every answer carries a content security policy: the page runs its own files and nothing else.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
+import re
+from pathlib import Path
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -26,9 +32,21 @@ SECURITY_HEADERS = {
     b"referrer-policy": b"no-referrer",
     b"x-frame-options": b"DENY",
 }
+INLINE = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", re.S)
 OWN_SITE_ONLY = (b"cross-origin-resource-policy", b"same-origin")
 
 log = logging.getLogger(__name__)
+
+
+def policy(page: str) -> str:
+    """The content security policy for `page` (HTML): its own files, and its inline scripts by
+    their hashes (the colours before the first paint, the import map)."""
+    digests = [hashlib.sha256(s.encode()).digest() for s in INLINE.findall(page)]
+    scripts = " ".join(["'self'", *(f"'sha256-{base64.b64encode(d).decode()}'" for d in digests)])
+    none = ("object-src", "base-uri", "frame-ancestors", "form-action")
+    return "; ".join(
+        ["default-src 'self'", f"script-src {scripts}", *(f"{n} 'none'" for n in none)]
+    )
 
 
 def both(text: str) -> dict:
@@ -64,8 +82,9 @@ class Gate:
     """The checks above, the security headers on every answer, and a plain 500 for a bug (its
     traceback goes to the log)."""
 
-    def __init__(self, app):
+    def __init__(self, app, page: Path):
         self.app = app
+        self.policy = policy(page.read_text(encoding="utf-8")).encode()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -79,6 +98,7 @@ class Gate:
                 started = True
                 headers = list(message.get("headers", []))
                 headers += SECURITY_HEADERS.items()
+                headers.append((b"content-security-policy", self.policy))
                 headers.append((b"cache-control", b"no-store" if data else b"no-cache"))
                 if data:
                     headers.append(OWN_SITE_ONLY)

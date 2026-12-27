@@ -9,14 +9,14 @@
 import { ask, PREVIEW_MS } from "./api.js";
 import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
-import { AXES, axisOf, cools, DIRECTIONS, FACES, fittingSize, freeName, hasForces, hasHeat, missing, percent, PHYSICS, placeOf, PLANES, share, swings, toSend, usesLoad } from "./fields.js";
+import { AXES, axisOf, cools, DIRECTIONS, FACES, freeName, hasForces, hasHeat, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad } from "./fields.js";
 import * as stage from "./stage.js";
-import { nameOf, number, regionOf, say, t } from "./words.js";
+import { listOf, nameOf, number, regionOf, say, t } from "./words.js";
 
 const REST_MS = 600;
 const FEW = 3, FEW_REGIONS = 6;  // more loads, supports or regions than this start folded
 const NEW_FORCE = { magnitude_N: 100, azimuth_deg: 0, elevation_deg: -90 }, NEW_POWER_W = 10, NEW_SWING_DEG = 15, ROOM_K = 293.15;
-const unsaved = new Map();  // draft -> { form, rev } left behind before it was saved, for a way back
+const unsaved = new Map();  // draft -> { form, rev, unanswered } left behind before it was saved, for a way back
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -39,7 +39,8 @@ export async function conditions(root, { id }, app) {
   const name = () => nameOf(example || template.replace(/\.ya?ml$/i, ""));
   const sending = f => copy(toSend(f, start));
   const kept = sizes()[id];
-  const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false };
+  const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
+    factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
   app.title(name);
 
   // ---- controls ----
@@ -47,20 +48,30 @@ export async function conditions(root, { id }, app) {
   let wrong = null;  // the place of the first message
   let ids = 0;
   // A labelled control at `place` with its unit, its help and room for what is wrong with it.
-  function field(place, label, input, { unit = null, help = null, group = false } = {}) {
+  function field(place, label, input, { unit = null, help = null, times = null, group = false } = {}) {
     const n = `f${++ids}`, notes = [];
     const lab = group ? h("span", { class: "lab", id: `${n}-l` }, () => t(label)) : h("label", { class: "lab", for: n }, () => t(label));
     if (group) input.setAttribute("aria-labelledby", `${n}-l`); else input.id = n;
     const unitText = unit && h("span", { class: "unit", id: `${n}-u` }, unit), helpText = help && h("p", { class: "help", id: `${n}-h` }, () => t(help));
     if (unitText) notes.push(unitText.id);
     if (helpText) notes.push(helpText.id);
-    const err = h("p", { class: "ferr", id: `${n}-e`, role: "alert", hidden: true }), box = h("div", { class: "fld", "data-field": place }, lab, h("div", { class: "ctl" }, input, unitText), err, helpText);
+    const timesText = times && h("p", { class: "help times", id: `${n}-t` }, times);
+    if (timesText) notes.push(timesText.id);
+    const err = h("p", { class: "ferr", id: `${n}-e`, role: "alert", hidden: true }), box = h("div", { class: "fld", "data-field": place }, lab, h("div", { class: "ctl" }, input, unitText), err, timesText, helpText);
     if (notes.length) input.setAttribute("aria-describedby", notes.join(" "));
     places.set(place, { box, input, err, notes });
     return box;
   }
   const change = f => e => { f(e.target); clear(e.target); edited(); };
   // `get` and `put` read and write the form; an empty or unreadable number is null there.
+  // What the load cases make of a value: `field` as the server names it, `kind` a word "form.times.<kind>".
+  function timesOf(field, kind, value = null, unit = "") {
+    const factors = S.factors[field];
+    if (!factors) return "";
+    const sizes = value == null ? "" : `: ${listOf(factors.map(f => `${number(Number((f * value).toPrecision(6)))} ${unit}`))}`;
+    return `${t(`form.times.${kind}`, { times: listOf(factors.map(f => t("form.factor", { n: number(f) }))) })}${sizes}.`;
+  }
+  const marks = field => (S.factors[field] || []).map(f => ` ×${number(f)}`).join(",");
   function numeric(get, put, { min = null, max = null } = {}) {
     const e = h("input", { type: "number", step: "any", min, max, autocomplete: "off", oninput: change(x => put(x.value === "" ? null : x.valueAsNumber)),
       onwheel: x => x.target.blur() });  // else the wheel that scrolls the page changes the number
@@ -117,10 +128,10 @@ export async function conditions(root, { id }, app) {
     });
     return [field(`${at}.dir`, "form.direction", pick), angles];
   }
-  function loadSum(l) {
-    if (!l.force) return `${l.power_W ?? "?"} W`;
+  function loadSum(n, l) {
+    if (!l.force) return `${l.power_W ?? "?"} W${marks(`loads.${n}`)}`;
     const axis = axisOf(l.force.azimuth_deg, l.force.elevation_deg);
-    return `${l.force.magnitude_N ?? "?"} N, ${(axis ? t(`dir.${axis}`) : t("form.otherDirection")).toLowerCase()}`;
+    return `${l.force.magnitude_N ?? "?"} N${marks(`loads.${n}`)}, ${(axis ? t(`dir.${axis}`) : t("form.otherDirection")).toLowerCase()}`;
   }
   const removal = (label, act, place) => h("div", { class: "end" }, button(() => t("form.remove"), () => rebuild(act, place), "small", () => t("form.removeNamed", { name: label() })));
 
@@ -128,16 +139,16 @@ export async function conditions(root, { id }, app) {
     const at = `loads.${n}`, title = () => t("form.load", { name: n });
     const rows = [field(`${at}.region`, "form.region", choice(regions(), l.region, v => { l.region = v; }))];
     if (l.force) {
-      rows.push(field(`${at}.size`, "form.size", numeric(() => l.force.magnitude_N, v => { l.force.magnitude_N = v; }, { min: 0 }), { unit: "N" }), ...direction(n, l),
+      rows.push(field(`${at}.size`, "form.size", numeric(() => l.force.magnitude_N, v => { l.force.magnitude_N = v; }, { min: 0 }), { unit: "N", times: () => timesOf(at, "force", l.force.magnitude_N, "N") }), ...direction(n, l),
         field(`${at}.plane`, "form.plane", choice([["", () => t("form.planeNone")], ...PLANES.map(p => [p, () => t("form.planeIn", { plane: p.split("").join("-") })])], l.plane || "", v => {
           const had = swings(S.form);
           l.plane = v || null;
           if (v) S.form.sigma_deg ??= start.sigma_deg ?? NEW_SWING_DEG;
           if (had !== swings(S.form)) rebuild(() => {}, `${at}.plane`);
         }), { help: "form.planeHelp" }));
-    } else rows.push(field(`${at}.power`, "form.power", numeric(() => l.power_W, v => { l.power_W = v; }, { min: 0 }), { unit: "W" }));
+    } else rows.push(field(`${at}.power`, "form.power", numeric(() => l.power_W, v => { l.power_W = v; }, { min: 0 }), { unit: "W", times: () => timesOf(at, "heat", l.power_W, "W") }));
     if (!last) rows.push(removal(title, () => { delete S.form.loads[n]; }, "loads"));
-    return item(at, title, () => loadSum(l), open, ...rows);
+    return item(at, title, () => loadSum(n, l), open, ...rows);
   }
   function loads() {
     const { form } = S, all = Object.entries(form.loads), used = all.filter(([, l]) => usesLoad(form.physics, l)), idle = all.filter(([, l]) => !usesLoad(form.physics, l)).map(([n]) => n);
@@ -152,7 +163,7 @@ export async function conditions(root, { id }, app) {
     return group("loads", "form.loads", ...used.map(([n, l]) => loadItem(n, l, used.length <= FEW, only)),
       idle.length ? h("p", { class: "help" }, () => t("form.leftOut", { names: idle.join(", ") })) : null,
       swings(form) ? field("sigma", "form.sigma", numeric(() => form.sigma_deg, v => { form.sigma_deg = v; }, { min: 0, max: 60 }), { unit: "°", help: "form.sigmaHelp" }) : null,
-      form.physics === "thermoelastic" && start.delta_T_K != null ? field("delta", "form.delta", numeric(() => form.delta_T_K, v => { form.delta_T_K = v; }), { unit: "K", help: "form.deltaHelp" }) : null,
+      form.physics === "thermoelastic" && start.delta_T_K != null ? field("delta", "form.delta", numeric(() => form.delta_T_K, v => { form.delta_T_K = v; }), { unit: "K", help: "form.deltaHelp", times: () => timesOf("delta_T_K", "delta", form.delta_T_K, "K") }) : null,
       h("div", { class: "adds" }, hasForces(form.physics) ? button(() => t("form.addForce"), () => add({ force: { ...NEW_FORCE } }), "small") : null,
         hasHeat(form.physics) ? button(() => t("form.addHeat"), () => add({ power_W: NEW_POWER_W }), "small") : null));
   }
@@ -210,7 +221,7 @@ export async function conditions(root, { id }, app) {
     physics.disabled = !!locked.length;
     fill(body, field("physics", "form.physics", physics, { help: locked.length ? "form.physicsLocked" : null }), loads(), supports(), roles(), material(),
       locked.length ? h("section", { class: "group", id: "locked" }, h("h2", {}, () => t("form.locked")), h("p", { class: "help" }, () => t("form.lockedHelp")),
-        h("ul", {}, locked.map(x => h("li", {}, () => say(x))))) : null,
+        h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple")].filter(Boolean).join(". "))))) : null,
       h("div", { class: "adds" }, reset));
   }
   const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; folds.clear(); }, "physics"), "small");
@@ -246,8 +257,8 @@ export async function conditions(root, { id }, app) {
   // A refusal of the server's, or of the engine's with its own English words under it.
   function refuse(error) {
     clear();
-    const fits = error.field === "h_mm" ? fittingSize(error) : null;
-    complain(placeOf(error.field, S.form), () => say(error), error.detail ? h("span", { class: "detail", lang: "en" }, error.detail) : null,
+    const { fits_mm: fits, cells, limit } = error, size = S.h;
+    complain(placeOf(error.field, S.form), fits ? () => t("form.tooMany", { cells: number(cells), limit: number(limit), h: number(size), fits: number(fits) }) : () => say(error), error.detail ? h("span", { class: "detail", lang: "en" }, error.detail) : null,
       fits ? button(() => t("form.useSize", { h: number(fits) }), () => {
         S.h = fits;
         const { input } = places.get("h");
@@ -266,7 +277,7 @@ export async function conditions(root, { id }, app) {
   const PHASES = {
     saving: ["busy", "save.saving", "stage.drawing"], checking: ["busy", "save.checking", "stage.drawing"], ready: ["ready", "save.ready", null],
     missing: ["refused", "save.missing", "stage.old"], refused: ["refused", "save.refused", "stage.old"], cannotRun: ["refused", "save.cannotRun", "stage.old"],
-    failed: ["error", "save.failed", "stage.old"], unchecked: ["error", "save.unchecked", "stage.old"], moved: ["error", "save.moved", "stage.old"],
+    failed: ["error", "save.failed", "stage.old"], unchecked: ["error", "save.unchecked", "stage.old"], moved: ["error", "save.moved", "stage.old"], gone: ["error", "page.noDraft", "stage.old"],
   };
   function phase(to) {
     S.phase = to;
@@ -278,9 +289,11 @@ export async function conditions(root, { id }, app) {
     const text = () => t(words, { cells: S.preview ? number(S.preview.grid.cells) : "" });
     if (status.textContent !== text()) fill(status, text);
     strip.hidden = !over || S.canDraw === false;
+    place.toggleAttribute("data-old", state !== "busy" && !!over && S.drawn);
     if (over) fill(strip, () => t(S.drawn || over === "stage.drawing" ? over : "stage.none"));
     fill(acts, state === "refused" && wrong ? button(() => t("save.show"), goToWrong, "small") : null,
       to === "failed" || to === "unchecked" ? button(() => t("page.again"), () => edited(0), "small") : null,
+      to === "gone" ? h("a", { class: "btn small", href: "#/" }, () => t("page.back")) : null,
       ...(to === "moved" ? [button(() => t("save.theirs"), theirs, "small"), button(() => t("save.mine"), mine, "small")] : []));
   }
   function goToWrong() {
@@ -290,12 +303,13 @@ export async function conditions(root, { id }, app) {
   }
 
   // ---- saving and checking ----
+  const missingDraft = () => { clear(); complain(null, () => t("page.noDraftWhy")); phase("gone"); };  // no other try can help
   const dirty = () => !same(sending(S.form), S.saved);
   function edited(wait = REST_MS) {
     S.edits++;
     S.passed = null;
     if (signal.aborted) return;
-    for (const e of body.querySelectorAll("summary")) reword(e);
+    for (const e of body.querySelectorAll("summary, .times")) reword(e);
     phase(dirty() ? "saving" : "checking");
     clearTimeout(S.timer);
     S.timer = setTimeout(save, wait);
@@ -318,15 +332,20 @@ export async function conditions(root, { id }, app) {
       const got = await ask(`${url}/revisions`, { base_rev: S.rev, form: sent });
       const moved = !got.ok && got.status === 409 ? await ask(url) : null;
       S.saving = false;
-      if (got.ok) [S.rev, S.saved] = [got.body.rev, sent];
-      else if (moved?.ok && same(sending(moved.body.form), sent)) [S.rev, S.saved] = [moved.body.revisions.at(-1).rev, sent];  // it was this very change: its answer had been lost
+      if (!got.ok && !(got.status >= 400 && got.status < 500)) S.unanswered.push(sent);
+      // what stands there now may be this page's own, this change or an earlier one whose answer was lost
+      const own = moved?.ok ? [sent, ...S.unanswered].find(f => sameConditions(moved.body.form, f)) : null;
+      if (got.ok) [S.rev, S.saved, S.unanswered] = [got.body.rev, sent, []];
+      else if (own) [S.rev, S.saved, S.unanswered] = [moved.body.revisions.at(-1).rev, own, []];
       else if (at === S.edits && !signal.aborted) {
         if (moved?.ok) { S.other = moved.body; clear(); return phase("moved"); }
-        refuse((moved || got).error);
-        return phase(got.status === 422 ? "refused" : "failed");
+        const why = moved || got;
+        if (why.status === 404) return missingDraft();
+        refuse(why.error);
+        return phase(why.status === 422 ? "refused" : "failed");
       }
       if (!dirty()) unsaved.delete(id);
-      if (at !== S.edits) { if (S.timer == null) save(); return; }
+      if (at !== S.edits || (own && dirty())) { if (S.timer == null) save(); return; }
     }
     if (!signal.aborted) check(at);
   }
@@ -335,11 +354,12 @@ export async function conditions(root, { id }, app) {
     const size = S.h, rev = S.rev;
     const got = await ask(`${url}/revisions/${rev}/preview`, { h_mm: size }, { signal, limit: PREVIEW_MS });
     if (signal.aborted || at !== S.edits) return;
+    if (got.status === 404) return missingDraft();
     if (!got.ok) { refuse(got.error); return phase(got.status === 422 ? "cannotRun" : "unchecked"); }
     clear();
     [S.passed, S.preview] = [at, got.body];
     keepSize(id, size);
-    solid(at, rev);
+    settled(at, rev);
     const doc = S.canDraw === false || !got.body.scene_url ? null : await ask(got.body.scene_url, undefined, { signal });
     const view = doc?.ok ? await stage.viewer() : null;
     if (signal.aborted || at !== S.edits) return;
@@ -348,10 +368,13 @@ export async function conditions(root, { id }, app) {
     phase("ready");
     if (!ok && S.canDraw !== false) { strip.hidden = false; fill(strip, () => t("stage.noPicture")); }
   }
-  // The server keeps a region solid that carries a load or a support, whatever the form says: said there.
-  async function solid(at, rev) {
+  // What the saved conditions say beyond the form: how the cases multiply the loads, and that a region which
+  // carries a load or a support is kept solid whatever the form says.
+  async function settled(at, rev) {
     const got = await ask(url, undefined, { signal });
     if (!got.ok || signal.aborted || at !== S.edits || got.body.revisions.at(-1).rev !== rev) return;
+    S.factors = got.body.factors;
+    reword(body);
     for (const [n, role] of Object.entries(S.form.roles)) {
       const note = places.get(`roles.${n}`)?.box.querySelector(".solid");
       if (note) note.hidden = role === "keep_solid" || got.body.form.roles[n] !== "keep_solid";
@@ -379,13 +402,13 @@ export async function conditions(root, { id }, app) {
   const screen = h("div", { id: "conditions", "data-state": "busy", "data-draft": id },
     h("div", { class: "lead" }, h("h1", { tabindex: "-1" }, name), h("p", {}, () => t("form.lead"))),
     h("div", { class: "split" },
-      h("section", { class: "picture card", "aria-label": () => t("stage.label") }, place, noView, h("div", { class: "under" }, h("span", { class: "muted small" }, () => t("stage.tag")), h("div", { class: "ticks" }, layers.map(l => l[0])))),
+      h("section", { class: "picture card", "aria-label": () => t("stage.label") }, place, noView, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0])))),
       h("form", { class: "conditions card", novalidate: true, "aria-label": () => t("form.label"), onsubmit: e => e.preventDefault() }, body,
         h("div", { class: "foot" }, status, general, acts, review))));
   fill(root, screen);
 
   const lost = unsaved.get(id);  // on the revision it was made on: another window's change since is not written over
-  if (lost && !same(sending(lost.form), S.saved)) [S.form, S.rev] = [copy(lost.form), lost.rev];
+  if (lost && !same(sending(lost.form), S.saved)) [S.form, S.rev, S.unanswered] = [copy(lost.form), lost.rev, lost.unanswered];
   draw();
   stage.viewer().then(v => {
     S.canDraw = !!v;
@@ -403,7 +426,7 @@ export async function conditions(root, { id }, app) {
     back() { if (S.phase === "failed" || S.phase === "unchecked") edited(0); },
     leave() {
       removeEventListener("beforeunload", stay);
-      if (dirty()) { unsaved.set(id, { form: copy(S.form), rev: S.rev }); save(); } else clearTimeout(S.timer);
+      if (dirty()) { unsaved.set(id, { form: copy(S.form), rev: S.rev, unanswered: S.unanswered }); save(); } else clearTimeout(S.timer);
       stage.release(place);
     },
   };
