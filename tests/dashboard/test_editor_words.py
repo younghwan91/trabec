@@ -24,6 +24,16 @@ EDITOR = Path(form.__file__).parent
 HANGUL = re.compile(r"[ㄱ-ㆎ가-힣]")
 
 
+def _studio_codes() -> set[str]:
+    """The codes the studio's modules name: every string that is the first argument of `say`."""
+    codes = set()
+    for path in (EDITOR.parent / "studio").glob("*.py"):
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "say":
+                codes.add(ast.literal_eval(n.args[0]))
+    return codes
+
+
 def _params(test) -> list[tuple]:
     (mark,) = (m for m in test.pytestmark if m.name == "parametrize")
     return mark.args[1]
@@ -208,7 +218,8 @@ def test_every_answer_to_a_form_is_said(start, edit):
 
 def test_every_message_is_said_in_both_languages(answers):
     assert [m for m in answers if not isinstance(m, Said)] == []
-    assert set().union(*map(_codes, answers)) == KO.keys()  # the cases reach every message
+    # the cases reach every message but the studio's own (dashboard/studio), which its tests reach
+    assert set().union(*map(_codes, answers)) | _studio_codes() == KO.keys()
     for m in answers:
         en = render(m, "en")
         assert en and not HANGUL.search(en), (m.code, en)
