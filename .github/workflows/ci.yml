@@ -45,13 +45,18 @@ jobs:
       # The studio's tests skip without the extra; fail here instead.
       - run: |
           test "$(uname -m)" = arm64
-          uv run python -c "import httpx2, starlette, uvicorn, torch, sys; print(sys.version, torch.__version__)"
+          uv run python -c "import httpx2, starlette, uvicorn, torch, sys; print(sys.version, torch.__version__, sys._framework)"
       # With the real engine: a small confirmed scene, stopped, continued and run to its STL.
       # Nothing may skip here.
       - shell: bash
         run: |
           uv run pytest -n auto --durations=15 tests/dashboard/studio tests/test_cli_studio.py | tee pytest.txt
           if grep "^SKIPPED" pytest.txt; then exit 1; fi
+      # The image's Python is a framework build, whose processes go by another name; uv's is not.
+      - run: |
+          uv run --isolated --managed-python --locked --extra dashboard \
+            pytest -n auto tests/dashboard/studio/test_processes.py tests/dashboard/studio/test_runner.py -k "not real_engine"
+        if: ${{ !cancelled() }}
       # The command itself, as a reader types it, from start to end.
       - run: |
           uv run --extra studio trabec studio --no-browser & studio=$!
