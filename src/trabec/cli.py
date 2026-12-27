@@ -18,6 +18,7 @@ trajectories and data CPU seconds needed).
     trabec from-photo <image> --known-mm <L> --thickness-mm <T> [--description "..."] --out <dir>
     trabec export <run dir> [--format stl|3mf] [--out <file>] [--min-wall-mm 0.8] [--smooth 100]
     trabec mesh-error <run dir> [--max-seconds 3600] [--max-gb <n>] [--out <file>]
+    trabec studio [--port 8780] [--no-browser]
 
 draft lets an agent pick the physics and write the scene (`trabec.agent.draft`), checked by the
 loader; a person confirms it before it runs. The agent is the Claude API when `ANTHROPIC_API_KEY` is
@@ -180,8 +181,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import importlib.util
 import json
 import math
+import os
 import statistics
 import sys
 import time
@@ -210,6 +213,7 @@ GAIN_OVER_SCATTER = 2.0
 HELD_OUT_SEED = 20261220
 INDEPENDENT_SEED = 1000
 WORST_POINTS = 401  # angles on the band for the worst case
+STUDIO_PORT = 8780
 
 
 class UsageError(Exception):
@@ -2346,7 +2350,37 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-gb", type=float, default=None,
         help="skip a mesh expected to need more memory (default: 80 %% of what is free)",
     )  # fmt: skip
+    studio = groups.add_parser("studio", help="set up and run a part of your own in the browser")
+    studio.add_argument(
+        "--port", type=_port, default=STUDIO_PORT, help="port, or the next free one (%(default)s)"
+    )
+    studio.add_argument("--no-browser", action="store_true", help="do not open a browser")
     return parser
+
+
+def _port(text: str) -> int:
+    port = int(text)
+    if not 0 <= port <= 65535:
+        raise ValueError(text)
+    return port
+
+
+def cmd_studio(args) -> int:
+    """Become the studio's server (dashboard/studio, outside the package), in the checkout this
+    package lies in. Returns only when it cannot."""
+    root = Path(__file__).resolve().parents[2]  # <root>/src/trabec/cli.py
+    if not (root / "dashboard" / "studio" / "__main__.py").is_file():
+        raise UsageError(
+            "the studio needs the cloned repository: "
+            "git clone https://github.com/younghwan91/trabec && cd trabec"
+        )
+    if any(importlib.util.find_spec(name) is None for name in ("starlette", "uvicorn")):
+        raise UsageError("the studio needs its extra packages: uv run --extra studio trabec studio")
+    command = [sys.executable, "-m", "dashboard.studio", "--port", str(args.port)]
+    if args.no_browser:
+        command.append("--no-browser")
+    os.chdir(root)
+    os.execv(sys.executable, command)
 
 
 DEFAULT_THICKNESS_MM = 5.0
@@ -2823,6 +2857,8 @@ def main(argv: list[str] | None = None) -> int:
             return SCENE_COMMANDS[args.command](args)
         if args.group == "export":
             return cmd_export(args)
+        if args.group == "studio":
+            return cmd_studio(args)
         if args.threads is not None and args.threads < 1:
             raise UsageError(f"--threads must be at least 1, got {args.threads}")
         record = runtime.configure(threads=args.threads)

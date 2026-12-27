@@ -28,6 +28,7 @@ from ..editor.form import (
     void_allowed,
 )
 from ..editor.words import say
+from .grid import bounds_mm, cells
 
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
@@ -110,6 +111,7 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
         raise _refuse(say("mesh_scene"))
     geometry = raw.get("geometry")  # the form never reads h_mm, but every run needs it
     _check_own_h(geometry.get("h_mm") if isinstance(geometry, dict) else None)
+    start_h(raw)
     _check_shown(raw)
     return drafts.create_from(name, data, login="local")
 
@@ -141,6 +143,23 @@ def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if fits(multiple(mid)) else (mid, hi)
     return min([multiple(hi), *(h for h in H_CHOICES if fits(h))])
+
+
+def start_h(raw: dict) -> float:
+    """The cell size the studio starts an opened scene at: its own, or the smallest that fits when
+    that gives more than MAX_CELLS. FormError("file") for a grid that cannot be counted at its own
+    size or that no size fits. (Without a readable geometry its own: the engine says why.)"""
+    own_h = float(raw["geometry"]["h_mm"])
+    count = cells(raw, own_h)
+    if count is None or count <= MAX_CELLS:
+        return own_h
+    try:
+        h = math.inf if count == math.inf else _fitting_h(bounds_mm(raw), own_h, MAX_CELLS)
+    except OverflowError:
+        h = math.inf
+    if math.isinf(h):
+        raise _refuse(say("file_grid_uncountable"))
+    return h
 
 
 def check_run(run: dict, bounds_mm: list, own_h: float, max_cells: int = MAX_CELLS) -> dict:

@@ -248,7 +248,11 @@ class DraftStore:
                 shutil.rmtree(d, ignore_errors=True)
                 raise
             self._prune(keep=draft_id)
-        return self.get(draft_id)
+        try:
+            return self.get(draft_id)
+        except BaseException:  # nobody learns its id: it must not stay
+            shutil.rmtree(d, ignore_errors=True)
+            raise
 
     def _prune(self, keep: str) -> None:
         """Remove the oldest drafts until at most `max_drafts` are left (never `keep`)."""
