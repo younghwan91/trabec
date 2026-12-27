@@ -39,7 +39,7 @@ from .ended import run_over
 from .files import MAX_YAML_BYTES, Guard, Refused, Root, TooLarge, version
 from .records import Lines, Unreadable, fit, read_yaml, reason_of, settled, shown
 from .state import mtime_iso
-from .walk import EDITOR_DIR, find_files
+from .walk import SKIPPED, find_files
 
 SCHEMA = "trabec.scene/1"
 # = trabec.problem.scene_schema.CONFIRMED_BLOCKS (the test keeps them equal)
@@ -395,7 +395,7 @@ def _collect(roots: list[Root], guard: Guard, exclude_dirs: list[str]) -> dict:
         }
 
     for root in roots:
-        for top, skip in (("problems", ()), ("build", (EDITOR_DIR,))):
+        for top, skip in (("problems", ()), ("build", SKIPPED)):
             for f in find_files(root, keep, exclude_dirs, lines, skip, top):
                 where = f"{root.id}/{f.rel}"
                 try:

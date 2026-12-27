@@ -92,7 +92,7 @@ from .records import (
     shown,
 )
 from .verdicts import is_supplementary
-from .walk import EDITOR_DIR, MAX_FILES_VISITED, excluded, is_editor_path, list_folder, tree
+from .walk import MAX_FILES_VISITED, SKIPPED, excluded, is_editor_path, list_folder, tree
 
 # The library's own media types, not files.SERVED_SUFFIXES: /files may serve more than media
 # (the 3D viewer adds .stl), and those must not show up as pictures or videos here.
@@ -240,7 +240,7 @@ def _scan_root(root: Root, guard: Guard, exclude_dirs: list[str], hidden: dict, 
         keep = []
         for d in dirs:
             name = d.name
-            if not parts and name == EDITOR_DIR:  # build/editor: drafts and previews, not media
+            if not parts and name in SKIPPED:  # drafts and previews, not media
                 continue
             if d.is_symlink():  # never followed, always counted (one dir = one entry)
                 try:

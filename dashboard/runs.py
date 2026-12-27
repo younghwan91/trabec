@@ -98,7 +98,7 @@ from .records import (
 )  # noqa: E501
 from .spend import batch_cost
 from .verdicts import is_supplementary
-from .walk import EDITOR_DIR, STAMP, find_files, is_editor_path, list_folder
+from .walk import EDITOR_DIR, SKIPPED, STAMP, find_files, is_editor_path, list_folder
 
 MODAL_CASE = re.compile(r"(?:^|/)build/modal/([^/]+)/(case-\d+)/")
 EDITOR_BATCH = re.compile(r"^editor-(\d+)" + STAMP.pattern)
@@ -933,7 +933,7 @@ def _local_runs(
     A history that cannot be read keeps its row, which says so.
     """
     out = []
-    keep, skip = "history.json".__eq__, ("modal", EDITOR_DIR)
+    keep, skip = "history.json".__eq__, ("modal", *SKIPPED)
     for f in find_files(root, keep, exclude_dirs, lines, skip):
         where = f"{root.id}/{f.rel}"
         if lines.misnamed(where):
