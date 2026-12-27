@@ -143,7 +143,7 @@ addEventListener("medialist", v3dInstead);  // a link may open the shape before 
 addEventListener("fileschanged", () => { v3dFollow(); });
 // The library in one go: the browser would find each file only in the one before it. Nothing of it is asked for
 // before a press asks for 3D.
-const V3D_PARTS = ["viewer3d.js", "scene-geom.js", "live-geom.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/addons/STLLoader.js", "vendor/three/addons/OrbitControls.js"];
+const V3D_PARTS = ["viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/addons/STLLoader.js", "vendor/three/addons/OrbitControls.js"];
 function v3dLibrary() {
   if (VIEWER || document.querySelector("link[data-v3d]")) return;
   document.head.append(...V3D_PARTS.map(href => h("link", { rel: "modulepreload", href, "data-v3d": "" })));

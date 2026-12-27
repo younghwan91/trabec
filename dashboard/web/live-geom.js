@@ -4,6 +4,8 @@
 // cell, round(255 rho), C order (x slowest), as trabec.viz.live writes it; cell (i, j, k) is
 // centred at origin + (i + 0.5, j + 0.5, k + 0.5) h.
 
+import { W } from "./viewer-words.js";
+
 // Cells at or above `threshold` (0-1) with at least one of their six neighbours below it or
 // outside the grid: the visible surface of the thresholded shape (interior cells are hidden by
 // it, so they are not drawn). Returns an Int32Array of flat cell indices, ascending (its own
@@ -12,7 +14,7 @@
 let SCRATCH = null;
 export function surfaceCells(rho, shape, threshold, cut = null) {
   const [nx, ny, nz] = shape, n = nx * ny * nz;
-  if (!rho || rho.length !== n) throw new Error(`밀도 값 ${rho ? rho.length : 0}개가 격자 ${nx}×${ny}×${nz}의 셀 ${n}개와 맞지 않습니다.`);
+  if (!rho || rho.length !== n) throw new Error(W.gridMismatch(rho ? rho.length : 0, `${nx}×${ny}×${nz}`, n));
   const min = threshold * 255, sx = ny * nz, sy = nz;
   const on = idx => rho[idx] >= min;
   const lo = [0, 0, 0], hi = [nx, ny, nz];

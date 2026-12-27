@@ -24,6 +24,7 @@ import { STLLoader } from "./vendor/three/addons/STLLoader.js";
 import { OrbitControls } from "./vendor/three/addons/OrbitControls.js";
 import * as G from "./scene-geom.js";
 import * as L from "./live-geom.js";
+import { W } from "./viewer-words.js";
 
 export const MAX_STL_BYTES = 50 * 1024 * 1024;  // dashboard/files.py MAX_STL_BYTES
 const FOV = 28, MARGIN = 1.06;  // render.Camera defaults (z up); G.PRESETS.iso is its direction
@@ -38,10 +39,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export const LAYERS = ["loads", "supports", "uncertainty", "solid", "void", "heat"];
 export const MAX_MASK_CELLS = 50000;
 const MASK_SIZE = 0.98, SOLID_OPACITY = 0.35;  // a mask cube's side, as a share of h
-const MASK_NAMES = { solid: "고체", void: "비움" };
 const KEY_STEP = Math.PI / 24, KEY_ZOOM = 1.15;  // one key press: 7.5 degrees, or 15 % closer
-const KEYS_HINT = "화살표 키로 돌리고 +와 -로 확대·축소합니다. 0을 누르면 처음 시점으로 돌아갑니다.";
-const LABELS_SAY = "숫자는 하중마다 가장 큰 것 하나입니다. 하중을 고르면 그 하중의 숫자가 모두 나옵니다";
 const NONE = () => Object.fromEntries(LAYERS.map(k => [k, false]));
 
 const V = a => a && a.isVector3 ? a.clone() : new THREE.Vector3(a[0], a[1], a[2]);  // array or Vector3
@@ -65,15 +63,15 @@ const mb = n => (n / 1e6).toFixed(n < 995000 ? 2 : 1) + " MB";
 // The words for a file on its way: how much of it came, or how large it is, if the server told it.
 export function waitWords(what, got, size) {
   const know = Number.isFinite(size) && size > 0;
-  if (got > 0 && know) return `${what} 불러오는 중입니다. ${mb(size)} 가운데 ${mb(Math.min(got, size))}를 받았습니다.`;
-  return `${what} 불러오는 중입니다. 서버의 응답을 기다립니다.${know ? ` 파일 크기는 ${mb(size)}입니다.` : ""}`;
+  if (got > 0 && know) return W.loadingGot(what, mb(size), mb(Math.min(got, size)));
+  return W.loadingWait(what) + (know ? W.fileSize(mb(size)) : "");
 }
-// Why a file did not come, from the server's status (0: no answer). `what`: "설계 형상을", `file`: "설계 형상 파일(design.stl)이".
+// Why a file did not come, from the server's status (0: no answer). `what`, `file`: W.theShape and W.theShapeFile.
 export function troubleOf(what, file, status, said = "") {
-  if (status === 404) return new Trouble(`${file} 지워졌습니다.`, "gone", "HTTP 404");
-  if (status === 413 || status === 422) return new Trouble(said || `${what} 불러오지 못했습니다(HTTP ${status}).`, status === 413 ? "size" : "bad", `HTTP ${status}`);
+  if (status === 404) return new Trouble(W.deleted(file), "gone", "HTTP 404");
+  if (status === 413 || status === 422) return new Trouble(said || W.notLoadedStatus(what, status), status === 413 ? "size" : "bad", `HTTP ${status}`);
   // 502 and 504 come from `tailscale serve` in front of a server that does not answer
-  return new Trouble(`${what} 불러오지 못했습니다. ${!status || status === 502 || status === 504 ? "서버가 응답하지 않습니다." : `서버가 오류로 답했습니다(HTTP ${status}).`}`, "down", status ? `HTTP ${status}` : said);
+  return new Trouble(`${W.notLoaded(what)} ${!status || status === 502 || status === 504 ? W.noAnswer : W.serverError(status)}`, "down", status ? `HTTP ${status}` : said);
 }
 // The bytes of `url`, or a Trouble. A slow file may take its time, a silent server SILENT_MS; `onwait(words)`
 // from SLOW_MS on, each second. `asked`: the request, when it is under way already (ask).
@@ -102,7 +100,7 @@ async function bytesOf(url, what, file, { size = 0, onwait = null, asked = null 
       heard = performance.now();
       got += value.length;
       parts.push(value);
-      if (got > MAX_STL_BYTES) { stop.abort(); throw new Trouble("STL 파일이 상한 50 MB를 넘어 그리지 않습니다.", "size"); }
+      if (got > MAX_STL_BYTES) { stop.abort(); throw new Trouble(W.stlTooLarge, "size"); }
     }
     return await new Blob(parts).arrayBuffer();
   } catch (e) {
@@ -312,7 +310,6 @@ export class Viewer {
     this.legendEl = el("div", "v3d-legend");
     this.legendEl.setAttribute("role", "toolbar");
     this.legendEl.setAttribute("aria-orientation", "vertical");
-    this.legendEl.setAttribute("aria-label", "범례");
     this.legendEl.addEventListener("keydown", e => this.legendKey(e));
     this.legendEl.addEventListener("focusin", e => this.legendStop(e.target));
     this.credits = el("div", "v3d-credits");
@@ -366,7 +363,7 @@ export class Viewer {
   makeRenderer() {
     let r;
     try { r = new THREE.WebGLRenderer({ antialias: true, stencil: true }); }
-    catch (e) { throw new Trouble("이 브라우저에서 WebGL을 쓸 수 없어 3D를 그리지 못했습니다.", "gl", (e && e.message) || String(e)); }
+    catch (e) { throw new Trouble(W.noWebgl, "gl", (e && e.message) || String(e)); }
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.localClippingEnabled = true;
     r.shadowMap.enabled = true;
@@ -377,7 +374,7 @@ export class Viewer {
     canvas.tabIndex = 0;
     // it takes the focus and its own keys: an application region, labelled in words (describe)
     canvas.setAttribute("role", "application");
-    canvas.setAttribute("aria-roledescription", "3D 보기");
+    canvas.setAttribute("aria-roledescription", W.view);
     canvas.addEventListener("keydown", e => this.key3d(e));
     canvas.addEventListener("webglcontextlost", () => { if (canvas === this.renderer.domElement) this.contextLost(); });
     canvas.addEventListener("webglcontextrestored", () => { if (canvas === this.renderer.domElement) this.contextBack(); });
@@ -388,7 +385,7 @@ export class Viewer {
   }
   contextLost() {
     if (this.lost) return;
-    this.lost = { text: "3D 그래픽이 끊겨 다시 그리는 중입니다.", kind: null, acts: [] };
+    this.lost = { text: W.redrawing, kind: null, acts: [] };
     this.stage.dataset.lost = this.legendEl.dataset.lost = "";
     this.spin(false);
     this.showMessage();
@@ -399,10 +396,10 @@ export class Viewer {
     this.lostTimer = setTimeout(() => { if (this.lost) { if (soon) this.lostFor(); else this.tryRenew(); } }, LOST_MS);
   }
   lostFor() {  // it does not come back by itself: the reader may ask for it
-    const b = el("button", "btn", "다시 시도");
+    const b = el("button", "btn", W.retry);
     b.type = "button";
     b.addEventListener("click", () => { this.stage.closest("[tabindex]")?.focus({ preventScroll: true }); this.tryRenew(); });
-    this.lost = { text: "브라우저가 3D 그래픽을 끊어 형상을 그리지 못했습니다.", kind: "err", acts: [b] };
+    this.lost = { text: W.lost, kind: "err", acts: [b] };
     this.showMessage();
   }
   tryRenew() { try { this.renew(); } catch (e) { this.lostFor(); } }
@@ -450,7 +447,6 @@ export class Viewer {
       return { line, text };
     });
     this.scaleEl = el("div", "v3d-scale");
-    this.scaleEl.title = "부품이 있는 깊이에서 잰 길이입니다.";
     this.scaleBar = el("i");
     this.scaleText = el("span", "num");
     this.scaleEl.append(this.scaleBar, this.scaleText);
@@ -496,16 +492,20 @@ export class Viewer {
 
   // The canvas's text alternative: what is drawn, in the legend's words, and how to turn it.
   describe() {
+    // the words that are set once, again: the page may have changed its table (setWords)
+    this.legendEl.setAttribute("aria-label", W.legend);
+    this.renderer.domElement.setAttribute("aria-roledescription", W.view);
+    if (this.scaleEl) this.scaleEl.title = W.scaleTitle;
     const parts = [];
-    if (this.groups.shape) parts.push("설계 형상");
-    if (this.live) parts.push(`실시간 밀도(기준 ${this.live.threshold.toFixed(2)} 이상)`);
+    if (this.groups.shape) parts.push(W.designShape);
+    if (this.live) parts.push(W.liveDensity(this.live.threshold.toFixed(2)));
     if (this.sceneDoc) {
       const visible = Object.fromEntries(LAYERS.map(k => [k, this.drawn(k)]));
       const { rows } = G.legend(this.sceneDoc, visible, this.has);
-      parts.push(rows.length ? "조건: " + rows.map(r => r.text.replace(/\s+/g, " ")).join(", ") : "조건");
+      parts.push(rows.length ? `${W.conditions}: ` + rows.map(r => r.text.replace(/\s+/g, " ")).join(", ") : W.conditions);
     }
-    const words = parts.join(". ") || "아직 그린 것이 없습니다", c = this.renderer.domElement;
-    const label = `${this.name ? this.name + ". " : "3D 보기 — "}${words}. ${KEYS_HINT}`;
+    const words = parts.join(". ") || W.nothingDrawn, c = this.renderer.domElement;
+    const label = `${this.name ? this.name + ". " : W.viewLead}${words}. ${W.keysHint}`;
     if (c.getAttribute("aria-label") === label) return;  // a running shape is drawn twice a second
     c.setAttribute("aria-label", label);
     if (this.onwords) this.onwords(words);
@@ -584,10 +584,10 @@ export class Viewer {
     const design = run.design;
     if (design.too_large || design.bytes > MAX_STL_BYTES) {
       for (const a of Object.values(asked)) if (a) a.stop.abort();
-      this.message(`STL 파일이 ${(design.bytes / 1e6).toFixed(1)} MB로 상한 50 MB를 넘어 그리지 않습니다.`, "err");
+      this.message(W.stlSizeTooLarge((design.bytes / 1e6).toFixed(1)), "err");
       return info;
     }
-    this.message("설계 형상을 불러오는 중입니다…");
+    this.message(W.loadingShape);
     const scene = asked.scene || (run.scene ? ask(run.scene.url) : null);
     let got;
     try { got = await this.readShape(design, asked.design, stale); }
@@ -595,7 +595,7 @@ export class Viewer {
     if (!got) { if (scene) scene.stop.abort(); return null; }
     this.putShape(got);
     info.stl = got.stl;
-    if (run.scene) this.message("조건 기록을 불러오는 중입니다…");
+    if (run.scene) this.message(W.loadingRecord);
     if (!await this.loadScene(run, info, stale, scene)) return null;
     this.from = { design: design.url, scene: run.scene ? run.scene.url : null };
     this.fit();
@@ -657,7 +657,7 @@ export class Viewer {
   // The design's file as {group, stl}, or null when it is not wanted any more.
   async readShape(design, asked, stale, onwait = words => this.message(words)) {
     const t0 = performance.now();
-    const buf = await bytesOf(design.url, "설계 형상을", "설계 형상 파일이", { size: design.bytes, asked, onwait: words => { if (!stale()) onwait(words); } });
+    const buf = await bytesOf(design.url, W.theShape, W.theShapeFile, { size: design.bytes, asked, onwait: words => { if (!stale()) onwait(words); } });
     if (stale()) return null;
     let geo;
     try {
@@ -667,7 +667,7 @@ export class Viewer {
       if (!n || (n.count && n.getX(0) === 0 && n.getY(0) === 0 && n.getZ(0) === 0)) geo.computeVertexNormals();  // once
       geo.computeBoundingBox();
       if (!geo.boundingBox.getSize(new THREE.Vector3()).toArray().every(Number.isFinite)) throw new Error("not a number");
-    } catch (e) { throw new Trouble("설계 형상 파일을 읽지 못했습니다. 파일이 깨졌거나 STL 파일이 아닙니다.", "bad", (e && e.message) || String(e)); }
+    } catch (e) { throw new Trouble(W.badStl, "bad", (e && e.message) || String(e)); }
     const triangles = geo.getAttribute("position").count / 3, shape = new THREE.Group(), body = new THREE.Mesh(geo, this.shapeMat);
     body.castShadow = body.receiveShadow = true;
     shape.add(body);
@@ -680,7 +680,7 @@ export class Viewer {
     this.renderer.shadowMap.needsUpdate = true;
   }
   sceneMessage(run, info) {
-    this.message(info.sceneError ? "조건을 그리지 못했습니다: " + info.sceneError : run.scene ? "" : "조건 기록 없음",
+    this.message(info.sceneError ? W.notDrawn(info.sceneError) : run.scene ? "" : W.noRecord,
       info.sceneError ? "err" : run.scene ? null : "note", [], info.sceneRaw);
   }
   // The conditions once more, for a shape that is drawn without them; the camera stays if the reader turned it.
@@ -702,8 +702,8 @@ export class Viewer {
     return true;
   }
   async readScene(run, asked = null) {
-    const buf = await bytesOf(run.scene.url, "조건 기록을", "조건 기록(scene.json)이", { asked });
-    try { return JSON.parse(new TextDecoder().decode(buf)); } catch (e) { throw new Trouble("조건 기록(scene.json)이 올바른 JSON이 아닙니다.", "bad", e.message); }
+    const buf = await bytesOf(run.scene.url, W.theRecord, W.theRecordFile, { asked });
+    try { return JSON.parse(new TextDecoder().decode(buf)); } catch (e) { throw new Trouble(W.badRecord, "bad", e.message); }
   }
   // Draws what readScene gave, a document or the error it failed with, and says in `info` which.
   takeScene(body, info) {
@@ -732,7 +732,7 @@ export class Viewer {
     this.clear();
     this.live = { threshold, grid: null, rho: null, key: null, shown: 0 };
     const info = { scene: null, sceneError: null, has: NONE(), refused: {} };
-    this.message("첫 프레임을 기다리는 중입니다…");
+    this.message(W.waitingFrame);
     if (!await this.loadScene(run, info, stale)) return null;
     if (info.scene) this.fit();
     this.render();
@@ -743,10 +743,10 @@ export class Viewer {
   // The voxel mesh is reused (grown only when a frame shows more cells than it holds); the camera
   // is fitted on the first frame (or a new grid) only, so the reader's orbit stays.
   updateLive(frame, rho) {
-    if (!this.live) throw new Error("실시간 보기가 열려 있지 않습니다.");
+    if (!this.live) throw new Error(W.liveClosed);
     const g = frame.grid, key = JSON.stringify(g);
     const n = g.shape[0] * g.shape[1] * g.shape[2];
-    if (rho.length !== n) throw new Error(`밀도 값 ${rho.length}개가 격자 ${g.shape.join("×")}의 셀 ${n}개와 맞지 않습니다.`);
+    if (rho.length !== n) throw new Error(W.gridMismatch(rho.length, g.shape.join("×"), n));
     const newGrid = key !== this.live.key;
     if (newGrid && this.groups.live) this.drop("live");
     this.live.grid = g; this.live.rho = rho; this.live.key = key;
@@ -794,7 +794,7 @@ export class Viewer {
     lv.shown = L.countAbove(lv.rho, lv.threshold);
     this.renderer.shadowMap.needsUpdate = true;
     this.describe();
-    this.message(cells.length ? "" : "밀도가 기준 이상인 셀이 없습니다. 기준을 낮춰 보세요.", cells.length ? null : "note");
+    this.message(cells.length ? "" : W.noCells, cells.length ? null : "note");
   }
 
   clearScene() {
@@ -898,12 +898,12 @@ export class Viewer {
     if (!this.sceneDoc) { this.legendEl.classList.add("hidden"); return; }
     const visible = Object.fromEntries(LAYERS.map(k => [k, this.drawn(k)]));
     const { rows, notes } = G.legend(this.sceneDoc, visible, this.has);  // masks decoded once, in drawScene
-    if (rows.some(r => /부채꼴|원뿔/.test(r.text))) notes.unshift("부채꼴·원뿔 = 힘 방향이 흔들리는 범위");
+    if (rows.some(r => r.band)) notes.unshift(W.spreadNote);
     for (const [k, n] of Object.entries(this.refused))
-      notes.push(`${MASK_NAMES[k]}: 셀 ${n.toLocaleString("ko-KR")}개가 상한 ${MAX_MASK_CELLS.toLocaleString("ko-KR")}개를 넘어 그리지 않았습니다`);
+      notes.push(W.maskRefused(k === "void" ? W.voids : W.solid, n.toLocaleString(W.locale), MAX_MASK_CELLS.toLocaleString(W.locale)));
     this.legendEl.classList.toggle("hidden", !rows.length && !notes.length);
     // the heading folds the list; on a narrow stage (CSS container query) it starts folded
-    this.legendTog = el("button", "v3d-legend-tog", "범례");
+    this.legendTog = el("button", "v3d-legend-tog", W.legend);
     this.legendTog.type = "button";
     if (typeof chevron === "function") this.legendTog.append(chevron("down"));  // ui.js, a classic script of the page
     this.legendTog.addEventListener("click", () => {
@@ -957,7 +957,7 @@ export class Viewer {
     const words = el("span", "t");
     words.append(el("span", "nm", name));
     if (amount) words.append(" ", el("span", "am num", amount));
-    const sure = rest.filter(t => t !== "(일부 점선)").join(" ");  // the dashed mark says it, the note explains it
+    const sure = rest.filter(t => t !== W.someDashed).join(" ");  // the dashed mark says it, the note explains it
     if (sure) words.append(" ", el("span", "sure", sure));
     b.append(icon(r.kind, colour), words);
     const lit = () => b.getAttribute("aria-pressed") === "true";
@@ -1467,7 +1467,7 @@ export class Viewer {
     const shown = keep.filter(Boolean).length, hidden = Math.max(0, wanted - shown), many = this.brief && new Set(pts.map(l => l.case)).size < pts.length;
     this.stage.dataset.labels = pts.length ? `${shown}/${pts.length}` : "";
     if (this.labelNote) {  // said on screen, not only in the data attribute
-      const said = [many && this.layers.loads ? LABELS_SAY : "", hidden ? `겹치는 힘 숫자 ${hidden}개는 숨겼습니다(돌리거나 확대하면 보입니다)` : ""].filter(Boolean).join(". ");
+      const said = [many && this.layers.loads ? W.labelsNote : "", hidden ? W.hiddenLabels(hidden) : ""].filter(Boolean).join(". ");
       this.labelNote.hidden = !said;
       if (this.labelNote.textContent !== said) this.labelNote.textContent = said;
     }
