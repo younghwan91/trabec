@@ -17,12 +17,12 @@ confirmation.
 
 A confirmation is written by `trabec scene confirm <file> --by <name> --yes` (`via: terminal`),
 after the conditions were printed (`conditions_summary`), at an interactive terminal, once the
-person has typed the digest's first 8 hex digits; or by the dashboard after a passkey check
+person has typed the digest's first 8 hex digits; by the dashboard after a passkey check
 (`via: dashboard-passkey`, with `credential`), in the same one-line text form `_with_block`
-writes. It is a record of who read them, not a proof. The block is written only for the digest
-that was printed: a file changed in between is refused. The dashboard repeats the digest in
-plain Python (`dashboard/scenes.py`, it never imports trabec); tests/dashboard/test_scenes.py
-keeps the two equal.
+writes; or by the studio, the local web app (`via: studio`, no `credential`). It is a record of who
+read them, not a proof. The block is written only for the digest that was printed: a file changed
+in between is refused. The dashboard repeats the digest in plain Python (`dashboard/scenes.py`, it
+never imports trabec); tests/dashboard/test_scenes.py keeps the two equal.
 """
 
 from __future__ import annotations
@@ -429,8 +429,8 @@ def write_confirmation(
 ) -> dict:
     """Write `confirmation: {by, at, digest, via}` into the file (a YAML file keeps its comments;
     the block goes last) and return the block. `via` is how the person confirmed; a
-    dashboard-passkey block, which also needs the passkey's `credential`, is the dashboard's to
-    write, so here only `terminal` is accepted.
+    dashboard-passkey block (which also needs the passkey's `credential`) is the dashboard's to
+    write and a studio block the studio's, so here only `terminal` is accepted.
 
     `digest` is the one the person was shown (and `raw`, if given, the parsed content they read).
     The file is read once more here, and the block is written from that read only if its digest
@@ -444,8 +444,9 @@ def write_confirmation(
         raise SceneError("confirmation.via", f"must be one of {', '.join(VIAS)}, got {via!r}")
     if via != "terminal":
         raise SceneError(
-            "confirmation.credential",
-            f"via {via} needs the passkey's credential; the dashboard writes that block",
+            "confirmation.credential" if via == "dashboard-passkey" else "confirmation.via",
+            f"only via terminal is written here, got {via}; the dashboard or the studio writes "
+            "that block",
         )
     text = path.read_text()
     now = parse_yaml(text)

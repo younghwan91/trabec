@@ -37,12 +37,14 @@ from pathlib import Path
 
 import yaml
 
+from .words import say
+
 PREVIEW_COMMAND = ("uv", "run", "trabec", "scene", "preview", "--json")
 PREVIEW_SCHEMA = "trabec.scene-preview/1"  # = trabec.cli.PREVIEW_SCHEMA (the test keeps it)
-LABEL = "조건 미리보기 — 계산 전"
+LABEL = say("preview_label")
 # The engine names the field it refuses in English (trabec's own words): the reader gets this
 # line, and the engine's text as `detail` (shown on a second line).
-ENGINE_REFUSED_KO = "엔진이 이 조건을 받아들이지 않았습니다."
+ENGINE_REFUSED_KO = say("engine_refused")
 PREVIEWS = Path("build/editor/previews")
 MAX_SCENE_BYTES = 1024 * 1024
 
@@ -79,11 +81,13 @@ class Previewer:
         limit: int = 2,
         timeout_s: float = 60.0,
         root_id: str | Callable[[], str] | None = None,
+        previews: Path = PREVIEWS,
     ):
         self.repo = Path(repo).resolve()
         self.command = tuple(command)
         self.limit = limit
         self.timeout_s = timeout_s
+        self.previews = Path(previews)
         self._root_id = root_id if root_id is not None else self.repo.name
         # asyncio primitives belong to one event loop; the server has one, a test may start
         # several in turn, so they are made again when the running loop changes
@@ -97,7 +101,7 @@ class Previewer:
 
     @property
     def timeout_message(self) -> str:
-        return f"미리보기가 {self.timeout_s:g}초 안에 끝나지 않았습니다"
+        return say("preview_timeout", seconds=f"{self.timeout_s:g}")
 
     def root_id(self) -> str:
         return self._root_id() if callable(self._root_id) else self._root_id
@@ -116,7 +120,7 @@ class Previewer:
         return f"{file_sha256(scene)}-h{_h_text(h_mm)}", h_mm
 
     def _out_rel(self, key: str) -> str:
-        return (PREVIEWS / key).as_posix()
+        return (self.previews / key).as_posix()
 
     def _with_url(self, doc: dict, out_rel: str | None) -> dict:
         written = doc.get("ok") is True and doc.get("scene_json_status") == "written"
@@ -131,7 +135,7 @@ class Previewer:
         return out
 
     def _read_cache(self, key: str) -> dict | None:
-        out = self.repo / PREVIEWS / key
+        out = self.repo / self.previews / key
         try:
             doc = json.loads((out / "preview.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -143,7 +147,7 @@ class Previewer:
         return doc
 
     def _write_cache(self, key: str, doc: dict) -> None:
-        out = self.repo / PREVIEWS / key
+        out = self.repo / self.previews / key
         out.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=out)
         try:
@@ -219,7 +223,7 @@ class Previewer:
             try:
                 rc, stdout = await self._run(args)
             except OSError:
-                return _failed("미리보기 명령을 시작하지 못했습니다")
+                return _failed(say("preview_not_started"))
         if rc is None:
             return _failed(self.timeout_message)
         lines = [line for line in stdout.splitlines() if line.strip()]
@@ -233,11 +237,11 @@ class Previewer:
             and isinstance(doc.get("ok"), bool)
             and (doc["ok"] or isinstance(doc.get("error"), dict))
         ):
-            return _failed(f"미리보기가 알 수 없는 답으로 끝났습니다(종료 코드 {rc})")
+            return _failed(say("preview_bad_answer", exit_code=rc))
         doc = self._scrub(doc)
         if doc["ok"]:
             if rc != 0:
-                return _failed(f"미리보기가 종료 코드({rc})로 끝났습니다")
+                return _failed(say("preview_exit_code", exit_code=rc))
             doc["scene_json"] = f"{out_rel}/scene.json"
         else:
             err = doc["error"]
@@ -294,7 +298,7 @@ class Previewer:
         try:
             key, h = self._key(scene, h_mm)
         except OSError:
-            return self._with_url(_failed("장면 파일을 읽지 못했습니다"), None)
+            return self._with_url(_failed(say("scene_unreadable")), None)
         hit = self._read_cache(key)
         if hit is not None:
             return self._with_url(hit, self._out_rel(key))
