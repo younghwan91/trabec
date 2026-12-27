@@ -69,6 +69,9 @@ LAYERS = "(q('#stage')?.dataset.layers || '')"
 NUMBERS = (
     r"!/88[.]89|96[.]25|MPa|N·mm|W·K|STL/.test(q('#main').innerText) && !q('a[href*=\"stl\"]')"  # noqa: E501
 )
+# Frames for longer than a walk may take (170 s: `shots.visit`), in the 300 steps that a page shows.
+STEP_S = 0.7
+GROWS = [300, STEP_S]
 STATE = "q('#run')?.dataset.state"
 SAYS = "q('#main').innerText.includes"
 NAMED = f"q('#by').value = '{BY}'; q('#by').dispatchEvent(new Event('input', {{ bubbles: true }}))"
@@ -134,6 +137,27 @@ def until(true, seconds: float = 60.0):
 def ended(base: str, id: str) -> dict:
     return until(lambda: r if (r := get(base, f"/api/runs/{id}"))["state"] not in
                  ("queued", "running") else None)  # fmt: skip
+
+
+# What a page does to have the engine let go: a run that ended by the clock might be over before a
+# slow page has seen it at work.
+ANOTHER_DRAFT = """fetch('/api/drafts', { method: 'POST',
+  headers: { 'content-type': 'application/json' }, body: '{"example": "cantilever"}' })"""
+
+
+def let_go_at_a_draft(repo: Path, id: str | None = None, more: int = 1) -> None:
+    """The engine that holds run `id`, by default the only one, ends once `more` drafts are made."""
+
+    def drafts() -> int:
+        return len(list((repo / "build/studio/drafts").glob("d*")))
+
+    enough = drafts() + more
+
+    def end():
+        until(lambda: drafts() >= enough, 170)
+        (folder(repo, id or runs(repo)[0].parent.name) / "go").touch()
+
+    threading.Thread(target=end, daemon=True).start()
 
 
 def runs(repo: Path) -> list[Path]:
@@ -275,8 +299,6 @@ def test_a_lost_answer_does_not_say_that_nothing_started(repo):
         walk(base, steps)
 
 
-DRAFT = """{ method: 'POST', headers: { 'content-type': 'application/json' },
-  body: '{"example": "cantilever"}' }"""
 SLOW_START = """window.real = window.fetch; window.sent = 0; window.fetch = async (u, o) => {
   if (o?.method === "POST" && String(u) === "/api/runs") { window.sent++;
     await new Promise(ok => { window.letGo = ok; });
@@ -447,7 +469,7 @@ STEP = "Number(q('[data-fact=step]')?.textContent.match(/\\d+/)?.[0] ?? -1)"
 
 def test_a_run_shows_how_it_grows_and_a_reload_comes_back(repo):
     with serve(repo, ENGINE) as base:
-        id = start(base, repo, hold=True, steps=[60, 0.1])
+        id = start(base, repo, hold=True, steps=GROWS)
         steps = [
             *look(id, "running"),
             ["steps", "", f"{STEP} > 2 && q('[data-fact=step]').textContent.includes('300')"],
@@ -455,7 +477,9 @@ def test_a_run_shows_how_it_grows_and_a_reload_comes_back(repo):
              "&& /not a result/i.test(q('#stage canvas').getAttribute('aria-label'))"],
             ["the curve", "", "q('.curve path').getAttribute('d').length > 20 "
              "&& /step/.test(q('.curve [role=img]').getAttribute('aria-label'))"],
-            ["the pace", "", "/about 0[.][01]\\d* s per step/.test(q('[data-fact=pace]').textContent)"],  # noqa: E501
+            # no less than the engine sleeps; how much more is the machine's
+            ["the pace", "", f"(s => s >= {STEP_S} && s < {10 * STEP_S})(Number("
+             "/^about ([\\d.]+) s per step$/.exec(q('[data-fact=pace]').textContent)?.[1]))"],
             ["the time", "", "/\\d+ s/.test(q('[data-fact=elapsed]').textContent)"],
             ["it can be left", "", f"{SAYS}('close this page') && {NUMBERS}"],
             ["it goes on", f"window.was = {STEP}", f"{STEP} > window.was + 3"],
@@ -645,8 +669,9 @@ def test_a_run_that_is_not_finished_is_no_result_and_continues(repo):
         id = start(base, repo, converged=False, shape=True, steps=[3, 0.05], final_json=RESULT)
         ended(base, id)
         (folder(repo, id) / "plan.json").write_text(
-            json.dumps({"shape": True, "steps": [30, 0.1], "final_json": RESULT})
-        )  # noqa: E501
+            json.dumps({"shape": True, "steps": [5, 0.05], "final_json": RESULT, "hold": True})
+        )
+        let_go_at_a_draft(repo)
         steps = [
             *look(id, "not_converged", f"{SAYS}('Not finished: this is not a result')"),
             ["no numbers", "", NUMBERS],
@@ -654,7 +679,7 @@ def test_a_run_that_is_not_finished_is_no_result_and_continues(repo):
             ["its shape is no result", "", "/not a result/i.test(q('.strip:not([hidden])').textContent)"],  # noqa: E501
             ["on", "press('Continue')", f"{STATE} === 'running' && {STEP} > 3 "
              "&& q('[data-fact=step]').textContent.includes('600')"],
-            ["to the result", "", f"{STATE} === 'done' && q('#compliance')"],
+            ["to the result", ANOTHER_DRAFT, f"{STATE} === 'done' && q('#compliance')"],
         ]  # fmt: skip
         walk(base, steps, hash=f"#/run/{id}")
 
@@ -747,7 +772,7 @@ def test_a_screen_left_early_takes_nothing_from_the_next(repo):
       if (String(u).includes("/api/live/rho")) { window.held = true; await new Promise(ok => setTimeout(ok, 2000)); window.late = true; }
       return r; };"""  # noqa: E501
     with serve(repo, ENGINE) as base:
-        id = start(base, repo, hold=True, steps=[100, 0.05])
+        id = start(base, repo, hold=True, steps=GROWS)
         draft = page.new_draft(base, "wall_bracket")
         steps = [
             *look(id, "running", f"{STEP} > 0"),
@@ -794,21 +819,11 @@ def test_a_run_begins_without_the_areas_shown_among_the_conditions(repo):
             ["back", "location.hash = window.was", f"state() === 'ready' && {agree}"],
             ["one on", f"{ticks}[0].click()", f"/solid/.test({LAYERS}) && {agree}"],
             ["the run again", "history.back()", f"{STATE} === 'running' && {bare}"],
-            ["its result", f"fetch('/api/drafts', {DRAFT})", f"{STATE} === 'done' && {bare}"],
+            ["its result", ANOTHER_DRAFT, f"{STATE} === 'done' && {bare}"],
             ["change", "press('Change and run again')", f"state() === 'ready' && {agree}"],
         ]  # fmt: skip
-        n = len(list((repo / "build/studio/drafts").iterdir())) if (repo / "build").exists() else 0
-
-        def end():  # the engine ends once the page has made its second draft
-            until(lambda: len(drafts_of(repo)) > n + 1, 120)
-            (runs(repo)[0].parent / "go").touch()
-
-        threading.Thread(target=end, daemon=True).start()
+        let_go_at_a_draft(repo, more=2)  # the first one is the part that the page opens
         walk(base, steps)
-
-
-def drafts_of(repo: Path) -> list[Path]:
-    return list((repo / "build/studio/drafts").glob("d*"))
 
 
 BALANCE = "q('#balance')?.checkVisibility()"
@@ -974,13 +989,7 @@ def test_the_last_step_is_not_called_the_result_while_that_is_loading(repo):
             ["not yet", "", f"/not a result/i.test(q('.strip:not([hidden])')?.textContent) && /not a result/.test({name})"],  # noqa: E501
             ["the result", "letGo()", f"!q('.strip:not([hidden])') && /resulting shape/.test({name})"],  # noqa: E501
         ]  # fmt: skip
-        n = len(list((repo / "build/studio/drafts").iterdir()))
-
-        def end():  # the engine ends once the page has made its draft
-            until(lambda: len(list((repo / "build/studio/drafts").iterdir())) > n, 60)
-            (folder(repo, id) / "go").touch()
-
-        threading.Thread(target=end, daemon=True).start()
+        let_go_at_a_draft(repo, id)
         walk(base, steps, hash=f"#/run/{id}", allow=set())
 
 
@@ -1026,13 +1035,14 @@ def test_the_time_of_a_continued_run_is_that_of_its_last_part(repo):
         whole = finished(base, repo, shape=True, final_json=RESULT)
         id = finished(base, repo, converged=False, shape=True)
         (folder(repo, id) / "plan.json").write_text(
-            json.dumps({"shape": True, "final_json": RESULT, "steps": [30, 0.1]})
+            json.dumps({"shape": True, "final_json": RESULT, "hold": True})
         )
+        let_go_at_a_draft(repo, id)
         steps = [
             *look(whole, "done", f"/ took /.test({facts}) && !/last part/.test({facts})"),
             ["the other", f"location.hash = '#/run/{id}'", f"{STATE} === 'not_converged'"],
             ["on", "press('Continue')", f"{STATE} === 'running' && {SAYS}('Time in this part')"],
-            ["said", "", f"{STATE} === 'done' && /the last part took /.test({facts})"],
+            ["said", ANOTHER_DRAFT, f"{STATE} === 'done' && /the last part took /.test({facts})"],
         ]
         walk(base, steps, hash=f"#/run/{whole}")
 

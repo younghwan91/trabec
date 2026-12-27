@@ -11,6 +11,7 @@ test_page_browser.py is, and without git."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -307,7 +308,8 @@ def visitor(tmp_path, monkeypatch):
     home.mkdir()
     yield folder, clone(folder, log), home, log
     for pid in procs.at_home(home):
-        os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # it has just ended
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_a_visitor_goes_from_the_clone_to_an_stl(visitor, tmp_path):

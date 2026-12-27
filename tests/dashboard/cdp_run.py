@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from tests.dashboard.studio import procs
@@ -92,25 +93,33 @@ class Driver:
         self.stop()
 
     def finish(self) -> subprocess.CompletedProcess:
-        """Waits for the driver (at most `timeout`); the group is stopped either way."""
+        """Waits for the driver (at most `timeout`); the group is stopped either way. The driver is
+        reaped only after that (`stop`), so its end is seen by its output's, then by its state."""
+        end = time.monotonic() + self.timeout
         try:
-            out, err = self.proc.communicate(timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            self.stop()
-            out, err = self.proc.communicate()
-            err += f"\n(cdp_run: past its {self.timeout:g} s timeout; the group was killed)"
+            with ThreadPoolExecutor(2) as pool:
+                said = [pool.submit(pipe.read) for pipe in (self.proc.stdout, self.proc.stderr)]
+                late = bool(wait(said, self.timeout).not_done)
+                while not late and procs.state(self.proc.pid) != "Z":
+                    time.sleep(0.05)
+                    late = time.monotonic() >= end
+                self.stop()  # ends a read that still waits
+                out, err = (s.result() for s in said)
         finally:
             self.stop()
+        if late:
+            err += f"\n(cdp_run: past its {self.timeout:g} s timeout; the group was killed)"
         return subprocess.CompletedProcess(self.proc.args, self.proc.returncode, out, err)
 
     def stop(self) -> None:
-        """Kill everything left in the driver's group, wait for it to go, remove the profile."""
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(self.pgid, signal.SIGKILL)
-        t0 = time.monotonic()
-        while group(self.pgid) and time.monotonic() - t0 < 10:
-            time.sleep(0.05)
-        if self.proc.poll() is None:
+        """Kill everything left in the driver's group, wait for it to go, remove the profile. A
+        driver that was reaped is signalled no more: its number may be another group's by now."""
+        if self.proc.returncode is None:  # not poll(), which would reap it
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self.pgid, signal.SIGKILL)
+            t0 = time.monotonic()
+            while group(self.pgid) and time.monotonic() - t0 < 10:
+                time.sleep(0.05)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self.proc.wait(5)
         shutil.rmtree(self.profile, ignore_errors=True)

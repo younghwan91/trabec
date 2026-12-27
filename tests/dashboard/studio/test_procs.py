@@ -81,6 +81,35 @@ def test_a_driver_that_was_ended_leaves_no_process_and_no_profile(system, tmp_pa
     assert cdp_run.group(d.pgid) == {}
 
 
+LEAVES = """import { spawn } from "node:child_process";
+spawn("sleep", ["60"], { stdio: "ignore" });
+console.log("said"); console.error("told"); process.exitCode = 3;
+setTimeout(() => process.exit(), 200);"""
+
+
+@pytest.mark.parametrize("code, returned", [
+    (LEAVES, 3), ("console.log('said'); setInterval(() => {}, 1000);", -signal.SIGKILL),
+], ids=["ends", "stuck"])  # fmt: skip
+def test_a_driver_that_was_waited_for_is_signalled_no_more(
+    system, monkeypatch, tmp_path, code, returned
+):
+    """Its number may be another group's by then. What it left in its own is killed before."""
+    driver, real, waited = tmp_path / "driver.mjs", os.killpg, []
+    driver.write_text(code)
+    with cdp_run.Driver([], timeout=4, deadline_s=2, startup_s=1, driver=driver) as d:
+
+        def killpg(pgid, sig):
+            waited.append(d.proc.returncode is not None)
+            real(pgid, sig)
+
+        monkeypatch.setattr(os, "killpg", killpg)
+        run = d.finish()
+        d.stop()
+    assert (run.returncode, run.stdout) == (returned, "said\n")
+    assert ("told" if returned == 3 else "timeout") in run.stderr
+    assert waited == [False] and cdp_run.group(d.pgid) == {} and not d.profile.exists()
+
+
 def test_a_failed_ps_is_no_empty_group(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     failed = subprocess.CompletedProcess([], 1, "", "ps: no")
