@@ -68,6 +68,10 @@ def test_a_done_record_without_an_accepted_design_is_no_result(tmp_path, final):
     assert read["cases"] is read["stress"] is read["stl"] is read["stl_note"] is None
 
 
+def test_a_damaged_export_record_offers_the_design_itself(tmp_path):
+    assert results.read(_folder(tmp_path, "done", "yes"))["stl"] == "design.stl"
+
+
 def test_a_folder_without_a_record_is_no_result(tmp_path):
     read = results.read(tmp_path)
     assert read["state"] is None and not read["is_result"]

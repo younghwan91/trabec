@@ -11,7 +11,8 @@ and exit codes. `<folder>/plan.json` says what a run does (all optional):
     exit: n            exit code (default: 3 when refused, else 0)
     export: "refuse", "usage" or "hang" (default: writes design_smooth.stl)
 
-Every call appends {event, what, run, argv, pid} lines to `events.jsonl` in the working directory.
+Every call appends {at, event, what, run, argv, pid} lines to `events.jsonl` in the
+working directory.
 """
 
 import json
@@ -30,7 +31,14 @@ plan = json.loads((folder / "plan.json").read_text())
 
 
 def event(name):
-    row = {"event": name, "what": argv[0], "run": folder.name, "argv": argv, "pid": os.getpid()}
+    row = {
+        "at": time.monotonic(),
+        "event": name,
+        "what": argv[0],
+        "run": folder.name,
+        "argv": argv,
+        "pid": os.getpid(),
+    }
     with open("events.jsonl", "a") as f:
         f.write(json.dumps(row) + "\n")
 
@@ -62,8 +70,14 @@ def interrupted(*_):
 
 
 signal.signal(signal.SIGINT, signal.SIG_IGN if plan.get("on_int") == "ignore" else interrupted)
-if plan.get("on_term") == "ignore":
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def terminated(*_):
+    event("terminated")
+    sys.exit(143)
+
+
+signal.signal(signal.SIGTERM, signal.SIG_IGN if plan.get("on_term") == "ignore" else terminated)
 
 if exporting:
     event("start")
