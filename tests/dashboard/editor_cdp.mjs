@@ -109,6 +109,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const T0 = Date.now();
 const out = { steps: {}, phase: "launch", times: {}, chromeLog: "" };
 const phase = name => { out.phase = name; out.times[name] = Date.now() - T0; };  // ms since launch
+// The whole browser is gone: "exit" is the first process alone, "close" comes when nobody holds its stderr any more, and
+// every child inherits that. The children live a moment longer and write to the profile: removed after "exit", it was
+// left behind (ENOTEMPTY).
+const closed = new Promise(r => proc.once("close", r));
+const gone = ms => Promise.race([closed, sleep(ms)]);
+const removeProfile = () => {
+  try { rmSync(profile, { recursive: true, force: true }); } catch (e) { console.error(`the profile is left: ${e.message}`); }
+};
 proc.stderr.setEncoding("utf8");
 proc.stderr.on("data", d => { out.chromeLog = (out.chromeLog + d).slice(-CHROME_LOG_MAX); });
 // Two clocks. Start-up (CDP_STARTUP_MS, default 60 s): from launch until the page is open at
@@ -135,13 +143,10 @@ const abort = async (why, code) => {
   if (ending) return;
   ending = true;
   out.error = why;
-  if (proc.exitCode === null && proc.signalCode === null) {
-    const gone = new Promise(r => { proc.once("exit", r); setTimeout(r, 3000); });
-    proc.kill("SIGKILL");
-    await gone;
-  }
+  proc.kill("SIGKILL");  // nothing to a browser that has exited
+  await gone(3000);
   report();
-  try { rmSync(profile, { recursive: true, force: true }); } catch (e) { /* the caller removes it */ }
+  removeProfile();
   process.exit(code);
 };
 const notStarted = why => abort(`Chromium did not start: ${why} (phase ${out.phase})`, 4);
@@ -809,9 +814,9 @@ try {
 } finally {
   if (!ending) {
     ending = true;
-    const gone = new Promise(r => { proc.once("exit", r); setTimeout(r, 2000); });
-    if (proc.exitCode === null && proc.signalCode === null) { proc.kill(); await gone; }
-    try { rmSync(profile, { recursive: true, force: true }); } catch (e) { /* still closing */ }
+    proc.kill();
+    await gone(2000);
+    removeProfile();
   }
 }
 report();
