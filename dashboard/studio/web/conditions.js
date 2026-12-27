@@ -68,8 +68,9 @@ export async function conditions(root, { id }, app) {
   function timesOf(field, kind, value = null, unit = "") {
     const factors = S.factors[field];
     if (!factors) return "";
-    const sizes = value == null ? "" : `: ${listOf(factors.map(f => `${number(Number((f * value).toPrecision(6)))} ${unit}`))}`;
-    return `${t(`form.times.${kind}`, { times: listOf(factors.map(f => t("form.factor", { n: number(f) }))) })}${sizes}.`;
+    const sizes = value == null ? "" : listOf(factors.map(f => `${number(Number((f * value).toPrecision(6)))} ${unit}`));
+    const each = sizes && kind === "couple" ? t("form.eachPart", { sizes }) : sizes;  // a moment acts on each of its parts
+    return `${t(`form.times.${kind}`, { times: listOf(factors.map(f => t("form.factor", { n: number(f) }))) })}${each && `: ${each}`}.`;
   }
   const marks = field => (S.factors[field] || []).map(f => ` ×${number(f)}`).join(",");
   function numeric(get, put, { min = null, max = null } = {}) {
@@ -364,7 +365,7 @@ export async function conditions(root, { id }, app) {
     const view = doc?.ok ? await stage.viewer() : null;
     if (signal.aborted || at !== S.edits) return;
     let ok = false;
-    try { if (view) { view.showScene(doc.body, !S.drawn); ok = S.drawn = true; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
+    try { if (view) { view.showScene(doc.body, !S.drawn); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
     phase("ready");
     if (!ok && S.canDraw !== false) { strip.hidden = false; fill(strip, () => t("stage.noPicture")); }
   }
@@ -400,7 +401,7 @@ export async function conditions(root, { id }, app) {
   const layers = [layer("solid", "stage.solid"), layer("void", "stage.void")];
   const place = h("div", { class: "place" }, stage.box, strip);
   // a free body's arrows are its loads with its own inertia, not the numbers of the form
-  const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small" }, () => t("stage.balance")) : null;
+  const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
   const screen = h("div", { id: "conditions", "data-state": "busy", "data-draft": id },
     h("div", { class: "lead" }, h("h1", { tabindex: "-1" }, name), h("p", {}, () => t("form.lead"))),
     h("div", { class: "split" },
@@ -416,7 +417,7 @@ export async function conditions(root, { id }, app) {
     S.canDraw = !!v;
     if (signal.aborted) return;
     if (v) { v.resize(); for (const [, on, name] of layers) { on.checked = v.layers[name]; on.disabled = false; } }
-    else { place.hidden = true; noView.hidden = false; balance?.remove(); screen.querySelector(".under").hidden = true; }
+    else { place.hidden = true; noView.hidden = false; screen.querySelector(".under").hidden = true; }
     phase(S.phase);
   });
   stage.call(() => t("stage.name", { name: name() }));

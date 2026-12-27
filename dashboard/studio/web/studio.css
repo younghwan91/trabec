@@ -106,6 +106,7 @@ input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accen
 #main { padding-block: var(--s-4) var(--s-7); }
 .lead { display: grid; gap: var(--s-2); }
 .lead p { max-width: 72ch; }
+#run .lead p { max-width: none; }
 .gone { display: grid; justify-items: start; gap: var(--s-3); max-width: 60ch; }
 
 /* ---- the first screen ---- */

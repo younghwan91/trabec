@@ -554,11 +554,33 @@ def test_a_load_says_how_its_cases_multiply_it(repo):
             ["read with the field", "", "(() => { const i = at('loads.thrust_0.size')"
              ".querySelector('input'); return i.getAttribute('aria-describedby').split(' ')"
              ".some(n => document.getElementById(n).textContent.includes('15 times')); })()"],
-            ["the couple", "", "q('#locked').textContent.includes('150 times this couple: 150 N·mm.')"],  # noqa: E501
+            ["the couple", "",
+             "q('#locked').textContent.includes('150 times this couple: 150 N·mm on each part.')"],
             ["a load used as it is", "", "!at('loads.crash_0').textContent.includes('times')"],
             ["Korean", "q('[lang=ko]').click()",
-             f"{thrust}.textContent.includes('1.6배') && q('#locked').textContent.includes('150배')"],  # noqa: E501
+             f"{thrust}.textContent.includes('1.6배') && q('#locked').textContent.includes('150배')"
+             " && q('#locked').textContent.includes('부위마다 150 N·mm')"],
         ]  # fmt: skip
+        walk(base, steps, allow=set())
+
+
+def test_the_arrows_are_spoken_of_only_beside_a_picture(repo):
+    note = "q('#balance')?.checkVisibility()"
+    slow = """window.real = window.fetch; window.fetch = async (u, o) => {
+      if (/scene[.]json|preview/.test(String(u))) await new Promise(ok => { window.go = ok; });
+      return real(u, o); };"""
+    none = "HTMLCanvasElement.prototype.getContext = () => null; console.error = () => {};"
+    with serve(repo, ENGINE) as base:
+        there = json.dumps(new_draft(base, "drone_frame"))
+        steps = [
+            *OPEN,
+            ["nothing drawn yet", f"{slow} location.hash = {there}",
+             f"window.go && q('#stage canvas') && state() === 'busy' && !{note}"],
+            ["drawn", "window.fetch = real; go()", f"state() === 'ready' && {note}"],
+        ]  # fmt: skip
+        walk(base, steps, allow=set())
+        steps = [*OPEN, ["no 3D view", f"{none} location.hash = {there}",
+                         f"state() === 'ready' && !{note}"]]  # fmt: skip
         walk(base, steps, allow=set())
 
 
