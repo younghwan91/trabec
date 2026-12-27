@@ -72,14 +72,14 @@ Conventions (mm, N, MPa; conduction mm, W, K, W / (mm K); thermoelastic all of t
 - `provenance.author` is agent, human or editor (the dashboard's problem editor). An agent author
   lists at least one assumption in `provenance.assumed`; for the others it is optional.
 - A scene not written by a human is not run until a human has confirmed its conditions once
-  (`trabec scene confirm <file> --by <name> --yes`, or the dashboard with a passkey):
+  (`trabec scene confirm <file> --by <name> --yes`, the dashboard with a passkey, or the studio):
   `confirmation: {by, at, digest, via, credential}`, where `digest` is the canonical sha256 of
   the conditions (`CONFIRMED_BLOCKS`: physics, units, geometry without `h_mm`, regions, roles,
   supports, loads, cases, and a mesh source's file bytes; `CONFIRMED_IF_GIVEN`:
   inertia_relief and reference when the scene has them), `via` (optional) says how it was made
-  (terminal or dashboard-passkey) and `credential` (16 characters of the passkey's id) is required
-  with dashboard-passkey. Any later edit to the conditions leaves the digest stale, and the scene
-  unconfirmed again; comments and other blocks do not.
+  (terminal, dashboard-passkey or studio) and `credential` (16 characters of the passkey's id) is
+  required with dashboard-passkey. Any later edit to the conditions leaves the digest stale, and
+  the scene unconfirmed again; comments and other blocks do not.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ CONFIRMED_BLOCKS = (
 CONFIRMED_IF_GIVEN = ("inertia_relief", "reference")
 DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 AUTHORS = ("agent", "human", "editor")  # every author but a human needs a confirmation
-VIAS = ("terminal", "dashboard-passkey")  # how a confirmation was made
+VIAS = ("terminal", "dashboard-passkey", "studio")  # how a confirmation was made
 CREDENTIAL_PATTERN = r"^[A-Za-z0-9_-]{16}$"  # the first 16 characters of a passkey's id
 
 
