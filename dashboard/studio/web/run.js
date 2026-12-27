@@ -4,6 +4,8 @@
 // The run is asked for every RUN_MS while it waits or works, its latest frame every FRAME_MS while somebody
 // looks at the page. Each of the two asks again only once it has its answer. Answers about the run are
 // numbered (`asked`, `shown`), since one to a button may overtake one that was already on its way.
+// What is written under the picture goes by what is drawn (`drawn`), not by the state: a new state does not
+// change an old picture. Only the file of a result is ever called the result.
 //   #run[data-state]   the run's state; data-lost while the studio does not answer
 
 import { ask } from "./api.js";
@@ -61,23 +63,31 @@ export async function run(root, { id }, app) {
   function hear(got) {
     lost = !got.ok;
     silent.hidden = !lost;
+    if (!lost && unanswered) complain(null);
     if (lost) screen.dataset.lost = ""; else delete screen.dataset.lost;
   }
   // What a button asks for. Its answer is newer than any that was asked for before it came.
-  let busy = false;
+  // The complaint about it goes when the run has moved on or, about an answer that did not come, with the next one.
+  let busy = false, unanswered = false;
+  function complain(got) {
+    unanswered = !!got && !got.status;
+    wrong.hidden = !got;
+    if (got) fill(wrong, () => say(got.error));
+  }
   async function act(path, then, limit) {
     if (busy) return;
     busy = true;
-    wrong.hidden = true;
+    complain(null);
     panel.setAttribute("aria-busy", "true");
     const got = await ask(`${url}/${path}`, {}, { limit });
     busy = false;
     if (signal.aborted) return;
     panel.removeAttribute("aria-busy");
     if (got.ok) return then(got.body);
-    wrong.hidden = false;
-    fill(wrong, () => say(got.error));
-    look();
+    complain(got);
+    if (got.status) return look();
+    clearTimeout(timer);
+    timer = setTimeout(look, LOST_MS);  // time to read it
   }
   const go = path => act(path, got => { take(got, ++asked); look(); }, STOP_MS);
   const again = size => act("draft", got => { keepSize(got.id, size); app.show("draft", { id: got.id }); });
@@ -108,13 +118,14 @@ export async function run(root, { id }, app) {
   const plot = h("div", { class: "plot" }), read = h("p", { class: "small num" });
   const chart = h("section", { class: "group curve", hidden: true, "aria-labelledby": "curve-title" }, h("h3", { id: "curve-title" }, () => t("curve.title")),
     h("p", { class: "help" }, () => t(R.physics === "conduction" ? "curve.cooler" : "curve.stiffer")), plot, read);
+  const ahead = h("p"), queue = () => put(ahead, () => R.ahead ? t("run.ahead", { n: number(R.ahead) }) : t("run.next"));
   const fact = (word, value) => h("div", {}, h("dt", {}, () => t(word)), value);
 
   function parts() {
     if (R.stopping) return [group(text("run.stoppingWhy"))];
-    if (working()) return [group(h("dl", { class: "facts" }, fact("run.step", step), fact("run.elapsed", elapsed), fact("run.pace", speed))), chart, group(text("run.leave"), stopper())];
+    if (working()) return [group(h("dl", { class: "facts" }, fact("run.step", step), fact(R.continued ? "run.elapsedPart" : "run.elapsed", elapsed), fact("run.pace", speed))), chart, group(text("run.leave"), stopper())];
     if (waiting() && R.held) return [group(text("run.heldWhy"), text(R.goes_on ? "run.goesOn" : "run.startsOver"), ways(button(() => t("run.start"), () => go("requeue"), "primary")), stopper())];
-    if (waiting()) return [group(h("p", {}, () => R.ahead ? t("run.ahead", { n: number(R.ahead) }) : t("run.next")), text("run.leave"), stopper())];
+    if (waiting()) return [group(ahead, text("run.leave"), stopper())];
     if (isResult()) return result(R, change("large"));
     const on = R.can_resume ? button(() => t("run.continue"), () => go("resume"), "primary") : null;
     switch (R.state) {
@@ -130,13 +141,14 @@ export async function run(root, { id }, app) {
   }
 
   // Drawn anew only when something but the frame has changed, so that nothing moves under the reader.
-  let drawn = null, before = null;
+  let told = null, before = null;
   const saysOf = () => R.stopping ? "run.stopping" : waiting() && R.held ? "run.held" : R.state === "done" && !isResult() ? "run.noRecord" : `run.${R.state}`;
   function draw() {
     const key = JSON.stringify([R.state, R.held, R.stopping, R.started_at, R.reason, R.can_resume, R.goes_on, R.ahead, R.result]);
-    if (key === drawn) return;
+    if (key === told) return;
     const held = panel.contains(document.activeElement), life = `${R.state} ${R.started_at}`, turned = life !== before;
-    drawn = key;
+    told = key;
+    if (turned && before) complain(null);
     // a question the reader is about to answer stays when only the picture's address or the queue has moved
     if (turned && working()) begin();
     screen.dataset.state = R.state;
@@ -147,8 +159,9 @@ export async function run(root, { id }, app) {
     fill(mark, word);
     mark.hidden = word() === line();
     fill(facts, () => [t("card.cells", { cells: R.cells == null ? "?" : number(R.cells), h: number(R.h_mm) }), t("run.limit", { n: number(R.max_iter) }), t("run.by", { name: R.by, at: when(R.created_at) }),
-      isResult() && R.ended_at && R.started_at ? t("run.took", { time: t(...duration(R.ended_at - R.started_at)) }) : null].filter(Boolean).join(" · "));
+      isResult() && R.ended_at && R.started_at ? t(R.continued ? "run.tookLast" : "run.took", { time: t(...duration(R.ended_at - R.started_at)) }) : null].filter(Boolean).join(" · "));
     const same = !turned && (working() || waiting()) && panel.dataset.for === panelKey();
+    queue();
     if (!same) {
       fill(panel, ...parts());
       panel.dataset.for = panelKey();
@@ -160,7 +173,7 @@ export async function run(root, { id }, app) {
     if (turned) { before = life; pictures(); }
     figures();
   }
-  const panelKey = () => JSON.stringify([R.state, R.held, R.stopping, R.goes_on, R.ahead]);
+  const panelKey = () => JSON.stringify([R.state, R.held, R.stopping, R.goes_on]);
 
   // ---- the run's own figures: written in place, never read out ----
   let F = null, pace = null, ticking = null;
@@ -217,16 +230,18 @@ export async function run(root, { id }, app) {
   }
 
   // ---- the picture ----
-  let turn = 0, rho = null, shape = "none";  // shape: what is drawn: "none", "live" or "end"
+  let turn = 0, rho = null, live = false;  // live: the view is ready for this turn's frames
+  let drawn = null;  // null, "open" (no result) or "result"
+  function drew(what) { drawn = what; label(); }
   function label() {
-    const words = isResult() ? null : shape !== "none" ? (working() ? "run.soFar" : "run.noResult") : working() || waiting() ? "run.noShapeYet" : null;
+    const words = drawn === "result" ? null : drawn ? (working() || isResult() ? "run.soFar" : "run.noResult") : working() || waiting() ? "run.noShapeYet" : null;
     strip.hidden = !words;
     if (words) fill(strip, () => t(words));
-    stage.call(() => t(isResult() ? "run.nameResult" : "run.nameOpen", { name: name() }));
+    stage.call(() => t(drawn === "result" ? "run.nameResult" : "run.nameOpen", { name: name() }));
   }
   function pictures() {
     const mine = ++turn, now = () => !signal.aborted && mine === turn;
-    [rho, shape] = [null, "none"];
+    [rho, live] = [null, false];
     clearTimeout(watcher);
     picture.hidden = false;
     label();
@@ -235,16 +250,14 @@ export async function run(root, { id }, app) {
   async function end(now) {
     const { stl_url: file, shape_url: open, scene_url: scene } = R.result, at = file || open, view = await stage.viewer();
     if (!now() || !view) return;
-    if (!at) {  // no file: its last frame, if it had one
-      const f = R.live ? await frame(now) : null;
+    if (!at) {  // no file: its last frame, if it had one; that of a result is not its shape
+      const f = R.live && !isResult() ? await frame(now) : null;
       if (now() && !f) picture.hidden = true;
       return;
     }
     try { await view.load({ design: { url: at }, scene: scene ? { url: scene } : null }); }
     catch (e) { if (now()) view.message(e.message, "err"); return; }
-    if (!now()) return;
-    shape = "end";
-    label();
+    if (now()) drew(isResult() ? "result" : "open");
   }
   // The latest frame, drawn; null when there is none.
   async function frame(now) {
@@ -253,12 +266,15 @@ export async function run(root, { id }, app) {
     const f = got.body, view = await stage.viewer();
     if (!now()) return null;
     if (view && f.rho_file !== rho) {
-      if (shape === "none" && !await view.loadLive({ scene: f.scene })) return null;
+      if (!live) {
+        if (!await view.loadLive({ scene: f.scene }) || !now()) return null;
+        live = true;
+      }
       const cells = now() ? await ask(f.rho_url, undefined, { signal, bytes: true }) : null;
       if (!now() || !cells.ok) return null;  // replaced meanwhile: the next frame names its own
       try { view.updateLive(f, cells.body); } catch (e) { console.warn("the shape cannot be drawn:", e); return f; }
       rho = f.rho_file;
-      if (shape === "none") { shape = "live"; label(); }
+      if (drawn !== "open") drew("open");
     }
     return f;
   }

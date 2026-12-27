@@ -16,6 +16,7 @@ holds the lock of the checkout first (`__main__.take_lock`).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -48,6 +49,8 @@ from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
 from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h
+
+log = logging.getLogger(__name__)
 
 APP = "trabec-studio"
 STUDIO = "build/studio"
@@ -186,7 +189,11 @@ class _Studio:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        return self.run_json(view)
+        try:
+            return self.run_json(view)
+        except Exception:  # the run is queued whatever becomes of this answer
+            log.exception("the answer about the new run %s cannot be built", view["id"])
+            return {"id": view["id"]}
 
     def draft_of_run(self, id: str) -> dict:
         """A new draft that starts from the conditions of a run, with the run's settings to preset.

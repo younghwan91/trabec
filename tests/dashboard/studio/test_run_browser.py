@@ -262,6 +262,126 @@ def test_a_lost_answer_does_not_say_that_nothing_started(repo):
         walk(base, steps)
 
 
+SLOW_START = """window.real = window.fetch; window.sent = 0; window.fetch = async (u, o) => {
+  if (o?.method === "POST" && String(u) === "/api/runs") { window.sent++;
+    await new Promise(ok => { window.letGo = ok; });
+    if (window.instead) return window.instead(); }
+  return real(u, o); };"""
+GO = NAMED + "; q('#confirm .go').click()"
+STARTING = "q('#confirm[open]')?.dataset.state === 'starting'"
+
+
+def answer(status: int, body: str) -> str:
+    return f"new Response({json.dumps(body)}, {{ status: {status} }})"
+
+
+def refused(status: int, field: str, words: str = "why") -> str:
+    return answer(status, json.dumps({"error": {"field": field, "en": words, "ko": words}}))
+
+
+def test_the_window_stays_while_a_run_is_being_started(repo):
+    plan(repo, hold=True)
+    steps = [
+        *WINDOW,
+        ["on its way", SLOW_START + GO, f"{STARTING} && window.letGo"],
+        ["no way to close", "[...document.querySelectorAll('#confirm button')].find(b => b.textContent === 'Close').click()",  # noqa: E501
+         f"{STARTING} && [...document.querySelectorAll('#confirm button')].every(b => b.disabled)"],
+        ["Esc", "key:Escape", STARTING],
+        ["Esc again", "key:Escape*3", STARTING],
+        ["watched", "setTimeout(() => { window.waited = true; }, 500)",
+         f"window.waited && {STARTING} && q('#confirm').contains(document.activeElement)"],
+        ["the run", "letGo()", f"{STATE} === 'running' && !q('dialog') && window.sent === 1"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow={"HTTP 404"})  # no frame yet
+    assert len(runs(repo)) == 1
+
+
+def test_leaving_while_a_run_is_being_started_cannot_start_a_second(repo):
+    plan(repo, hold=True)
+    steps = [
+        *WINDOW,
+        ["on its way", SLOW_START + "window.draft = location.hash; " + GO, "window.letGo"],
+        ["left by the address", "location.hash = '#/'", "q('[data-example]') && !q('dialog')"],
+        ["the same part", "location.hash = window.draft", "state() === 'ready'"],
+        ["the window waits", "q('#review').click()",
+         "q('#confirm')?.dataset.state === 'waiting' && !q('#confirm .go') && window.sent === 1"],
+        ["the first screen", "location.hash = '#/'", "q('[data-example]') && !q('.runs a')"],
+        ["lists the run", "letGo()", "q('.runs a')"],
+        ["once", "", "window.sent === 1 && document.querySelectorAll('.runs a').length === 1"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+    assert len(runs(repo)) == 1
+
+
+@pytest.mark.parametrize("ends", ["started", "failed"])
+def test_a_window_opened_meanwhile_says_how_the_first_start_ended(repo, ends):
+    plan(repo, hold=True)
+    instead = "" if ends == "started" else f"window.instead = () => {refused(403, '', 'no room')};"
+    after = (
+        "q('#confirm a[href^=\"#/run/\"]') && /has started/.test(q('#confirm').innerText)"
+        if ends == "started"
+        else "/no room/.test(q('#confirm').innerText) && /Nothing was started/.test(q('#confirm').innerText)"  # noqa: E501
+    )
+    steps = [
+        *WINDOW,
+        ["on its way", SLOW_START + instead + "window.draft = location.hash; " + GO, "window.letGo"],  # noqa: E501
+        ["left by the address", "location.hash = '#/'", "q('[data-example]')"],
+        ["back", "location.hash = window.draft", "state() === 'ready'"],
+        ["waits", "q('#review').click()", "q('#confirm')?.dataset.state === 'waiting'"],
+        ["told", "letGo()", f"{after} && !q('#confirm .go')"],
+        ["another may follow", "press('Look again')", "q('#confirm').dataset.state === 'ready'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+@pytest.mark.parametrize(
+    ("reply", "state"),
+    [
+        (answer(201, '{"id": "r2026'), "unknown"),
+        (refused(500, ""), "unknown"),
+        (answer(502, "no gateway"), "unknown"),
+        (refused(403, ""), "failed"),
+    ],
+    ids=["cut off", "500", "502", "403"],
+)
+def test_only_a_refusal_says_that_nothing_was_started(repo, reply, state):
+    said = "/Nothing was started/.test(q('#confirm').innerText)"
+    may = "/may have started/.test(q('#confirm').innerText) && q('#confirm a[href=\"#/\"]')"
+    steps = [
+        *WINDOW,
+        ["answered", f"{SLOW_START}window.instead = () => {reply}; {GO}; setTimeout(() => letGo(), 50)",  # noqa: E501
+         f"q('#confirm').dataset.state === '{state}'"],
+        ["said", "", f"!{said} && {may}" if state == "unknown" else said],
+        ["no second start", "", "!q('#confirm .go')"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
+@pytest.mark.parametrize(
+    ("field", "title"),
+    [
+        ("rev", "The conditions have changed"),
+        ("h_mm", "These conditions have not passed the check yet"),
+        ("", "These conditions cannot be run"),
+        ("digest", "These conditions cannot be run"),
+    ],
+)
+def test_a_refused_window_is_named_after_its_reason(repo, field, title):
+    refuse = f"""const real = window.fetch; window.fetch = async (u, o) =>
+      String(u).endsWith("/confirm") ? {refused(409, field)} : real(u, o);"""
+    steps = [
+        *CANTILEVER,
+        ["refused", refuse + "q('#review').click()", "q('#confirm')?.dataset.state === 'stale'"],
+        ["its title", "", f"q('#confirm-title').textContent === {json.dumps(title)}"],
+    ]
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
 # ---- a run under way -------------------------------------------------------------------------
 
 STEP = "Number(q('[data-fact=step]')?.textContent.match(/\\d+/)?.[0] ?? -1)"
@@ -597,6 +717,116 @@ def test_all_but_the_picture_works_without_the_3d_view(repo):
             ["a result", f"location.hash = '#/run/{a}'", f"{STATE} === 'done' && q('#compliance') && q('#download')"],  # noqa: E501
         ]  # fmt: skip
         walk(base, steps)
+
+
+def test_a_continued_run_keeps_the_label_of_the_old_shape(repo):
+    """No frame comes in the second part: what is seen is still the shape that was no result."""
+    label = "/not a result/i.test(q('.strip:not([hidden])')?.textContent)"
+    watch = (
+        "window.bare = 0; window.looks = 0; setInterval(() => { if (q('#run').dataset.state !== "
+        f"'running') return; window.looks++; if (!{label}) window.bare++; }}, 20);"
+    )
+    with serve(repo, ENGINE) as base:
+        id = finished(base, repo, converged=False, shape=True)
+        (folder(repo, id) / "plan.json").write_text('{"hold": true}')
+        steps = [
+            *look(id, "not_converged", label),
+            ["on", f"{watch} press('Continue')", "window.looks > 60"],
+            ["labelled all the time", "", "window.bare === 0"],
+        ]
+        walk(base, steps, hash=f"#/run/{id}")
+
+
+def test_a_result_without_its_file_has_no_picture(repo):
+    with serve(repo, ENGINE) as base:
+        id = finished(base, repo, shape=True, steps=[3, 0.05], final_json=RESULT)
+        for file in (folder(repo, id) / "run").glob("*.stl"):
+            file.unlink()
+        assert get(base, f"/api/runs/{id}")["result"]["stl_url"] is None
+        steps = [
+            *look(id, "done", "q('#compliance')"),
+            ["said", "", f"{SAYS}('The file of the shape is missing') && !q('#download')"],
+            ["looked at for a while", "setTimeout(() => { window.waited = true; }, 2500)",
+             "window.waited && !q('#stage canvas')?.checkVisibility()"],
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{id}")
+
+
+def test_the_last_step_is_not_called_the_result_while_that_is_loading(repo):
+    slow = """const real = window.fetch; window.fetch = async (u, o) => {
+      if (/[.]stl/.test(String(u?.url ?? u))) await new Promise(ok => { window.letGo = ok; });
+      return real(u, o); };"""
+    name = "q('#stage canvas').getAttribute('aria-label')"
+    with serve(repo, ENGINE) as base:
+        id = start(base, repo, hold=True, shape=True, steps=[3, 0.05], final_json=RESULT)
+        steps = [
+            *look(id, "running", f"{STEP} >= 2", "/so far/.test(q('.strip').textContent)"),
+            ["done", f"{slow} fetch('/api/drafts', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{\"example\": \"cantilever\"}}' }})",  # noqa: E501
+             f"{STATE} === 'done' && window.letGo"],
+            ["not yet", "", f"/not a result/i.test(q('.strip:not([hidden])')?.textContent) && /not a result/.test({name})"],  # noqa: E501
+            ["the result", "letGo()", f"!q('.strip:not([hidden])') && /resulting shape/.test({name})"],  # noqa: E501
+        ]  # fmt: skip
+        n = len(list((repo / "build/studio/drafts").iterdir()))
+
+        def end():  # the engine ends once the page has made its draft
+            until(lambda: len(list((repo / "build/studio/drafts").iterdir())) > n, 60)
+            (folder(repo, id) / "go").touch()
+
+        threading.Thread(target=end, daemon=True).start()
+        walk(base, steps, hash=f"#/run/{id}", allow=set())
+
+
+def test_an_error_goes_once_it_is_no_longer_true(repo):
+    fail = """window.real = window.fetch; window.fetch = async (u, o) => {
+      if (o?.method === "POST" && window.fails) return window.fails(); return real(u, o); };"""
+    shown = "q('.side > .ferr:not([hidden])')"
+    with serve(repo, ENGINE) as base:
+        over = finished(base, repo, converged=False)
+        id = start(base, repo, hold=True)
+        steps = [
+            *look(id, "running"),
+            ["refused", f"{fail} window.fails = () => {refused(409, '', 'not now')}; press('Stop'); press('Yes, stop it')",  # noqa: E501
+             f"{shown}?.textContent.includes('not now')"],
+            ["it stays", "setTimeout(() => { window.waited = true; }, 2500)", f"window.waited && {shown}"],  # noqa: E501
+            ["stopped elsewhere", f"real('/api/runs/{id}/stop', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{}}' }})",  # noqa: E501
+             f"{STATE} === 'cancelled' && !{shown}"],
+            ["another", f"location.hash = '#/run/{over}'", f"{STATE} === 'not_converged'"],
+            ["no answer", "window.fails = () => { throw new TypeError('gone'); }; press('Continue')", shown],  # noqa: E501
+            ["it answers again", "", f"!{shown} && {STATE} === 'not_converged'"],
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{id}")
+
+
+def test_the_question_stays_while_the_queue_moves(repo):
+    with serve(repo, ENGINE) as base:
+        first = start(base, repo, hold=True)
+        until((folder(repo, first) / "plan.json").exists)
+        second, third = start(base, repo), start(base, repo)
+        steps = [
+            *look(third, "queued", f"{SAYS}('Runs that go first: 2')"),
+            ["asked", "press('Stop'); window.at = document.activeElement", "at.textContent === 'Keep running'"],  # noqa: E501
+            ["the queue moves", f"fetch('/api/runs/{second}/stop', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{}}' }})",  # noqa: E501
+             f"{SAYS}('Runs that go first: 1')"],
+            ["still asked", "", "at.isConnected && document.activeElement === at"],
+        ]  # fmt: skip
+        walk(base, steps, hash=f"#/run/{third}")
+
+
+def test_the_time_of_a_continued_run_is_that_of_its_last_part(repo):
+    facts = "q('#run .lead').textContent"
+    with serve(repo, ENGINE) as base:
+        whole = finished(base, repo, shape=True, final_json=RESULT)
+        id = finished(base, repo, converged=False, shape=True)
+        (folder(repo, id) / "plan.json").write_text(
+            json.dumps({"shape": True, "final_json": RESULT, "steps": [30, 0.1]})
+        )
+        steps = [
+            *look(whole, "done", f"/ took /.test({facts}) && !/last part/.test({facts})"),
+            ["the other", f"location.hash = '#/run/{id}'", f"{STATE} === 'not_converged'"],
+            ["on", "press('Continue')", f"{STATE} === 'running' && {SAYS}('Time in this part')"],
+            ["said", "", f"{STATE} === 'done' && /the last part took /.test({facts})"],
+        ]
+        walk(base, steps, hash=f"#/run/{whole}")
 
 
 @pytest.mark.parametrize("lang", ["en", "ko"])

@@ -904,3 +904,19 @@ def test_a_refused_run_offers_the_next_finer_size_that_fits(studio, h, finer):
 
 def test_only_a_refused_run_offers_a_finer_size(studio):
     assert studio.ended(converged=False)["finer_h_mm"] is None
+
+
+def test_a_run_says_whether_it_was_continued(studio):
+    id = studio.ended(converged=False)["id"]
+    assert studio.get(f"/api/runs/{id}").json()["continued"] is False
+    studio.post(f"/api/runs/{id}/resume")
+    assert studio.until(id, "not_converged")["continued"] is True
+
+
+def test_a_run_that_was_queued_is_named_even_when_its_answer_cannot_be_built(studio, monkeypatch):
+    token = studio.token()
+    monkeypatch.setattr(studio.client.app.state.runner, "ways_on", lambda view: 1 / 0)
+    got = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    monkeypatch.undo()
+    (run,) = studio.get("/api/runs").json()["runs"]
+    assert got == {"id": run["id"]}

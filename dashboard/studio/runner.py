@@ -323,15 +323,18 @@ class Runner:
     def ways_on(self, view: dict) -> dict:
         """What `view` (one of `get`'s) does not say itself: `can_resume`, whether `resume` takes
         the run in that state; `goes_on`, whether its steps so far are kept when it is stopped or
-        queued again; `ahead`, for a run in the queue, how many go first."""
+        queued again; `ahead`, for a run in the queue, how many go first; `continued`, whether
+        its times are those of a later part only."""
         with self._cond:
             id, state = view["id"], view["state"]
-            goes_on, ahead = self._cut_short(self._rec(id)), None
+            rec, ahead = self._rec(id), None
+            goes_on = self._cut_short(rec)
             if state == "queued" and not view["held"]:
                 before = self._queue.index(id) if id in self._queue else 0
                 ahead = before + (self._current not in (None, id))
             can_resume = state == "not_converged" or (state == "cancelled" and goes_on)
-            return {"can_resume": can_resume, "goes_on": goes_on, "ahead": ahead}
+            return {"can_resume": can_resume, "goes_on": goes_on, "ahead": ahead,
+                    "continued": rec["resume"]}  # fmt: skip
 
     # -- what a person asks for ------------------------------------------------------------------
 

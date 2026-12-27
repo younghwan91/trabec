@@ -1,6 +1,7 @@
 // The first screen: the examples as cards, a scene file of the reader's own, and the past runs.
 
 import { ask } from "./api.js";
+import { starting } from "./confirm.js";
 import { fill, h } from "./dom.js";
 import { EN, nameOf, number, say, t, when } from "./words.js";
 
@@ -11,6 +12,7 @@ export const TONE = { done: "good", running: "on", queued: "on", not_converged: 
 
 export async function pick(root, _, app) {
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
+  const begun = starting();  // left while a run was being started: not yet in the list, perhaps
   const { signal } = app, read = url => ask(url, undefined, { signal });
   const [examples, runs] = await Promise.all([read("/api/examples"), read("/api/runs")]);
   if (signal.aborted) return null;
@@ -94,6 +96,7 @@ export async function pick(root, _, app) {
       h("div", { class: "own" }, choose, file, h("p", { class: "muted small" }, () => t("pick.ownHelp")))),
     past));
   list(runs);
+  begun?.then(reload);
   return {
     leave() { clearTimeout(timer); },
     back: reload,
