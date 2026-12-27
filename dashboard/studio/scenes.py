@@ -145,6 +145,24 @@ def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
     return min([multiple(hi), *(h for h in H_CHOICES if fits(h))])
 
 
+def finer_h(raw: dict, h_mm: float) -> float | None:
+    """The next finer cell size than `h_mm` that a run of `raw` may use: one of H_CHOICES, the
+    file's own or, below those, half of `h_mm`. None when none fits."""
+    try:
+        own_h, bounds = float(raw["geometry"]["h_mm"]), bounds_mm(raw)
+    except (LookupError, TypeError, ValueError):
+        return None
+    if bounds is None:
+        return None
+    for h in sorted({*H_CHOICES, own_h, h_mm / 2}, reverse=True):
+        if h < h_mm:
+            try:
+                return check_run({"h_mm": h, "max_iter": 1}, bounds, own_h)["h_mm"]
+            except FormError:
+                continue
+    return None
+
+
 def start_h(raw: dict) -> float:
     """The cell size the studio starts an opened scene at: its own, or the smallest that fits when
     that gives more than MAX_CELLS. FormError("file") for a grid that cannot be counted at its own

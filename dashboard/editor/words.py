@@ -242,7 +242,9 @@ KO: dict[str, Callable[..., str]] = {
     "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
     "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
     "run_not_found": lambda: "실행을 찾지 못했습니다",
-    "run_cannot_resume": lambda: "수렴하지 않고 끝난 실행만 이어서 할 수 있습니다",
+    "run_cannot_resume": lambda: (
+        "수렴하지 않고 끝난 실행이나 이어서 하다가 멈춘 실행만 이어서 할 수 있습니다"
+    ),
     "run_cannot_requeue": lambda: "멈춰 있거나 중단된 실행만 다시 시작할 수 있습니다",
     "run_scene_unusable": lambda: "이 실행의 조건 파일을 읽을 수 없어 새 초안을 만들지 못했습니다",
     "live_not_found": lambda: "실행 중인 형상의 기록을 찾지 못했습니다",
@@ -438,7 +440,10 @@ EN: dict[str, Callable[..., str]] = {
         f"The draft has changed meanwhile. Make the change on the latest revision, {latest}"
     ),
     "run_not_found": lambda: "The run was not found",
-    "run_cannot_resume": lambda: "Only a run that ended without converging can continue",
+    "run_cannot_resume": lambda: (
+        "Only a run that ended without converging, or one that was stopped while it was being "
+        "continued, can continue"
+    ),
     "run_cannot_requeue": lambda: "Only a waiting or interrupted run can be started again",
     "run_scene_unusable": lambda: (
         "No draft could be made: the file with this run's conditions cannot be used"

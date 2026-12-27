@@ -47,7 +47,7 @@ from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
-from .scenes import MAX_CELLS, check_run, open_scene, start_h
+from .scenes import MAX_CELLS, check_run, finer_h, open_scene, start_h
 
 APP = "trabec-studio"
 STUDIO = "build/studio"
@@ -98,7 +98,7 @@ class _Studio:
                                    root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
-        self._run_cells: dict[str, int | float | None] = {}  # a run's scene never changes
+        self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
     # drafts
 
@@ -213,21 +213,27 @@ class _Studio:
         except OSError:
             return None
 
-    def _cells(self, view: dict) -> int | float | None:
-        id = view["id"]
-        if id not in self._run_cells:
+    def _facts(self, view: dict) -> dict:
+        """{cells, physics, finer_h_mm} of the run's scene at the run's cell size, None for what
+        cannot be read."""
+        id, h = view["id"], view["run"]["h_mm"]
+        if id not in self._run_facts:
             try:
                 raw = _yaml(self.runs_dir / id / "scene.yaml")
-            except (OSError, ValueError, yaml.YAMLError):
-                return None
-            self._run_cells[id] = cells(raw, view["run"]["h_mm"])
-        return self._run_cells[id]
+                physics = raw["physics"][0]
+            except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
+                return {"cells": None, "physics": None, "finer_h_mm": None}
+            self._run_facts[id] = {"cells": cells(raw, h), "physics": physics,
+                                   "finer_h_mm": finer_h(raw, h)}  # fmt: skip
+        return self._run_facts[id]
 
     def run_json(self, view: dict) -> dict:
         frames = self.runs_dir / view["id"] / results.RUN_DIR / live.LIVE_DIR
         shown = view["state"] == "running" or (frames / "frame.json").is_file()
         rel = frames.relative_to(self.repo).as_posix()
-        return {**view, **view["run"], "cells": self._cells(view),
+        facts = self._facts(view)
+        return {**view, **view["run"], **self.runner.ways_on(view), **facts,
+                "finer_h_mm": facts["finer_h_mm"] if view["state"] == "refused" else None,
                 "live": f"{ROOT_ID}/{rel}" if shown else None}  # fmt: skip
 
     def result(self, view: dict) -> dict:

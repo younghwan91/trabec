@@ -827,3 +827,80 @@ def test_the_real_engine_never_builds_the_grid_of_a_very_fine_file(repo):
         studio.preview(d)
         summary = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})["summary"]
         assert "grid 24 x 8 x 8 cells at h 2.5 mm" in summary
+
+
+# ---- what the page of a run needs ------------------------------------------------------------
+
+
+def test_a_run_says_whether_it_can_continue(studio):
+    """`can_resume` is what POST resume accepts, `goes_on` that a run again keeps its steps."""
+
+    def said(run: dict) -> tuple:
+        listed = next(r for r in studio.get("/api/runs").json()["runs"] if r["id"] == run["id"])
+        assert [listed[k] for k in ("can_resume", "goes_on")] == [run["can_resume"], run["goes_on"]]
+        return run["can_resume"], run["goes_on"]
+
+    assert said(studio.ended()) == (False, False)
+    assert said(studio.ended(refused="two pieces")) == (False, False)
+    id = studio.run(hold=True)
+    assert said(studio.until(id, "running")) == (False, False)
+    assert said(studio.post(f"/api/runs/{id}/stop")) == (False, False)  # never a continuation
+
+    id = studio.ended(converged=False)["id"]
+    assert said(studio.get(f"/api/runs/{id}").json()) == (True, False)
+    (studio.folder(id) / "plan.json").write_text('{"hold": true}')
+    studio.post(f"/api/runs/{id}/resume")
+    assert said(studio.until(id, "running")) == (False, True)
+    assert said(studio.post(f"/api/runs/{id}/stop")) == (True, True)
+    session = studio.folder(id) / "run/session.pt"
+    session.unlink()
+    assert said(studio.get(f"/api/runs/{id}").json()) == (False, False)
+    refused = studio.error(studio.post(f"/api/runs/{id}/resume", status=409), None)
+    assert "converging" in refused["en"] and "stopped while it was being continued" in refused["en"]
+    assert "수렴" in refused["ko"] and "이어서 하다가 멈춘" in refused["ko"]
+    session.write_text("steps so far")
+    assert studio.post(f"/api/runs/{id}/resume")["state"] in ("queued", "running")
+
+
+def test_a_waiting_run_says_how_many_go_first(studio):
+    first = studio.run(hold=True)
+    assert studio.until(first, "running")["ahead"] is None
+    end = time.monotonic() + 60
+    while not (studio.folder(first) / "plan.json").exists():  # the next run's plan is another
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    second, third = studio.run(), studio.run()
+    assert [studio.get(f"/api/runs/{i}").json()["ahead"] for i in (second, third)] == [1, 2]
+    studio.post(f"/api/runs/{second}/stop")
+    assert studio.get(f"/api/runs/{third}").json()["ahead"] == 1
+    (studio.folder(first) / "go").touch()
+    assert studio.until(third, *ENDED)["ahead"] is None
+
+
+@pytest.mark.parametrize("name, physics", [("cantilever", "elasticity"), ("heat_sink", "conduction")])  # fmt: skip  # noqa: E501
+def test_a_run_says_its_physics(studio, name, physics):
+    d = studio.draft(name)
+    studio.preview(d["id"], d["start_h_mm"])
+    body = {"run": {"h_mm": d["start_h_mm"], "max_iter": 300}}
+    token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
+    assert studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["physics"] == physics
+
+
+@pytest.mark.parametrize("h, finer", [(2.5, 2.0), (4.0, 3.0), (1.0, 0.5), (0.6, None)])
+def test_a_refused_run_offers_the_next_finer_size_that_fits(studio, h, finer):
+    """The cantilever's 24,000 cubic mm: 192,000 cells at 0.5 mm, 888,000 at 0.3 mm."""
+    d = studio.draft()["id"]
+    studio.preview(d, h)
+    studio.plan(refused="two pieces")
+    body = {"run": {"h_mm": h, "max_iter": 300}}
+    token = studio.post(f"/api/drafts/{d}/revisions/1/confirm", body)["token"]
+    id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+    run = studio.until(id, *ENDED)
+    assert run["state"] == "refused" and run["finer_h_mm"] == finer
+    if finer:
+        new = studio.post(f"/api/runs/{id}/draft", {}, 201)["id"]
+        assert studio.preview(new, finer)["ok"]
+
+
+def test_only_a_refused_run_offers_a_finer_size(studio):
+    assert studio.ended(converged=False)["finer_h_mm"] is None
