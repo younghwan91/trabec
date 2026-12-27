@@ -30,6 +30,7 @@ from ..editor.form import (
 from ..editor.words import say
 
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
+MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
 MAX_CELLS = 200_000
 RUN_KEYS = ("h_mm", "max_iter")  # a run on the visitor's own machine costs no money
 
@@ -43,8 +44,8 @@ def _refuse(message: str) -> FormError:
 
 def _load(data: bytes) -> object:
     """The document of an opened file. The events are scanned first: an alias (which can make a
-    small file a huge document) or deep nesting (a RecursionError) is refused before any
-    document is built."""
+    small file a huge document), deep nesting (a RecursionError) or too many items (seconds of
+    form code) is refused before any document is built."""
     if len(data) > MAX_TEMPLATE_BYTES:
         raise _refuse(say("file_too_big", kb=MAX_TEMPLATE_BYTES // 1024))
     try:
@@ -52,10 +53,14 @@ def _load(data: bytes) -> object:
     except UnicodeDecodeError:
         raise _refuse(say("file_not_utf8")) from None
     try:
-        depth = 0
+        depth = nodes = 0
         for event in yaml.parse(text, Loader=yaml.SafeLoader):
             if isinstance(event, yaml.AliasEvent):
                 raise _refuse(say("file_has_alias"))
+            if isinstance(event, yaml.ScalarEvent | yaml.CollectionStartEvent):
+                nodes += 1
+                if nodes > MAX_NODES:
+                    raise _refuse(say("file_too_many_items", limit=MAX_NODES))
             if isinstance(event, yaml.CollectionStartEvent):
                 depth += 1
                 if depth > MAX_DEPTH:
