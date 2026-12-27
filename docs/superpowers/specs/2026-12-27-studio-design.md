@@ -97,7 +97,9 @@ interrupted. Closing the studio stops the current run, so nothing keeps using th
 runs wait for a click after a restart. The STL comes from `trabec export` once a run is done.
 
 **Step limit.** A run stops at 300 steps by default. One that has not converged by then offers
-[Continue], which resumes the same confirmed copy with a higher limit (`--resume`).
+[Continue], which resumes the same confirmed copy with a higher limit (`--resume`). So does one whose
+unfinished design does not connect loads and supports yet: only a converged design is refused. A
+continuation that was stopped or interrupted goes on from its last saved step, to the same limit.
 
 **Results.** Numbers and the STL appear only for a converged run whose cut was accepted. Any other
 end shows its state and reason, and a picture marked "not a result". If `trabec export` refuses the

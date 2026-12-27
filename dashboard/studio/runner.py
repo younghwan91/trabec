@@ -9,6 +9,9 @@ exit, `stop` (cancelled) and `close` (interrupted) wins, except that a complete 
 already on disk makes it `done` whatever stopped the process. A run stays `running` while its STL
 is exported. An export cut short by `stop`, `close` or a crash is made at the next start.
 
+A run that did not converge can be continued (`resume`) from the engine's `session.pt`, and so can
+a continuation that was cancelled; an interrupted one goes on from there when it is queued again.
+
 After a restart queued runs are held until `requeue`, and an engine that outlived the studio is
 stopped. Linux only: processes are looked up in /proc.
 """
@@ -36,7 +39,8 @@ STATES = ("queued", "running", "done", "not_converged", "refused", "failed", "ca
 RUNS_DIR = Path("build/studio/runs")
 EXTRA_STEPS = 300  # what `resume` adds to max_iter
 EXPORT_TIMEOUT_S = 120.0
-EXIT_REFUSED = 3  # the engine's exit code for a refused design
+EXIT_REFUSED = 3  # the engine's exit code for a refused design, converged or not
+SESSION = "session.pt"  # what the engine continues from, in its --out
 POLL_S = 0.1
 LOG_TAIL_BYTES = 65536
 REASON_CHARS = 500
@@ -187,9 +191,10 @@ def _outcome(folder: Path, code: int | None, cause: str | None) -> tuple[str, st
         return ("done", None) if complete else (cause, None)
     if code == 0 and accepted(final):
         return "done", None
-    if code == 0 and final.get("converged") is False and not final.get("refused"):
+    # refused or not: a design that is still in pieces may connect in later steps
+    if code in (0, EXIT_REFUSED) and final.get("converged") is False:
         return "not_converged", final.get("status")
-    if code == EXIT_REFUSED:
+    if code == EXIT_REFUSED and final.get("converged") is True:
         return "refused", final.get("reason")
     line = _last_line(folder / "log.txt")
     return "failed", line and line[:REASON_CHARS]
@@ -353,18 +358,26 @@ class Runner:
                    "resume": False, "created_at": time.time()}  # fmt: skip
             return self._enqueue(rec)
 
+    def _cut_short(self, rec: dict) -> bool:
+        """Whether an ended run was a continuation whose session is there to go on from."""
+        return rec["resume"] and (self._folder(rec) / RUN_DIR / SESSION).is_file()
+
     def resume(self, id: str) -> dict:
-        """Continue a run that did not converge, for EXTRA_STEPS more steps."""
+        """Continue a run that did not converge, for EXTRA_STEPS more steps, or a cancelled
+        continuation up to the limit it already had."""
         with self._cond:
             rec = self._rec(id)
+            if rec["state"] == "cancelled" and self._cut_short(rec):
+                return self._enqueue(rec)
             if rec["state"] != "not_converged":
                 raise NotAllowed(f"{id} is {rec['state']}: only a run that did not converge "
-                                 "can continue")  # fmt: skip
+                                 "or a cancelled continuation can continue")  # fmt: skip
             run = rec["run"] | {"max_iter": rec["run"]["max_iter"] + EXTRA_STEPS}
             return self._enqueue(rec, run=run, resume=True)
 
     def requeue(self, id: str) -> dict:
-        """Let a held run go on, or start an interrupted one again from the beginning."""
+        """Let a held run go on, or queue an interrupted one again: a continuation goes on from
+        its session, any other run starts from the beginning."""
         with self._cond:
             rec = self._rec(id)
             if rec["state"] == "queued" and rec["held"]:
@@ -374,6 +387,8 @@ class Runner:
                                  "can be queued again")  # fmt: skip
             if not self._open:
                 raise RuntimeError("the runner is not running")
+            if self._cut_short(rec):
+                return self._enqueue(rec)
             out = self._folder(rec) / RUN_DIR
             if out.exists():
                 shutil.rmtree(out)

@@ -7,7 +7,7 @@ and exit codes. `<folder>/plan.json` says what a run does (all optional):
     on_term: "ignore"  SIGTERM does nothing
     child: true        start a process that ignores SIGINT and SIGTERM and outlives this one
     converged, refused what final.json says (refused: the reason)
-    final: false       write no final.json
+    final: false       write no final.json and no session.pt
     exit: n            exit code (default: 3 when refused, else 0)
     export: "refuse", "usage" or "hang" (default: writes design_smooth.stl)
 
@@ -47,6 +47,7 @@ def finish():
     refused = plan.get("refused")
     converged = plan.get("converged", True)
     if plan.get("final", True):
+        (run / "session.pt").write_text("steps so far")
         (run / "design.stl").write_text("solid design")
         doc = {"converged": converged, "status": "2 steps, the engine's own status"}
         if refused:
