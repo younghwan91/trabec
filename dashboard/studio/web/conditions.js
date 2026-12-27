@@ -272,7 +272,7 @@ export async function conditions(root, { id }, app) {
 
   // ---- the foot: how it stands, and the button ----
   const status = h("p", { class: "status", role: "status" }), general = h("div", { class: "ferr", role: "alert", hidden: true }), acts = h("div", { class: "adds" });
-  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
+  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
   review.id = "review";
   // phase -> [data-state of the screen, its words, what the strip over the picture says]
   const PHASES = {

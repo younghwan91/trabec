@@ -16,11 +16,16 @@ import { number, say, t } from "./words.js";
 const NAME = "trabec-studio-name", MAX_NAME = 80;  // confirm.py MAX_NAME
 const SUMMARY_MS = 90000;  // the server gives the engine 60 s
 const nameBefore = () => { try { return localStorage.getItem(NAME) || ""; } catch (e) { return ""; } };
-let under = null;  // the start under way: a promise of its answer
-export const starting = () => under;
+let under = null;  // the start under way: { name (of its part, a function), answer (a promise) }
+export const starting = () => under?.answer;
+// Whether a start has ended lately without a word on its run, which may still come to the list.
+const UNCLEAR_MS = 60000;
+let unclearTill = 0;
+export const unclear = () => Date.now() < unclearTill;
+const refused = got => got.status >= 400 && got.status < 500;
 const keepName = v => { try { localStorage.setItem(NAME, v); } catch (e) { /* for this page only */ } };
 
-// `ready`: { draft (its id), rev, h_mm, max_iter, preview }: conditions that are saved and have passed.
+// `ready`: { draft (its id), name (of the part, a function), rev, h_mm, max_iter, preview }: conditions that are saved and have passed.
 export function reviewAndRun(ready, app) {
   const { signal } = app;
   let name = nameBefore();
@@ -35,7 +40,7 @@ export function reviewAndRun(ready, app) {
   function show(state, says, ...inside) {
     const held = d.contains(document.activeElement);
     d.dataset.state = state;
-    fill(title, () => t(says));
+    fill(title, typeof says === "function" ? says : () => t(says));
     fill(body, ...inside);
     if (held) title.focus();
   }
@@ -43,20 +48,24 @@ export function reviewAndRun(ready, app) {
   const problem = (state, says, error, after, ...ways) => show(state, says,
     h("p", { role: "alert" }, error ? h("span", {}, () => say(error)) : null, " ", h("b", {}, () => t(after))), h("div", { class: "adds" }, ...ways, cancel()));
 
-  // The window opened while an earlier start is under way.
+  // The window opened while an earlier start is under way, maybe that of another part: said by name.
   async function earlier() {
-    show("waiting", "confirm.title", h("p", { class: "muted", role: "status" }, () => t("confirm.earlier")), h("div", { class: "adds" }, cancel()));
-    const got = await under;
+    const { name: part, answer } = under, of = key => () => t(key, { name: part() });
+    show("waiting", "confirm.title", h("p", { class: "muted", role: "status" }, of("confirm.earlier")), h("div", { class: "adds" }, cancel()));
+    const got = await answer;
     if (signal.aborted || !d.open) return;
-    if (!got.ok) return ended(got);
-    show("started", "confirm.started", h("p", { role: "status" }, () => t("confirm.startedWhy")),
+    if (!got.ok) {
+      return refused(got) ? problem("failed", of("confirm.earlierNot"), got.error, "confirm.nothing", look("primary"))
+        : problem("unknown", of("confirm.earlierUnclear"), got.error, "confirm.maybe", h("a", { class: "btn primary", href: "#/" }, () => t("confirm.runs")));
+    }
+    show("started", "confirm.started", h("p", { role: "status" }, of("confirm.startedWhy")),
       h("div", { class: "adds" }, h("a", { class: "btn primary", href: `#/run/${encodeURIComponent(got.body.id)}` }, () => t("confirm.see")), look(), cancel()));
   }
   const look = (cls = "") => h("button", { class: `btn ${cls}`, type: "button", onclick: question }, () => t("confirm.look"));
   // A start that did not come to a run, as far as this page knows.
   function ended(got) {
     if (got.status === 409) return stale(got.error);
-    if (got.status >= 400 && got.status < 500) return problem("failed", "confirm.notStarted", got.error, "confirm.nothing", look("primary"));
+    if (refused(got)) return problem("failed", "confirm.notStarted", got.error, "confirm.nothing", look("primary"));
     problem("unknown", "confirm.unknown", got.error, "confirm.maybe", h("a", { class: "btn primary", href: "#/" }, () => t("confirm.runs")));
   }
 
@@ -94,8 +103,11 @@ export function reviewAndRun(ready, app) {
       go.disabled = by.disabled = shut.disabled = true;
       d.dataset.state = "starting";
       fill(state, () => t("confirm.starting"));
-      under = ask("/api/runs", { token, by: name });
-      const got = await under;
+      under = { name: ready.name, answer: ask("/api/runs", { token, by: name }).then(a => {
+        if (!a.ok && !refused(a)) unclearTill = Date.now() + UNCLEAR_MS;
+        return a;
+      }) };
+      const got = await under.answer;
       under = null;
       if (got.ok) keepName(name.trim());
       if (signal.aborted) return;

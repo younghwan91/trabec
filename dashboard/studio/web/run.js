@@ -232,6 +232,9 @@ export async function run(root, { id }, app) {
   // ---- the picture ----
   let turn = 0, rho = null, live = false;  // live: the view is ready for this turn's frames
   let drawn = null;  // null, "open" (no result) or "result"
+  // The view while it loads for this turn. Its load draws the shape before it returns, so what is no result is
+  // said to be none before the load begins, and a new turn drops a load that is still under way.
+  let loading = null;
   function drew(what) { drawn = what; label(); }
   function label() {
     const words = drawn === "result" ? null : drawn ? (working() || isResult() ? "run.soFar" : "run.noResult") : working() || waiting() ? "run.noShapeYet" : null;
@@ -242,6 +245,10 @@ export async function run(root, { id }, app) {
   function pictures() {
     const mine = ++turn, now = () => !signal.aborted && mine === turn;
     [rho, live] = [null, false];
+    if (loading) {
+      stage.drop(loading);
+      [loading, drawn] = [null, null];
+    }
     clearTimeout(watcher);
     picture.hidden = false;
     label();
@@ -255,9 +262,17 @@ export async function run(root, { id }, app) {
       if (now() && !f) picture.hidden = true;
       return;
     }
+    loading = view;
+    if (!isResult()) drew("open");
     try { await view.load({ design: { url: at }, scene: scene ? { url: scene } : null }); }
-    catch (e) { if (now()) view.message(e.message, "err"); return; }
-    if (now()) drew(isResult() ? "result" : "open");
+    catch (e) {
+      if (!now()) return;
+      loading = null;
+      return view.message(e.message, "err");
+    }
+    if (!now()) return;
+    loading = null;
+    drew(isResult() ? "result" : "open");
   }
   // The latest frame, drawn; null when there is none.
   async function frame(now) {
@@ -267,7 +282,11 @@ export async function run(root, { id }, app) {
     if (!now()) return null;
     if (view && f.rho_file !== rho) {
       if (!live) {
-        if (!await view.loadLive({ scene: f.scene }) || !now()) return null;
+        loading = view;
+        const ready = await view.loadLive({ scene: f.scene });
+        if (!now()) return null;
+        loading = null;
+        if (!ready) return null;
         live = true;
       }
       const cells = now() ? await ask(f.rho_url, undefined, { signal, bytes: true }) : null;

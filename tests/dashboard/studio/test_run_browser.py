@@ -337,6 +337,49 @@ def test_a_window_opened_meanwhile_says_how_the_first_start_ended(repo, ends):
         walk(base, steps, allow=set())
 
 
+def test_a_refusal_of_another_parts_start_names_that_part(repo):
+    """The first part's start is refused while the window of a second part is open."""
+    plan(repo, hold=True)
+    text = "q('#confirm').innerText"
+    with serve(repo, ENGINE) as base:
+        other = json.dumps(page.new_draft(base, "wall_bracket"))
+        steps = [
+            *WINDOW,
+            ["on its way", f"{SLOW_START}window.instead = () => {refused(409, 'rev', 'too late')}; {GO}",  # noqa: E501
+             "window.letGo"],
+            ["another part", f"location.hash = {other}",
+             "state() === 'ready' && q('h1').textContent === 'Wall bracket'"],
+            ["waits", "q('#review').click()",
+             f"q('#confirm')?.dataset.state === 'waiting' && {text}.includes('Cantilever')"],
+            ["told whose it was", "letGo()",
+             f"{text}.includes('Cantilever') && {text}.includes('too late') "
+             f"&& {text}.includes('Nothing was started')"],
+            ["not this part's", "", f"!{text}.includes('conditions have changed')"],
+            ["its own window", "press('Look again')",
+             f"q('#confirm').dataset.state === 'ready' && location.hash === {other}"],
+            ["can start", f"window.fetch = real; {GO}", f"{STATE} === 'running'"],
+        ]  # fmt: skip
+        walk(base, steps, allow={"HTTP 404"})
+    (record,) = runs(repo)
+    assert json.loads(record.read_text())["title"] == "wall_bracket"
+
+
+def test_a_run_that_appears_after_an_unclear_start_is_listed(repo):
+    plan(repo, hold=True)
+    late = f"""window.real = window.fetch; window.fetch = async (u, o) => {{
+      if (o?.method !== "POST" || String(u) !== "/api/runs") return real(u, o);
+      setTimeout(() => real(u, o).then(() => {{ window.begun = true; }}), 4000);
+      return {answer(502, "no gateway")}; }};"""
+    steps = [
+        *WINDOW,
+        ["unclear", late + GO, "q('#confirm').dataset.state === 'unknown'"],
+        ["the list", "q('#confirm a').click()", "q('[data-example]') && !q('.runs a') && !window.begun"],  # noqa: E501
+        ["there it is", "", "window.begun && q('.runs a')"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps, allow=set())
+
+
 @pytest.mark.parametrize(
     ("reply", "state"),
     [
@@ -735,6 +778,47 @@ def test_a_continued_run_keeps_the_label_of_the_old_shape(repo):
             ["labelled all the time", "", "window.bare === 0"],
         ]
         walk(base, steps, hash=f"#/run/{id}")
+
+
+@pytest.mark.parametrize("file", [".stl", "scene.json"])
+def test_a_shape_still_loading_is_not_drawn_once_the_run_goes_on(repo, file):
+    """[Continue] while the old shape is on its way: it must not arrive under the new words."""
+    slow = f"""const real = window.fetch; window.fetch = async (u, o) => {{
+      const mine = String(u?.url ?? u).split("?")[0].endsWith("{file}") && !window.letGo;
+      if (mine) await new Promise(ok => {{ window.letGo = ok; }});
+      const r = await real(u, o);
+      if (mine) setTimeout(() => {{ window.arrived = true; }}, 1000);
+      return r; }};"""
+    # how much of the canvas has the shape's blue; the browser keeps what was drawn for this
+    see = """const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, o) {
+        const keep = /webgl/.test(kind) ? { ...o, preserveDrawingBuffer: true } : o;
+        return get.call(this, kind, keep); };
+      window.blue = () => { const c = q('#stage canvas'), d = document.createElement('canvas');
+        if (!c) return 0;
+        [d.width, d.height] = [200, 200];
+        const x = d.getContext('2d'); x.drawImage(c, 0, 0, 200, 200);
+        const p = x.getImageData(0, 0, 200, 200).data; let n = 0;
+        for (let i = 0; i < p.length; i += 4) if (p[i + 2] - p[i] > 60) n++;
+        return n; };"""
+    label = "q('.strip:not([hidden])')?.textContent"
+    with serve(repo, ENGINE) as base:
+        id = finished(base, repo, converged=False, shape=True)
+        (folder(repo, id) / "plan.json").write_text('{"hold": true}')
+        steps = [
+            *OPEN,
+            ["a shape can be seen", f"{see} location.hash = '#/run/{id}'",
+             f"{STATE} === 'not_converged' && blue() > 300"],
+            ["away", "location.hash = '#/'", "q('[data-example]')"],
+            ["again, its shape on the way", f"{slow} location.hash = '#/run/{id}'",
+             f"{STATE} === 'not_converged' && window.letGo"],
+            ["on", f"window.labelled = {label}; press('Continue')", f"{STATE} === 'running'"],
+            ["it arrives late", "letGo()", "window.arrived"],
+            ["nothing is drawn", "", "blue() === 0"],
+            ["and that is said", "", f"/first step/.test({label})"],
+            ["what had shown of it was labelled", "", "/not a result/i.test(window.labelled)"],
+        ]  # fmt: skip
+        walk(base, steps)
 
 
 def test_a_result_without_its_file_has_no_picture(repo):

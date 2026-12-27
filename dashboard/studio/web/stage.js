@@ -45,6 +45,12 @@ onLang(async () => {
 export async function recolour() { (await made)?.theme(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolour);
 
+// What `view` still loads is dropped, with what it has drawn: nothing of it arrives later.
+export function drop(view) {
+  view.release();
+  view.resize();  // release() leaves a canvas of one pixel
+}
+
 // The screen that has the view in `place` lets go of it: what it drew is gone. Nothing happens when another
 // screen has it by now.
 export async function release(place) {

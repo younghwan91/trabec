@@ -1,7 +1,7 @@
 // The first screen: the examples as cards, a scene file of the reader's own, and the past runs.
 
 import { ask } from "./api.js";
-import { starting } from "./confirm.js";
+import { starting, unclear } from "./confirm.js";
 import { fill, h } from "./dom.js";
 import { EN, nameOf, number, say, t, when } from "./words.js";
 
@@ -72,7 +72,7 @@ export async function pick(root, _, app) {
     if (got.ok) all = got.body.runs;
     const text = JSON.stringify([all, got.error]);
     clearTimeout(timer);
-    if (!got.ok || all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(reload, RUNS_MS);
+    if (!got.ok || unclear() || all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(reload, RUNS_MS);
     if (text === shown) return;
     shown = text;
     const held = past.contains(document.activeElement);
