@@ -38,8 +38,10 @@ onLang(async () => {
 export async function recolour() { (await made)?.theme(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolour);
 
-// A screen lets go of the view: what it drew is gone, and so is its place on the page.
-export async function release() {
+// The screen that has the view in `place` lets go of it: what it drew is gone. Nothing happens when another
+// screen has it by now.
+export async function release(place) {
+  if (box.parentElement !== place) return;
   box.remove();
   const v = await made;
   if (v && !box.isConnected) v.release();

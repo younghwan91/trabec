@@ -1,6 +1,7 @@
 // The studio's page: its header, the address and the screen it names, and the word that the server is
 // gone. A screen is a function (root, params, app) that fills `root` and may return {back(), leave()}:
-// back() is called when a server that was gone answers again, leave() when another screen takes over.
+// back() is called when a server that was gone answers again, leave() when another screen takes over,
+// once app.signal is aborted. A screen left before it returned gets no leave().
 //   #/            pick.js        pick a part, past runs
 //   #/draft/<id>  conditions.js  set its conditions
 //   #/run/<id>    a placeholder  the run and its result
@@ -10,7 +11,7 @@ import { conditions } from "./conditions.js";
 import { fill, h, reword } from "./dom.js";
 import { pick } from "./pick.js";
 import { recolour } from "./stage.js";
-import { lang, nameOf, onLang, setLang, t } from "./words.js";
+import { lang, nameOf, onLang, say, setLang, t } from "./words.js";
 
 const COMMAND = "uv run --extra studio trabec studio", ASK_AGAIN_MS = 3000;
 const SCREENS = { pick, draft: conditions, run };
@@ -31,54 +32,67 @@ export function show(step, params) {
 }
 
 // ---- the screens ----
-let current = null, turn = 0, title = () => t("page.title");
-const app = {
-  show,
-  // the page's title: a function, asked again after a change of language
-  title(says) { title = says ? () => `${says()} · ${t("page.title")}` : () => t("page.title"); document.title = title(); },
-  // instead of a screen, a sentence and the way back; `kind`: "noDraft", "noRun" or "noPage"
-  nothing(root, kind) {
-    app.title(() => t(`page.${kind}`));
-    fill(root, h("section", { class: "gone", "data-state": "ready" }, h("h1", { tabindex: "-1" }, () => t(`page.${kind}`)), h("p", {}, () => t(`page.${kind}Why`)),
-      h("a", { class: "btn primary", href: "#/" }, () => t("page.back"))));
-  },
-};
+// Each screen has an `app` of its own. `app.signal` is aborted when the reader leaves the screen: after every
+// wait the screen looks at it before it touches the title, the 3D view or the page, and requests that only
+// read are given it. What it still says to `app` then is not heard.
+let current = null, leaving = new AbortController(), title = () => t("page.title");
+function retitle(says) { title = says ? () => `${says()} · ${t("page.title")}` : () => t("page.title"); document.title = title(); }
+function appOf(signal) {
+  const app = {
+    signal,
+    show(step, params) { if (!signal.aborted) show(step, params); },
+    // the page's title: a function, asked again after a change of language
+    title(says) { if (!signal.aborted) retitle(says); },
+    // instead of a screen, a sentence and the way back; `kind`: "noDraft", "noRun" or "noPage"
+    nothing(root, kind) {
+      app.title(() => t(`page.${kind}`));
+      fill(root, h("section", { class: "gone", "data-state": "ready" }, h("h1", { tabindex: "-1" }, () => t(`page.${kind}`)), h("p", {}, () => t(`page.${kind}Why`)),
+        h("a", { class: "btn primary", href: "#/" }, () => t("page.back"))));
+    },
+    // a screen whose first answer did not come: why, and another try, by itself once the server is back
+    failed(root, { error }) {
+      const again = () => { if (!signal.aborted) open(); };
+      fill(root, h("section", { class: "gone", "data-state": "error" }, h("p", { role: "alert" }, () => say(error)),
+        h("button", { class: "btn", type: "button", onclick: again }, () => t("page.again"))));
+      return { back: again };
+    },
+  };
+  return app;
+}
+let opened = false;
 async function open() {
-  const mine = ++turn, first = mine === 1, { step, params } = where();
+  const { step, params } = where(), first = !opened;
+  opened = true;
+  leaving.abort();
   current?.leave?.();
   current = null;
+  const { signal } = leaving = new AbortController(), app = appOf(signal);
   steps(step);
-  app.title(null);
+  retitle(null);
   scrollTo(0, 0);
   const root = h("div", { class: "screen" });
   main.replaceChildren(root);
   if (step) {
     const got = await SCREENS[step](root, params, app);
-    if (mine !== turn) { got?.leave?.(); return; }
+    if (signal.aborted) return;
     current = got;
   } else app.nothing(root, "noPage");
   if (!first) root.querySelector("h1")?.focus({ preventScroll: true });  // the reader is told where they are
 }
 
 // The page of a run, until there is one: how it stands.
-async function run(root, { id }, { nothing, title }) {
-  const got = await ask(`/api/runs/${encodeURIComponent(id)}`);
-  if (got.status === 404) return nothing(root, "noRun");
-  if (!got.ok) return failed(root, got);
+async function run(root, { id }, app) {
+  const got = await ask(`/api/runs/${encodeURIComponent(id)}`, undefined, { signal: app.signal });
+  if (app.signal.aborted) return null;
+  if (got.status === 404) return app.nothing(root, "noRun");
+  if (!got.ok) return app.failed(root, got);
   const name = () => nameOf(got.body.title);
-  title(name);
+  app.title(name);
   fill(root, h("section", { class: "gone", "data-state": "ready" }, h("h1", { tabindex: "-1" }, name),
     h("p", {}, () => t(`state.${got.body.held ? "held" : got.body.state}`)), h("p", { class: "muted" }, () => t("soon.run")),
     h("a", { class: "btn", href: "#/" }, () => t("page.back"))));
+  return null;
 }
-// A screen whose first answer did not come: why, and another try, by itself once the server is back.
-export function failed(root, { error }) {
-  const again = () => open();
-  fill(root, h("section", { class: "gone", "data-state": "error" }, h("p", { role: "alert" }, () => error[lang()]),
-    h("button", { class: "btn", type: "button", onclick: again }, () => t("page.again"))));
-  return { back: again };
-}
-app.failed = failed;
 
 // ---- the header ----
 const STEPS = ["pick", "draft", "run", "result"];

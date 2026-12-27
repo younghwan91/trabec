@@ -41,14 +41,15 @@ function keepSize(id, v) {
 export async function conditions(root, { id }, app) {
   const url = `/api/drafts/${encodeURIComponent(id)}`;
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
-  const got = await ask(url);
+  const { signal } = app, got = await ask(url, undefined, { signal });
+  if (signal.aborted) return null;
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
   const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, example, template } = got.body;
   const name = () => example ? nameOf(example) : template.replace(/\.ya?ml$/i, "");
   const sending = f => copy(toSend(f, start));
   const kept = sizes()[id];
-  const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false, gone: false };
+  const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false };
   app.title(name);
 
   // ---- controls ----
@@ -279,7 +280,7 @@ export async function conditions(root, { id }, app) {
   };
   function phase(to) {
     S.phase = to;
-    if (S.gone) return;
+    if (signal.aborted) return;
     const [state, words, over] = PHASES[to];
     screen.dataset.state = state;
     screen.dataset.rev = S.rev;
@@ -303,7 +304,7 @@ export async function conditions(root, { id }, app) {
   function edited(wait = REST_MS) {
     S.edits++;
     S.passed = null;
-    if (S.gone) return;
+    if (signal.aborted) return;
     for (const e of body.querySelectorAll("summary")) reword(e);
     phase(dirty() ? "saving" : "checking");
     clearTimeout(S.timer);
@@ -315,7 +316,7 @@ export async function conditions(root, { id }, app) {
     if (S.saving) return;  // what comes back looks again
     const at = S.edits, holes = missing(S.form, S.h);
     if (holes.length) {
-      if (S.gone) return;
+      if (signal.aborted) return;
       clear();
       for (const x of holes) complain(x.key, () => t(x.word, x.values));
       return phase("missing");
@@ -329,7 +330,7 @@ export async function conditions(root, { id }, app) {
       S.saving = false;
       if (got.ok) [S.rev, S.saved] = [got.body.rev, sent];
       else if (moved?.ok && same(sending(moved.body.form), sent)) [S.rev, S.saved] = [moved.body.revisions.at(-1).rev, sent];  // it was this very change: its answer had been lost
-      else if (at === S.edits) {
+      else if (at === S.edits && !signal.aborted) {
         if (moved?.ok) { S.other = moved.body; clear(); return phase("moved"); }
         refuse((moved || got).error);
         return phase(got.status === 422 ? "refused" : "failed");
@@ -337,21 +338,21 @@ export async function conditions(root, { id }, app) {
       if (!dirty()) unsaved.delete(id);
       if (at !== S.edits) { if (S.timer == null) save(); return; }
     }
-    if (!S.gone) check(at);
+    if (!signal.aborted) check(at);
   }
   async function check(at) {
     phase("checking");
     const size = S.h, rev = S.rev;
-    const got = await ask(`${url}/revisions/${rev}/preview`, { h_mm: size }, { signal: left.signal, limit: PREVIEW_MS });
-    if (S.gone || at !== S.edits) return;
+    const got = await ask(`${url}/revisions/${rev}/preview`, { h_mm: size }, { signal, limit: PREVIEW_MS });
+    if (signal.aborted || at !== S.edits) return;
     if (!got.ok) { refuse(got.error); return phase(got.status === 422 ? "cannotRun" : "unchecked"); }
     clear();
     [S.passed, S.preview] = [at, got.body];
     keepSize(id, size);
     solid(at, rev);
-    const doc = S.canDraw === false || !got.body.scene_url ? null : await ask(got.body.scene_url, undefined, { signal: left.signal });
+    const doc = S.canDraw === false || !got.body.scene_url ? null : await ask(got.body.scene_url, undefined, { signal });
     const view = doc?.ok ? await stage.viewer() : null;
-    if (S.gone || at !== S.edits) return;
+    if (signal.aborted || at !== S.edits) return;
     let ok = false;
     try { if (view) { view.showScene(doc.body, !S.drawn); ok = S.drawn = true; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
     phase("ready");
@@ -359,8 +360,8 @@ export async function conditions(root, { id }, app) {
   }
   // The server keeps a region solid that carries a load or a support, whatever the form says: said there.
   async function solid(at, rev) {
-    const got = await ask(url, undefined, { signal: left.signal });
-    if (!got.ok || S.gone || at !== S.edits || got.body.revisions.at(-1).rev !== rev) return;
+    const got = await ask(url, undefined, { signal });
+    if (!got.ok || signal.aborted || at !== S.edits || got.body.revisions.at(-1).rev !== rev) return;
     for (const [n, role] of Object.entries(S.form.roles)) {
       const note = places.get(`roles.${n}`)?.box.querySelector(".solid");
       if (note) note.hidden = role === "keep_solid" || got.body.form.roles[n] !== "keep_solid";
@@ -378,10 +379,9 @@ export async function conditions(root, { id }, app) {
   }
 
   // ---- the screen ----
-  const left = new AbortController();
   const strip = h("p", { class: "strip" }), noView = h("p", { class: "noview", hidden: true }, () => t("stage.noView"));
   const layer = (name, words) => {
-    const on = h("input", { type: "checkbox", disabled: true, onchange: async () => (await stage.viewer())?.setLayer(name, on.checked) });
+    const on = h("input", { type: "checkbox", disabled: true, onchange: async () => { const v = await stage.viewer(); if (!signal.aborted) v?.setLayer(name, on.checked); } });
     return [h("label", { class: "tick" }, on, h("span", {}, () => t(words))), on, name];
   };
   const layers = [layer("solid", "stage.solid"), layer("void", "stage.void")];
@@ -399,7 +399,7 @@ export async function conditions(root, { id }, app) {
   draw();
   stage.viewer().then(v => {
     S.canDraw = !!v;
-    if (S.gone) return;
+    if (signal.aborted) return;
     if (v) { v.resize(); for (const [, on, name] of layers) { on.checked = v.layers[name]; on.disabled = false; } }
     else { place.hidden = true; noView.hidden = false; screen.querySelector(".under").hidden = true; }
     phase(S.phase);
@@ -412,11 +412,9 @@ export async function conditions(root, { id }, app) {
   return {
     back() { if (S.phase === "failed" || S.phase === "unchecked") edited(0); },
     leave() {
-      S.gone = true;
-      left.abort();
       removeEventListener("beforeunload", stay);
       if (dirty()) { unsaved.set(id, { form: copy(S.form), rev: S.rev }); save(); } else clearTimeout(S.timer);
-      stage.release();
+      stage.release(place);
     },
   };
 }

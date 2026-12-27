@@ -11,9 +11,11 @@ const TONE = { done: "good", running: "on", queued: "on", not_converged: "warn",
 
 export async function pick(root, _, app) {
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
-  const [examples, runs] = await Promise.all([ask("/api/examples"), ask("/api/runs")]);
+  const { signal } = app, read = url => ask(url, undefined, { signal });
+  const [examples, runs] = await Promise.all([read("/api/examples"), read("/api/runs")]);
+  if (signal.aborted) return null;
   if (!examples.ok) return app.failed(root, examples);
-  let busy = false, gone = false, timer = null, shown = "";
+  let busy = false, timer = null, shown = "";
   const wrong = h("p", { class: "ferr", role: "alert", hidden: true });
 
   // makes the draft and goes to its conditions; `at`: the button that was pressed, `text`: its words
@@ -26,7 +28,7 @@ export async function pick(root, _, app) {
     fill(words, () => t("pick.opening"));
     const got = await ask("/api/drafts", body);
     busy = false;
-    if (gone) return;
+    if (signal.aborted) return;
     if (got.ok) return app.show("draft", { id: got.body.id });
     at.removeAttribute("aria-busy");
     fill(words, before);
@@ -55,16 +57,16 @@ export async function pick(root, _, app) {
     let text;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer()); }
     catch (e) { return refuse(() => t("error.notText")); }
-    start({ name: f.name, text }, choose);
+    if (!signal.aborted) start({ name: f.name, text }, choose);
   } });
   const choose = h("button", { class: "btn", type: "button", id: "open-file", onclick: () => file.click() }, () => t("pick.open"));
 
   const past = h("section", { "aria-labelledby": "runs-title", hidden: true });
   function list(got) {
-    if (gone || !got.ok) return;
+    if (signal.aborted || !got.ok) return;
     const all = got.body.runs, text = JSON.stringify(all);
     clearTimeout(timer);
-    if (all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(async () => list(await ask("/api/runs")), RUNS_MS);
+    if (all.some(r => ACTIVE.has(r.state) && !r.held)) timer = setTimeout(async () => list(await read("/api/runs")), RUNS_MS);
     if (text === shown) return;
     shown = text;
     past.hidden = !all.length;
@@ -84,7 +86,7 @@ export async function pick(root, _, app) {
     past));
   list(runs);
   return {
-    leave() { gone = true; clearTimeout(timer); },
-    async back() { list(await ask("/api/runs")); },
+    leave() { clearTimeout(timer); },
+    async back() { list(await read("/api/runs")); },
   };
 }
