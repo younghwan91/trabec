@@ -35,7 +35,7 @@ def _chosen(app, lang: str):
 
 
 @contextlib.contextmanager
-def serve(repo: Path, engine: tuple[str, ...], lang: str = "en"):
+def serve(repo: Path, engine: tuple[str, ...], lang: str = "en", port: int = 0):
     """The address of the studio of `repo`, its page as a reader of `lang` finds it on a later
     visit; its engine processes end with it."""
     import uvicorn
@@ -43,7 +43,7 @@ def serve(repo: Path, engine: tuple[str, ...], lang: str = "en"):
     from dashboard.__main__ import bind
     from dashboard.studio.app import create_app
 
-    sock = bind(0)
+    sock = bind(port)
     app = create_app(repo, engine)
     config = uvicorn.Config(app if lang == "en" else _chosen(app, lang), log_level="warning",
                             proxy_headers=False, timeout_graceful_shutdown=2)  # fmt: skip

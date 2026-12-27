@@ -3,10 +3,11 @@
 // An edit goes into S.form at once and to the server REST_MS after the last one, as one revision; then the
 // engine is asked whether it can run at the chosen cell size, and its answer is drawn. S.edits counts the
 // edits, so an answer to an older one never takes the place of a newer one. Only when the form as it
-// stands is saved and has passed can it be reviewed (reviewAndRun). A field the server or the engine
+// stands is saved and has passed can it be reviewed (confirm.js). A field the server or the engine
 // refuses is found by placeOf(); a refusal without a field stands beside the button.
 
 import { ask, PREVIEW_MS } from "./api.js";
+import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
 import { AXES, axisOf, cools, DIRECTIONS, FACES, fittingSize, freeName, hasForces, hasHeat, missing, percent, PHYSICS, placeOf, PLANES, share, swings, toSend, usesLoad } from "./fields.js";
 import * as stage from "./stage.js";
@@ -19,21 +20,10 @@ const unsaved = new Map();  // draft -> { form, rev } left behind before it was 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const copy = v => JSON.parse(JSON.stringify(v));
 
-// What happens on "Review and run". `ready`: { draft (its id), rev, h_mm, max_iter, name (a function),
-// preview (the engine's answer), limits }: conditions that are saved and have passed. The window that
-// confirms and starts them comes here; until then a plain word.
-export function reviewAndRun(ready, app) {
-  const d = h("dialog", { class: "note", "aria-labelledby": "soon-title", onclose: () => d.remove() },
-    h("h2", { id: "soon-title" }, () => t("soon.review")), h("p", {}, () => t("soon.reviewWhy")),
-    h("button", { class: "btn primary", type: "button", onclick: () => d.close() }, () => t("page.close")));
-  document.body.append(d);
-  d.showModal();
-}
-
 // The cell size chosen for a draft. It is a setting of the run, not a condition, so no revision holds it.
 const SIZES = "trabec-studio-cells", SIZES_KEPT = 50;
 function sizes() { try { return JSON.parse(localStorage.getItem(SIZES)) || {}; } catch (e) { return {}; } }
-function keepSize(id, v) {
+export function keepSize(id, v) {
   const { [id]: _, ...rest } = sizes();
   try { localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries([...Object.entries(rest), [id, v]].slice(-SIZES_KEPT)))); } catch (e) { /* for this page only */ }
 }
@@ -46,7 +36,7 @@ export async function conditions(root, { id }, app) {
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
   const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, example, template } = got.body;
-  const name = () => example ? nameOf(example) : template.replace(/\.ya?ml$/i, "");
+  const name = () => nameOf(example || template.replace(/\.ya?ml$/i, ""));
   const sending = f => copy(toSend(f, start));
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false };
@@ -270,7 +260,7 @@ export async function conditions(root, { id }, app) {
 
   // ---- the foot: how it stands, and the button ----
   const status = h("p", { class: "status", role: "status" }), general = h("div", { class: "ferr", role: "alert", hidden: true }), acts = h("div", { class: "adds" });
-  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, name, preview: S.preview, limits }, app), "primary large");
+  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
   review.id = "review";
   // phase -> [data-state of the screen, its words, what the strip over the picture says]
   const PHASES = {

@@ -4,14 +4,15 @@
 // once app.signal is aborted. A screen left before it returned gets no leave().
 //   #/            pick.js        pick a part, past runs
 //   #/draft/<id>  conditions.js  set its conditions
-//   #/run/<id>    a placeholder  the run and its result
+//   #/run/<id>    run.js         the run and its result
 
 import { ask, onLost } from "./api.js";
 import { conditions } from "./conditions.js";
 import { fill, h, reword } from "./dom.js";
 import { pick } from "./pick.js";
+import { run } from "./run.js";
 import { recolour } from "./stage.js";
-import { lang, nameOf, onLang, say, setLang, t } from "./words.js";
+import { lang, onLang, say, setLang, t } from "./words.js";
 
 const COMMAND = "uv run --extra studio trabec studio", ASK_AGAIN_MS = 3000;
 const SCREENS = { pick, draft: conditions, run };
@@ -43,6 +44,8 @@ function appOf(signal) {
     show(step, params) { if (!signal.aborted) show(step, params); },
     // the page's title: a function, asked again after a change of language
     title(says) { if (!signal.aborted) retitle(says); },
+    // where the header says the reader is, when that is not the screen's own step
+    step(at) { if (!signal.aborted) steps(at); },
     // instead of a screen, a sentence and the way back; `kind`: "noDraft", "noRun" or "noPage"
     nothing(root, kind) {
       app.title(() => t(`page.${kind}`));
@@ -78,20 +81,6 @@ async function open() {
     current = got;
   } else app.nothing(root, "noPage");
   if (!first) root.querySelector("h1")?.focus({ preventScroll: true });  // the reader is told where they are
-}
-
-// The page of a run, until there is one: how it stands.
-async function run(root, { id }, app) {
-  const got = await ask(`/api/runs/${encodeURIComponent(id)}`, undefined, { signal: app.signal });
-  if (app.signal.aborted) return null;
-  if (got.status === 404) return app.nothing(root, "noRun");
-  if (!got.ok) return app.failed(root, got);
-  const name = () => nameOf(got.body.title);
-  app.title(name);
-  fill(root, h("section", { class: "gone", "data-state": "ready" }, h("h1", { tabindex: "-1" }, name),
-    h("p", {}, () => t(`state.${got.body.held ? "held" : got.body.state}`)), h("p", { class: "muted" }, () => t("soon.run")),
-    h("a", { class: "btn", href: "#/" }, () => t("page.back"))));
-  return null;
 }
 
 // ---- the header ----

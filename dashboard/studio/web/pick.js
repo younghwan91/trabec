@@ -7,7 +7,7 @@ import { EN, nameOf, number, say, t, when } from "./words.js";
 const MAX_FILE_KB = 256;  // drafts.py MAX_TEMPLATE_BYTES
 const RUNS_MS = 3000;  // how often a list with a run under way is asked for again
 const ACTIVE = new Set(["queued", "running"]);
-const TONE = { done: "good", running: "on", queued: "on", not_converged: "warn", interrupted: "warn", cancelled: "", refused: "bad", failed: "bad" };
+export const TONE = { done: "good", running: "on", queued: "on", not_converged: "warn", interrupted: "warn", cancelled: "", refused: "bad", failed: "bad" };
 
 export async function pick(root, _, app) {
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));

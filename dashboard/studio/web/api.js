@@ -1,6 +1,6 @@
 // The studio's routes. ask() never rejects: {ok, status, body, error}, the error as the server gives it
 // ({field, en, ko, detail?, latest?}) or, without one, in the page's own words. `lost`: nobody answered
-// at all, which onLost() hears of; `left`: the page gave the request up itself (signal).
+// at all, which onLost() hears of; `bytes`: the body as it is, not JSON; `left`: the page gave the request up itself (signal).
 
 import { EN, KO } from "./words.js";
 
@@ -10,7 +10,7 @@ const own = key => ({ field: null, en: EN[key], ko: KO[key] });
 let hear = () => {};
 export function onLost(f) { hear = f; }
 
-export async function ask(url, body, { signal = null, limit = LIMIT_MS } = {}) {
+export async function ask(url, body, { signal = null, limit = LIMIT_MS, bytes = false } = {}) {
   const clock = AbortSignal.timeout(limit), signals = signal ? [signal, clock] : [clock];
   const init = { signal: AbortSignal.any(signals), cache: "no-store" };
   if (body !== undefined) Object.assign(init, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -18,6 +18,7 @@ export async function ask(url, body, { signal = null, limit = LIMIT_MS } = {}) {
   try {
     const r = await fetch(url, init);
     status = r.status;
+    if (bytes && r.ok) return { ok: true, status, body: new Uint8Array(await r.arrayBuffer()) };
     const got = await r.json();
     if (r.ok) return { ok: true, status, body: got };
     return { ok: false, status, body: got, error: got.error?.en ? got.error : own("error.answer") };

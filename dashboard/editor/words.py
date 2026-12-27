@@ -84,7 +84,9 @@ KO: dict[str, Callable[..., str]] = {
     "confirm_name_characters": lambda: "이름에 줄바꿈이나 보이지 않는 문자를 넣을 수 없습니다",
     "confirm_old_revision": lambda: "더 새로운 판이 있습니다. 마지막 판을 확인해 주세요",
     "confirm_unusable": lambda: "이 판의 장면 파일은 확인할 수 없습니다",
-    "confirm_needs_preview": lambda h: f"h {h} mm에서 통과한 미리보기가 있어야 확인할 수 있습니다",
+    "confirm_needs_preview": lambda h: (
+        f"셀 크기 {h} mm에서 통과한 미리보기가 있어야 확인할 수 있습니다"
+    ),
     "confirm_not_started": lambda: "조건을 보여 줄 엔진을 시작하지 못했습니다",
     "confirm_timeout": lambda seconds: f"엔진이 조건을 {seconds}초 안에 보여 주지 못했습니다",
     "confirm_engine_failed": lambda exit_code: (
@@ -261,7 +263,9 @@ EN: dict[str, Callable[..., str]] = {
     "confirm_name_characters": lambda: "The name cannot hold line breaks or invisible characters",
     "confirm_old_revision": lambda: "There is a newer revision. Confirm the latest one",
     "confirm_unusable": lambda: "The scene file of this revision cannot be confirmed",
-    "confirm_needs_preview": lambda h: f"Confirming needs a preview that passed at h {h} mm",
+    "confirm_needs_preview": lambda h: (
+        f"Confirming needs a preview that passed at a cell size of {h} mm"
+    ),
     "confirm_not_started": lambda: "The engine that shows the conditions could not be started",
     "confirm_timeout": lambda seconds: (
         f"The engine did not show the conditions within {seconds} seconds"
