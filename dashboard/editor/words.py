@@ -316,7 +316,7 @@ EN: dict[str, Callable[..., str]] = {
         "the name of a new load must start with an English letter and have at most 40 English "
         "letters, digits and underscores"
     ),
-    "force_or_heat": lambda: "must have either a force or a heat source, and only one of them",
+    "force_or_heat": lambda: "must have either a force or a heat source, not both",
     "bad_plane": lambda: "the swing plane must be xy, yz or xz",
     "heat_has_no_direction": lambda: "a heat source cannot have an uncertain direction",
     "no_delta_t_in_start": lambda: (

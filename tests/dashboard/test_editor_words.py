@@ -241,3 +241,9 @@ def test_the_modules_say_no_korean_themselves(name):
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
     ]
     assert [x for x in said if HANGUL.search(x[1])] == []
+
+
+def test_one_of_two_is_said_plainly():
+    said = say("force_or_heat")
+    assert render(said, "en") == "must have either a force or a heat source, not both"
+    assert render(said, "ko") == "힘과 열원 가운데 하나만 있어야 합니다"
