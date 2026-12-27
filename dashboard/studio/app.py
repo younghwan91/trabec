@@ -1,0 +1,432 @@
+"""The studio's web app: the page, and the JSON it works with, over one checkout.
+
+`create_app(repo, engine)` ties the parts together: drafts (editor/drafts.py), previews
+(editor/preview.py), opened files (scenes.py), the confirmation (confirm.py), the queue (runner.py)
+and results (results.py). Everything it writes lies in `<repo>/build/studio/`, and that is all it
+serves besides the page (`web/`) and the few modules of the research dashboard's page in `SHARED`.
+gate.py says who may ask. The engine only ever runs as a subprocess, `engine` plus its arguments.
+
+Numbers and an STL to keep come only with a run that is `done`; any other end may show its shape
+(`shape_url`), never as a result.
+
+The app starts the queue, which stops an engine left over from the last studio: whoever serves it
+holds the lock of the checkout first (`__main__.take_lock`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import yaml
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from .. import files, live
+from ..editor.drafts import REV, Conflict, DraftStore, NotFound
+from ..editor.form import H_CHOICES, MAX_ITER, FormError, apply_form
+from ..editor.preview import PREVIEW_SCHEMA, Previewer
+from ..editor.words import say
+from ..records import load_json
+from ..scene import SceneError, validate_scene
+from . import results
+from .confirm import Confirmer, Refused
+from .examples import CARDS
+from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
+from .grid import bounds_mm, cells
+from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
+from .scenes import MAX_CELLS, _fitting_h, check_run, open_scene
+
+APP = "trabec-studio"
+STUDIO = "build/studio"
+ROOT_ID = "studio"  # /files/studio/build/studio/...
+WEB = Path(__file__).with_name("web")
+DASHBOARD_WEB = Path(__file__).parents[1] / "web"
+# the modules of the research dashboard's page that the studio's page uses, and vendor/
+SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
+                    "editor-form.js", "css/view3d.css"})  # fmt: skip
+SHARED_FOLDER = "vendor/"
+# The engine shows the conditions at the file's own cell size, whatever the run's: a finer grid
+# than this one would cost it gigabytes
+MAX_OWN_CELLS = 2_000_000
+MAX_TITLE = 80
+_NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
+
+
+class _Shared(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:  # `path` is normalised
+        if path not in SHARED and not path.startswith(SHARED_FOLDER):
+            raise HTTPException(404)
+        return await super().get_response(path, scope)
+
+
+def _yaml(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _title(name: object) -> str:
+    """A scene's name as one line, "part" when it has none."""
+    text = name if isinstance(name, str) else ""
+    text = "".join(c for c in text if c.isprintable() or c.isspace())
+    return " ".join(text.split())[:MAX_TITLE].strip() or "part"
+
+
+def _file_name(title: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", title)[:60].strip("-_") or "part"
+
+
+class _Studio:
+    """The routes' work. All of it but `preview` and `ask` blocks on the disk and runs in a
+    thread."""
+
+    def __init__(self, repo: Path, engine: tuple[str, ...]):
+        self.repo = Path(repo).resolve()
+        self.runs_dir = self.repo / RUNS_DIR
+        self.roots = [files.Root(ROOT_ID, self.repo)]
+        self.guard = files.Guard()
+        self.drafts = DraftStore(self.repo, drafts=Path(STUDIO) / "drafts")
+        self.previewer = Previewer(self.repo, (*engine, "scene", "preview", "--json"),
+                                   root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
+        self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
+        self.runner = Runner(self.repo, engine)
+        self._run_cells: dict[str, int | float | None] = {}  # a run's scene never changes
+
+    # drafts
+
+    def examples(self) -> list[dict]:
+        def count(path: Path, _h: float | None):
+            return cells(_yaml(path), CARDS[path.stem].h_mm) if path.stem in CARDS else None
+
+        found = {t["id"]: t for t in self.drafts.templates(cells=count)}
+        return [
+            {**{k: found[id][k] for k in ("id", "name", "physics")}, "h_mm": card.h_mm,
+             "cells": found[id]["cells"], "seconds": card.seconds, "long_run": card.long_run}
+            for id, card in CARDS.items() if id in found
+        ]  # fmt: skip
+
+    def _start(self, id: str) -> dict:
+        return _yaml(self.drafts.revision_path(id, 1))
+
+    def draft(self, id: str) -> dict:
+        got = self.drafts.get(id)
+        start = self._start(id)
+        # the stored changes are Korean text without their codes
+        changes = apply_form(start, got["form"])[1]
+        opened = self.drafts._meta(self.drafts.base / id).get("opened", False)
+        example = got["template"] if not opened and got["template"] in CARDS else None
+        own_h = float(start["geometry"]["h_mm"])
+        if example:
+            start_h = CARDS[example].h_mm
+        elif (cells(start, own_h) or 0) > MAX_CELLS:
+            start_h = _fitting_h(bounds_mm(start), own_h, MAX_CELLS)
+        else:
+            start_h = own_h
+        return {
+            **got,
+            "changes": _changes(changes),
+            "locked": [{"field": c["field"], **both(c["text"])} for c in got["locked"]],
+            "example": example,
+            "own_h_mm": own_h,
+            "start_h_mm": start_h,
+            "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
+        }
+
+    def from_example(self, example: object) -> dict:
+        if not isinstance(example, str) or example not in CARDS:
+            raise FormError("example", say("unknown_template"))
+        try:
+            return self.draft(self.drafts.create(example, "local")["id"])
+        except FormError as err:
+            raise FormError("example", err.message) from None
+
+    def from_file(self, name: str, text: str) -> dict:
+        id = open_scene(self.drafts, name, text.encode())["id"]
+        start = self._start(id)
+        if (cells(start, start["geometry"]["h_mm"]) or 0) > MAX_OWN_CELLS:
+            shutil.rmtree(self.drafts.base / id)
+            raise FormError("file", say("file_grid_too_fine", limit=MAX_OWN_CELLS))
+        return self.draft(id)
+
+    def revise(self, id: str, base_rev: object, form: object) -> dict:
+        self.drafts.revision_path(id, 1)  # 404 before the body is judged
+        if isinstance(base_rev, bool) or not isinstance(base_rev, int):
+            raise FormError("base_rev", say("not_an_integer"))
+        got = self.drafts.add_revision(id, base_rev, form)
+        return {**got, "changes": _changes(got["changes"])}
+
+    def revision(self, request: Request) -> tuple[str, int, Path]:
+        id, rev = request.path_params["draft"], request.path_params["rev"]
+        if not REV.fullmatch(rev):
+            raise NotFound(rev)
+        return id, int(rev), self.drafts.revision_path(id, int(rev))
+
+    def checked_h(self, path: Path, h: object) -> float:
+        """`h` if a run may use it, judged before any engine starts."""
+        raw = _yaml(path)
+        run = {"h_mm": h, "max_iter": 1}
+        return check_run(run, bounds_mm(raw) or _NO_BOX, raw["geometry"]["h_mm"])["h_mm"]
+
+    # runs
+
+    def add_run(self, token: object, by: object) -> dict:
+        folder = self.runner.new_folder()
+        try:
+            accepted = self.confirmer.accept(token, by, folder)
+            title = _title(_yaml(folder / "scene.yaml").get("name"))
+            view = self.runner.add(accepted, title)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return self.run_json(view)
+
+    def _url(self, path: Path) -> str | None:
+        """The address of a file in the studio's folder, None when there is none."""
+        try:
+            return files.file_url(ROOT_ID, path.relative_to(self.repo).as_posix(), path.stat())
+        except OSError:
+            return None
+
+    def _cells(self, view: dict) -> int | float | None:
+        id = view["id"]
+        if id not in self._run_cells:
+            try:
+                raw = _yaml(self.runs_dir / id / "scene.yaml")
+            except (OSError, ValueError, yaml.YAMLError):
+                return None
+            self._run_cells[id] = cells(raw, view["run"]["h_mm"])
+        return self._run_cells[id]
+
+    def run_json(self, view: dict) -> dict:
+        frames = self.runs_dir / view["id"] / results.RUN_DIR / live.LIVE_DIR
+        shown = view["state"] == "running" or (frames / "frame.json").is_file()
+        rel = frames.relative_to(self.repo).as_posix()
+        return {**view, **view["run"], "cells": self._cells(view),
+                "live": f"{ROOT_ID}/{rel}" if shown else None}  # fmt: skip
+
+    def result(self, view: dict) -> dict:
+        """What a run may show. Its folder is read after `view`: a finished run has its result."""
+        folder = self.runs_dir / view["id"]
+        out = folder / results.RUN_DIR
+        got = results.read(folder)
+        good = view["state"] == "done" and got["is_result"]
+        shape = view["state"] not in ("queued", "running") and not good
+        doc = {
+            "is_result": good,
+            **{k: got[k] if good else None for k in ("cases", "stress")},
+            "stl_url": self._url(out / got["stl"]) if good and got["stl"] else None,
+            "stl_raw": good and got["stl"] == results.DESIGN,
+            "stl_note": got["stl_note"] if good else None,
+            "shape_url": self._url(out / results.DESIGN) if shape else None,
+            "scene_url": self._url(out / "scene.json")
+            or self._url(out / live.LIVE_DIR / "scene.json"),
+        }
+        return load_json(json.dumps(doc))[0]  # a NaN of the engine's becomes null
+
+    def run(self, id: str) -> dict:
+        view = self.runner.get(id)
+        return {**self.run_json(view), "result": self.result(view)}
+
+    # files
+
+    def served(self, root: str, rel: str, download: bool) -> Response:
+        path = files.resolve_served(self.roots, root, rel, self.guard, under=STUDIO)
+        if path.name == "scene.json":
+            return self._scene(path)
+        if not download:
+            return FileResponse(path, media_type=files.media_type(path))
+        folder = path.parent.parent
+        if folder.parent != self.runs_dir or results.read(folder)["stl"] != path.name:
+            return refusal(409, None, say("stl_not_a_result"))
+        run = self.runner.get(folder.name)
+        name = f"{_file_name(run['title'])}-{run['id']}.stl"
+        return FileResponse(path, media_type=files.media_type(path), filename=name)
+
+    def _scene(self, path: Path) -> Response:
+        """A scene view, checked before the viewer draws it."""
+        try:
+            text = self.guard.read_text(path, files.MAX_SCENE_BYTES)
+            return JSONResponse(validate_scene(json.loads(text)))
+        except (SceneError, files.Refused, ValueError, RecursionError):
+            return refusal(422, None, say("scene_view_unusable"))
+
+    def live_folder(self, run_id: str) -> None:
+        """Refused unless `run_id` is a live folder of one of the studio's runs."""
+        _, folder = live.resolve_live(self.roots, run_id, self.guard)
+        if not files.under(folder, self.runs_dir):
+            raise files.Refused("not a run of the studio")
+
+
+def _changes(changes: list[dict]) -> list[dict]:
+    return [{"field": c["field"], **both(c["what"])} for c in changes]
+
+
+def _routes(studio: _Studio) -> list:
+    runner = studio.runner
+
+    def about(request: Request) -> Response:
+        """Tells a second start that this is the studio of its checkout (`__main__.answers`)."""
+        return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo)})
+
+    def examples(request: Request) -> Response:
+        return JSONResponse({"examples": studio.examples()})
+
+    async def create(request: Request) -> Response:
+        if {"name", "text"} & (body := await read_body(request)).keys():
+            body = exactly(body, "name", "text")
+            made = studio.from_file, text_of(body, "name"), text_of(body, "text")
+        else:
+            made = studio.from_example, exactly(body, "example")["example"]
+        return JSONResponse(await run_in_threadpool(*made), status_code=201)
+
+    def draft(request: Request) -> Response:
+        return JSONResponse(studio.draft(request.path_params["draft"]))
+
+    async def revise(request: Request) -> Response:
+        body = await body_of(request, "base_rev", "form")
+        id = request.path_params["draft"]
+        got = await run_in_threadpool(studio.revise, id, body["base_rev"], body["form"])
+        return JSONResponse(got, status_code=201)
+
+    async def preview(request: Request) -> Response:
+        body = await body_of(request, "h_mm")
+        _, _, path = studio.revision(request)
+        h = await run_in_threadpool(studio.checked_h, path, body["h_mm"])
+        doc = await studio.previewer.preview(path, h)
+        if doc["ok"]:
+            return JSONResponse({**doc, "label": both(doc["label"])})
+        err = doc["error"]
+        # without the schema it is not the engine's refusal: it gave no answer
+        status = 422 if doc.get("schema") == PREVIEW_SCHEMA else 500
+        return refusal(status, err["field"], err["message"], detail=err.get("detail"))
+
+    async def confirm(request: Request) -> Response:
+        body = await body_of(request, "run")
+        id, rev, _ = studio.revision(request)
+        return JSONResponse(await studio.confirmer.ask(id, rev, body["run"]))
+
+    async def add(request: Request) -> Response:
+        body = await body_of(request, "token", "by")
+        got = await run_in_threadpool(studio.add_run, body["token"], body["by"])
+        return JSONResponse(got, status_code=201)
+
+    def runs(request: Request) -> Response:
+        return JSONResponse({"runs": [studio.run_json(view) for view in runner.list()]})
+
+    def run(request: Request) -> Response:
+        return JSONResponse(studio.run(request.path_params["run"]))
+
+    async def stop(request: Request) -> Response:
+        await body_of(request)
+        id = request.path_params["run"]
+        await runner.stop(id)
+        return JSONResponse(await run_in_threadpool(studio.run, id))
+
+    async def resume(request: Request) -> Response:
+        await body_of(request)
+        try:
+            view = await run_in_threadpool(runner.resume, request.path_params["run"])
+        except NotAllowed:
+            return refusal(409, None, say("run_cannot_resume"))
+        return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
+
+    async def requeue(request: Request) -> Response:
+        await body_of(request)
+        try:
+            view = await run_in_threadpool(runner.requeue, request.path_params["run"])
+        except NotAllowed:
+            return refusal(409, None, say("run_cannot_requeue"))
+        return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
+
+    def live_part(answer):
+        def endpoint(request: Request) -> Response:
+            q = request.query_params
+            try:
+                studio.live_folder(q.get("run", ""))
+                return answer(q.get("run", ""), q)
+            except (files.Refused, OSError):  # no frame yet, or it was replaced meanwhile
+                return refusal(404, "run", say("live_not_found"))
+
+        return endpoint
+
+    def frame(run_id: str, q) -> Response:
+        return JSONResponse(live.live_frame(studio.roots, studio.guard, run_id, time.time()))
+
+    def rho(run_id: str, q) -> Response:
+        path = live.live_rho(studio.roots, studio.guard, run_id, q.get("file", ""))
+        # gzip of the uint8 cells: the browser undoes it
+        return Response(path.read_bytes(), media_type="application/octet-stream",
+                        headers={"content-encoding": "gzip"})  # fmt: skip
+
+    def steps(run_id: str, q) -> Response:
+        return JSONResponse(live.live_steps(studio.roots, studio.guard, run_id))
+
+    def served(request: Request) -> Response:
+        p = request.path_params
+        return studio.served(p["root"], p["path"], request.query_params.get("download") == "1")
+
+    revision = "/api/drafts/{draft}/revisions/{rev}"
+    return [
+        Route("/api/studio", about),
+        Route("/api/examples", examples),
+        Route("/api/drafts", create, methods=["POST"]),
+        Route("/api/drafts/{draft}", draft),
+        Route("/api/drafts/{draft}/revisions", revise, methods=["POST"]),
+        Route(f"{revision}/preview", preview, methods=["POST"]),
+        Route(f"{revision}/confirm", confirm, methods=["POST"]),
+        Route("/api/runs", add, methods=["POST"]),
+        Route("/api/runs", runs),
+        Route("/api/runs/{run}", run),
+        Route("/api/runs/{run}/stop", stop, methods=["POST"]),
+        Route("/api/runs/{run}/resume", resume, methods=["POST"]),
+        Route("/api/runs/{run}/requeue", requeue, methods=["POST"]),
+        Route("/api/live/frame", live_part(frame)),
+        Route("/api/live/rho", live_part(rho)),
+        Route("/api/live/steps", live_part(steps)),
+        Route("/files/{root}/{path:path}", served),
+        Mount("/shared", _Shared(directory=DASHBOARD_WEB)),
+        Mount("/", StaticFiles(directory=WEB, html=True)),
+    ]
+
+
+# what the parts raise, as answers
+_ANSWERS = {
+    FormError: lambda _, e: refusal(422, e.field, e.message),
+    Refused: lambda _, e: refusal(e.status, e.field, e.message),
+    NotFound: lambda _, e: refusal(404, None, say("draft_not_found")),
+    Conflict: lambda _, e: refusal(409, "base_rev", say("draft_moved", latest=e.latest),
+                                   latest=e.latest),
+    UnknownRun: lambda _, e: refusal(404, None, say("run_not_found")),
+    files.TooLarge: lambda _, e: refusal(413, None, say("stl_too_big",
+                                                        mb=files.MAX_STL_BYTES >> 20)),
+    files.Refused: lambda _, e: refusal(404, None, say("file_not_found")),
+    HTTPException: lambda _, e: refusal(e.status_code, None, say("no_such_address")),
+}  # fmt: skip
+
+
+def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
+    """The studio of the checkout `repo`; the caller holds the checkout's lock."""
+    studio = _Studio(repo, engine)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        await studio.runner.start()
+        try:
+            yield
+        finally:
+            await studio.runner.close()
+
+    app = Starlette(routes=_routes(studio), middleware=[Middleware(Gate)], lifespan=lifespan,
+                    exception_handlers=_ANSWERS)  # fmt: skip
+    app.state.runner, app.state.previewer = studio.runner, studio.previewer
+    return app

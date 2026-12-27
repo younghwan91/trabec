@@ -223,6 +223,28 @@ KO: dict[str, Callable[..., str]] = {
         f"h {h} mm에서는 셀이 {cells:,}개로 상한 {limit:,}개를 넘습니다. "
         f"{fits} mm로 하면 들어갑니다"
     ),
+    # the studio: the server
+    "wrong_host": lambda address: f"이 주소로는 스튜디오를 열 수 없습니다. {address} 주소로 여세요",
+    "wrong_origin": lambda: "스튜디오의 화면에서 보낸 요청만 받습니다",
+    "not_json_type": lambda: "요청 형식은 application/json이어야 합니다",
+    "body_too_big": lambda kb: f"요청이 너무 큽니다. {kb} KiB까지 받습니다",
+    "body_not_json": lambda: "요청 본문이 올바른 JSON 객체가 아닙니다",
+    "server_failed": lambda: "스튜디오 안에서 오류가 났습니다. 자세한 내용은 터미널에 있습니다",
+    "no_such_address": lambda: "스튜디오에 없는 주소입니다",
+    "not_text": lambda: "글이어야 합니다",
+    "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
+    "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
+    "file_grid_too_fine": lambda limit: (
+        f"파일의 셀 크기(geometry.h_mm)로는 셀이 {limit:,}개를 넘습니다. 파일에 더 큰 값을 적으세요"
+    ),
+    "run_not_found": lambda: "실행을 찾지 못했습니다",
+    "run_cannot_resume": lambda: "수렴하지 않고 끝난 실행만 이어서 할 수 있습니다",
+    "run_cannot_requeue": lambda: "멈춰 있거나 중단된 실행만 다시 시작할 수 있습니다",
+    "live_not_found": lambda: "실행 중인 형상의 기록을 찾지 못했습니다",
+    "file_not_found": lambda: "파일을 찾지 못했습니다",
+    "stl_too_big": lambda mb: f"STL 파일이 {mb} MiB를 넘어 보낼 수 없습니다",
+    "stl_not_a_result": lambda: "끝까지 계산되고 검사를 통과한 결과만 파일로 받을 수 있습니다",
+    "scene_view_unusable": lambda: "조건을 그릴 파일(scene.json)을 읽을 수 없습니다",
 }
 
 EN: dict[str, Callable[..., str]] = {
@@ -390,4 +412,31 @@ EN: dict[str, Callable[..., str]] = {
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
     ),
+    # the studio: the server
+    "wrong_host": lambda address: f"The studio cannot be opened at this address. Open {address}",
+    "wrong_origin": lambda: "Only requests from the studio's own page are accepted",
+    "not_json_type": lambda: "The request must be application/json",
+    "body_too_big": lambda kb: f"The request is too big; at most {kb} KiB are accepted",
+    "body_not_json": lambda: "The request body is not a valid JSON object",
+    "server_failed": lambda: "Something went wrong inside the studio. The terminal has the details",
+    "no_such_address": lambda: "The studio has no such address",
+    "not_text": lambda: "must be text",
+    "draft_not_found": lambda: "The draft or its revision was not found",
+    "draft_moved": lambda latest: (
+        f"The draft has changed meanwhile. Make the change on the latest revision, {latest}"
+    ),
+    "file_grid_too_fine": lambda limit: (
+        f"the file's cell size (geometry.h_mm) gives more than {limit:,} cells; write a larger one "
+        "in the file"
+    ),
+    "run_not_found": lambda: "The run was not found",
+    "run_cannot_resume": lambda: "Only a run that ended without converging can continue",
+    "run_cannot_requeue": lambda: "Only a waiting or interrupted run can be started again",
+    "live_not_found": lambda: "No live shape of this run was found",
+    "file_not_found": lambda: "The file was not found",
+    "stl_too_big": lambda mb: f"The STL file is over {mb} MiB and cannot be sent",
+    "stl_not_a_result": lambda: (
+        "Only the result of a run that converged and passed its check can be downloaded"
+    ),
+    "scene_view_unusable": lambda: "The view of the conditions (scene.json) cannot be read",
 }
