@@ -10,8 +10,10 @@
 //     insets ({top, right, bottom, left} px of a phone's notch and home bar),
 //     steps (instead of the checks: [[what, js to do, js that must come true (STEP_MS)], ...];
 //     the first that does not is a finding "step", and the rest are not tried; an act "key:PageDown"
-//     or "key:Tab*3" presses real keys, "serve" ends the scenario's `fail`: the server is back, "again" writes
+//     or "key:Tab*3" presses real keys, "click:<selector>" the mouse in the middle of that element, "serve" ends
+//     the scenario's `fail`: the server is back, "again" writes
 //     its files again: `then` {bodies, files: {path on disk: path of the new content}}),
+//     downloads (a folder: files the page offers are saved there; window.__saved counts the finished ones),
 //     stops (instead of the checks: Tab from the view's title to the end; every stop that a bar covers
 //     or that is out of the window is a finding "covered"; `before`: js to run first),
 //     probe (instead of the checks: js answered with findings of its own) }] }
@@ -605,6 +607,12 @@ async function visit(browser, job) {
       await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
     }
   };
+  // As a mouse does it: whatever lies over the element gets the click instead.
+  const click = async selector => {
+    const [x, y] = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" });
+      const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
   let opened = !job.open;  // what job.wait names is there only once it is open
   const settle = async (what, connected = false) => {
     const held = JSON.stringify(Object.keys(late).map(u => u.split("/").pop()));
@@ -634,6 +642,12 @@ async function visit(browser, job) {
       send("Emulation.setFocusEmulationEnabled", { enabled: true }),
       send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: job.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }] }),
       send("Page.addScriptToEvaluateOnNewDocument", { source: `(${hookTimers})();(${install})();` })]);
+    if (job.downloads) {  // these events belong to the browser, not to a page
+      browser.listeners.set(undefined, (method, p) => {
+        if (method === "Browser.downloadProgress" && p.state === "completed") evaluate("window.__saved = (window.__saved || 0) + 1").catch(() => {});
+      });
+      await browser.send("Browser.setDownloadBehavior", { behavior: "allow", browserContextId, downloadPath: job.downloads, eventsEnabled: true });
+    }
     if (job.insets) await send("Emulation.setSafeAreaInsetsOverride", { insets: job.insets });
     if (SLOWER > 1) await send("Emulation.setCPUThrottlingRate", { rate: SLOWER });
     await send("Page.navigate", { url: plan.base + "/" + job.hash });
@@ -665,7 +679,7 @@ async function visit(browser, job) {
     if (job.steps) {
       for (const [what, act, want] of job.steps) {
         const key = /^key:(.+?)(?:\*(\d+))?$/.exec(act);
-        if (key) await press(key[1], Number(key[2] || 1)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
+        if (key) await press(key[1], Number(key[2] || 1)); else if (act.startsWith("click:")) await click(act.slice(6)); else if (act === "serve") rules.fail = []; else if (act === "again") again(); else await evaluate(`(() => { ${act} })()`);
         const until = Date.now() + STEP_MS;
         let ok = false;
         // steady for two looks, 60 ms apart: an entry that is still on its way must not pass

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 
 import yaml
@@ -33,7 +34,20 @@ from .grid import bounds_mm, cells
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
 MAX_CELLS = 200_000
+MAX_TITLE = 80
 RUN_KEYS = ("h_mm", "max_iter")  # a run on the visitor's own machine costs no money
+
+
+def _one_line(text: object) -> str:
+    text = text if isinstance(text, str) else ""
+    text = "".join(c for c in text if c.isprintable() or c.isspace())
+    return " ".join(text.split())[:MAX_TITLE].strip()
+
+
+def title_of(name: object, file: str = "") -> str:
+    """What a part is called on every screen: its scene's name as one line, else the name of its
+    file without `.yaml`, else "part"."""
+    return _one_line(name) or _one_line(re.sub(r"\.ya?ml$", "", file, flags=re.I)) or "part"
 
 
 # opened files
@@ -103,7 +117,9 @@ def _check_shown(raw: dict) -> None:
 
 def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
     """A new draft from the opened file `name`, as `DraftStore.get` gives it; it carries no
-    confirmation and its author is the editor."""
+    confirmation and its author is the editor. A scene without a name gets the file's, so the
+    engine and every screen call it the same; a name that is no text is left for the engine to
+    refuse."""
     raw = _load(data)
     if not (isinstance(raw, dict) and raw.get("schema") == "trabec.scene/1"):
         raise _refuse(say("not_a_scene"))
@@ -113,6 +129,10 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
     _check_own_h(geometry.get("h_mm") if isinstance(geometry, dict) else None)
     start_h(raw)
     _check_shown(raw)
+    own = raw.get("name")
+    if own is None or (isinstance(own, str) and not _one_line(own)):
+        raw["name"] = title_of(None, name)
+        data = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True).encode()
     return drafts.create_from(name, data, login="local")
 
 

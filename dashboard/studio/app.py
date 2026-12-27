@@ -48,7 +48,7 @@ from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
-from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h
+from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h, title_of
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,6 @@ DASHBOARD_WEB = Path(__file__).parents[1] / "web"
 SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
                     "editor-form.js", "ask.js", "css/view3d.css"})  # fmt: skip
 SHARED_FOLDER = "vendor/"
-MAX_TITLE = 80
 _NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
 
 
@@ -74,13 +73,6 @@ class _Shared(StaticFiles):
 
 def _yaml(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-def _title(name: object) -> str:
-    """A scene's name as one line, "part" when it has none."""
-    text = name if isinstance(name, str) else ""
-    text = "".join(c for c in text if c.isprintable() or c.isspace())
-    return " ".join(text.split())[:MAX_TITLE].strip() or "part"
 
 
 def _file_name(title: str) -> str:
@@ -135,6 +127,7 @@ class _Studio:
             "moments_Nmm": {f"loads.{n}": float(load["moment_Nmm"])
                             for n, load in newest["loads"].items() if "moment_Nmm" in load},
             "example": example,
+            "title": example or title_of(start.get("name"), got["template"]),
             "own_h_mm": float(start["geometry"]["h_mm"]),
             "start_h_mm": CARDS[example].h_mm if example else start_h(start),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
@@ -184,7 +177,7 @@ class _Studio:
         folder = self.runner.new_folder()
         try:
             accepted = self.confirmer.accept(token, by, folder)
-            title = _title(_yaml(folder / "scene.yaml").get("name"))
+            title = title_of(_yaml(folder / "scene.yaml").get("name"))
             view = self.runner.add(accepted, title)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
