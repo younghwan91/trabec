@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from dashboard.editor import drafts
 from dashboard.editor.drafts import DraftStore
 from dashboard.editor.preview import Previewer
 from dashboard.files import Guard, Refused, Root, resolve_served
@@ -156,3 +157,44 @@ def test_previews_are_cached_in_the_given_folder(repo):
     assert list((repo / "build/studio/pv").glob("*/preview.json"))
     assert previewer.cached(scene, None) == doc
     assert not (repo / "build/editor").exists()
+
+
+@pytest.mark.parametrize(
+    "name, kept",
+    [
+        ("a\x01b.yaml", "ab.yaml"),
+        ("a\x7fb.yaml", "ab.yaml"),
+        ("a\udcffb.yaml", "ab.yaml"),
+        ("a\ufeffb.yaml", "ab.yaml"),
+        ("a\ufffeb.yaml", "ab.yaml"),
+        ("a\x85b.yaml", "a\x85b.yaml"),
+        ("a\u2028b.yaml", "a\u2028b.yaml"),
+        ("a\U0001f600b.yaml", "a\U0001f600b.yaml"),
+        ("\x01\udcff", "scene"),
+        (" \n", "scene"),
+        ("", "scene"),
+    ],
+)
+def test_any_file_name_gives_a_readable_draft(repo, name, kept):
+    store = DraftStore(repo, drafts=Path("build/studio/drafts"))
+    data = (SCENES / "shelf_bracket.yaml").read_bytes()
+    draft = store.create_from(name, data, "visitor")
+    assert store.get(draft["id"])["template"] == kept
+    assert store.add_revision(draft["id"], 1, draft["start_form"])["rev"] == 2
+    assert len(store.get(draft["id"])["revisions"]) == 2
+
+
+@pytest.mark.parametrize("failing", ["r1.yaml", "meta.json"])
+def test_a_failed_create_leaves_no_draft_folder(repo, monkeypatch, failing):
+    write = drafts._write_once
+
+    def fail(path: Path, data: bytes) -> None:
+        if path.name == failing:
+            raise OSError("disk full")
+        write(path, data)
+
+    monkeypatch.setattr(drafts, "_write_once", fail)
+    store = DraftStore(repo, drafts=Path("build/studio/drafts"))
+    with pytest.raises(OSError, match="disk full"):
+        store.create("cantilever", "visitor")
+    assert list((repo / "build/studio/drafts").iterdir()) == []

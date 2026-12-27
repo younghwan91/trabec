@@ -215,6 +215,10 @@ class DraftStore:
     def create_from(self, name: str, data: bytes, login: str, *, opened: bool = True) -> dict:
         """A new draft from `data`, the already checked UTF-8 bytes of a scene called `name`: an
         opened file, or with `opened=False` the template of that stem (`create`)."""
+        # YAML refuses control characters even in the header comment, UTF-8 a lone surrogate
+        name = "".join(c for c in name if c.isprintable() or c.isspace())
+        if not name.strip():
+            name = "scene"
         raw = yaml.safe_load(data.decode("utf-8"))
         doc, changes = apply_form(raw, form_from_scene(raw))
         with self._lock:
@@ -228,16 +232,20 @@ class DraftStore:
                     break
                 except FileExistsError:
                     continue
-            meta = {
-                "template": name,
-                "template_sha256": _sha256(data),
-                "created_at": now.isoformat(),
-                "login": login,
-            }
-            if opened:
-                meta["opened"] = True  # later revisions name the file, not a template
-            self._write_revision(d, draft_id, 1, meta, doc, changes)
-            _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+            try:
+                meta = {
+                    "template": name,
+                    "template_sha256": _sha256(data),
+                    "created_at": now.isoformat(),
+                    "login": login,
+                }
+                if opened:
+                    meta["opened"] = True  # later revisions name the file, not a template
+                self._write_revision(d, draft_id, 1, meta, doc, changes)
+                _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+            except BaseException:  # no half-written draft stays
+                shutil.rmtree(d, ignore_errors=True)
+                raise
             self._prune(keep=draft_id)
         return self.get(draft_id)
 
