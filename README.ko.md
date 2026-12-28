@@ -76,7 +76,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="천천히 도는 최적화된 드론 프레임. 팔은 초록색에서 빨간색, 모터 자리는 파란색" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>응력.</b> 최적화한 드론 프레임입니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 파란색이 0, 빨간색이 6 MPa 이상입니다.</sub></td>
-<td width="50%" valign="top"><img alt="첫 번째 진동 모드로 휘는 드론 프레임 두 개. 납작한 쪽은 느리게, 최적화한 쪽은 훨씬 빠르게 움직임" src="docs/media/vibration.gif" width="100%"><br><sub><b>진동.</b> 모터와 적재물을 달고 공중에 떠 있을 때의 1차 고유 진동수입니다. 같은 질량에서 납작한 프레임은 27 Hz, 최적화한 프레임은 73 Hz입니다. 25배 느리게, 움직임은 과장해서 보여 줍니다. <a href="docs/results/README.md#natural-frequencies">수치</a></sub></td>
+<td width="50%" valign="top"><img alt="첫 번째 진동 모드로 휘는 드론 프레임 두 개. 납작한 쪽은 느리게, 최적화한 쪽은 훨씬 빠르게 움직임" src="docs/media/vibration.gif" width="100%"><br><sub><b>진동.</b> 모터와 적재물을 달고 공중에 떠 있을 때의 1차 고유 진동수입니다. 같은 질량에서 납작한 프레임은 27 Hz, 최적화한 프레임은 73 Hz입니다. <a href="docs/results/README.md#how-much-is-depth">대부분은 높이 덕입니다</a>. 단순한 리브 프레임도 63 Hz까지 올라가지만, 설계 하중에서는 약 두 배 더 휩니다. 25배 느리게, 움직임은 과장해서 보여 줍니다. <a href="docs/results/README.md#natural-frequencies">수치</a></sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="옆면과 정면 사이를 오가며 보여 주는 벽 브래킷 두 개" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>같은 재료, 다른 답.</b> 위에 나온 브래킷 두 개입니다. 왼쪽은 똑바로 매달린 하중, 오른쪽은 흔들리는 하중(σ = 30°)에 맞췄습니다.</sub></td>
