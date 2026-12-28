@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[사용 안내](docs/guide.ko.md) · [결과](docs/results/README.md) · [English](README.md)
+[스튜디오](#브라우저에서-내-부품-돌리기) · [사용 안내](docs/guide.ko.md) · [결과](docs/results/README.md) · [English](README.md)
 
 </div>
 
@@ -27,18 +27,40 @@ Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), 
 
 ```bash
 git clone https://github.com/younghwan91/trabec && cd trabec
-uv sync
+uv run --extra studio trabec studio
+```
+
+브라우저에 **trabec studio**가 열립니다. 부품을 골라 하중을 바꾸고, 형상이 자라는 모습을 보고, STL을 내려받습니다. [uv](https://docs.astral.sh/uv/)가 필요합니다. Linux와 Apple 실리콘 Mac(macOS 14 이상)에서 돕니다.
+
+명령줄로도 됩니다. 아래 명령은 외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU에서 40초쯤 걸립니다.
+
+```bash
 uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
-외팔보를 최적화하고, 재료가 있는 칸과 없는 칸으로 자른 뒤 그 형상을 다시 풉니다. 데스크톱 CPU에서 40초쯤 걸립니다.
-`design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다. [uv](https://docs.astral.sh/uv/)가 필요합니다. 지금까지는 Linux에서만 시험했습니다.
+`design.stl`, `design.png`와 다시 푼 수치가 담긴 `final.json`이 나옵니다.
 
 <p align="center">
   <img alt="왼쪽은 벽에 고정된 상자와 좌우로 흔들릴 수 있는 끝단 하중, 오른쪽은 그 상자에서 깎아 낸 속이 빈 보" src="docs/media/cantilever-fem-design.png" width="720">
 </p>
 
 <p align="center"><sub>왼쪽은 재료 블록과 고정된 벽, 흔들릴 수 있는 끝단 하중(σ = 30°)입니다. 오른쪽은 이 명령이 찾은 형상입니다.</sub></p>
+
+## 브라우저에서 내 부품 돌리기
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고, 조건 요약이 담긴 확인 창이 열리는 화면" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 부품을 고르고 하중과 방향의 흔들림을 바꾼 뒤, 확인하기 전에 엔진이 계산할 조건을 읽습니다. 기다리는 시간은 잘라 냈습니다.</sub></td>
+<td width="50%" valign="top"><img alt="연구용 대시보드에서 예제 실행 다섯 개의 목록, 목적함수 곡선이 내려가는 다리 상판 실행의 기록, 포인터로 돌려 보는 3D 형상이 차례로 나오는 화면" src="docs/media/dashboard.gif" width="100%"><br><sub><b>여러 실행 비교하기.</b> 따로 띄우는 연구용 대시보드입니다. 예제 실행 목록, 한 실행의 수렴 곡선, 하중을 함께 그린 형상을 보여 줍니다. <a href="docs/guide.ko.md#연구용-대시보드">띄우는 법</a></sub></td>
+</tr>
+</table>
+
+- **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다.
+- **예제 여덟 개로 시작합니다.** 직접 쓴 [장면 파일](docs/guide.ko.md#스튜디오에서-돌리기)도 열 수 있습니다.
+- **확인한 뒤에 계산합니다.** 스튜디오가 조건을 모두 보여 주고, 확인하면 형상이 자라는 과정을 보여 줍니다.
+- **끝까지 수렴한 결과만 보여 줍니다.** 수렴하지 않았거나 거절된 실행은 그렇다고 알리고, 수치와 STL을 내지 않습니다.
+
+화면은 영어로 열리며 한국어로 바꿀 수 있습니다.
 
 ## 무엇을 하나
 
@@ -132,7 +154,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 
 | 문서 | 내용 |
 |---|---|
-| [사용 안내](docs/guide.ko.md) | 명령줄, 장면 파일, 에이전트, Modal, 영상 |
+| [사용 안내](docs/guide.ko.md) | 스튜디오, 연구용 대시보드, 명령줄, 장면 파일, 에이전트, Modal, 영상 |
 | [결과](docs/results/README.md) | 무엇을 어떻게 쟀고 무엇이 실패했는지(영어) |
 | [기준 형상](problems/reference/README.md) | 드론 비교 형상의 출처와 라이선스 |
 

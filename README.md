@@ -11,7 +11,7 @@ Named after *trabecula*, the lattice inside bone that grows along the loads it c
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
+[Studio](#run-your-own-part-in-the-browser) · [Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -27,18 +27,40 @@ Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), 
 
 ```bash
 git clone https://github.com/younghwan91/trabec && cd trabec
-uv sync
+uv run --extra studio trabec studio
+```
+
+Your browser opens **trabec studio**: pick a part, change its loads, watch the shape grow, and download an STL. You need [uv](https://docs.astral.sh/uv/). It runs on Linux, and on Macs with Apple silicon (macOS 14 or later).
+
+Prefer the command line? This optimizes a cantilever, cuts it to solid and void, and solves the cut shape again, in about 40 seconds on a desktop CPU:
+
+```bash
 uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
-This optimizes a cantilever, cuts it to solid and void, and solves the cut shape again. It takes about 40 seconds on a desktop CPU.
-You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers. You need [uv](https://docs.astral.sh/uv/). Only Linux is tested so far.
+You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
 <p align="center">
   <img alt="Left: a box fixed to a wall with a load at its tip that may swing to either side. Right: the hollow beam the optimizer cuts from that box" src="docs/media/cantilever-fem-design.png" width="720">
 </p>
 
 <p align="center"><sub>Left: the block, the wall that holds it, and a tip load that may swing (σ = 30°). Right: the shape this command finds.</sub></p>
+
+## Run your own part in the browser
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio: the wall bracket is picked, its load goes from 100 N to 250 N and its swing from 30 to 50 degrees, the 3D preview follows, and the confirm window opens with the summary of the conditions" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>Set the conditions.</b> Pick a part, change a load and how far its direction swings, and read what the engine will work with before you confirm. Waiting times are cut.</sub></td>
+<td width="50%" valign="top"><img alt="The research dashboard: a list of five example runs, the details of the bridge deck run with its falling objective curve, and its 3D shape turned with the pointer" src="docs/media/dashboard.gif" width="100%"><br><sub><b>Compare many runs.</b> The separate research dashboard, in Korean: a list of example runs, one run's convergence, and its shape with the loads. <a href="docs/guide.md#research-dashboard">How to start it</a></sub></td>
+</tr>
+</table>
+
+- **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing.
+- **Eight examples to start from**, or open your own [scene file](docs/guide.md#run-a-part-in-the-studio).
+- **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows.
+- **Only a finished run counts.** A run that did not converge or was refused says so, and gives no numbers and no STL.
+
+The page is in English, with a switch to Korean.
 
 ## What it does
 
@@ -132,7 +154,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 | Document | Contents |
 |---|---|
-| [Guide](docs/guide.md) | commands, scene files, the agent, Modal, videos |
+| [Guide](docs/guide.md) | the studio, the research dashboard, commands, scene files, the agent, Modal, videos |
 | [Results](docs/results/README.md) | what was measured, how, and what failed |
 | [Reference outline](problems/reference/README.md) | source and license of the drone comparison shape (Korean) |
 
