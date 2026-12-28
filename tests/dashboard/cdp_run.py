@@ -18,9 +18,13 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
+
+from tests.dashboard.studio import procs
 
 DRIVER = Path(__file__).with_name("editor_cdp.mjs")
 TIMEOUT_S = 300.0
@@ -29,18 +33,23 @@ STARTUP_S = 60.0  # how long Chromium may take to be ready (a cold runner builds
 NOT_STARTED = 4  # the driver's exit code when Chromium did not start
 
 
-def _stat(pid: int) -> tuple[str, int, int] | None:
-    """(state, process group, start time) of `pid` from /proc, or None when it is gone."""
+def _stat(pid: int) -> tuple[str, int, str] | None:
+    """(state, process group, start time) of `pid`, or None when it is gone: from /proc, on a Mac
+    from `ps`."""
+    if sys.platform == "darwin":
+        return procs.table().get(pid)
     try:
         text = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         return None
     fields = text.rsplit(")", 1)[1].split()  # after "pid (comm)": state is field 3
-    return fields[0], int(fields[2]), int(fields[19])
+    return fields[0], int(fields[2]), fields[19]
 
 
-def group(pgid: int) -> dict[int, int]:
+def group(pgid: int) -> dict[int, str]:
     """{pid: start time} of the live (not zombie) processes in process group `pgid`."""
+    if sys.platform == "darwin":
+        return {p: t for p, (state, of, t) in procs.table().items() if of == pgid and state != "Z"}
     out = {}
     for entry in os.scandir("/proc"):
         if entry.name.isdigit():
@@ -50,7 +59,7 @@ def group(pgid: int) -> dict[int, int]:
     return out
 
 
-def alive(pids: dict[int, int]) -> list[int]:
+def alive(pids: dict[int, str]) -> list[int]:
     """Those of `pids` ({pid: start time}) still running: same pid, same start, not a zombie."""
     return [p for p, t in pids.items() if (st := _stat(p)) and st[0] != "Z" and st[2] == t]
 
@@ -84,25 +93,33 @@ class Driver:
         self.stop()
 
     def finish(self) -> subprocess.CompletedProcess:
-        """Waits for the driver (at most `timeout`); the group is stopped either way."""
+        """Waits for the driver (at most `timeout`); the group is stopped either way. The driver is
+        reaped only after that (`stop`), so its end is seen by its output's, then by its state."""
+        end = time.monotonic() + self.timeout
         try:
-            out, err = self.proc.communicate(timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            self.stop()
-            out, err = self.proc.communicate()
-            err += f"\n(cdp_run: past its {self.timeout:g} s timeout; the group was killed)"
+            with ThreadPoolExecutor(2) as pool:
+                said = [pool.submit(pipe.read) for pipe in (self.proc.stdout, self.proc.stderr)]
+                late = bool(wait(said, self.timeout).not_done)
+                while not late and procs.state(self.proc.pid) != "Z":
+                    time.sleep(0.05)
+                    late = time.monotonic() >= end
+                self.stop()  # ends a read that still waits
+                out, err = (s.result() for s in said)
         finally:
             self.stop()
+        if late:
+            err += f"\n(cdp_run: past its {self.timeout:g} s timeout; the group was killed)"
         return subprocess.CompletedProcess(self.proc.args, self.proc.returncode, out, err)
 
     def stop(self) -> None:
-        """Kill everything left in the driver's group, wait for it to go, remove the profile."""
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(self.pgid, signal.SIGKILL)
-        t0 = time.monotonic()
-        while group(self.pgid) and time.monotonic() - t0 < 10:
-            time.sleep(0.05)
-        if self.proc.poll() is None:
+        """Kill everything left in the driver's group, wait for it to go, remove the profile. A
+        driver that was reaped is signalled no more: its number may be another group's by now."""
+        if self.proc.returncode is None:  # not poll(), which would reap it
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self.pgid, signal.SIGKILL)
+            t0 = time.monotonic()
+            while group(self.pgid) and time.monotonic() - t0 < 10:
+                time.sleep(0.05)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 self.proc.wait(5)
         shutil.rmtree(self.profile, ignore_errors=True)

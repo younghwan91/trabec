@@ -23,6 +23,10 @@ from pathlib import Path
 # ---- Linux -----------------------------------------------------------------------------------
 
 
+# gone (also in the middle of the read), or somebody else's
+_NOTHING = (FileNotFoundError, ProcessLookupError, PermissionError)
+
+
 def _proc_pids() -> list[int]:
     return [int(e.name) for e in os.scandir("/proc") if e.name.isdigit()]
 
@@ -30,7 +34,7 @@ def _proc_pids() -> list[int]:
 def _proc_cmdline(pid: int) -> list[str]:
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
+    except _NOTHING:
         return []
     return [os.fsdecode(a) for a in raw.split(b"\0")[:-1]]
 
@@ -38,7 +42,7 @@ def _proc_cmdline(pid: int) -> list[str]:
 def _proc_live_group(pid: int) -> int | None:
     try:
         stat = Path(f"/proc/{pid}/stat").read_bytes()
-    except OSError:
+    except _NOTHING:
         return None
     state, _ppid, pgrp = stat[stat.rindex(b")") + 1 :].split()[:3]  # the name may hold spaces
     return None if state in (b"Z", b"X") else int(pgrp)

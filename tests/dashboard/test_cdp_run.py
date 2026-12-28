@@ -48,11 +48,11 @@ def _skip_if_not_started(d: Driver) -> None:
                     f"{d.proc.stderr.read()!r}")  # fmt: skip
 
 
-def _chromium(d: Driver, timeout: float = 60) -> dict[int, int]:
+def _chromium(d: Driver, timeout: float = 60) -> dict[int, str]:
     """{pid: start time} of the Chromium processes in the driver's group, once the browser is up
     with its children (the driver itself excluded)."""
     t0 = time.monotonic()
-    seen: dict[int, int] = {}
+    seen: dict[int, str] = {}
     while time.monotonic() - t0 < timeout:
         seen = {p: t for p, t in group(d.pgid).items() if p != d.proc.pid}
         if len(seen) >= 2:  # the browser and at least one child (zygote, renderer, gpu)
@@ -63,7 +63,7 @@ def _chromium(d: Driver, timeout: float = 60) -> dict[int, int]:
     return seen
 
 
-def _gone(pids: dict[int, int], timeout: float = 60) -> list[int]:
+def _gone(pids: dict[int, str], timeout: float = 60) -> list[int]:
     t0 = time.monotonic()
     while (left := alive(pids)) and time.monotonic() - t0 < timeout:
         time.sleep(0.05)

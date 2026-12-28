@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 
 import yaml
@@ -33,7 +34,20 @@ from .grid import bounds_mm, cells
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
 MAX_CELLS = 200_000
+MAX_TITLE = 80
 RUN_KEYS = ("h_mm", "max_iter")  # a run on the visitor's own machine costs no money
+
+
+def _one_line(text: object) -> str:
+    text = text if isinstance(text, str) else ""
+    text = "".join(c for c in text if c.isprintable() or c.isspace())
+    return " ".join(text.split())[:MAX_TITLE].strip()
+
+
+def title_of(name: object, file: str = "") -> str:
+    """What a part is called on every screen: its scene's name as one line, else the name of its
+    file without `.yaml`, else "part"."""
+    return _one_line(name) or _one_line(re.sub(r"\.ya?ml$", "", file, flags=re.I)) or "part"
 
 
 # opened files
@@ -103,7 +117,9 @@ def _check_shown(raw: dict) -> None:
 
 def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
     """A new draft from the opened file `name`, as `DraftStore.get` gives it; it carries no
-    confirmation and its author is the editor."""
+    confirmation and its author is the editor. A scene without a name gets the file's, so the
+    engine and every screen call it the same; a name that is no text is left for the engine to
+    refuse."""
     raw = _load(data)
     if not (isinstance(raw, dict) and raw.get("schema") == "trabec.scene/1"):
         raise _refuse(say("not_a_scene"))
@@ -113,7 +129,41 @@ def open_scene(drafts: DraftStore, name: str, data: bytes) -> dict:
     _check_own_h(geometry.get("h_mm") if isinstance(geometry, dict) else None)
     start_h(raw)
     _check_shown(raw)
+    own = raw.get("name")
+    if own is None or (isinstance(own, str) and not _one_line(own)):
+        raw["name"] = title_of(None, name)
+        data = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True).encode()
     return drafts.create_from(name, data, login="local")
+
+
+# the cases
+
+
+def case_factors(raw: dict) -> dict[str, list[float]]:
+    """How the cases multiply what the form shows: for each load or couple (`loads.<name>`, the
+    temperature difference as `delta_T_K`) every factor a case or one of its scenarios uses it at,
+    sorted; a direction case uses its load at 1. A load only ever used at 1 has no entry. (0 leaves
+    a load out.) Cases that cannot be read give none: the engine says what is wrong with them."""
+    found: dict[str, set[float]] = {}
+    loads = raw.get("loads") or {}
+    cases = raw.get("cases")
+    for case in cases.values() if isinstance(cases, dict) else ():
+        case = case if isinstance(case, dict) else {}
+        scenarios, swing = case.get("scenarios"), case.get("direction")
+        load = swing.get("load") if isinstance(swing, dict) else None
+        if isinstance(load, str):
+            found.setdefault(f"loads.{load}", set()).add(1.0)
+        for part in (case, *(scenarios if isinstance(scenarios, list) else ())):
+            mean = part.get("mean") if isinstance(part, dict) else None
+            for name, factor in mean.items() if isinstance(mean, dict) else ():
+                try:
+                    value = float(factor)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if math.isfinite(value) and value:
+                    delta = "delta_T_K" in (loads.get(name) or {})
+                    found.setdefault("delta_T_K" if delta else f"loads.{name}", set()).add(value)
+    return {field: sorted(factors) for field, factors in found.items() if factors != {1.0}}
 
 
 # run settings
@@ -143,6 +193,24 @@ def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if fits(multiple(mid)) else (mid, hi)
     return min([multiple(hi), *(h for h in H_CHOICES if fits(h))])
+
+
+def finer_h(raw: dict, h_mm: float) -> float | None:
+    """The next finer cell size than `h_mm` that a run of `raw` may use: one of H_CHOICES, the
+    file's own or, below those, half of `h_mm`. None when none fits."""
+    try:
+        own_h, bounds = float(raw["geometry"]["h_mm"]), bounds_mm(raw)
+    except (LookupError, TypeError, ValueError):
+        return None
+    if bounds is None:
+        return None
+    for h in sorted({*H_CHOICES, own_h, h_mm / 2}, reverse=True):
+        if h < h_mm:
+            try:
+                return check_run({"h_mm": h, "max_iter": 1}, bounds, own_h)["h_mm"]
+            except FormError:
+                continue
+    return None
 
 
 def start_h(raw: dict) -> float:

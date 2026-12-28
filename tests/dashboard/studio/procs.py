@@ -16,6 +16,13 @@ def _ps(*args: str) -> str:
     return done.stdout
 
 
+def table() -> dict[int, tuple[str, int, str]]:
+    """{pid: (state letter, process group, start time)} of every process, zombies too, from `ps`."""
+    rows = _ps("-ax", "-o", "pid=", "-o", "pgid=", "-o", "stat=", "-o", "lstart=").splitlines()
+    split = (row.split(None, 3) for row in rows)
+    return {int(pid): (stat[0], int(pgid), start) for pid, pgid, stat, start in split}
+
+
 def state(pid: int) -> str | None:
     """The state letter of `pid` ("Z": it has exited and nobody has waited for it yet), None when
     it is gone."""
@@ -25,6 +32,24 @@ def state(pid: int) -> str | None:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
     except OSError:
         return None
+
+
+def at_home(home: Path) -> dict[int, str]:
+    """{pid: command line} of the live processes whose HOME is `home`."""
+    mark = f"HOME={home}"
+    if sys.platform == "darwin":  # -E: the environment, after the arguments
+        rows = _ps("-axwwE", "-o", "pid=", "-o", "command=").splitlines()
+        return {int(row.split(None, 1)[0]): row for row in rows if mark in row.split()}
+    found = {}
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                if os.fsencode(mark) in (entry / "environ").read_bytes().split(b"\0"):
+                    said = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
+                    found[int(entry.name)] = os.fsdecode(said)
+            except OSError:  # another user's, or gone
+                continue
+    return found
 
 
 def naming(path: Path) -> list[int]:

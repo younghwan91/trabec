@@ -121,11 +121,6 @@ def test_another_host_is_refused(studio, host, path):
     assert BASE in studio.error(answer, None)["en"]
 
 
-def test_the_page_says_that_the_server_runs(studio):
-    page = studio.get("/").text
-    assert "The server is running" in page and "the next version" in page
-
-
 @pytest.mark.parametrize("host", ["127.0.0.1:4770", "localhost:4770", "LOCALHOST:4770"])
 def test_its_own_names_are_answered(studio, host):
     studio.get("/api/examples", headers={"host": host})
@@ -360,6 +355,58 @@ def test_an_opened_file(studio):
     assert (d["example"], d["template"], d["own_h_mm"]) == (None, "cantilever", 0.4)
     assert d["start_h_mm"] == 0.8
     studio.preview(d["id"], d["start_h_mm"])
+
+
+def named(line: str) -> str:
+    """The cantilever with `line` in place of its name."""
+    text = (ROOT / "problems/scenes/cantilever.yaml").read_text()
+    return text.replace("name: cantilever\n", line)
+
+
+@pytest.mark.parametrize(
+    "line, title",
+    [("name: my hook\n", "my hook"), ('name: " a\\nb "\n', "a b"),
+     ("name: heat_sink\n", "heat_sink"), ("", "File 3"),
+     ("name:\n", "File 3"), ('name: ""\n', "File 3"), ('name: " \\u200b"\n', "File 3")],
+)  # fmt: skip
+def test_an_opened_part_has_one_name(studio, line, title):
+    """The scene's own; the file's when the scene has none."""
+    d = studio.post("/api/drafts", {"name": "File 3.YAML", "text": named(line)}, 201)
+    assert (d["title"], d["example"]) == (title, None)
+    assert studio.get(f"/api/drafts/{d['id']}").json()["title"] == title
+    studio.preview(d["id"])
+    token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", {"run": RUN})["token"]
+    run = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    assert run["title"] == title
+    assert studio.get("/api/runs").json()["runs"][0]["title"] == title
+    url = studio.until(run["id"], "done")["result"]["stl_url"]
+    said = studio.get(url + "&download=1").headers["content-disposition"]
+    assert f'"{title.replace(" ", "-")}-{run["id"]}.stl"' in said
+    assert studio.post(f"/api/runs/{run['id']}/draft", {}, 201)["title"] == title
+
+
+@pytest.mark.parametrize("line, title", [("name: my hook\n", "my hook"), ("", "File 3")])
+def test_the_engine_calls_an_opened_part_by_that_name(repo, line, title):
+    with client_of(create_app(repo, REAL)) as client:
+        studio = Studio(repo, client)
+        d = studio.post("/api/drafts", {"name": "File 3.yaml", "text": named(line)}, 201)["id"]
+        studio.preview(d)
+        asked = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})
+    assert asked["summary"].startswith(f"scene {title}: ")
+
+
+def test_a_name_the_engine_refuses_is_left_to_it(studio):
+    text = named("name: 3\n")
+    d = studio.post("/api/drafts", {"name": "File 3.yaml", "text": text}, 201)
+    assert d["title"] == "File 3"
+    r1 = studio.repo / "build/studio/drafts" / d["id"] / "r1.yaml"
+    assert yaml.safe_load(r1.read_text())["name"] == 3
+
+
+@pytest.mark.parametrize("example", list(CARDS))
+def test_an_example_is_called_as_its_card(studio, example):
+    scene = yaml.safe_load((ROOT / f"problems/scenes/{example}.yaml").read_text())
+    assert studio.draft(example)["title"] == example == scene["name"]  # a run has the scene's
 
 
 @pytest.mark.parametrize(
@@ -675,7 +722,7 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         got = studio.get(f"/api/drafts/{new['id']}").json()
         assert {**got, "h_mm": 5.0, "max_iter": 120} == new  # else as any other draft
         assert new["form"]["loads"]["tip"]["force"]["magnitude_N"] == 150.0
-        assert new["changes"] == [] and new["own_h_mm"] == 2.5
+        assert new["changes"] == [] and new["own_h_mm"] == 2.5 and new["start_h_mm"] == 5.0
 
         path = repo / f"build/studio/drafts/{new['id']}/r1.yaml"
         assert "confirm" not in path.read_text() and "Kim" not in path.read_text()
@@ -690,6 +737,58 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         studio.preview(new["id"], 5.0)
         token = studio.post(url, body)["token"]
         assert studio.post("/api/runs", {"token": token, "by": "Lee"}, 201)["id"] != id
+
+
+def test_the_draft_of_a_run_starts_at_the_runs_cell_size(repo):
+    """The wall bracket's file says 5 mm, which its card does not use, since that is refused."""
+    with client_of(create_app(repo, ENGINE)) as client:
+        studio = Studio(repo, client)
+        studio.plan()
+        d = studio.draft("wall_bracket")
+        studio.preview(d["id"], 4.0)
+        body = {"run": {"h_mm": 4.0, "max_iter": 120}}
+        token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
+        id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+        studio.until(id, *ENDED)
+        new = studio.post(f"/api/runs/{id}/draft", {}, 201)
+        assert (new["own_h_mm"], new["start_h_mm"]) == (5.0, 4.0)
+        new["form"]["constraint"]["volume_fraction"] = 0.2
+        url = f"/api/drafts/{new['id']}/revisions"
+        studio.post(url, {"base_rev": 1, "form": new["form"]}, 201)
+    with client_of(create_app(repo, ENGINE)) as client:  # another day, another browser
+        assert Studio(repo, client).get(f"/api/drafts/{new['id']}").json()["start_h_mm"] == 4.0
+
+
+def test_a_run_tells_its_material_and_whether_its_part_is_held(studio):
+    def told(example: str) -> tuple:
+        studio.plan()
+        d = studio.draft(example)
+        h = d["start_h_mm"]
+        studio.preview(d["id"], h)
+        url = f"/api/drafts/{d['id']}/revisions/1/confirm"
+        token = studio.post(url, {"run": {"h_mm": h, "max_iter": 9}})["token"]
+        run = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+        listed = next(r for r in studio.get("/api/runs").json()["runs"] if r["id"] == run["id"])
+        assert all(listed[k] == run[k] for k in ("h_mm", "material", "inertia_relief"))
+        return run["material"], run["inertia_relief"]
+
+    assert told("cantilever") == ({"volume_fraction": 0.3}, False)
+    assert told("shelf_bracket") == ({"mass_g": 60.0}, False)
+    assert told("drone_frame") == ({"volume_fraction": 0.082}, True)
+
+
+@pytest.mark.parametrize("constraint", [None, {}, {"mass_g": "a lot"}, {"mass_g": float("nan")}])
+def test_a_run_whose_material_cannot_be_read_is_still_listed(repo, constraint):
+    with client_of(create_app(repo, ENGINE)) as client:
+        studio = Studio(repo, client)
+        scene = studio.folder(studio.ended()["id"]) / "scene.yaml"
+    raw = yaml.safe_load(scene.read_text())
+    raw["constraint"] = constraint
+    scene.chmod(0o644)
+    scene.write_text(yaml.safe_dump(raw))
+    with client_of(create_app(repo, ENGINE)) as client:
+        (run,) = client.get("/api/runs").json()["runs"]
+    assert run["material"] is None and run["h_mm"] == 2.5
 
 
 def test_a_draft_of_a_longer_run_presets_what_a_new_run_may_have(studio):
@@ -832,3 +931,96 @@ def test_the_real_engine_never_builds_the_grid_of_a_very_fine_file(repo):
         studio.preview(d)
         summary = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})["summary"]
         assert "grid 24 x 8 x 8 cells at h 2.5 mm" in summary
+
+
+# ---- what the page of a run needs ------------------------------------------------------------
+
+
+def test_a_run_says_whether_it_can_continue(studio):
+    """`can_resume` is what POST resume accepts, `goes_on` that a run again keeps its steps."""
+
+    def said(run: dict) -> tuple:
+        listed = next(r for r in studio.get("/api/runs").json()["runs"] if r["id"] == run["id"])
+        assert [listed[k] for k in ("can_resume", "goes_on")] == [run["can_resume"], run["goes_on"]]
+        return run["can_resume"], run["goes_on"]
+
+    assert said(studio.ended()) == (False, False)
+    assert said(studio.ended(refused="two pieces")) == (False, False)
+    id = studio.run(hold=True)
+    assert said(studio.until(id, "running")) == (False, False)
+    assert said(studio.post(f"/api/runs/{id}/stop")) == (False, False)  # never a continuation
+
+    id = studio.ended(converged=False)["id"]
+    assert said(studio.get(f"/api/runs/{id}").json()) == (True, False)
+    (studio.folder(id) / "plan.json").write_text('{"hold": true}')
+    studio.post(f"/api/runs/{id}/resume")
+    assert said(studio.until(id, "running")) == (False, True)
+    assert said(studio.post(f"/api/runs/{id}/stop")) == (True, True)
+    session = studio.folder(id) / "run/session.pt"
+    session.unlink()
+    assert said(studio.get(f"/api/runs/{id}").json()) == (False, False)
+    refused = studio.error(studio.post(f"/api/runs/{id}/resume", status=409), None)
+    assert "converging" in refused["en"] and "stopped while it was being continued" in refused["en"]
+    assert "수렴" in refused["ko"] and "이어서 하다가 멈춘" in refused["ko"]
+    session.write_text("steps so far")
+    assert studio.post(f"/api/runs/{id}/resume")["state"] in ("queued", "running")
+
+
+def test_a_waiting_run_says_how_many_go_first(studio):
+    first = studio.run(hold=True)
+    assert studio.until(first, "running")["ahead"] is None
+    end = time.monotonic() + 60
+    while not (studio.folder(first) / "plan.json").exists():  # the next run's plan is another
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    second, third = studio.run(), studio.run()
+    assert [studio.get(f"/api/runs/{i}").json()["ahead"] for i in (second, third)] == [1, 2]
+    studio.post(f"/api/runs/{second}/stop")
+    assert studio.get(f"/api/runs/{third}").json()["ahead"] == 1
+    (studio.folder(first) / "go").touch()
+    assert studio.until(third, *ENDED)["ahead"] is None
+
+
+@pytest.mark.parametrize("name, physics", [("cantilever", "elasticity"), ("heat_sink", "conduction")])  # fmt: skip  # noqa: E501
+def test_a_run_says_its_physics(studio, name, physics):
+    d = studio.draft(name)
+    studio.preview(d["id"], d["start_h_mm"])
+    body = {"run": {"h_mm": d["start_h_mm"], "max_iter": 300}}
+    token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
+    assert studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["physics"] == physics
+
+
+@pytest.mark.parametrize("h, finer", [(2.5, 2.0), (4.0, 3.0), (1.0, 0.5), (0.6, None)])
+def test_a_refused_run_offers_the_next_finer_size_that_fits(studio, h, finer):
+    """The cantilever's 24,000 cubic mm: 192,000 cells at 0.5 mm, 888,000 at 0.3 mm."""
+    d = studio.draft()["id"]
+    studio.preview(d, h)
+    studio.plan(refused="two pieces")
+    body = {"run": {"h_mm": h, "max_iter": 300}}
+    token = studio.post(f"/api/drafts/{d}/revisions/1/confirm", body)["token"]
+    id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+    run = studio.until(id, *ENDED)
+    assert run["state"] == "refused" and run["finer_h_mm"] == finer
+    if finer:
+        new = studio.post(f"/api/runs/{id}/draft", {}, 201)["id"]
+        assert studio.preview(new, finer)["ok"]
+
+
+def test_only_a_refused_run_offers_a_finer_size(studio):
+    assert studio.ended(converged=False)["finer_h_mm"] is None
+
+
+def test_a_run_says_whether_it_was_continued(studio):
+    id = studio.ended(converged=False)["id"]
+    assert studio.get(f"/api/runs/{id}").json()["continued"] is False
+    studio.post(f"/api/runs/{id}/resume")
+    assert studio.until(id, "not_converged")["continued"] is True
+
+
+def test_a_run_that_was_queued_is_named_even_when_its_answer_cannot_be_built(studio, monkeypatch):
+    token = studio.token()
+    monkeypatch.setattr(studio.client.app.state.runner, "ways_on", lambda view: 1 / 0)
+    got = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    monkeypatch.undo()
+    (run,) = studio.get("/api/runs").json()["runs"]
+    assert got == {"id": run["id"]}

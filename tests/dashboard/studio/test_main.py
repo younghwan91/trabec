@@ -34,6 +34,14 @@ raise SystemExit(main(argv, repo=Path(repo), engine={engine!r}))
 """
 
 
+FAILS = """
+from dashboard.studio.runner import Runner
+async def start(self):
+    raise OSError(24, "Too many open files")
+Runner.start = start
+"""
+
+
 @pytest.fixture
 def repo(tmp_path):
     repo = (tmp_path / "checkout").resolve()
@@ -46,7 +54,7 @@ def repo(tmp_path):
 
 
 class Process:
-    def __init__(self, repo: Path, *argv: str, nohup: bool = False):
+    def __init__(self, repo: Path, *argv: str, nohup: bool = False, before: str = ""):
         self.repo, self.opened = repo, repo / "opened.txt"
         browser = repo / "browser.sh"
         browser.write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
@@ -54,7 +62,7 @@ class Process:
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
         hup = signal.SIG_IGN if nohup else signal.SIG_DFL
         self.proc = subprocess.Popen(
-            [sys.executable, "-c", START.format(engine=ENGINE), str(repo), *argv],
+            [sys.executable, "-c", before + START.format(engine=ENGINE), str(repo), *argv],
             cwd=ROOT, env={**env, "BROWSER": f"{browser} %s"}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
             preexec_fn=lambda: signal.signal(signal.SIGHUP, hup),
@@ -272,6 +280,33 @@ def test_twenty_taken_ports_are_an_error(repo, monkeypatch, capsys):
     assert tried == list(range(8780, 8800))
     assert "--port" in capsys.readouterr().err
     main_module.take_lock(repo).close()  # it was given back
+
+
+def test_a_studio_that_cannot_start_says_so_in_one_sentence(repo, start):
+    p = start("--port", str(free_port()), "--no-browser", before=FAILS)
+    code, out, err = p.end()
+    *before, last = err.splitlines()
+    assert (code, out) == (1, "")
+    assert last.startswith("trabec studio: ") and last.count("trabec studio") == 1
+    assert "could not start" in last and "last error above" in last and "again" in last
+    assert "Too many open files" in "\n".join(before)  # the reason, as Starlette wrote it
+    assert "SystemExit" not in err
+    main_module.take_lock(repo).close()  # it was given back
+
+
+ENDS = """
+from dashboard.studio import __main__ as studio
+async def main_loop(self):
+    raise SystemExit(5)
+studio._Server.main_loop = main_loop
+"""
+
+
+def test_an_end_after_the_start_is_not_called_a_failed_start(start):
+    p = start("--port", str(free_port()), "--no-browser", before=ENDS)
+    p.port()
+    code, _, err = p.end()
+    assert code == 5 and "could not start" not in err
 
 
 def test_the_engine_and_the_port_are_the_commands():

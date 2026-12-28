@@ -3,10 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>trabec studio</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>
+  // the colours the reader chose, before the first paint (main.js theme())
+  try { const t = localStorage.getItem("trabec-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="stylesheet" href="/shared/vendor/pretendard/v1.3.9/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="/shared/vendor/pretendard/v1.3.9/pretendardvariable-std-dynamic-subset.css">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="/shared/css/view3d.css">
+<script type="importmap">{"imports": {"three": "/shared/vendor/three/three.module.js"}}</script>
+<script type="module" src="main.js"></script>
 </head>
 <body>
-<h1>trabec studio</h1>
-<p>The server is running. The page itself comes in the next version.</p>
+<header id="top"></header>
+<div id="lost" role="alert" hidden></div>
+<main id="main" tabindex="-1"></main>
 </body>
 </html>

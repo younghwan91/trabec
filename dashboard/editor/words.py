@@ -84,7 +84,9 @@ KO: dict[str, Callable[..., str]] = {
     "confirm_name_characters": lambda: "이름에 줄바꿈이나 보이지 않는 문자를 넣을 수 없습니다",
     "confirm_old_revision": lambda: "더 새로운 판이 있습니다. 마지막 판을 확인해 주세요",
     "confirm_unusable": lambda: "이 판의 장면 파일은 확인할 수 없습니다",
-    "confirm_needs_preview": lambda h: f"h {h} mm에서 통과한 미리보기가 있어야 확인할 수 있습니다",
+    "confirm_needs_preview": lambda h: (
+        f"셀 크기 {h} mm에서 통과한 미리보기가 있어야 확인할 수 있습니다"
+    ),
     "confirm_not_started": lambda: "조건을 보여 줄 엔진을 시작하지 못했습니다",
     "confirm_timeout": lambda seconds: f"엔진이 조건을 {seconds}초 안에 보여 주지 못했습니다",
     "confirm_engine_failed": lambda exit_code: (
@@ -223,7 +225,7 @@ KO: dict[str, Callable[..., str]] = {
         "파일의 크기와 셀 크기(geometry.h_mm)로는 셀을 셀 수 없습니다. 값을 확인해 주세요"
     ),
     "bad_studio_h": lambda own, choices: (
-        f"h는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
+        f"셀 크기는 {own} mm 이하, {own} mm의 배수, {', '.join(choices)} mm 가운데 하나여야 합니다"
     ),
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm에서는 셀이 {cells:,}개로 상한 {limit:,}개를 넘습니다. "
@@ -242,7 +244,9 @@ KO: dict[str, Callable[..., str]] = {
     "draft_not_found": lambda: "초안이나 판을 찾지 못했습니다",
     "draft_moved": lambda latest: f"초안이 그사이 바뀌었습니다. 최신 판 {latest}에서 고쳐 주세요",
     "run_not_found": lambda: "실행을 찾지 못했습니다",
-    "run_cannot_resume": lambda: "수렴하지 않고 끝난 실행만 이어서 할 수 있습니다",
+    "run_cannot_resume": lambda: (
+        "수렴하지 않고 끝난 실행이나 이어서 하다가 멈춘 실행만 이어서 할 수 있습니다"
+    ),
     "run_cannot_requeue": lambda: "멈춰 있거나 중단된 실행만 다시 시작할 수 있습니다",
     "run_scene_unusable": lambda: "이 실행의 조건 파일을 읽을 수 없어 새 초안을 만들지 못했습니다",
     "live_not_found": lambda: "실행 중인 형상의 기록을 찾지 못했습니다",
@@ -259,7 +263,9 @@ EN: dict[str, Callable[..., str]] = {
     "confirm_name_characters": lambda: "The name cannot hold line breaks or invisible characters",
     "confirm_old_revision": lambda: "There is a newer revision. Confirm the latest one",
     "confirm_unusable": lambda: "The scene file of this revision cannot be confirmed",
-    "confirm_needs_preview": lambda h: f"Confirming needs a preview that passed at h {h} mm",
+    "confirm_needs_preview": lambda h: (
+        f"Confirming needs a preview that passed at a cell size of {h} mm"
+    ),
     "confirm_not_started": lambda: "The engine that shows the conditions could not be started",
     "confirm_timeout": lambda seconds: (
         f"The engine did not show the conditions within {seconds} seconds"
@@ -418,7 +424,8 @@ EN: dict[str, Callable[..., str]] = {
         "the cells of this file cannot be counted; check its dimensions and geometry.h_mm"
     ),
     "bad_studio_h": lambda own, choices: (
-        f"h must be {own} mm or finer, a multiple of {own} mm, or one of {', '.join(choices)} mm"
+        f"the cell size must be {own} mm or finer, a multiple of {own} mm, "
+        f"or one of {', '.join(choices)} mm"
     ),
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
@@ -438,7 +445,10 @@ EN: dict[str, Callable[..., str]] = {
         f"The draft has changed meanwhile. Make the change on the latest revision, {latest}"
     ),
     "run_not_found": lambda: "The run was not found",
-    "run_cannot_resume": lambda: "Only a run that ended without converging can continue",
+    "run_cannot_resume": lambda: (
+        "Only a run that ended without converging, or one that was stopped while it was being "
+        "continued, can continue"
+    ),
     "run_cannot_requeue": lambda: "Only a waiting or interrupted run can be started again",
     "run_scene_unusable": lambda: (
         "No draft could be made: the file with this run's conditions cannot be used"

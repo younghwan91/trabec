@@ -42,16 +42,36 @@ jobs:
           version: "0.12.12"
           python-version: "3.12"
       - run: uv sync --locked --extra dashboard
-      # The studio's tests skip without the extra; fail here instead.
+      # The studio's tests skip without the extra, node or a browser; fail here instead.
       - run: |
           test "$(uname -m)" = arm64
           uv run python -c "import httpx2, starlette, uvicorn, torch, sys; print(sys.version, torch.__version__, sys._framework)"
+          node --version
+          PYTHONPATH=tools uv run python -c "import viewer_shot as v; p = v.find_chrome(); print(p); assert p"
       # With the real engine: a small confirmed scene, stopped, continued and run to its STL.
-      # Nothing may skip here.
+      # Nothing may skip here. The three files that open a browser have a step of their own below.
       - shell: bash
         run: |
-          uv run pytest -n auto --durations=15 tests/dashboard/studio tests/test_cli_studio.py | tee pytest.txt
+          uv run pytest -n auto --durations=15 tests/dashboard/studio tests/test_cli_studio.py \
+            --ignore=tests/dashboard/studio/test_visitor.py \
+            --ignore=tests/dashboard/studio/test_page_browser.py \
+            --ignore=tests/dashboard/studio/test_run_browser.py | tee pytest.txt
           if grep "^SKIPPED" pytest.txt; then exit 1; fi
+      # In the image's Google Chrome: a visitor's whole way with the real engine, from a fresh clone
+      # to the saved STL, then one test of the conditions and one of a run.
+      # Not here: the rest of test_page_browser.py and test_run_browser.py. They test the page, which
+      # is the same on every system and which the job `test` opens in Chromium on Linux; with 3D drawn
+      # on this runner's 3 CPUs, about a hundred of them would not fit into the job's 15 minutes.
+      # Nor the research dashboard's own tests: it runs on Linux only.
+      - shell: bash
+        run: |
+          uv run pytest -n auto --durations=5 tests/dashboard/studio/test_visitor.py \
+            tests/dashboard/studio/test_page_browser.py::test_a_change_is_one_revision_and_a_new_picture \
+            tests/dashboard/studio/test_run_browser.py::test_a_run_shows_how_it_grows_and_a_reload_comes_back \
+            | tee pytest-browser.txt
+          if grep "^SKIPPED" pytest-browser.txt; then exit 1; fi
+        timeout-minutes: 8
+        if: ${{ !cancelled() }}
       # The image's Python is a framework build, whose processes go by another name; uv's is not.
       - shell: bash
         run: |

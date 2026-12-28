@@ -10,6 +10,10 @@ and exit codes. `<folder>/plan.json` says what a run does (all optional):
     final: false       write no final.json and no session.pt
     exit: n            exit code (default: 3 when refused, else 0)
     export: "refuse", "usage" or "hang" (default: writes design_smooth.stl)
+    steps: [n, s]      n live frames of a growing block, one every s seconds, before `hold`
+    shape: true        design.stl, design_smooth.stl and scene.json that can be drawn
+    final_json: {...}  put over what final.json says, e.g. its cases and stress
+    view: {...}        put over the scene view, e.g. its loads and masks
 
 Every call appends {at, event, what, run, argv, pid} lines to `events.jsonl` in the
 working directory.
@@ -43,12 +47,60 @@ def event(name):
         f.write(json.dumps(row) + "\n")
 
 
+GRID = [24, 8, 8]
+VIEW = {
+    "schema": "trabec-scene-view/1",
+    "units": {"length": "mm", "force": "N"},
+    "grid": {"shape": GRID, "h": 2.5, "origin": [0.0, 0.0, 0.0]},
+    "loads": [],
+    "supports": [],
+}
+
+
+VIEW |= plan.get("view", {})
+
+
+def solid(name):
+    """The STL of a tetrahedron, or no STL at all."""
+    if not plan.get("shape"):
+        return f"solid {name}"
+    p = [(0, 0, 0), (60, 0, 0), (0, 20, 0), (0, 0, 20)]
+    faces = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
+    rows = [f"solid {name}"]
+    for f in faces:
+        corners = [f"vertex {p[i][0]} {p[i][1]} {p[i][2]}" for i in f]
+        rows += ["facet normal 0 0 0", "outer loop", *corners, "endloop", "endfacet"]
+    return "\n".join([*rows, f"endsolid {name}", ""])
+
+
+def grow(n, pause):
+    """`n` steps written by the engine's own writer; a continuation counts on from the last."""
+    import numpy as np
+
+    from trabec.viz.grid import GridMeta
+    from trabec.viz.live import LiveWriter
+
+    first, last = 0, run / "last_step"
+    if "--resume" in argv and last.exists():
+        first = int(last.read_text()) + 1
+    out = LiveWriter(run, "a part", GridMeta(tuple(GRID), 2.5, (0.0, 0.0, 0.0)), min_interval=0.0)
+    out.scene(VIEW)
+    for i in range(first, first + n):
+        rho = np.zeros(GRID)
+        rho[: 1 + i % 24] = 1.0
+        row = {"iteration": i, "J": 1.0 + 1.0 / (1 + i), "f": 1.0, "beta": 1.0, "change": 0.2,
+               "volume": 0.3, "seconds_total": pause}  # fmt: skip
+        out.step(row, lambda rho=rho: rho)
+        last.write_text(str(i))
+        time.sleep(pause)
+
+
 def finish():
     refused = plan.get("refused")
     converged = plan.get("converged", True)
     if plan.get("final", True):
         (run / "session.pt").write_text("steps so far")
-        (run / "design.stl").write_text("solid design")
+        (run / "design.stl").write_text(solid("design"))
         doc = {"converged": converged, "status": "2 steps, the engine's own status"}
         if refused:
             doc |= {"refused": True, "reason": refused}
@@ -57,8 +109,10 @@ def finish():
                 "cases": {"down": {"mean": 5.0, "std": 0.5, "weight": 1.0, "scale": 1.0}},
                 "stress": {"computed": True, "unit": "MPa"},
             }
-        (run / "final.json").write_text(json.dumps(doc))
-        (run / "scene.json").write_text("{}")  # the engine's last file
+        (run / "final.json").write_text(json.dumps(doc | plan.get("final_json", {})))
+        (run / "scene.json").write_text(
+            json.dumps(VIEW if plan.get("shape") else {})
+        )  # the engine's last file
     event("end")
     sys.exit(plan.get("exit", 3 if refused else 0))
 
@@ -91,7 +145,7 @@ if exporting:
     if plan.get("export") == "usage":
         print("trabec: error: design.stl cannot be read", file=sys.stderr)
         sys.exit(2)
-    (run / "design_smooth.stl").write_text("solid smooth")
+    (run / "design_smooth.stl").write_text(solid("smooth"))
     event("end")
     sys.exit(0)
 
@@ -111,6 +165,8 @@ if plan.get("child"):
 for line in plan.get("say", []):
     print(line, flush=True)
 event("start")
+if plan.get("steps"):
+    grow(*plan["steps"])
 while plan.get("hold") and not (folder / "go").exists():
     time.sleep(0.01)
 finish()

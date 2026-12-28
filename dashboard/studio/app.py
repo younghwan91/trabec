@@ -16,6 +16,8 @@ holds the lock of the checkout first (`__main__.take_lock`).
 from __future__ import annotations
 
 import json
+import logging
+import math
 import os
 import re
 import shutil
@@ -47,7 +49,9 @@ from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
-from .scenes import MAX_CELLS, check_run, open_scene, start_h
+from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h, title_of
+
+log = logging.getLogger(__name__)
 
 APP = "trabec-studio"
 STUDIO = "build/studio"
@@ -58,7 +62,6 @@ DASHBOARD_WEB = Path(__file__).parents[1] / "web"
 SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
                     "editor-form.js", "ask.js", "css/view3d.css"})  # fmt: skip
 SHARED_FOLDER = "vendor/"
-MAX_TITLE = 80
 _NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
 
 
@@ -73,15 +76,18 @@ def _yaml(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def _title(name: object) -> str:
-    """A scene's name as one line, "part" when it has none."""
-    text = name if isinstance(name, str) else ""
-    text = "".join(c for c in text if c.isprintable() or c.isspace())
-    return " ".join(text.split())[:MAX_TITLE].strip() or "part"
-
-
 def _file_name(title: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", title)[:60].strip("-_") or "part"
+
+
+def _material(raw: dict) -> dict | None:
+    """How much material a scene may use, `{"volume_fraction": x}` or `{"mass_g": x}`."""
+    constraint = raw.get("constraint")
+    for key in ("volume_fraction", "mass_g") if isinstance(constraint, dict) else ():
+        amount = constraint.get(key)
+        if isinstance(amount, int | float) and 0 < amount < math.inf:
+            return {key: amount}
+    return None
 
 
 class _Studio:
@@ -98,7 +104,7 @@ class _Studio:
                                    root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
-        self._run_cells: dict[str, int | float | None] = {}  # a run's scene never changes
+        self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
     # drafts
 
@@ -121,17 +127,23 @@ class _Studio:
         start = self._start(id)
         # the stored changes are Korean text without their codes
         changes = apply_form(start, got["form"])[1]
-        opened = self.drafts._meta(self.drafts.base / id).get("opened", False)
-        example = got["template"] if not opened and got["template"] in CARDS else None
+        meta = self.drafts._meta(self.drafts.base / id)
+        newest = _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
+        example = got["template"] if not meta.get("opened") and got["template"] in CARDS else None
         return {
             **got,
             "changes": _changes(changes),
             "locked": [{"field": c["field"], **both(c["text"])} for c in got["locked"]],
+            "factors": case_factors(newest),
+            "moments_Nmm": {f"loads.{n}": float(load["moment_Nmm"])
+                            for n, load in newest["loads"].items() if "moment_Nmm" in load},
             "example": example,
+            "title": example or title_of(start.get("name"), got["template"]),
             "own_h_mm": float(start["geometry"]["h_mm"]),
-            "start_h_mm": CARDS[example].h_mm if example else start_h(start),
+            "start_h_mm": meta.get("start_h_mm")
+            or (CARDS[example].h_mm if example else start_h(start)),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
-        }
+        }  # fmt: skip
 
     def new_draft(self, id: str) -> dict:
         """The answer for a draft just made; without an answer the draft does not stay."""
@@ -177,16 +189,21 @@ class _Studio:
         folder = self.runner.new_folder()
         try:
             accepted = self.confirmer.accept(token, by, folder)
-            title = _title(_yaml(folder / "scene.yaml").get("name"))
+            title = title_of(_yaml(folder / "scene.yaml").get("name"))
             view = self.runner.add(accepted, title)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        return self.run_json(view)
+        try:
+            return self.run_json(view)
+        except Exception:  # the run is queued whatever becomes of this answer
+            log.exception("the answer about the new run %s cannot be built", view["id"])
+            return {"id": view["id"]}
 
     def draft_of_run(self, id: str) -> dict:
         """A new draft that starts from the conditions of a run, with the run's settings to preset.
-        It carries no confirmation; the run is only read."""
+        It starts at the run's cell size, since the file's own may be one that was refused. It
+        carries no confirmation; the run is only read."""
         view = self.runner.get(id)
         path = self.runs_dir / id / "scene.yaml"
         try:
@@ -201,7 +218,8 @@ class _Studio:
             raise Refused(409, "", say("run_scene_unusable"))
         raw.pop("confirmation", None)
         text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
-        made = self.drafts.create_from(view["title"], text.encode(), "local")
+        made = self.drafts.create_from(view["title"], text.encode(), "local",
+                                       start_h_mm=view["run"]["h_mm"])  # fmt: skip
         # a resumed run has more steps than a new one may ask for
         run = {**view["run"], "max_iter": min(view["run"]["max_iter"], MAX_ITER)}
         return {**self.new_draft(made["id"]), **run}
@@ -213,21 +231,29 @@ class _Studio:
         except OSError:
             return None
 
-    def _cells(self, view: dict) -> int | float | None:
-        id = view["id"]
-        if id not in self._run_cells:
+    def _facts(self, view: dict) -> dict:
+        """{cells, physics, finer_h_mm, material, inertia_relief} of the run's scene at the run's
+        cell size, None for what cannot be read."""
+        id, h = view["id"], view["run"]["h_mm"]
+        if id not in self._run_facts:
             try:
                 raw = _yaml(self.runs_dir / id / "scene.yaml")
-            except (OSError, ValueError, yaml.YAMLError):
-                return None
-            self._run_cells[id] = cells(raw, view["run"]["h_mm"])
-        return self._run_cells[id]
+                physics = raw["physics"][0]
+            except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
+                return dict.fromkeys(("cells", "physics", "finer_h_mm", "material",
+                                      "inertia_relief"))  # fmt: skip
+            self._run_facts[id] = {"cells": cells(raw, h), "physics": physics,
+                                   "finer_h_mm": finer_h(raw, h), "material": _material(raw),
+                                   "inertia_relief": "inertia_relief" in raw}  # fmt: skip
+        return self._run_facts[id]
 
     def run_json(self, view: dict) -> dict:
         frames = self.runs_dir / view["id"] / results.RUN_DIR / live.LIVE_DIR
         shown = view["state"] == "running" or (frames / "frame.json").is_file()
         rel = frames.relative_to(self.repo).as_posix()
-        return {**view, **view["run"], "cells": self._cells(view),
+        facts = self._facts(view)
+        return {**view, **view["run"], **self.runner.ways_on(view), **facts,
+                "finer_h_mm": facts["finer_h_mm"] if view["state"] == "refused" else None,
                 "live": f"{ROOT_ID}/{rel}" if shown else None}  # fmt: skip
 
     def result(self, view: dict) -> dict:
@@ -432,9 +458,17 @@ def _http_error(_: Request, e: HTTPException) -> Response:
     return answer
 
 
+def _form_error(_: Request, e: FormError) -> Response:
+    more = {}
+    if getattr(e.message, "code", "") == "too_many_cells_fits":  # the page says it in its own words
+        said = e.message.values
+        more = {"cells": said["cells"], "limit": said["limit"], "fits_mm": float(said["fits"])}
+    return refusal(422, e.field, e.message, **more)
+
+
 # what the parts raise, as answers
 _ANSWERS = {
-    FormError: lambda _, e: refusal(422, e.field, e.message),
+    FormError: _form_error,
     Refused: lambda _, e: refusal(e.status, e.field, e.message),
     NotFound: lambda _, e: refusal(404, None, say("draft_not_found")),
     Conflict: lambda _, e: refusal(409, "base_rev", say("draft_moved", latest=e.latest),
@@ -459,7 +493,8 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
         finally:
             await studio.runner.close()
 
-    app = Starlette(routes=_routes(studio), middleware=[Middleware(Gate)], lifespan=lifespan,
+    gate = Middleware(Gate, page=WEB / "index.html")
+    app = Starlette(routes=_routes(studio), middleware=[gate], lifespan=lifespan,
                     exception_handlers=_ANSWERS)  # fmt: skip
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
     return app
