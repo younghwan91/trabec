@@ -35,9 +35,10 @@ def _chosen(app, lang: str):
 
 
 @contextlib.contextmanager
-def serve(repo: Path, engine: tuple[str, ...], lang: str = "en", port: int = 0):
+def serve(repo: Path, engine: tuple[str, ...], lang: str = "en", port: int = 0,
+          around=None):  # fmt: skip
     """The address of the studio of `repo`, its page as a reader of `lang` finds it on a later
-    visit; its engine processes end with it."""
+    visit; its engine processes end with it. `around`: given the app, answers for it (an app)."""
     import uvicorn
 
     from dashboard.__main__ import bind
@@ -45,6 +46,8 @@ def serve(repo: Path, engine: tuple[str, ...], lang: str = "en", port: int = 0):
 
     sock = bind(port)
     app = create_app(repo, engine)
+    if around is not None:
+        app = around(app)
     config = uvicorn.Config(app if lang == "en" else _chosen(app, lang), log_level="warning",
                             proxy_headers=False, timeout_graceful_shutdown=2)  # fmt: skip
     server = uvicorn.Server(config)
