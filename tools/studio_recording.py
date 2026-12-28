@@ -8,8 +8,8 @@
 `conditions` sets a load of the wall bracket in a scratch checkout, as far as the open window that
 confirms. Nobody confirms anything here: every request that could start a run is refused (`Stage`).
 
-`runs` shows runs that a person confirmed and that are done (studio-run, studio-result and
-studio-heat). It reads them, works on copies in a scratch checkout and changes nothing in `--runs`.
+`runs` shows runs that are done (studio-run, studio-result and studio-heat): a studio's own, or a
+scene of a human author that was run from the command line and laid out like one. It reads them, works on copies in a scratch checkout and changes nothing in `--runs`.
 A run keeps only its last four shapes, so its progress can be shown only when `keep` stood by while
 it ran: `keep` copies each live frame to `--kept` as the run writes it, until Ctrl+C. A kept frame
 counts only when the run's own `steps.jsonl` has the same step with the same numbers and time. The

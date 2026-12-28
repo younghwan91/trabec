@@ -51,7 +51,15 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고, 조건 요약이 담긴 확인 창이 열리는 화면" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 부품을 고르고 하중과 방향의 흔들림을 바꾼 뒤, 확인하기 전에 엔진이 계산할 조건을 읽습니다. 기다리는 시간은 잘라 냈습니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 단계 수가 늘고 목적함수 곡선이 내려가는 동안 외팔보의 형상이 자라고, 끝나면 완성된 형상과 수치가 나타나는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 외팔보를 첫 단계부터 결과까지 보여 줍니다. 최적화 19초를 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 완성된 외팔보를 돌려 보고, 컴플라이언스와 폰 미제스 응력 표를 지나 STL 내려받기 단추에 포인터가 머무는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 형상을 돌려 보고, 컴플라이언스와 응력을 산포와 함께 확인하고, STL을 내려받습니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 뜨거운 바닥과 차가운 막대 두 개 사이에 재료가 자라 방열판이 완성되는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 칩과 차가운 막대 두 개 사이에서 방열판이 자랍니다. 최적화 13초를 고르게 줄였습니다.</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img alt="연구용 대시보드에서 예제 실행 다섯 개의 목록, 목적함수 곡선이 내려가는 다리 상판 실행의 기록, 포인터로 돌려 보는 3D 형상이 차례로 나오는 화면" src="docs/media/dashboard.gif" width="100%"><br><sub><b>여러 실행 비교하기.</b> 따로 띄우는 연구용 대시보드입니다. 예제 실행 목록, 한 실행의 수렴 곡선, 하중을 함께 그린 형상을 보여 줍니다. <a href="docs/guide.ko.md#연구용-대시보드">띄우는 법</a></sub></td>
+<td width="50%" valign="top"><b>실행이 많아지면</b> 별도의 연구용 대시보드에서 한꺼번에 살펴봅니다.<br><br><sub>녹화한 외팔보와 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub></td>
 </tr>
 </table>
 

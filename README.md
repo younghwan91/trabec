@@ -51,7 +51,15 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio: the wall bracket is picked, its load goes from 100 N to 250 N and its swing from 30 to 50 degrees, the 3D preview follows, and the confirm window opens with the summary of the conditions" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>Set the conditions.</b> Pick a part, change a load and how far its direction swings, and read what the engine will work with before you confirm. Waiting times are cut.</sub></td>
+<td width="50%" valign="top"><img alt="The run page of trabec studio: a cantilever takes shape cube by cube while the step count rises and the objective curve falls, then the finished shape and its numbers appear" src="docs/media/studio-run.gif" width="100%"><br><sub><b>Watch it grow.</b> The cantilever from its first step to its result, 19 s of optimization shortened evenly. Until the end the page says that the shape is not a result.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="The result page of trabec studio: the pointer turns the finished cantilever around, the tables of compliance and von Mises stress scroll by, and the pointer rests on Download STL" src="docs/media/studio-result.gif" width="100%"><br><sub><b>Look at the result.</b> The shape from all sides, compliance and stress with their spread, and the STL to download.</sub></td>
+<td width="50%" valign="top"><img alt="The run page of trabec studio: material grows from the heated base to the two cooled bars until the finished heat sink appears" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>Heat works the same way.</b> A heat sink grows between a chip and two cold bars, 13 s of optimization shortened evenly.</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img alt="The research dashboard: a list of five example runs, the details of the bridge deck run with its falling objective curve, and its 3D shape turned with the pointer" src="docs/media/dashboard.gif" width="100%"><br><sub><b>Compare many runs.</b> The separate research dashboard, in Korean: a list of example runs, one run's convergence, and its shape with the loads. <a href="docs/guide.md#research-dashboard">How to start it</a></sub></td>
+<td width="50%" valign="top"><b>Following many runs?</b> The research dashboard is a separate page for that.<br><br><sub>The recorded cantilever and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub></td>
 </tr>
 </table>
 
