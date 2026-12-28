@@ -95,7 +95,7 @@ Reproduce with `tools/coarse_start_bench.py`; every pair is in [`coarse_start/co
 
 ## Drone frame at equal mass
 
-Started from a flat reference frame, h = 3 mm, 141 g of PETG, one converged run of 318 steps. The design is one connected body. **The reference is a 6 mm flat plate that was not designed for these loads, while the optimizer may use 24 mm of height**, so part of the gain may simply be depth. The best flat plate of the same mass was not compared.
+Started from a flat reference frame, h = 3 mm, 141 g of PETG, one converged run of 318 steps. The design is one connected body. **The reference is a 6 mm flat plate that was not designed for these loads, while the optimizer may use 24 mm of height**, so part of the gain may simply be depth. The best flat plate of the same mass was not compared; simple ribbed frames were, see [how much is depth](#how-much-is-depth).
 
 | | Reference | Optimized |
 |---|---|---|
@@ -139,6 +139,23 @@ The reference and the design of the recorded repeat, flying free, with the four 
 Splitting the cells lowers both by about 4 %, so the values are not mesh-converged; the ratio stays at 2.7. The optimizer did not aim at frequency: it follows from the higher stiffness at the same mass. Nothing here was measured on a real frame.
 
 Numbers: [`modes.json`](p0/drone_h3_v3/modes.json) and [`modes_h1.5.json`](p0/drone_h3_v3/modes_h1.5.json), written by `tools/drone_modes.py`.
+
+### How much is depth
+
+The flat reference is 6 mm thick, so ribs alone could explain much of the gain. 27 simple frames of the same mass (within 0.1 %) were built by rule, not optimized: a rib along both diagonals on a 3 mm bottom plate, 12 to 24 mm high and about 6 or 11 mm wide, with or without a top flange and a rib around the electronics bay. They were ranked at h = 3 mm. The compliance column is the weighted sum of [the table above](#drone-frame-at-equal-mass), without its spread.
+
+| Frame, 141 g | First elastic mode, h = 1.5 mm | Weighted mean compliance, h = 3 mm |
+|---|---|---|
+| Flat reference, 6 mm | 27.1 Hz | 1.87 |
+| One rib per arm, 24 mm | 63.0 Hz | 0.52 |
+| 15 mm rib, top flange, bay rib (highest frequency of the 27) | **80.7 Hz** | 0.45 |
+| 18 mm rib, bay rib (lowest compliance of the 27) | 69.8 Hz (h = 3 mm only) | 0.40 |
+| Optimized | 72.8 Hz | **0.25** |
+
+- **Frequency is mostly depth.** The plain 24 mm rib gives 36 of the 46 Hz, and a top flange beats the optimized frame. The first mode is the same twist in all five: one diagonal pair of arms up, the other down.
+- **The optimized frame leads on the loads it was designed for.** Its weighted compliance is about half that of the 24 mm rib and 0.63 of the best ribbed frame. The lead comes from the crash and yaw cases; for hover, roll, pitch and landing some ribbed frames are stiffer.
+
+Numbers: [`ribbed_baseline.json`](p0/drone_h3_v3/ribbed_baseline.json), written by `tools/drone_ribbed.py`, which stops if the flat reference does not reproduce its published values.
 
 ### The two shapes
 
