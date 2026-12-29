@@ -50,7 +50,7 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
 <table>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio: a box is made 120 mm long, a patch on its top is marked with a drag of the pointer, the load moves there and its force goes from 100 N to 300 N" src="docs/media/studio-own.gif" width="100%"><br><sub><b>Make your own part.</b> Give a box its size, or open an STL, and drag on it to say where a load or a support goes.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio: a box is made 120 mm long, the force tool places a second load on its top, its size is typed as 250 N at the arrow, and the empty tool cuts a hole through the part" src="docs/media/studio-own.gif" width="100%"><br><sub><b>Make your own part.</b> Give a box its size, or open an STL, pick a tool, and press on it to place a force, a support or a hole. A force is typed at its arrow.</sub></td>
 <td width="50%" valign="top"><img alt="trabec studio: the wall bracket is picked, its load goes from 100 N to 250 N and its swing from 30 to 50 degrees, the 3D preview follows, and the confirm window opens with the summary of the conditions" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>Set the conditions.</b> Pick a part, change a load and how far its direction swings, and read what the engine will work with before you confirm. Waiting times are cut.</sub></td>
 </tr>
 <tr>

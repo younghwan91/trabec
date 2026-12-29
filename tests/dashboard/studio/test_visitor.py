@@ -273,7 +273,7 @@ def walk_through(lang: str) -> list:
          "&& /MPa/.test(q('#stress').innerText) && q('#limits')"],
         ["the button", "", f"q('#download').innerText === '{download}'"],
         ["the file is saved", "click:#download", "window.__saved === 1"],
-        ["back", "click:#run .lead a", "q('.runs a')"],
+        ["back", "click:#run .outline a", "q('.runs a')"],
         ["enough was read", "", "texts.size > 150"],
         ["a reload", "location.reload()", "!window.texts && document.readyState === 'complete'"],
         first,

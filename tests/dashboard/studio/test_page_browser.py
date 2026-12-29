@@ -1077,7 +1077,7 @@ def test_a_force_is_typed_on_the_part(repo):
         ["in the tree", "", "q('[data-key=\"loads.load1\"] .sum').textContent === '250 N'"],
         ["and back", "document.activeElement.blur(); put('loads.load1.size', '70')",
          "ready(3) && q('.tag.force input').value === '70'"],
-        ["it stands by its arrow", "", "(() => { const a = q('.tag.force').getBoundingClientRect(), "
+        ["it stands by its arrow", "", "(() => { const a = q('.tag.force').getBoundingClientRect(), "  # noqa: E501
          "b = q('#stage').getBoundingClientRect(); return a.left > b.left && a.right < b.right && a.top > b.top; })()"],  # noqa: E501
         ["one number", "", "getComputedStyle(q('.v3d-labels')).visibility === 'hidden'"],
     ]  # fmt: skip
@@ -1092,4 +1092,9 @@ def test_no_panel_lies_over_another(repo, size):
         && document.documentElement.scrollHeight <= innerHeight; })()"""  # noqa: E501
     with serve(repo, ENGINE) as base:
         for example in ("cantilever", "drone_frame"):
-            walk(base, [*opened(base, example), ["apart", "", apart]], allow=set(), **size)
+            steps = [*opened(base, example), ["apart", "", apart]]
+            if example == "cantilever":  # the window that confirms stands in the middle
+                steps += [["asked", "q('#review').click()", "q('#confirm')?.open"],
+                          ["in the middle", "", "(() => { const r = q('#confirm').getBoundingClientRect(); "  # noqa: E501
+                           "return Math.abs(r.left - (innerWidth - r.right)) < 20; })()"]]  # fmt: skip  # noqa: E501
+            walk(base, steps, allow=set(), **size)

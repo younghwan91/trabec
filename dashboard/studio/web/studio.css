@@ -133,7 +133,7 @@ input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accen
 /* ---- the bench: tools, the picture over the whole window, panels on it ---- */
 body.work { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 @media (min-width: 901px) { html:has(> .work) { scrollbar-gutter: auto; } }
-body.work > * { width: 100%; max-width: none; margin-inline: 0; }
+body.work > :not(dialog) { width: 100%; max-width: none; margin-inline: 0; }
 body.work #top { flex: none; padding: var(--s-2) var(--s-4); background: var(--card); }
 body.work #main { flex: 1; min-height: 0; padding: 0; }
 body.work #main:has(.gone) { padding: var(--s-5); }
@@ -225,7 +225,7 @@ body.work .screen > p { padding: var(--s-4); }
 .ctl { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .ctl select { width: 100%; }
 .ctl input[type="number"] { width: 112px; }
-.unit { color: var(--muted); }
+.unit { color: var(--muted); white-space: nowrap; }
 .item { border: 1px solid var(--line); border-radius: var(--r-2); }
 .item summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--s-3); min-height: max(36px, var(--control)); padding: var(--s-1) var(--s-3); cursor: pointer; }
 .item summary::before { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
@@ -336,8 +336,9 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
 .side { display: grid; gap: var(--s-1); color: var(--muted); font-size: var(--fs-2); }
 .side input { width: 76px; color: var(--fg); }
 .blank .unit { align-self: center; padding-top: var(--s-4); }
-.span { display: flex; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
-.span input[type="number"] { width: 84px; }
+.conditions .fld { grid-template-columns: 96px minmax(0, 1fr); }
+.span { display: flex; gap: var(--s-2); min-width: 0; }
+.span input[type="number"] { width: 100%; max-width: 84px; }
 .onpart { display: flex; }
 .hint { display: flex; align-items: center; justify-content: center; gap: var(--s-3); }
 [data-picking] canvas { cursor: crosshair; }

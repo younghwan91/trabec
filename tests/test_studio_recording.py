@@ -321,4 +321,4 @@ def test_a_made_up_run_becomes_two_gifs(run, tmp_path, monkeypatch, capsys):
     assert sorted(p.name for p in tmp_path.glob("*.gif")) == [
         "studio-heat.gif", "studio-result.gif", "studio-run.gif"]  # fmt: skip
     with Image.open(tmp_path / "studio-run.gif") as im:
-        assert im.size == (781, 850) and im.n_frames > 8
+        assert im.size == (1120, 700) and im.n_frames > 8

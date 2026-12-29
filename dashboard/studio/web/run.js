@@ -40,7 +40,7 @@ export async function run(root, { id }, app) {
   const place = h("div", { class: "place" }, stage.box, strip), picture = h("section", { class: "picture", "aria-label": () => t("run.picture") }, place, noView);
   // as beside the conditions: a free body's arrows are its loads with its own inertia
   const balance = R.inertia_relief ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
-  const facts = h("p", { class: "muted small" });
+  const facts = h("p", { class: "muted small by" });
   const left = h("aside", { class: "panel outline" }, h("a", { href: "#/" }, () => t("page.back")), h("h1", { tabindex: "-1" }, name), facts, balance);
   const right = h("section", { class: "panel state", "aria-label": () => t("run.label") }, status, wrong, panel);
   const looks = bench.views(async v => (await stage.viewer())?.fit(v));
