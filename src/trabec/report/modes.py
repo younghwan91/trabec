@@ -1,8 +1,8 @@
 """Natural frequencies of a finished run's design, and its surface to show how it moves.
 
 `design_modes` solves the 0/1 design with `trabec.fem.modal`: held at its supports, or free with its
-lumped masses where the scene is a free body. Things that ride on the part (a motor, a battery) are
-added as masses on named regions, spread evenly over the region's nodes on material: they bring
+lumped masses where the scene is a free body. What rides on the part (an instrument, a battery) is
+added as masses on named regions, spread evenly over the region's nodes on material: it brings
 inertia and no stiffness. The same body is solved once more with every cell split 2 x 2 x 2, as far
 as FINE_CELLS allows: the change is what is known of the error of the grid, which makes a coarse
 part too stiff and its frequencies too high.
