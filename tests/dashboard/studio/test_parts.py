@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import torch
+import trimesh
 import yaml
 
 from dashboard.editor.form import FormError, dump_scene
@@ -371,3 +372,82 @@ def test_marked_on_a_box_the_cantilever_is_the_one_in_the_examples():
     assert len(ours.cases) == len(theirs.cases)
     for a, b in zip(ours.cases, theirs.cases, strict=True):
         assert torch.equal(a.mean, b.mean) and torch.equal(a.cov, b.cov)
+
+
+# thin parts, tiny parts, and scenes the engine takes
+
+
+@pytest.mark.parametrize(
+    "size", [[400, 400, 3], [500, 300, 2], [1000, 500, 5], [200, 200, 3], [3, 200, 90], [0.1] * 3]
+)
+def test_a_thin_or_tiny_part_starts_with_conditions_that_hold(tmp_path, size):
+    built(parts.blank(size), max_cells=200_000)
+    mesh = trimesh.creation.box(size)
+    data, found = stl.read(mesh.export(file_type="stl"))
+    (tmp_path / "part.stl").write_bytes(data)
+    built(parts.of_stl("plate", found), tmp_path, max_cells=200_000)
+
+
+def test_a_part_too_thin_for_any_grid_is_refused_in_words():
+    for make, field in (
+        (lambda: parts.blank([3000, 2000, 1]), "size_mm"),
+        (lambda: parts.of_stl("x", [3000.0, 2000.0, 1.0]), "file"),
+    ):
+        with pytest.raises(FormError) as e:
+            make()
+        assert e.value.field == field and e.value.message.code == "part_too_thin"
+
+
+def _loose(raw: dict) -> None:
+    raw["material"].update(E0="2e5", alpha="6e-5", nu=-0.2)
+    raw["geometry"]["source"]["max_mm"] = ["6e1", 20.0, 20.0]
+    raw["cases"]["down"]["weight"] = 5000
+    raw["cases"]["none"] = {"mean": {"tip": 0}, "weight": 1.0}
+    raw["cases"].update({f"c{i}": {"mean": {"tip": "1e0"}, "weight": 1.0} for i in range(47)})
+
+
+def test_what_the_engine_takes_in_a_file_is_not_refused():
+    """Limits are for what is entered on the page, not for what a file says already."""
+    start = copy.deepcopy(CANT)
+    _loose(start)
+    built(start)
+    form = form_of(start)
+    assert form["material"]["E0"] == 2e5 and form["cases"]["c1"]["mean"] == {"tip": 1.0}
+    doc, fields = applied(start, lambda f: f["constraint"].update(volume_fraction=0.4))
+    assert fields == ["constraint.volume_fraction"]
+    assert doc["cases"] == start["cases"] and doc["material"] == start["material"]
+    box = {**parts.blank([60, 20, 20])}
+    box["geometry"]["source"]["max_mm"] = ["6e1", 20.0, 20.0]
+    assert form_of(box)["size_mm"] == [60, 20, 20] and applied(box, lambda f: None)[1] == []
+
+
+def test_the_note_on_what_is_assumed_names_only_what_still_is():
+    start = parts.blank([100, 40, 40])
+    note = parts.NOTE
+    assert start["provenance"]["assumed"] == [f"{note}100 N, volume fraction 0.3, PETG"]
+
+    def force(f):
+        f["loads"]["load1"]["force"]["magnitude_N"] = 250.0
+
+    doc, _ = applied(start, force)
+    assert doc["provenance"]["assumed"] == [f"{note}volume fraction 0.3, PETG"]
+    doc, _ = applied(doc, lambda f: f["constraint"].update(volume_fraction=0.2))
+    assert doc["provenance"]["assumed"] == [f"{note}PETG"]
+    doc, _ = applied(doc, lambda f: f["material"].update(E0=68900.0))
+    assert "assumed" not in doc["provenance"]
+    built(doc)
+
+
+def test_a_place_that_a_smaller_box_no_longer_reaches_is_named():
+    def inner(f):
+        f["areas"] = {"area1": {"face": None, "min_mm": [27, 0, 0], "max_mm": [53, 9, 9]}}
+
+    start, _ = applied(parts.blank([80, 40, 40]), inner)
+    with pytest.raises(FormError) as e:
+        applied(start, lambda f: f.update(size_mm=[20, 40, 40]))
+    assert e.value.field == "areas.area1" and e.value.message.code == "area_outside"
+
+
+def test_a_byte_order_mark_does_not_hide_a_text_stl():
+    n = b"facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 9 0 0\nvertex 0 9 2\nendloop\nendfacet\n"  # noqa: E501
+    assert stl.read(b"\xef\xbb\xbfsolid x\n" + n + b"endsolid")[1] == [9.0, 9.0, 2.0]

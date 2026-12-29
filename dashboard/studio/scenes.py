@@ -29,11 +29,10 @@ from ..editor.form import (
 )
 from ..editor.words import say
 from .grid import bounds_mm, cells
-from .parts import apply_form, form_from_scene
+from .parts import MAX_CELLS, apply_form, form_from_scene
 
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
-MAX_CELLS = 200_000
 MAX_TITLE = 80
 RUN_KEYS = ("h_mm", "max_iter")  # a run on the visitor's own machine costs no money
 

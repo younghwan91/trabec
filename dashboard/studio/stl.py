@@ -39,7 +39,7 @@ def _binary(data: bytes) -> list[tuple[float, ...]] | None:
 
 
 def _text(data: bytes) -> list[tuple[float, ...]] | None:
-    if not data.lstrip()[:5].lower() == b"solid":
+    if not data.removeprefix(b"\xef\xbb\xbf").lstrip()[:5].lower() == b"solid":
         return None
     corners = _VERTEX.findall(data)
     if not corners or len(corners) % 3:

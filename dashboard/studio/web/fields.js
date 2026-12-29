@@ -35,6 +35,7 @@ export function toSend(form, start) {
   if (!form.cases) return { ...form, loads };
   const goes = new Set(Object.keys(form.loads).filter(n => !(n in loads))), cases = {};
   for (const [n, c] of Object.entries(form.cases)) {
+    if (same(c, start.cases?.[n])) { cases[n] = c; continue; }  // the server drops what has no use
     const mean = Object.fromEntries(Object.entries(c.mean).filter(([load, x]) => x && !goes.has(load)));
     if (Object.keys(mean).length || Object.values(c.mean).every(x => !x)) cases[n] = { ...c, mean };
   }
@@ -42,6 +43,7 @@ export function toSend(form, start) {
 }
 
 // ---- a part of the reader's own ----
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const isArea = name => /^area[1-9]\d*$/.test(name);
 // typical handbook values; null: not given. Units as the engine's: MPa, W/(mm K), 1/K, g/cm3.
 export const MATERIALS = {
@@ -120,7 +122,7 @@ export function placeOf(field, form) {
 }
 
 // The numbers that cannot be sent as they stand: [{key: the place, word: what to say there, values}].
-export function missing(form, h, scaled = false) {
+export function missing(form, h, scaled = false, start = null) {
   const out = [], need = (key, v) => { if (v == null) out.push({ key, word: "form.needNumber", values: {} }); };
   for (const [n, l] of Object.entries(form.loads)) {
     if (!usesLoad(form.physics, l)) continue;
@@ -143,7 +145,7 @@ export function missing(form, h, scaled = false) {
   }
   for (const [n, c] of Object.entries(form.cases ?? {})) {
     need(`cases.${n}.weight`, c.weight);
-    if (!Object.values(c.mean).some(Boolean)) out.push({ key: `cases.${n}`, word: "form.caseEmpty", values: {} });
+    if (!Object.values(c.mean).some(Boolean) && !same(c, start?.cases?.[n])) out.push({ key: `cases.${n}`, word: "form.caseEmpty", values: {} });
   }
   if (scaled) need("scale", form.scale);
   need("h", h);

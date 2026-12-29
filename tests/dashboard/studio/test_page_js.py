@@ -369,7 +369,7 @@ def test_the_new_fields_are_checked_and_sent(tmp_path):
         const gone = structuredClone(given); fields.dropLoad(gone, "tip");
         return [at(() => {}), at(f => { f.size_mm[1] = null; }), at(f => { f.areas.area1.max_mm = [9, 0, null]; }),
           at(f => { f.cases.down.mean.tip = 0; }), at(f => { f.cases.down.weight = null; }), at(f => { f.material.nu = null; }),
-          at(f => { f.scale = null; }, true), fields.toSend(given, given).cases, fields.toSend(heat, given).cases.b.mean,
+          at(f => { f.scale = null; }, true), fields.toSend(given, { ...given, cases: {} }).cases, fields.toSend(heat, given).cases.b.mean,
           gone.cases, fields.materialOf(given), fields.free("area", ["area1", "area3"])];""", OWN)  # fmt: skip  # noqa: E501
     assert got[:7] == [[], ["size.1"], ["areas.area1.y"], ["cases.down"], ["cases.down.weight"],
                        ["material.nu"], ["scale"]]  # fmt: skip

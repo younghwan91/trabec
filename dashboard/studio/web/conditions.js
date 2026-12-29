@@ -214,7 +214,7 @@ export async function conditions(root, { id }, app) {
     return row;
   }
   function addArea(area) {
-    const n = free("area", Object.keys({ ...start.areas, ...S.form.areas }));
+    const named = Object.keys({ ...start.areas, ...S.form.areas, ...start.roles, ...S.form.roles }), n = free("area", named.map(x => x.replace(/_box$/, "")));
     S.form.areas[n] = area;
     S.form.roles[n] = "design";
     folds.set(`areas.${n}`, true);
@@ -236,7 +236,7 @@ export async function conditions(root, { id }, app) {
   // A whole side to start a new load or support on: of a box the side itself, of any other shape its cells there.
   function somewhere(side) {
     if (!scaled) return `face_${side}`;
-    const [lo, hi] = copy(corners()), deep = Math.min((hi[2] - lo[2]) / 4, 2 * S.h);
+    const [lo, hi] = copy(corners()), deep = Math.max(1.5 * S.h, Math.min((hi[2] - lo[2]) / 4, 2 * S.h));
     if (side === "+z") lo[2] = hi[2] - deep; else hi[2] = lo[2] + deep;
     const n = addArea({ face: null, min_mm: lo, max_mm: hi });
     S.form.roles[n] = "keep_solid";
@@ -247,16 +247,19 @@ export async function conditions(root, { id }, app) {
   async function pick(use, at) {
     stopPicking();
     const mine = picking = new AbortController(), view = await stage.viewer();
-    if (!view || !S.body || picking !== mine || signal.aborted) { if (picking === mine) stopPicking(); return; }
+    if (!view || nowhere() || picking !== mine || signal.aborted) { if (picking === mine) stopPicking(); return; }
     hint.hidden = false;
     place.scrollIntoView({ block: "nearest" });
-    stage.pickArea(view, S.body, { bounds: corners(), box: part === "box", signal: mine.signal, done: area => {
+    stage.pickArea(view, S.body, { box: part === "box", signal: mine.signal, done: area => {
       stopPicking();
       rebuild(() => use(area), at);
     } });
   }
   function stopPicking() { picking?.abort(); picking = null; hint.hidden = true; }
-  const nowhere = () => !S.body || S.canDraw === false;  // nothing to mark an area on
+  // Nothing to mark an area on: no picture, or one of another size than the form says by now.
+  const sized = () => JSON.stringify([S.form.size_mm, S.form.scale]);
+  const nowhere = () => S.body?.sized !== sized() || S.canDraw === false;
+  const offer = () => { for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere(); };
 
   function areaItem(n, a, open) {
     const at = `areas.${n}`, title = () => regionOf(n), across = a.face ? AXES.indexOf(a.face[1]) : -1;
@@ -289,7 +292,21 @@ export async function conditions(root, { id }, app) {
     if (mm) return group("size", "size.title", ...AXES.map((x, k) => field(`size.${k}`, `size.${x}`, numeric(() => mm[k], v => { mm[k] = v; }, { min: 0 }), { unit: "mm" })));
     if (!scaled) return null;
     const now = () => S.form.scale > 0 ? t("size.now", { size: corners()[1].map(v => number(Number(v.toPrecision(4)))).join(" × ") }) : "";
-    return group("size", "size.title", field("scale", "size.scale", numeric(() => S.form.scale, v => { S.form.scale = v; }, { min: 0 }), { help: "size.scaleHelp", times: now }));
+    return group("size", "size.title", field("scale", "size.scale", numeric(() => S.form.scale, v => { S.form.scale = v; if (v > 0) grow(v); }, { min: 0 }), { help: "size.scaleHelp", times: now }));
+  }
+
+  // The places and the cells grow with an opened shape, so its conditions stay where they were on it.
+  let grown = S.form.scale;
+  function grow(scale) {
+    const by = scale / grown, all = scale / start.scale;
+    grown = scale;
+    if (by === 1) return;
+    for (const [n, a] of Object.entries(S.form.areas)) for (const end of ["min_mm", "max_mm"]) {
+      a[end] = a[end].map(v => v == null ? v : Number((v * by).toPrecision(12)));
+      AXES.forEach((x, k) => { const e = places.get(`areas.${n}.${x}`)?.input.children[end === "min_mm" ? 0 : 1]; if (e) e.value = a[end][k] ?? ""; });
+    }
+    S.h = Number((ownSize * (all < 1 ? all : Math.round(all))).toPrecision(12));  // a size a run may have
+    places.get("h").input.value = String(S.h);
   }
 
   // ---- load cases ----
@@ -354,9 +371,9 @@ export async function conditions(root, { id }, app) {
       locked.length ? h("section", { class: "group", id: "locked" }, h("h2", {}, () => t("form.locked")), h("p", { class: "help" }, () => t("form.lockedHelp")),
         h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple", moments[x.field], "N·mm")].filter(Boolean).join(". "))))) : null,
       h("div", { class: "adds" }, reset));
-    for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere();
+    offer();
   }
-  const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; folds.clear(); }, "physics"), "small");
+  const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; grown = start.scale; folds.clear(); }, "physics"), "small");
   reset.id = "reset";
 
   // ---- what is wrong, at its field ----
@@ -439,6 +456,7 @@ export async function conditions(root, { id }, app) {
   const dirty = () => !same(sending(S.form), S.saved);
   function edited(wait = REST_MS) {
     stopPicking();
+    offer();
     S.edits++;
     S.passed = null;
     if (signal.aborted) return;
@@ -451,7 +469,7 @@ export async function conditions(root, { id }, app) {
     clearTimeout(S.timer);
     S.timer = null;
     if (S.saving) return;  // what comes back looks again
-    const at = S.edits, holes = missing(S.form, S.h, scaled);
+    const at = S.edits, holes = missing(S.form, S.h, scaled, start);
     if (holes.length) {
       if (signal.aborted) return;
       clear();
@@ -499,7 +517,7 @@ export async function conditions(root, { id }, app) {
     let ok = false;
     try { S.body = doc?.ok ? await bodyIn(doc.body) : null; } catch (e) { S.body = null; console.warn("the part cannot be drawn:", e); }
     if (signal.aborted || at !== S.edits) return;
-    for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere();
+    offer();
     try { if (view) { view.showScene(doc.body, !S.drawn || !view.moved); if (S.body) view.showBody(skin(S.body)); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
     phase("ready");
     if (!ok && S.canDraw !== false) { strip.hidden = false; fill(strip, () => t("stage.noPicture")); }
@@ -507,7 +525,7 @@ export async function conditions(root, { id }, app) {
   // The cells of the part: what the view keeps empty is not the part's.
   async function bodyIn(doc) {
     const G = await import("/shared/scene-geom.js");
-    return bodyOf(doc.grid, G.hasLayers(doc).void ? G.maskCells(doc, "void") : []);
+    return { ...bodyOf(doc.grid, G.hasLayers(doc).void ? G.maskCells(doc, "void") : []), bounds: corners(), sized: sized() };
   }
   // What the saved conditions say beyond the form: how the cases multiply the loads, and that a region which
   // carries a load or a support is kept solid whatever the form says.
@@ -523,6 +541,7 @@ export async function conditions(root, { id }, app) {
   }
   // Another window saved these conditions, too: the reader says which stand.
   function theirs() {
+    grown = S.other.form.scale;
     [S.form, S.rev, S.saved] = [copy(S.other.form), S.other.revisions.at(-1).rev, sending(S.other.form)];
     draw();
     edited(0);
@@ -555,6 +574,7 @@ export async function conditions(root, { id }, app) {
 
   const lost = unsaved.get(id);  // on the revision it was made on: another window's change since is not written over
   if (lost && !same(sending(lost.form), S.saved)) [S.form, S.rev, S.unanswered] = [copy(lost.form), lost.rev, lost.unanswered];
+  grown = S.form.scale > 0 ? S.form.scale : start.scale;
   draw();
   stage.viewer().then(v => {
     S.canDraw = !!v;

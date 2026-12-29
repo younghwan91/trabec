@@ -906,7 +906,7 @@ def test_the_policy_stops_a_script_that_is_not_the_pages(repo):
 
 # presses the mouse on the picture at shares of its size, drags to another point and lets go
 DRAG = """window.drag = (...at) => { const c = q('#stage canvas'), r = c.getBoundingClientRect();
-  const say = (what, [x, y], buttons) => c.dispatchEvent(new PointerEvent(what, { bubbles: true, cancelable: true,
+  const say = (what, [x, y], buttons) => c.dispatchEvent(new PointerEvent(what, { bubbles: true, cancelable: true,  # noqa: E501
     pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons, clientX: r.left + x * r.width, clientY: r.top + y * r.height }));
   say('pointerdown', at[0], 1); for (const p of at.slice(1)) say('pointermove', p, 1); say('pointerup', at.at(-1), 0); };
 window.tap = (place, words) => [...at(place).querySelectorAll('button')].find(b => b.textContent === words).click();
@@ -986,8 +986,28 @@ def test_an_stl_is_opened_and_marked(repo):
         ["no plates beside it", "", "![...document.querySelectorAll('option')].some(o => o.value.startsWith('face_'))"],  # noqa: E501
         ["mark", "tap('supports[0].region', 'Mark it on the part')", "!q('.hint').hidden"],
         ["marked", "drag([.4, .5])", "ready(2) && val('supports[0].region') === 'area1'"],
-        ["inches", "put('scale', '2')", "ready(3) && at('scale').innerText.includes('80 × 80 × 80')"],  # noqa: E501
+        ["no marking while it grows", "window.was = [val('h'), val('areas.area1.y')]; put('scale', '2')",  # noqa: E501
+         "document.querySelector('.pick').disabled"],
+        ["all of it is larger", "", "ready(3) && at('scale').innerText.includes('80 × 80 × 80') "
+         "&& Number(val('h')) === 2 * was[0] && Number(val('areas.area1.y')) === 2 * was[1] && !q('.pick').disabled"],  # noqa: E501
+        ["inches", "put('scale', '25.4')", "ready(4) && at('scale').innerText.includes('1,016')"],
+        ["back", "put('scale', '1')", "ready(5) && val('h') === was[0] && val('areas.area1.y') === was[1]"],  # noqa: E501
     ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_another_finger_does_not_end_the_marking(repo):
+    other = """const c = q('#stage canvas'), r = c.getBoundingClientRect(), say = window.say = (what, id, x, y, buttons) =>
+      c.dispatchEvent(new PointerEvent(what, { bubbles: true, pointerId: id, isPrimary: id === 1, pointerType: 'touch',  # noqa: E501
+        button: 0, buttons, clientX: r.left + x * r.width, clientY: r.top + y * r.height }));
+      say('pointerdown', 1, .5, .5, 1); say('pointermove', 2, .02, .02, 1); say('pointerup', 2, .02, .02, 0);"""  # noqa: E501
+    steps = [
+        *BOX,
+        ["mark", "tap('loads.load1.region', 'Mark it on the part')", "!q('.hint').hidden"],
+        ["a second finger", other, "!q('.hint').hidden"],
+        ["the first lets go", "say('pointerup', 1, .5, .5, 0)", "ready(2) && at('areas.area1')"],
+    ]
     with serve(repo, REAL) as base:
         walk(base, steps)
 

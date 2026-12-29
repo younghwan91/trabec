@@ -238,6 +238,11 @@ KO: dict[str, Callable[..., str]] = {
     "bad_face": lambda: "면은 -x, +x, -y, +y, -z, +z 가운데 하나여야 합니다",
     "face_needs_box": lambda: "바깥 면의 일부는 상자 모양 부품에서만 고를 수 있습니다",
     "empty_box": lambda: "끝나는 값이 시작하는 값보다 커야 합니다",
+    "area_outside": lambda: "부품 밖에 있는 위치입니다. 범위를 고치거나 다시 표시해 주세요",
+    "part_too_thin": lambda limit: (
+        f"크기에 비해 너무 얇아 셀 {limit:,}개로 나눌 수 없습니다. "
+        "더 두껍거나 작은 부품이어야 합니다"
+    ),
     "region_name_taken": lambda: "부품에 이미 있는 영역의 이름입니다",
     "area_moved": lambda: "위치를 바꿨습니다",
     "bad_case_name": lambda: (
@@ -460,6 +465,11 @@ EN: dict[str, Callable[..., str]] = {
     "bad_face": lambda: "the face must be -x, +x, -y, +y, -z or +z",
     "face_needs_box": lambda: "a patch of an outer face can only be chosen on a box",
     "empty_box": lambda: "the end must be larger than the beginning",
+    "area_outside": lambda: "lies outside the part; change its range or mark it again",
+    "part_too_thin": lambda limit: (
+        f"The part is too thin for its size to be divided into {limit:,} cells. It has to be "
+        "thicker or smaller"
+    ),
     "region_name_taken": lambda: "the part already has a region of this name",
     "area_moved": lambda: "moved",
     "bad_case_name": lambda: (

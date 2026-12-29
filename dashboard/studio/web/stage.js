@@ -68,11 +68,11 @@ export function onLayers(f, signal) {
 const DRAG_PX = 5;  // moved less than this, it was a press
 // The reader marks an area of `body` on the view: a press, or a drag across one side. `done(area)` once, unless
 // `signal` is aborted first. Beside the part the view turns as ever.
-export function pickArea(view, body, { bounds, box: isBox, done, signal }) {
+export function pickArea(view, body, { box: isBox, done, signal }) {
   const canvas = view.renderer.domElement;
   let start = null;
   const sight = e => { const { from, dir } = view.ray(e.clientX, e.clientY); return [from, dir]; };
-  const area = (s, a, b) => areaOf(body, s, a, b, bounds, isBox);
+  const area = (s, a, b) => areaOf(body, s, a, b, body.bounds, isBox);
   const show = found => {  // a patch of an outer side is drawn one cell deep
     if (!found) return view.mark();
     const lo = [...found.min_mm], hi = [...found.max_mm], k = found.face ? "xyz".indexOf(found.face[1]) : -1;
@@ -90,10 +90,11 @@ export function pickArea(view, body, { bounds, box: isBox, done, signal }) {
     const met = hit(body, ...sight(e));
     if (!met) return;
     e.stopPropagation();  // the view does not turn
-    start = { ...met, cell: [...met.cell], end: met.cell, x: e.clientX, y: e.clientY, moved: false };
+    start = { ...met, cell: [...met.cell], end: met.cell, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
     show(now(e));
   }, { capture: true });
   on(window, "pointermove", e => {
+    if (start && e.pointerId !== start.id) return;  // another finger
     if (!start) {
       if (e.target !== canvas || e.buttons) return;
       const met = hit(body, ...sight(e));
@@ -103,12 +104,12 @@ export function pickArea(view, body, { bounds, box: isBox, done, signal }) {
     show(now(e));
   });
   on(window, "pointerup", e => {
-    if (!start) return;
+    if (!start || e.pointerId !== start.id) return;
     const found = now(e);
     start = null;
     done(found);
   });
-  on(window, "pointercancel", () => { start = null; view.mark(); });
+  on(window, "pointercancel", e => { if (start && e.pointerId !== start.id) return; start = null; view.mark(); });
   signal.addEventListener("abort", () => { view.mark(); delete box.dataset.picking; });
   box.dataset.picking = "";
 }
