@@ -72,6 +72,7 @@ async function open() {
   const { signal } = leaving = new AbortController(), app = appOf(signal);
   steps(step);
   retitle(null);
+  document.body.classList.toggle("work", step === "draft" || step === "run");  // these fill the window
   scrollTo(0, 0);
   const root = h("div", { class: "screen" });
   main.replaceChildren(root);
