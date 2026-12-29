@@ -1113,8 +1113,8 @@ def test_the_screens_of_a_run_fit_and_read_well(repo, lang):
 
 
 def test_from_the_card_to_the_file_with_the_engine_itself(repo):
-    """The cantilever as its card starts it: about 25 s of work here. Each step below may take as
-    long as the driver lets it, so a slow machine has two minutes."""
+    """The cantilever as its card starts it: about 25 s of work here, 60 s on GitHub's runners and
+    more than 100 s on a slow one of them (2026-12-30), hence three minutes for the walk."""
     more = "Date.now() > window.t0 + 15000"
     waits = [[f"wait {i}", "window.t0 = Date.now()", f"{STATE} === 'done' || ({STATE} === 'running' && {more})"]  # noqa: E501
              for i in range(12)]  # fmt: skip
@@ -1131,7 +1131,7 @@ def test_from_the_card_to_the_file_with_the_engine_itself(repo):
          "window.file?.[0] === 200 && window.file[1] > 10000"],
     ]  # fmt: skip
     with serve(repo, REAL) as base:
-        walk(base, steps)
+        walk(base, steps, timeout=250)  # 70 s of it are start-up and the driver's margin
         (record,) = runs(repo)
         assert json.loads(record.read_text())["by"] == BY
     assert re.search(r"via.{0,4}studio", (record.parent / "scene.yaml").read_text())

@@ -64,12 +64,15 @@ def repo(tmp_path, monkeypatch):
     return checkout(tmp_path)
 
 
-def walk(base: str, steps: list, *, hash: str = "#/", allow: set[str] = REFUSED, **job) -> None:
-    """The steps, each true in its turn, with nothing on the console and no failed request."""
+def walk(base: str, steps: list, *, hash: str = "#/", allow: set[str] = REFUSED,
+         timeout: float | None = None, **job) -> None:  # fmt: skip
+    """The steps, each true in its turn, with nothing on the console and no failed request.
+    `timeout`: of the whole walk, start-up included; by default the driver's own."""
     assert all(len(step) == 3 for step in steps), "what, what to do, what must come true"
     whole = {"key": "walk", "hash": hash, "scenario": "none", "dark": False, "focus": False,
              "wait": None, **PC, "steps": steps, **job}  # fmt: skip
-    (page,) = shots.visit(base, [whole], {"none": {"bodies": {}}}, None, browsers=1, tabs=1)
+    (page,) = shots.visit(base, [whole], {"none": {"bodies": {}}}, None, browsers=1, tabs=1,
+                          timeout=timeout)  # fmt: skip
     found = [f for f in page["findings"] if f["detail"] not in allow]
     assert not found, json.dumps(found, indent=1, ensure_ascii=False)
     assert page["steps"] == len(steps)
