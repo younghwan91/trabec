@@ -231,6 +231,34 @@ KO: dict[str, Callable[..., str]] = {
         f"h {h} mm에서는 셀이 {cells:,}개로 상한 {limit:,}개를 넘습니다. "
         f"{fits} mm로 하면 들어갑니다"
     ),
+    # the studio: a part of the reader's own
+    "not_three_numbers": lambda: "x, y, z 세 숫자가 있어야 합니다",
+    "too_many": lambda limit: f"{limit}개까지 만들 수 있습니다",
+    "bad_area_name": lambda: "직접 만든 위치의 이름은 area1, area2처럼 적어야 합니다",
+    "bad_face": lambda: "면은 -x, +x, -y, +y, -z, +z 가운데 하나여야 합니다",
+    "face_needs_box": lambda: "바깥 면의 일부는 상자 모양 부품에서만 고를 수 있습니다",
+    "empty_box": lambda: "끝나는 값이 시작하는 값보다 커야 합니다",
+    "area_outside": lambda: "부품 밖에 있는 위치입니다. 범위를 고치거나 다시 표시해 주세요",
+    "part_too_thin": lambda limit: (
+        f"크기에 비해 너무 얇아 셀 {limit:,}개로 나눌 수 없습니다. "
+        "더 두껍거나 작은 부품이어야 합니다"
+    ),
+    "region_name_taken": lambda: "부품에 이미 있는 영역의 이름입니다",
+    "area_moved": lambda: "위치를 바꿨습니다",
+    "bad_case_name": lambda: (
+        "하중 조건의 이름은 영문자로 시작하는 40자 이하의 영문·숫자·밑줄이어야 합니다"
+    ),
+    "case_name_taken": lambda: "여기서 바꿀 수 없는 하중 조건의 이름입니다",
+    "unknown_load": lambda: "모르는 하중입니다",
+    "case_without_a_load": lambda: "0이 아닌 하중이 하나는 있어야 합니다",
+    "case_changed": lambda: "하중 조건을 바꿨습니다",
+    "size_is_fixed": lambda: "이 부품의 크기는 여기서 바꿀 수 없습니다",
+    "scale_needs_stl": lambda: "배율은 STL 파일로 연 부품에서만 바꿀 수 있습니다",
+    "stl_unreadable": lambda: "STL 파일로 읽을 수 없습니다",
+    "stl_flat": lambda: "두께가 없는 형상이라 부품으로 쓸 수 없습니다",
+    "stl_too_fine": lambda triangles, limit: (
+        f"삼각형이 {triangles:,}개로 상한 {limit:,}개를 넘습니다. 더 성기게 내보내 주세요"
+    ),
     # the studio: the server
     "wrong_host": lambda address: f"이 주소로는 스튜디오를 열 수 없습니다. {address} 주소로 여세요",
     "wrong_origin": lambda: "스튜디오의 화면에서 보낸 요청만 받습니다",
@@ -429,6 +457,35 @@ EN: dict[str, Callable[..., str]] = {
     ),
     "too_many_cells_fits": lambda h, cells, limit, fits: (
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
+    ),
+    # the studio: a part of the reader's own
+    "not_three_numbers": lambda: "must be three numbers, x, y and z",
+    "too_many": lambda limit: f"there can be at most {limit}",
+    "bad_area_name": lambda: "a place of your own must be named like area1, area2",
+    "bad_face": lambda: "the face must be -x, +x, -y, +y, -z or +z",
+    "face_needs_box": lambda: "a patch of an outer face can only be chosen on a box",
+    "empty_box": lambda: "the end must be larger than the beginning",
+    "area_outside": lambda: "lies outside the part; change its range or mark it again",
+    "part_too_thin": lambda limit: (
+        f"The part is too thin for its size to be divided into {limit:,} cells. It has to be "
+        "thicker or smaller"
+    ),
+    "region_name_taken": lambda: "the part already has a region of this name",
+    "area_moved": lambda: "moved",
+    "bad_case_name": lambda: (
+        "the name of a load case must start with an English letter and have at most 40 English "
+        "letters, digits and underscores"
+    ),
+    "case_name_taken": lambda: "this is the name of a load case that cannot be changed here",
+    "unknown_load": lambda: "unknown load",
+    "case_without_a_load": lambda: "needs at least one load that is not 0",
+    "case_changed": lambda: "changed",
+    "size_is_fixed": lambda: "the size of this part cannot be changed here",
+    "scale_needs_stl": lambda: "only a part opened as an STL file has a scale",
+    "stl_unreadable": lambda: "This file cannot be read as an STL",
+    "stl_flat": lambda: "This shape has no thickness, so it cannot be a part",
+    "stl_too_fine": lambda triangles, limit: (
+        f"It has {triangles:,} triangles, more than the limit of {limit:,}. Export it coarser"
     ),
     # the studio: the server
     "wrong_host": lambda address: f"The studio cannot be opened at this address. Open {address}",

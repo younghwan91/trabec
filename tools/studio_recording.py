@@ -1,12 +1,15 @@
 """The README's moving pictures of the studio and of the research dashboard, written as GIFs.
 
     uv run --extra studio python tools/studio_recording.py conditions
+    uv run --extra studio python tools/studio_recording.py own
     uv run --extra dashboard python tools/studio_recording.py dashboard
     uv run --extra studio python tools/studio_recording.py keep --runs <checkout>/build/studio/runs --kept <folder>
     uv run --extra studio python tools/studio_recording.py runs --runs <checkout>/build/studio/runs --kept <folder>
 
 `conditions` sets a load of the wall bracket in a scratch checkout, as far as the open window that
 confirms. Nobody confirms anything here: every request that could start a run is refused (`Stage`).
+
+`own` makes a box and marks a load on it, as far as its new picture.
 
 `runs` shows runs that are done (studio-run, studio-result and studio-heat): a studio's own, or a
 scene of a human author that was run from the command line and laid out like one. It reads them, works on copies in a scratch checkout and changes nothing in `--runs`.
@@ -22,7 +25,7 @@ this user's name or an e-mail address.
 
 The name of who confirmed a run stands above what is shown: the page is scrolled past it, with room
 added at its end. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
-and all of them together at most 8 MB. Needs Chromium (see viewer_shot.py), Node 22 and Pillow.
+and all of them together at most 10 MB. Needs Chromium (see viewer_shot.py), Node 22 and Pillow.
 """  # noqa: E501
 
 from __future__ import annotations
@@ -56,10 +59,17 @@ from dashboard.studio.runner import RUNS_DIR  # noqa: E402
 from tests.dashboard.studio import page_server  # noqa: E402
 
 MEDIA = ROOT / "docs/media"
-NAMES = ("studio-conditions", "studio-run", "studio-result", "studio-heat", "dashboard")
+NAMES = (
+    "studio-own",
+    "studio-conditions",
+    "studio-run",
+    "studio-result",
+    "studio-heat",
+    "dashboard",
+)
 MB = 1_000_000
-MAX_BYTES, MAX_TOTAL = int(2.5 * MB), 8 * MB
-FAIR = MAX_TOTAL // 5  # what each may have if all five are as big; fewer colours are tried for it
+MAX_BYTES, MAX_TOTAL = int(2.5 * MB), 10 * MB
+FAIR = MAX_TOTAL // 6  # what each may have if all six are as big; fewer colours are tried for it
 COLOURS = (255, 192, 128, 96)
 SHORTEST_S, LONGEST_S = 8.0, 15.0
 TICK_MS = 80  # one picture of a movement
@@ -347,6 +357,47 @@ def conditions_steps() -> list[Step]:
                 hold=TICK_MS if i < 8 else 1700,
             )
             for i in range(1, 9)
+        ),
+    ]
+
+
+def own_steps() -> list[Step]:
+    pick = '[data-field="loads.load1.region"] .pick'
+    canvas = "#stage canvas"
+    corner, end = (0.36, 0.42), (0.47, 0.46)
+    drag = [
+        Step(
+            "across the top",
+            f"mouse:move {corner[0] + (end[0] - corner[0]) * i / 6:.3f} "
+            f"{corner[1] + (end[1] - corner[1]) * i / 6:.3f} {canvas}",
+            hold=TICK_MS,
+        )
+        for i in range(1, 7)
+    ]
+    return [
+        OPEN,
+        Step("the ways to begin", "", "q('#new-box')"),
+        *slide("a part of one's own", "top_(q('.ways')) - 80", 1, 500),
+        *click("its length", "#box-x", "document.activeElement === q('#box-x')", 120),
+        Step("over the old one", "q('#box-x').select()", hold=300),
+        *(Step(f"type {c}", f"key:{c}", hold=170) for c in "120"),
+        *click("the box", "#new-box", "state() === 'ready'", 1000),
+        *slide(
+            "the load",
+            "(top_(at('loads.load1.region')) - q('.picture').offsetHeight - 60)",
+            hold=300,
+        ),
+        *click("marking", pick, "!q('.hint').hidden", 700),
+        Step("to the top", f"mouse:move {corner[0]} {corner[1]} {canvas}", hold=400),
+        Step("press", f"mouse:down {corner[0]} {corner[1]} {canvas}", hold=250),
+        *drag,
+        Step("let go", f"mouse:up {end[0]} {end[1]} {canvas}", "q('.hint').hidden", 300),
+        Step(
+            "its picture", "", "state() === 'ready' && q('#conditions').dataset.rev === '2'", 1500
+        ),
+        *number_steps("loads.load1.size", "300"),
+        Step(
+            "its picture", "", "state() === 'ready' && q('#conditions').dataset.rev === '3'", 2200
         ),
     ]
 
@@ -668,6 +719,13 @@ def conditions(out: Path, work: Path) -> dict:
     return write_gif("studio-conditions", timeline(shots), out, GUTTER)
 
 
+def own(out: Path, work: Path) -> dict:
+    repo = page_server.checkout(work)
+    with page_server.serve(repo, ENGINE, around=Stage) as base:
+        shots = record(base, own_steps(), work)
+    return write_gif("studio-own", timeline(shots), out, GUTTER)
+
+
 def dashboard(out: Path, work: Path) -> dict:
     site = work / "trabec"
     examples_run(site)
@@ -708,6 +766,7 @@ def main(argv: list[str] | None = None) -> int:
     of.add_argument("--kept", type=Path, required=True, help="the frames that `keep` copied")
     sub = ap.add_subparsers(dest="what", required=True)
     sub.add_parser("conditions", parents=[to], help="studio-conditions.gif")
+    sub.add_parser("own", parents=[to], help="studio-own.gif")
     sub.add_parser("dashboard", parents=[to], help="dashboard.gif")
     sub.add_parser("keep", parents=[of], help="copy the live frames of runs until Ctrl+C")
     runs = sub.add_parser("runs", parents=[to, of], help="studio-run, -result and -heat.gif")
@@ -732,7 +791,8 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory(prefix="trabec-recording-") as tmp:
                 work = Path(tmp).resolve()
                 if run is None:
-                    made = {"conditions": conditions, "dashboard": dashboard}[name](args.out, work)
+                    scenes = {"conditions": conditions, "own": own, "dashboard": dashboard}
+                    made = scenes[name](args.out, work)
                 else:
                     made = of_run(name, run, kept, args.out, work)
             print(json.dumps(made))

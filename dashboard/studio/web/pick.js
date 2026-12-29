@@ -7,6 +7,7 @@ import { percent } from "./fields.js";
 import { EN, nameOf, number, say, t, when } from "./words.js";
 
 const MAX_FILE_KB = 256;  // drafts.py MAX_TEMPLATE_BYTES
+const MAX_STL_MB = 24;  // stl.py MAX_BYTES
 const RUNS_MS = 3000;  // how often a list with a run under way is asked for again
 const ACTIVE = new Set(["queued", "running"]);
 export const TONE = { done: "good", running: "on", queued: "on", not_converged: "warn", interrupted: "warn", cancelled: "", refused: "bad", failed: "bad" };
@@ -28,14 +29,14 @@ export async function pick(root, _, app) {
   const wrong = h("p", { class: "ferr", role: "alert", hidden: true });
 
   // makes the draft and goes to its conditions; `at`: the button that was pressed, `text`: its words
-  async function start(body, at) {
+  async function start(body, at, to = "/api/drafts") {
     if (busy) return;
     busy = true;
     wrong.hidden = true;
     const words = at.querySelector(".go") || at, before = words.words.text;
     at.setAttribute("aria-busy", "true");
     fill(words, () => t("pick.opening"));
-    const got = await ask("/api/drafts", body);
+    const got = await ask(to, body);
     busy = false;
     if (signal.aborted) return;
     if (got.ok) return app.show("draft", { id: got.body.id });
@@ -58,7 +59,7 @@ export async function pick(root, _, app) {
     return h("li", {}, b);
   };
 
-  const file = h("input", { type: "file", accept: ".yaml,.yml", hidden: true, onchange: async () => {
+  const file = h("input", { type: "file", accept: ".yaml,.yml", hidden: true, id: "scene-file", onchange: async () => {
     const [f] = file.files;
     file.value = "";  // the same file may be chosen again
     if (!f) return;
@@ -68,6 +69,26 @@ export async function pick(root, _, app) {
     catch (e) { return refuse(() => t("error.notText")); }
     if (!signal.aborted) start({ name: f.name, text }, choose);
   } });
+  const stl = h("input", { type: "file", accept: ".stl", hidden: true, id: "stl-file", onchange: () => {
+    const [f] = stl.files;
+    stl.value = "";
+    if (!f) return;
+    if (f.size > MAX_STL_MB * 2 ** 20) return refuse(() => t("error.bigStl", { mb: MAX_STL_MB }));
+    const read = new FileReader();
+    read.onload = () => { if (!signal.aborted) start({ name: f.name, stl: read.result.replace(/^[^,]*,?/, "") }, open, "/api/stl"); };
+    read.onerror = () => refuse(() => t("error.unreadable"));
+    read.readAsDataURL(f);
+  } });
+  const open = h("button", { class: "btn", type: "button", id: "open-stl", onclick: () => stl.click() }, () => t("pick.openStl"));
+  const sides = ["x", "y", "z"].map((x, k) => h("label", { class: "side" }, h("span", {}, () => t(`size.${x}`)),
+    h("input", { type: "number", step: "any", min: 0, value: [100, 40, 40][k], id: `box-${x}`, autocomplete: "off", required: true })));
+  const make = h("button", { class: "btn primary", type: "submit", id: "new-box" }, () => t("pick.newBox"));
+  const blank = h("form", { class: "blank", novalidate: true, onsubmit: e => {
+    e.preventDefault();
+    const size = sides.map(s => s.querySelector("input").valueAsNumber);
+    if (!size.every(v => v > 0)) return refuse(() => t("pick.sizeNeeded"));
+    start({ size_mm: size }, make);
+  } }, ...sides, h("span", { class: "unit" }, "mm"), make);
   const choose = h("button", { class: "btn", type: "button", id: "open-file", onclick: () => file.click() }, () => t("pick.open"));
 
   // The past runs. An answer that did not come is said, above the list as it last was, and asked for again.
@@ -100,7 +121,10 @@ export async function pick(root, _, app) {
     h("section", { "aria-labelledby": "examples-title" }, h("h2", { id: "examples-title" }, () => t("pick.examples")),
       h("ul", { class: "parts" }, examples.body.examples.map(card)), h("p", { class: "muted small" }, () => t("pick.times"))),
     h("section", { "aria-labelledby": "own-title" }, h("h2", { id: "own-title" }, () => t("pick.own")),
-      h("div", { class: "own" }, choose, file, h("p", { class: "muted small" }, () => t("pick.ownHelp")))),
+      h("div", { class: "ways card" },
+        h("div", { class: "way" }, h("b", {}, () => t("pick.box")), h("p", { class: "muted small" }, () => t("pick.boxHelp")), blank),
+        h("div", { class: "way" }, h("b", {}, () => t("pick.stl")), h("p", { class: "muted small" }, () => t("pick.stlHelp")), h("div", {}, open, stl)),
+        h("div", { class: "way" }, h("b", {}, () => t("pick.file")), h("p", { class: "muted small" }, () => t("pick.ownHelp")), h("div", {}, choose, file)))),
     past));
   list(runs);
   begun?.then(reload);

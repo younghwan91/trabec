@@ -15,6 +15,8 @@ holds the lock of the checkout first (`__main__.take_lock`).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import math
@@ -37,13 +39,13 @@ from starlette.staticfiles import StaticFiles
 
 from .. import files, live
 from ..editor.drafts import REV, Conflict, DraftStore, NotFound
-from ..editor.form import H_CHOICES, MAX_ITER, FormError, apply_form
+from ..editor.form import H_CHOICES, MAX_ITER, FormError
 from ..editor.preview import PREVIEW_SCHEMA, Previewer
 from ..editor.words import say
 from ..records import load_json
 from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
-from . import results
+from . import parts, results, stl
 from .confirm import Confirmer, Refused
 from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
@@ -62,6 +64,7 @@ DASHBOARD_WEB = Path(__file__).parents[1] / "web"
 SHARED = frozenset({"viewer3d.js", "scene-geom.js", "live-geom.js", "viewer-words.js", "cut.js",
                     "editor-form.js", "ask.js", "css/view3d.css"})  # fmt: skip
 SHARED_FOLDER = "vendor/"
+MAX_STL_BODY = stl.MAX_BYTES * 4 // 3 + 64 * 1024  # base64, and a name
 _NO_BOX = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # one cell at every h
 
 
@@ -99,7 +102,7 @@ class _Studio:
         self.runs_dir = self.repo / RUNS_DIR
         self.roots = [files.Root(ROOT_ID, self.repo)]
         self.guard = files.Guard()
-        self.drafts = DraftStore(self.repo, drafts=Path(STUDIO) / "drafts")
+        self.drafts = DraftStore(self.repo, drafts=Path(STUDIO) / "drafts", model=parts)
         self.previewer = Previewer(self.repo, (*engine, "scene", "preview", "--json"),
                                    root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
@@ -126,8 +129,9 @@ class _Studio:
         got = self.drafts.get(id)
         start = self._start(id)
         # the stored changes are Korean text without their codes
-        changes = apply_form(start, got["form"])[1]
-        meta = self.drafts._meta(self.drafts.base / id)
+        changes = parts.apply_form(start, got["form"])[1]
+        folder = self.drafts.base / id
+        meta = self.drafts._meta(folder)
         newest = _yaml(self.drafts.revision_path(id, got["revisions"][-1]["rev"]))
         example = got["template"] if not meta.get("opened") and got["template"] in CARDS else None
         return {
@@ -139,9 +143,11 @@ class _Studio:
                             for n, load in newest["loads"].items() if "moment_Nmm" in load},
             "example": example,
             "title": example or title_of(start.get("name"), got["template"]),
+            "part": start["geometry"]["source"]["kind"],
+            "bounds_mm": bounds_mm(start, folder),
             "own_h_mm": float(start["geometry"]["h_mm"]),
             "start_h_mm": meta.get("start_h_mm")
-            or (CARDS[example].h_mm if example else start_h(start)),
+            or (CARDS[example].h_mm if example else start_h(start, folder)),
             "limits": {"h_mm": list(H_CHOICES), "max_cells": MAX_CELLS, "max_iter": MAX_ITER},
         }  # fmt: skip
 
@@ -164,6 +170,22 @@ class _Studio:
     def from_file(self, name: str, text: str) -> dict:
         return self.new_draft(open_scene(self.drafts, name, text.encode())["id"])
 
+    def from_size(self, size: object) -> dict:
+        return self._own(parts.blank(size), "a box")
+
+    def from_stl(self, name: str, text: str) -> dict:
+        try:
+            data = base64.b64decode(text, validate=True)
+        except (ValueError, binascii.Error):
+            raise FormError("file", say("stl_unreadable")) from None
+        data, size = stl.read(data)
+        title = title_of(re.sub(r"\.stl$", "", name, flags=re.I))
+        return self._own(parts.of_stl(title, size), name, {parts.MESH: data})
+
+    def _own(self, raw: dict, source: str, beside: dict | None = None) -> dict:
+        text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True).encode()
+        return self.new_draft(self.drafts.create_from(source, text, "local", beside=beside)["id"])
+
     def revise(self, id: str, base_rev: object, form: object) -> dict:
         self.drafts.revision_path(id, 1)  # 404 before the body is judged
         if isinstance(base_rev, bool) or not isinstance(base_rev, int):
@@ -181,7 +203,9 @@ class _Studio:
         """`h` if a run may use it, judged before any engine starts."""
         raw = _yaml(path)
         run = {"h_mm": h, "max_iter": 1}
-        return check_run(run, bounds_mm(raw) or _NO_BOX, raw["geometry"]["h_mm"])["h_mm"]
+        return check_run(run, bounds_mm(raw, path.parent) or _NO_BOX, raw["geometry"]["h_mm"])[
+            "h_mm"
+        ]
 
     # runs
 
@@ -218,7 +242,9 @@ class _Studio:
             raise Refused(409, "", say("run_scene_unusable"))
         raw.pop("confirmation", None)
         text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
-        made = self.drafts.create_from(view["title"], text.encode(), "local",
+        mesh = path.parent / parts.MESH
+        beside = {parts.MESH: mesh.read_bytes()} if mesh.is_file() else None
+        made = self.drafts.create_from(view["title"], text.encode(), "local", beside=beside,
                                        start_h_mm=view["run"]["h_mm"])  # fmt: skip
         # a resumed run has more steps than a new one may ask for
         run = {**view["run"], "max_iter": min(view["run"]["max_iter"], MAX_ITER)}
@@ -237,13 +263,15 @@ class _Studio:
         id, h = view["id"], view["run"]["h_mm"]
         if id not in self._run_facts:
             try:
-                raw = _yaml(self.runs_dir / id / "scene.yaml")
+                folder = self.runs_dir / id
+                raw = _yaml(folder / "scene.yaml")
                 physics = raw["physics"][0]
             except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
                 return dict.fromkeys(("cells", "physics", "finer_h_mm", "material",
                                       "inertia_relief"))  # fmt: skip
-            self._run_facts[id] = {"cells": cells(raw, h), "physics": physics,
-                                   "finer_h_mm": finer_h(raw, h), "material": _material(raw),
+            self._run_facts[id] = {"cells": cells(raw, h, folder), "physics": physics,
+                                   "finer_h_mm": finer_h(raw, h, folder),
+                                   "material": _material(raw),
                                    "inertia_relief": "inertia_relief" in raw}  # fmt: skip
         return self._run_facts[id]
 
@@ -327,8 +355,15 @@ def _routes(studio: _Studio) -> list:
         if {"name", "text"} & (body := await read_body(request)).keys():
             body = exactly(body, "name", "text")
             made = studio.from_file, text_of(body, "name"), text_of(body, "text")
+        elif "size_mm" in body:
+            made = studio.from_size, exactly(body, "size_mm")["size_mm"]
         else:
             made = studio.from_example, exactly(body, "example")["example"]
+        return JSONResponse(await run_in_threadpool(*made), status_code=201)
+
+    async def open_stl(request: Request) -> Response:
+        body = await body_of(request, "name", "stl", limit=MAX_STL_BODY)
+        made = studio.from_stl, text_of(body, "name"), text_of(body, "stl")
         return JSONResponse(await run_in_threadpool(*made), status_code=201)
 
     def draft(request: Request) -> Response:
@@ -427,6 +462,7 @@ def _routes(studio: _Studio) -> list:
         Route("/studio", about),
         Route("/examples", examples),
         Route("/drafts", create, methods=["POST"]),
+        Route("/stl", open_stl, methods=["POST"]),
         Route("/drafts/{draft}", draft),
         Route("/drafts/{draft}/revisions", revise, methods=["POST"]),
         Route(f"{revision}/preview", preview, methods=["POST"]),

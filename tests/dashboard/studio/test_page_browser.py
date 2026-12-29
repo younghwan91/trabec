@@ -5,6 +5,7 @@ the `studio` extra."""
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import re
@@ -13,11 +14,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytest.importorskip("starlette")
 pytest.importorskip("uvicorn")
 
 from tests.dashboard.studio.page_server import ROOT, checkout, serve  # noqa: E402
+from tests.dashboard.studio.test_parts import cube  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("dashboard_shots", ROOT / "tools/dashboard_shots.py")
 shots = importlib.util.module_from_spec(_spec)
@@ -136,7 +139,7 @@ def test_no_list_of_past_runs_when_there_are_none(repo):
 def choose_file(name: str, text: str) -> str:
     return (
         f"const d = new DataTransfer(); d.items.add(new File([{json.dumps(text)}], {json.dumps(name)}));"  # noqa: E501
-        "const f = q('input[type=file]'); f.files = d.files; f.dispatchEvent(new Event('change'));"
+        "const f = q('#scene-file'); f.files = d.files; f.dispatchEvent(new Event('change'));"
     )
 
 
@@ -523,6 +526,7 @@ def test_the_keyboard_is_enough(repo):
         ["into the form",
          "at('loads.tip.region').querySelector('select').focus()",
          f"{on}.localName === 'select'"],
+        ["marking it on the part", "key:Tab", f"{on}.matches('.pick')"],
         ["the next field", "key:Tab", size],
         ["all of it is chosen", f"{on}.select()", size],
         ["typed", "key:7", f"{on}.value === '7'"],
@@ -896,3 +900,120 @@ def test_the_policy_stops_a_script_that_is_not_the_pages(repo):
         (page,) = shots.visit(base, [job], {"none": {"bodies": {}}}, None, browsers=1, tabs=1)
     (found,) = page["findings"]
     assert found["check"] == "console" and "Content Security Policy" in found["detail"]
+
+
+# ---- a part of the reader's own --------------------------------------------------------------
+
+# presses the mouse on the picture at shares of its size, drags to another point and lets go
+DRAG = """window.drag = (...at) => { const c = q('#stage canvas'), r = c.getBoundingClientRect();
+  const say = (what, [x, y], buttons) => c.dispatchEvent(new PointerEvent(what, { bubbles: true, cancelable: true,
+    pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons, clientX: r.left + x * r.width, clientY: r.top + y * r.height }));
+  say('pointerdown', at[0], 1); for (const p of at.slice(1)) say('pointermove', p, 1); say('pointerup', at.at(-1), 0); };
+window.tap = (place, words) => [...at(place).querySelectorAll('button')].find(b => b.textContent === words).click();
+"""  # noqa: E501
+BOX = [
+    *OPEN,
+    ["the ways", DRAG, "q('#new-box') && q('#open-stl') && q('#open-file')"],
+    [
+        "no size",
+        "q('#box-x').value = ''; q('#new-box').click()",
+        "q('#pick .ferr').innerText.includes('three sizes')",
+    ],  # noqa: E501
+    [
+        "a box",
+        "q('#box-x').value = '80'; q('#new-box').click()",
+        "ready(1) && val('size.0') === '80'",
+    ],  # noqa: E501
+]
+
+
+def newest(repo: Path) -> dict:
+    (folder,) = (repo / "build/studio/drafts").iterdir()
+    last = max(folder.glob("r*.yaml"), key=lambda p: int(p.stem[1:]))
+    return yaml.safe_load(last.read_text())
+
+
+def test_a_box_of_the_readers_own_from_its_size_to_its_loads(repo):
+    steps = [
+        *BOX,
+        ["larger", "put('size.2', '50')", "ready(2)"],
+        ["mark", "tap('loads.load1.region', 'Mark it on the part')",
+         "!q('.hint').hidden && 'picking' in q('#stage').dataset"],
+        ["not beside it", "drag([.02, .02], [.03, .03])", "!q('.hint').hidden"],
+        ["dragged", "drag([.45, .45], [.5, .5])",
+         "ready(3) && q('.hint').hidden && val('loads.load1.region') === 'area1' "
+         "&& val('roles.face_+x') === 'design' && val('roles.area1') === 'keep_solid'"],  # noqa: E501
+        ["again", "tap('loads.load1.region', 'Mark it on the part')", "!q('.hint').hidden"],
+        ["the same place moves", "drag([.5, .5])",
+         "ready(4) && val('loads.load1.region') === 'area1' && !at('areas.area2')"],
+        ["escape", "tap('areas', 'Mark a place on the part')", "!q('.hint').hidden"],
+        ["gone", "dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))",
+         "q('.hint').hidden && !('picking' in q('#stage').dataset)"],
+        ["in numbers", "tap('areas', 'Enter a place in numbers')", "ready(5) && at('areas.area2')"],
+        ["empty", "put('roles.area2', 'keep_out')", "ready(6)"],
+        ["a second load", "press('Add a force')", "ready(7) && at('loads.load2') && at('cases.case2')"],  # noqa: E501
+        ["both at once", "put('cases.case2.of.load1', '0.5')", "ready(8)"],
+        ["steel", "put('material.which', 'steel')", "ready(9) && val('material.E0') === '200000'"],
+        ["none", "put('cases.case2.of.load1', '0'); put('cases.case2.of.load2', '0')",
+         "state() === 'refused' && said('cases.case2', 'factor other than 0')"],
+        ["one", "put('cases.case2.of.load2', '2')", "ready(10)"],
+        ["Korean", "q('[lang=ko]').click()", "at('size').innerText.includes('부품의 크기') "
+         "&& at('areas.area2').innerText.includes('위치 2') && at('cases').innerText.includes('하중 조건')"],  # noqa: E501
+        ["reload", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+        ["the same", START, "ready(10) && val('size.2') === '50' && val('cases.case2.of.load2') === '2'"],  # noqa: E501
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+    raw = newest(repo)
+    assert raw["geometry"]["source"]["max_mm"] == [80, 40, 50]
+    assert (
+        raw["roles"]["keep_out"] == ["area2"]
+        and "face_+x" not in raw["roles"]["keep_solid"]
+        and "area1" in raw["roles"]["keep_solid"]
+    )
+    assert raw["cases"]["case2"] == {"mean": {"load2": 2}, "weight": 1}
+
+
+def test_an_stl_is_opened_and_marked(repo):
+    text = base64.b64encode(cube(0.0, 40.0)).decode()
+    choose = (f"const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('{text}'), c => c.charCodeAt(0))], 'my cube.stl'));"  # noqa: E501
+              "const f = q('#stl-file'); f.files = d.files; f.dispatchEvent(new Event('change'));")  # fmt: skip  # noqa: E501
+    steps = [
+        *OPEN,
+        ["the ways", DRAG, "q('#open-stl')"],
+        ["opened", choose, "ready(1) && q('h1').textContent === 'my cube' "
+         "&& val('scale') === '1' && at('scale').innerText.includes('40 × 40 × 40')"],
+        ["no plates beside it", "", "![...document.querySelectorAll('option')].some(o => o.value.startsWith('face_'))"],  # noqa: E501
+        ["mark", "tap('supports[0].region', 'Mark it on the part')", "!q('.hint').hidden"],
+        ["marked", "drag([.4, .5])", "ready(2) && val('supports[0].region') === 'area1'"],
+        ["no marking while it grows", "window.was = [val('h'), val('areas.area1.y')]; put('scale', '2')",  # noqa: E501
+         "document.querySelector('.pick').disabled"],
+        ["all of it is larger", "", "ready(3) && at('scale').innerText.includes('80 × 80 × 80') "
+         "&& Number(val('h')) === 2 * was[0] && Number(val('areas.area1.y')) === 2 * was[1] && !q('.pick').disabled"],  # noqa: E501
+        ["inches", "put('scale', '25.4')", "ready(4) && at('scale').innerText.includes('1,016')"],
+        ["back", "put('scale', '1')", "ready(5) && val('h') === was[0] && val('areas.area1.y') === was[1]"],  # noqa: E501
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_another_finger_does_not_end_the_marking(repo):
+    other = """const c = q('#stage canvas'), r = c.getBoundingClientRect(), say = window.say = (what, id, x, y, buttons) =>
+      c.dispatchEvent(new PointerEvent(what, { bubbles: true, pointerId: id, isPrimary: id === 1, pointerType: 'touch',
+        button: 0, buttons, clientX: r.left + x * r.width, clientY: r.top + y * r.height }));
+      say('pointerdown', 1, .5, .5, 1); say('pointermove', 2, .02, .02, 1); say('pointerup', 2, .02, .02, 0);"""  # noqa: E501
+    steps = [
+        *BOX,
+        ["mark", "tap('loads.load1.region', 'Mark it on the part')", "!q('.hint').hidden"],
+        ["a second finger", other, "!q('.hint').hidden"],
+        ["the first lets go", "say('pointerup', 1, .5, .5, 0)", "ready(2) && at('areas.area1')"],
+    ]
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_the_ways_to_begin_fit_a_phone(repo):
+    fits = "document.documentElement.scrollWidth <= innerWidth"
+    with serve(repo, REAL) as base:
+        walk(base, [*BOX, ["fits", "", fits], ["the first screen", "location.hash = '#/'",
+                    f"q('#new-box') && {fits}"]], **PHONE)  # fmt: skip

@@ -41,6 +41,7 @@ from ..editor.preview import Previewer
 from ..editor.words import Said, say
 from ..files import Guard
 from ..scenes import conditions_digest
+from .parts import MESH
 
 TOKEN_TTL_S = 600
 MAX_TOKENS = 32
@@ -96,6 +97,12 @@ def _name(by: object) -> str:
     if len(by) > MAX_NAME:
         raise Refused(422, "by", say("confirm_name_too_long", limit=MAX_NAME))
     return by
+
+
+def _copy_mesh(draft: Path, folder: Path) -> None:
+    """The part a draft was opened from, if it was an STL, beside the copy of its scene."""
+    if (draft / MESH).is_file():
+        shutil.copyfile(draft / MESH, folder / MESH)
 
 
 class Confirmer:
@@ -162,7 +169,7 @@ class Confirmer:
         if preview is None:
             raise Refused(409, "h_mm", say("confirm_needs_preview", h=f"{h:g}"))
         run = self._checked(run, preview["grid"]["bounds_mm"], own_h)
-        summary = await self._summary(raw, path.name, run["h_mm"], digest)
+        summary = await self._summary(raw, path, run["h_mm"], digest)
         token, expires = secrets.token_urlsafe(32), self.now() + TOKEN_TTL_S
         sha = hashlib.sha256(data).hexdigest()
         with self._lock:
@@ -172,9 +179,10 @@ class Confirmer:
         return {"token": token, "summary": summary, "digest": digest, "run": run,
                 "expires": expires}  # fmt: skip
 
-    async def _summary(self, raw: dict, name: str, h_mm: float, digest: str) -> str:
+    async def _summary(self, raw: dict, path: Path, h_mm: float, digest: str) -> str:
         """What the engine prints of the scene `raw` at `h_mm`, once its digest is `digest`. It
-        reads a copy called `name` in a temporary folder, which is gone afterwards."""
+        reads a copy of `path` in a temporary folder, which is gone afterwards."""
+        name = path.name
         copy = {**raw, "geometry": {**raw["geometry"], "h_mm": h_mm}}
         folder = None
         try:
@@ -183,6 +191,7 @@ class Confirmer:
                 folder = Path(tempfile.mkdtemp(dir=self.repo / SUMMARIES))
                 text = dump_scene(copy, "the conditions at the run's h, for the summary")
                 (folder / name).write_text(text, encoding="utf-8")
+                _copy_mesh(path.parent, folder)
             except OSError:
                 raise Refused(500, "", say("confirm_not_started")) from None
             rel = (folder / name).relative_to(self.repo).as_posix()
@@ -253,11 +262,12 @@ class Confirmer:
         block = {"by": by, "at": at, "digest": digest, "via": "studio"}
         scene = Path(folder).resolve() / "scene.yaml"
         rel = scene.relative_to(self.repo).as_posix()
-        self._freeze(scene, confirmation_text(data.decode("utf-8"), block), raw, block)
+        self._freeze(scene, confirmation_text(data.decode("utf-8"), block), raw, block, path.parent)
         return {"scene": rel, "digest": digest, "run": asked.run, "by": by}
 
-    def _freeze(self, scene: Path, text: str, raw: dict, block: dict) -> None:
-        """Write the copy and read it back: `raw` plus `block`, the same digest, or no file."""
+    def _freeze(self, scene: Path, text: str, raw: dict, block: dict, draft: Path) -> None:
+        """Write the copy, with the mesh of the `draft` if it has one, and read it back: `raw`
+        plus `block`, the same digest, or no file."""
         failed = Refused(500, "", say("confirm_copy_failed"))
         try:
             f = scene.open("xb")
@@ -266,6 +276,7 @@ class Confirmer:
         try:
             with f:
                 f.write(text.encode("utf-8"))
+            _copy_mesh(draft, scene.parent)
             back = yaml.safe_load(scene.read_bytes().decode("utf-8"))
             if (
                 back != {**raw, "confirmation": block}
@@ -275,6 +286,7 @@ class Confirmer:
             scene.chmod(0o444)
         except BaseException as err:
             scene.unlink(missing_ok=True)
+            (scene.parent / MESH).unlink(missing_ok=True)
             if isinstance(err, OSError | ValueError | yaml.YAMLError):
                 raise failed from None
             raise

@@ -32,7 +32,46 @@ export const share = v => v == null ? null : tidy(v / 100);
 // but only from the start; what was added here is left out here.
 export function toSend(form, start) {
   const loads = Object.fromEntries(Object.entries(form.loads).filter(([n, l]) => n in start.loads || usesLoad(form.physics, l)));
-  return { ...form, loads };
+  if (!form.cases) return { ...form, loads };
+  const goes = new Set(Object.keys(form.loads).filter(n => !(n in loads))), cases = {};
+  for (const [n, c] of Object.entries(form.cases)) {
+    if (same(c, start.cases?.[n])) { cases[n] = c; continue; }  // the server drops what has no use
+    const mean = Object.fromEntries(Object.entries(c.mean).filter(([load, x]) => x && !goes.has(load)));
+    if (Object.keys(mean).length || Object.values(c.mean).every(x => !x)) cases[n] = { ...c, mean };
+  }
+  return { ...form, loads, cases };
+}
+
+// ---- a part of the reader's own ----
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export const isArea = name => /^area[1-9]\d*$/.test(name);
+// typical handbook values; null: not given. Units as the engine's: MPa, W/(mm K), 1/K, g/cm3.
+export const MATERIALS = {
+  petg: { E0: 1900, nu: 0.35, k0: 0.0002, alpha: 6e-5, density_g_cm3: 1.27 },
+  aluminium: { E0: 68900, nu: 0.33, k0: 0.167, alpha: 2.36e-5, density_g_cm3: 2.7 },
+  steel: { E0: 200000, nu: 0.3, k0: 0.05, alpha: 1.2e-5, density_g_cm3: 7.85 },
+};
+export const materialNeeds = form => ({ elasticity: ["E0", "nu"], conduction: ["k0"], thermoelastic: ["E0", "nu", "k0", "alpha"] })[form.physics].concat("mass_g" in form.constraint ? ["density_g_cm3"] : []);
+// Which of MATERIALS a form has, as far as it says; null: another one.
+export function materialOf(form) {
+  const said = materialNeeds(form);
+  return Object.keys(MATERIALS).find(m => said.every(k => form.material[k] === MATERIALS[m][k])) ?? null;
+}
+// The first free "<stem><i>" that is not in `taken`.
+export function free(stem, taken) {
+  let i = 1;
+  while (taken.includes(`${stem}${i}`)) i++;
+  return `${stem}${i}`;
+}
+export const usesOf = (form, region) => [...Object.values(form.loads), ...form.supports].filter(x => x.region === region).length;
+// A load that is gone leaves its cases, and a case without a load goes with it.
+export function dropLoad(form, name) {
+  delete form.loads[name];
+  for (const [n, c] of Object.entries(form.cases ?? {})) {
+    if (!(name in c.mean)) continue;
+    delete c.mean[name];
+    if (!Object.values(c.mean).some(Boolean)) delete form.cases[n];
+  }
 }
 
 const LOAD_PART = { region: "region", force: "size", force_N: "size", "force.magnitude_N": "size", "force.azimuth_deg": "az",
@@ -47,6 +86,12 @@ export function placeOf(field, form) {
   const [head] = /^[a-z_]+/i.exec(field) || [""], rest = field.slice(head.length);
   const names = list => list.filter(n => rest === `.${n}` || rest.startsWith(`.${n}.`)).sort((a, b) => b.length - a.length);
   if (head === "physics") return "physics";
+  if (head === "material") return !form.material ? null : `material${rest.slice(1) in form.material ? rest : ""}`;
+  if (head === "geometry" || head === "scale" || head === "size_mm") return form.scale != null ? "scale" : /^\[\d\]$/.test(rest) ? `size.${rest[1]}` : "size";
+  if (head === "areas" || (head === "regions" && isArea(rest.slice(1).replace(/[_.].*$/, "")))) {
+    const name = rest.slice(1).replace(/[_.].*$/, "");
+    return form.areas && name in form.areas ? `areas.${name}` : "areas";
+  }
   if (head === "constraint") return "amount";
   if (head === "loads") {
     const [name] = names(Object.keys(form.loads));
@@ -64,6 +109,11 @@ export function placeOf(field, form) {
     return name == null ? "roles" : `roles.${name}`;
   }
   if (head === "cases") {
+    const [name] = names(Object.keys(form.cases ?? {}));
+    if (name != null) {
+      const part = rest.slice(name.length + 2), load = part.replace(/^mean\./, "");
+      return `cases.${name}${part === "weight" ? ".weight" : part !== load && load in form.loads ? `.of.${load}` : ""}`;
+    }
     if (rest.endsWith(".sigma_deg")) return "sigma";
     const swinging = Object.keys(form.loads).filter(n => form.loads[n].plane);
     return rest.endsWith(".plane") && swinging.length === 1 ? `loads.${swinging[0]}.plane` : "loads";
@@ -72,7 +122,7 @@ export function placeOf(field, form) {
 }
 
 // The numbers that cannot be sent as they stand: [{key: the place, word: what to say there, values}].
-export function missing(form, h) {
+export function missing(form, h, scaled = false, start = null) {
   const out = [], need = (key, v) => { if (v == null) out.push({ key, word: "form.needNumber", values: {} }); };
   for (const [n, l] of Object.entries(form.loads)) {
     if (!usesLoad(form.physics, l)) continue;
@@ -86,6 +136,18 @@ export function missing(form, h) {
   const { volume_fraction: part, mass_g: mass } = form.constraint, [lo, hi] = SHARE;
   if ("mass_g" in form.constraint) need("amount", mass);
   else if (part == null || percent(part) < lo || percent(part) > hi) out.push({ key: "amount", word: "form.shareRange", values: { lo, hi } });
+  for (const k of form.material ? materialNeeds(form) : []) need(`material.${k}`, form.material[k]);
+  (form.size_mm ?? []).forEach((v, i) => need(`size.${i}`, v));
+  for (const [n, a] of Object.entries(form.areas ?? {})) for (let k = 0; k < 3; k++) {
+    if (a.face?.[1] === AXES[k]) continue;
+    if (a.min_mm[k] == null || a.max_mm[k] == null) need(`areas.${n}.${AXES[k]}`, null);
+    else if (a.min_mm[k] >= a.max_mm[k]) out.push({ key: `areas.${n}.${AXES[k]}`, word: "form.emptyRange", values: {} });
+  }
+  for (const [n, c] of Object.entries(form.cases ?? {})) {
+    need(`cases.${n}.weight`, c.weight);
+    if (!Object.values(c.mean).some(Boolean) && !same(c, start?.cases?.[n])) out.push({ key: `cases.${n}`, word: "form.caseEmpty", values: {} });
+  }
+  if (scaled) need("scale", form.scale);
   need("h", h);
   return out;
 }
@@ -97,6 +159,7 @@ export function sameConditions(a, b) {
     const held = new Set([...Object.values(form.loads), ...form.supports].map(x => x.region)), out = structuredClone(form);
     for (const l of Object.values(out.loads)) if (l.force) l.force = vector(l.force);
     for (const n of held) if (n in out.roles) out.roles[n] = "keep_solid";
+    for (const a of Object.values(out.areas ?? {})) if (a.face) for (const k of ["min_mm", "max_mm"]) a[k][AXES.indexOf(a.face[1])] = 0;  // as deep as the part
     return out;
   };
   return alike(plain(a), plain(b));

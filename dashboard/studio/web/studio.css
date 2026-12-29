@@ -175,7 +175,7 @@ input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accen
 .groups > .item > summary { padding-inline: var(--s-4); min-height: 48px; }
 .groups > .item > summary b { font-size: var(--fs-4); letter-spacing: -.01em; }
 .groups > .item > .rows { padding: 0 var(--s-4) var(--s-4); }
-.end { display: flex; justify-content: flex-end; }
+.end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
 .adds { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 #locked li { padding: var(--s-1) 0; }
 .foot { position: sticky; bottom: 0; display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: 0 0 var(--r-3) var(--r-3); background: var(--card); box-shadow: 0 -1px 0 var(--line-strong); }
@@ -257,3 +257,18 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
   .runs :is(.settings, time) { grid-column: 1 / -1; text-align: left; }
   .runs .mark { grid-area: 1 / 2; }
 }
+
+/* ---- a part of the reader's own ---- */
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.way { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-2); padding: var(--s-4); }
+.way + .way { border-left: 1px solid var(--line); }
+@media (max-width: 940px) { .way + .way { border-left: 0; border-top: 1px solid var(--line); } }
+.blank { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); }
+.side { display: grid; gap: var(--s-1); color: var(--muted); font-size: var(--fs-2); }
+.side input { width: 76px; color: var(--fg); }
+.blank .unit { align-self: center; padding-top: var(--s-4); }
+.span { display: flex; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
+.span input[type="number"] { width: 84px; }
+.onpart { display: flex; }
+.hint { display: flex; align-items: center; justify-content: center; gap: var(--s-3); }
+[data-picking] canvas { cursor: crosshair; }

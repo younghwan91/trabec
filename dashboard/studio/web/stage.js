@@ -3,6 +3,7 @@
 // screen first asks for it; without WebGL there is none and the screen goes on without a picture.
 
 import { h } from "./dom.js";
+import { areaOf, hit, onLayer, patch } from "./picking.js";
 import { lang, onLang, t } from "./words.js";
 
 export const AREAS = ["solid", "void"];  // the layers with a switch of their own
@@ -62,6 +63,55 @@ export function onLayers(f, signal) {
   const seen = new MutationObserver(f);
   seen.observe(box, { attributes: true, attributeFilter: ["data-layers"] });
   signal.addEventListener("abort", () => seen.disconnect());
+}
+
+const DRAG_PX = 5;  // moved less than this, it was a press
+// The reader marks an area of `body` on the view: a press, or a drag across one side. `done(area)` once, unless
+// `signal` is aborted first. Beside the part the view turns as ever.
+export function pickArea(view, body, { box: isBox, done, signal }) {
+  const canvas = view.renderer.domElement;
+  let start = null;
+  const sight = e => { const { from, dir } = view.ray(e.clientX, e.clientY); return [from, dir]; };
+  const area = (s, a, b) => areaOf(body, s, a, b, body.bounds, isBox);
+  const show = found => {  // a patch of an outer side is drawn one cell deep
+    if (!found) return view.mark();
+    const lo = [...found.min_mm], hi = [...found.max_mm], k = found.face ? "xyz".indexOf(found.face[1]) : -1;
+    if (k >= 0) { if (found.face[0] === "+") lo[k] = hi[k] - body.h; else hi[k] = lo[k] + body.h; }
+    view.mark(lo, hi);
+  };
+  const now = e => {
+    if (!start.moved) return area(start, ...patch(body, start));
+    start.end = onLayer(body, start, ...sight(e)) || start.end;
+    return area(start, start.cell, start.end);
+  };
+  const on = (what, name, f, more = {}) => what.addEventListener(name, f, { signal, ...more });
+  on(box, "pointerdown", e => {
+    if (e.target !== canvas || e.button !== 0 || !e.isPrimary) return;
+    const met = hit(body, ...sight(e));
+    if (!met) return;
+    e.stopPropagation();  // the view does not turn
+    start = { ...met, cell: [...met.cell], end: met.cell, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    show(now(e));
+  }, { capture: true });
+  on(window, "pointermove", e => {
+    if (start && e.pointerId !== start.id) return;  // another finger
+    if (!start) {
+      if (e.target !== canvas || e.buttons) return;
+      const met = hit(body, ...sight(e));
+      return show(met && area(met, ...patch(body, met)));
+    }
+    start.moved ||= Math.hypot(e.clientX - start.x, e.clientY - start.y) >= DRAG_PX;
+    show(now(e));
+  });
+  on(window, "pointerup", e => {
+    if (!start || e.pointerId !== start.id) return;
+    const found = now(e);
+    start = null;
+    done(found);
+  });
+  on(window, "pointercancel", e => { if (start && e.pointerId !== start.id) return; start = null; view.mark(); });
+  signal.addEventListener("abort", () => { view.mark(); delete box.dataset.picking; });
+  box.dataset.picking = "";
 }
 
 // The screen that has the view in `place` lets go of it: what it drew is gone. Nothing happens when another
