@@ -634,22 +634,36 @@ def turn(stage: str = "#stage canvas", left: float = 0.12, right: float = 0.5,
     return [*out, Step("let go", f"mouse:up {right} .55 {stage}", hold=500)]
 
 
-def result_steps(id: str) -> list[Step]:
+def result_steps(id: str, swings: bool = False) -> list[Step]:
+    """The result turned and its numbers; with `swings` (`trabec modes` was run in its folder) the
+    part in its first mode, too. The driver asks for no motion, which the page is told to forget."""
     state = "q('#run .state')"
-    down = [
-        Step("the numbers", f"{state}.scrollTop = 420 * {ease(i / 10):.4f}",
-             hold=2000 if i == 10 else TICK_MS)
-        for i in range(1, 11)
-    ]  # fmt: skip
+
+    def down(what: str, to: str, hold: int) -> list[Step]:
+        return [
+            Step(what, f"window.y0 = {state}.scrollTop; window.y1 = {to}"),
+            *(Step(what, f"{state}.scrollTop = y0 + (y1 - y0) * {ease(i / 8):.4f}",
+                   hold=hold if i == 8 else TICK_MS) for i in range(1, 9)),
+        ]  # fmt: skip
+
+    mode = '[data-mode="0"]'
+    pressed = f"q('{mode}')?.ariaPressed === 'true'"
+    moving = [
+        *down("the vibrations", "q('#vibration').offsetTop - 8", 1200),
+        *click("the first mode", mode, pressed, 100),
+        *(Step("it swings", "", pressed, TICK_MS) for _ in range(34)),
+    ]
     return [
         OPEN,
+        Step("motion", "const real = matchMedia; window.matchMedia = q => /motion/.test(q)"
+             " ? { matches: false, addEventListener() {} } : real(q)"),
         Step("the run", f"location.hash = '#/run/{id}'", RESULT),
-        Step("rest", "mouse:move .5 .85 #stage canvas", hold=700),
-        *turn(left=0.3, right=0.62),
-        *down,
+        Step("rest", "mouse:move .5 .85 #stage canvas", hold=500),
+        *turn(left=0.3, right=0.62, n=28 if swings else 36),
+        *(moving if swings else down("the numbers", "420", 2000)),
         Step("back up", f"{state}.scrollTop = 0", hold=200),
-        Step("the button", "mouse:move .5 .5 #download", hold=2000),
-    ]
+        Step("the button", "mouse:move .5 .5 #download", hold=1500),
+    ]  # fmt: skip
 
 
 # ---- the research dashboard ----------------------------------------------------------------------
@@ -731,7 +745,8 @@ def dashboard(out: Path, work: Path) -> dict:
 def of_run(name: str, run: Path, kept: Path | None, out: Path, work: Path) -> dict:
     """The GIF `name` of a run: with `kept` its progress, else its result."""
     with studio_of(run, work, kept) as (base, seen):
-        steps = run_steps(run.name, seen) if kept else result_steps(run.name)
+        swings = (run / results.RUN_DIR / "modes.bin").is_file()
+        steps = run_steps(run.name, seen) if kept else result_steps(run.name, swings)
         shots = record(base, steps, work, window=BENCH)
     facts = write_gif(name, timeline(shots), out, BENCH["scale"])
     if seen:
