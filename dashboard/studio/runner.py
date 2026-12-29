@@ -45,7 +45,7 @@ SESSION = "session.pt"  # what the engine continues from, in its --out
 POLL_S = 0.1
 LOG_TAIL_BYTES = 65536
 REASON_CHARS = 500
-VIEW_KEYS = ("id", "title", "digest", "by", "run", "state", "reason", "held", "created_at",
+VIEW_KEYS = ("id", "title", "digest", "run", "state", "reason", "held", "created_at",
              "started_at", "ended_at")  # fmt: skip
 
 log = logging.getLogger(__name__)

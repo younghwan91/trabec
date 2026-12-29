@@ -175,7 +175,7 @@ def test_a_view_says_what_the_page_needs(repo):
             view = runner.get(first)
             assert view.pop("created_at") <= view.pop("started_at") <= time.time()
             assert view == {
-                "id": first, "title": "Part", "digest": "sha256:0", "by": "Kim",
+                "id": first, "title": "Part", "digest": "sha256:0",
                 "run": {"h_mm": 2.5, "max_iter": 300}, "state": "running", "reason": None,
                 "held": False, "stopping": False, "ended_at": None,
                 "folder": f"build/studio/runs/{first}",

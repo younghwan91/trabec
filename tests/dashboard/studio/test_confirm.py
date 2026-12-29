@@ -162,7 +162,7 @@ def test_the_engine_reads_a_temporary_copy_at_the_runs_h(ctx):
     assert copy.parent.name not in got["summary"] and "build/" not in got["summary"]
     assert ctx.left() == [] and ctx.path.read_bytes() == before
     folder = ctx.folder()
-    ctx.confirmer.accept(got["token"], "Ann", folder)  # the token is of the revision itself
+    ctx.confirmer.accept(got["token"], folder)  # the token is of the revision itself
     assert (folder / "scene.yaml").read_bytes().startswith(before)
 
 
@@ -238,13 +238,13 @@ def test_an_engine_that_hangs_is_stopped_with_its_children(ctx, monkeypatch):
 
 def test_the_accepted_copy_is_confirmed_by_the_engines_rules(ctx):
     asked, folder, before = ctx.ask(), ctx.folder(), ctx.path.read_bytes()
-    got = ctx.confirmer.accept(asked["token"], "  김하늘 ", folder)
+    got = ctx.confirmer.accept(asked["token"], folder)
     assert got == {"scene": "build/studio/runs/r1/scene.yaml", "digest": asked["digest"],
-                   "run": RUN, "by": "김하늘"}  # fmt: skip
+                   "run": RUN, "by": cf.BY}  # fmt: skip
     scene = ctx.repo / got["scene"]
     raw = read_yaml(scene)
     assert sc.confirmation_state(raw, folder) == "confirmed"
-    assert raw["confirmation"] == {"by": "김하늘", "at": "2027-01-15T08:00:00+00:00",
+    assert raw["confirmation"] == {"by": cf.BY, "at": "2027-01-15T08:00:00+00:00",
                                    "digest": asked["digest"], "via": "studio"}  # fmt: skip
     assert scene.read_text() == sc._with_block(ctx.path.read_text(), raw["confirmation"])
     assert cf.MARKER == sc.MARKER
@@ -252,21 +252,10 @@ def test_the_accepted_copy_is_confirmed_by_the_engines_rules(ctx):
     assert [p.name for p in folder.iterdir()] == ["scene.yaml"]
 
 
-@pytest.mark.parametrize("by", ['a "b" \\ {c}: #d', "O'Neil, 1", "yes", "2027-01-15", "😀"])
-def test_any_name_is_written_as_a_text(ctx, by):
-    folder = ctx.folder()
-    ctx.confirmer.accept(ctx.ask()["token"], by, folder)
-    raw = read_yaml(folder / "scene.yaml")
-    assert raw["confirmation"]["by"] == by
-    assert (folder / "scene.yaml").read_text() == sc._with_block(
-        ctx.path.read_text(), raw["confirmation"]
-    )
-
-
 def test_what_the_caller_does_to_the_asked_run_does_not_change_the_token(ctx):
     asked = ctx.ask()
     asked["run"]["max_iter"] = 300
-    assert ctx.confirmer.accept(asked["token"], "Ann", ctx.folder())["run"] == RUN
+    assert ctx.confirmer.accept(asked["token"], ctx.folder())["run"] == RUN
 
 
 def _conditions(ctx):
@@ -289,33 +278,33 @@ def _broken(ctx):
 def test_a_file_changed_after_ask_is_refused_and_the_token_spent(ctx, change):
     token, folder, before = ctx.ask()["token"], ctx.folder(), ctx.path.read_bytes()
     change(ctx)
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 409, "confirm_changed")
+    refused(lambda: ctx.confirmer.accept(token, folder), 409, "confirm_changed")
     ctx.path.unlink(missing_ok=True)
     ctx.path.write_bytes(before)
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 409, "confirm_expired")
+    refused(lambda: ctx.confirmer.accept(token, folder), 409, "confirm_expired")
     assert list(folder.iterdir()) == []
 
 
 def test_a_new_revision_after_ask_is_refused(ctx):
     token, folder = ctx.ask()["token"], ctx.folder()
     ctx.drafts.add_revision(ctx.draft, 1, ctx.form)
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 409, "confirm_changed")
+    refused(lambda: ctx.confirmer.accept(token, folder), 409, "confirm_changed")
     assert list(folder.iterdir()) == []
 
 
 def test_an_expired_or_unknown_token_is_refused(ctx):
     token, folder = ctx.ask()["token"], ctx.folder()
     for unknown in ("x", "", None, ["x"]):
-        refused(lambda u=unknown: ctx.confirmer.accept(u, "Ann", folder), 409, "confirm_expired")
+        refused(lambda u=unknown: ctx.confirmer.accept(u, folder), 409, "confirm_expired")
     ctx.clock.t += 600
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 409, "confirm_expired")
+    refused(lambda: ctx.confirmer.accept(token, folder), 409, "confirm_expired")
     assert list(folder.iterdir()) == []
 
 
 def test_a_token_lives_ten_minutes(ctx):
     token = ctx.ask()["token"]
     ctx.clock.t += 599
-    ctx.confirmer.accept(token, "Ann", ctx.folder())
+    ctx.confirmer.accept(token, ctx.folder())
 
 
 def test_two_presses_at_once_make_one_copy(ctx):
@@ -328,7 +317,7 @@ def test_two_presses_at_once_make_one_copy(ctx):
     def press(folder: Path):
         gate.wait()
         try:
-            return ctx.confirmer.accept(token, "Ann", folder)
+            return ctx.confirmer.accept(token, folder)
         except Refused as e:
             return e.status
 
@@ -338,36 +327,36 @@ def test_two_presses_at_once_make_one_copy(ctx):
     assert sum((f / "scene.yaml").exists() for f in folders) == 1
 
 
-@pytest.mark.parametrize("by, code", [
-    ("", "confirm_name_missing"), ("  ", "confirm_name_missing"), (None, "confirm_name_missing"),
-    ("a" * 81, "confirm_name_too_long"), ("Ann\nLee", "confirm_name_characters"),
-    ("Ann\n", "confirm_name_characters"), ("Ann\x07", "confirm_name_characters"),
-    ("Ann\u2028Lee", "confirm_name_characters"), ("Ann\u202eeeL", "confirm_name_characters"),
-    ("Ann\ud800", "confirm_name_characters"),
+@pytest.mark.parametrize("title, code", [
+    ("a" * 81, "run_title_too_long"), ("one\ntwo", "run_title_characters"),
+    ("a\x07", "run_title_characters"), ("a\u2028b", "run_title_characters"),
+    ("a\u202eb", "run_title_characters"), ("a\ud800", "run_title_characters"), (3, "not_text"),
 ])  # fmt: skip
-def test_a_refused_name_leaves_the_token(ctx, by, code):
-    token, folder = ctx.ask()["token"], ctx.folder()
-    err = refused(lambda: ctx.confirmer.accept(token, by, folder), 422, code)
-    assert err.field == "by" and list(folder.iterdir()) == []
-    assert ctx.confirmer.accept(token, "a" * 80, folder)["by"] == "a" * 80
+def test_a_title_that_is_no_line_of_text_is_refused(title, code):
+    err = refused(lambda: cf.run_title(title), 422, code)
+    assert err.field == "title"
+
+
+def test_a_title_is_optional_and_stripped():
+    assert [cf.run_title(t) for t in (None, "  ", " 얇은 판 2 ")] == ["", "", "얇은 판 2"]
 
 
 def test_a_copy_that_reads_back_otherwise_is_removed(ctx, monkeypatch):
     token, folder = ctx.ask()["token"], ctx.folder()
     whole = cf.confirmation_text
     monkeypatch.setattr(cf, "confirmation_text", lambda text, block: whole(text, block) + "x: 1\n")
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 500, "confirm_copy_failed")
+    refused(lambda: ctx.confirmer.accept(token, folder), 500, "confirm_copy_failed")
     assert list(folder.iterdir()) == []
 
 
 def test_accept_makes_no_folder_and_replaces_no_copy(ctx):
     missing = ctx.runs / "none" / "r1"
     token = ctx.ask()["token"]
-    refused(lambda: ctx.confirmer.accept(token, "Ann", missing), 500, "confirm_copy_failed")
+    refused(lambda: ctx.confirmer.accept(token, missing), 500, "confirm_copy_failed")
     assert not missing.parent.exists()
     folder, token = ctx.folder(), ctx.ask()["token"]
     (folder / "scene.yaml").write_text("another run's\n")
-    refused(lambda: ctx.confirmer.accept(token, "Ann", folder), 500, "confirm_copy_failed")
+    refused(lambda: ctx.confirmer.accept(token, folder), 500, "confirm_copy_failed")
     assert (folder / "scene.yaml").read_text() == "another run's\n"
 
 
@@ -379,8 +368,8 @@ def test_at_most_32_tokens_are_kept_and_the_oldest_goes(ctx, monkeypatch):
     tokens = [ctx.ask()["token"] for _ in range(33)]
     assert len(set(tokens)) == 33
     folder = ctx.folder()
-    refused(lambda: ctx.confirmer.accept(tokens[0], "Ann", folder), 409, "confirm_expired")
-    ctx.confirmer.accept(tokens[1], "Ann", folder)
+    refused(lambda: ctx.confirmer.accept(tokens[0], folder), 409, "confirm_expired")
+    ctx.confirmer.accept(tokens[1], folder)
 
 
 # words and the real engine
@@ -388,13 +377,17 @@ def test_at_most_32_tokens_are_kept_and_the_oldest_goes(ctx, monkeypatch):
 
 def test_every_message_is_said_in_both_languages():
     said = [
-        *(say(c) for c in KO if c.startswith("confirm_") and not KO[c].__code__.co_argcount),
-        say("confirm_name_too_long", limit=80),
+        *(
+            say(c)
+            for c in KO
+            if c.startswith(("confirm_", "run_title_")) and not KO[c].__code__.co_argcount
+        ),
+        say("run_title_too_long", limit=80),
         say("confirm_needs_preview", h="2.5"),
         say("confirm_timeout", seconds="60"),
         say("confirm_engine_failed", exit_code=2),
     ]
-    assert {m.code for m in said} == {c for c in EN if c.startswith("confirm_")}
+    assert {m.code for m in said} == {c for c in EN if c.startswith(("confirm_", "run_title_"))}
     for m in said:
         assert isinstance(m, Said) and HANGUL.search(m)
         assert render(m, "en") and not HANGUL.search(render(m, "en"))
@@ -417,7 +410,7 @@ def test_the_real_engine_shows_the_conditions_and_takes_the_copy(ctx):
     assert f"digest of these conditions: {asked['digest']}" in asked["summary"].splitlines()
     assert "trabec scene confirm" not in asked["summary"] and "--yes" not in asked["summary"]
     assert "confirmation" not in raw and read_yaml(ctx.path) == raw
-    confirmer.accept(asked["token"], "Ann", folder)
+    confirmer.accept(asked["token"], folder)
     load_problem(folder / "scene.yaml")  # a run would start: no SceneUnconfirmed
 
 

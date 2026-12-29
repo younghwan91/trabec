@@ -253,6 +253,7 @@ dialog::backdrop { background: var(--scrim); }
 
 /* ---- the window that confirms, the run and its result ---- */
 input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background-color: var(--card); }
+::placeholder { color: var(--muted); opacity: 1; }
 #confirm { width: min(760px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
 #confirm[open] { justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
 #confirm h2:focus, #run h2:focus { outline: none; }

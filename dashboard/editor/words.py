@@ -79,9 +79,8 @@ def _count(n: int, one: str, more: str) -> str:
 
 KO: dict[str, Callable[..., str]] = {
     # the studio: confirming a run
-    "confirm_name_missing": lambda: "확인하는 사람의 이름을 적어 주세요",
-    "confirm_name_too_long": lambda limit: f"이름은 {limit}자까지 적을 수 있습니다",
-    "confirm_name_characters": lambda: "이름에 줄바꿈이나 보이지 않는 문자를 넣을 수 없습니다",
+    "run_title_too_long": lambda limit: f"실행 이름은 {limit}자까지 적을 수 있습니다",
+    "run_title_characters": lambda: "실행 이름에 줄바꿈이나 보이지 않는 문자를 넣을 수 없습니다",
     "confirm_old_revision": lambda: "더 새로운 판이 있습니다. 마지막 판을 확인해 주세요",
     "confirm_unusable": lambda: "이 판의 장면 파일은 확인할 수 없습니다",
     "confirm_needs_preview": lambda h: (
@@ -286,9 +285,10 @@ KO: dict[str, Callable[..., str]] = {
 
 EN: dict[str, Callable[..., str]] = {
     # the studio: confirming a run
-    "confirm_name_missing": lambda: "Enter the name of the person confirming",
-    "confirm_name_too_long": lambda limit: f"The name can have at most {limit} characters",
-    "confirm_name_characters": lambda: "The name cannot hold line breaks or invisible characters",
+    "run_title_too_long": lambda limit: f"The name of the run can have at most {limit} characters",
+    "run_title_characters": lambda: (
+        "The name of the run cannot hold line breaks or invisible characters"
+    ),
     "confirm_old_revision": lambda: "There is a newer revision. Confirm the latest one",
     "confirm_unusable": lambda: "The scene file of this revision cannot be confirmed",
     "confirm_needs_preview": lambda h: (

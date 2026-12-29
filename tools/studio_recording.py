@@ -23,7 +23,7 @@ one's own time; the run's end is its real end. Only the waiting is shortened, ev
 the dashboard over them alone; the page is refused when it holds a home folder, this computer's or
 this user's name or an e-mail address.
 
-The line that names who confirmed a run is taken off the page before anything is photographed. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
+The page does not say who confirmed a run. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
 and all of them together at most 10 MB. Needs Chromium (see viewer_shot.py), Node 22 and Pillow.
 """  # noqa: E501
 
@@ -584,8 +584,6 @@ def studio_of(run: Path, work: Path, kept: Path | None = None):
 PICTURES = 72  # looks at a run
 # What stands above it names who confirmed the run. The page is made longer at its end, so that it
 # can always be scrolled so far.
-NAMELESS = "q('#run .by').hidden = true"
-UNNAMED = "!q('#run .by').checkVisibility()"
 
 
 def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
@@ -611,13 +609,13 @@ def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
             out += [Step("the first moment", take, "!flying"),
                     Step("the run", f"location.hash = '#/run/{id}'", "run() === 'running'"),
                     Step("the first shape", "", f"{shown} && q('#stage canvas')"),
-                    Step("no name", NAMELESS, UNNAMED)]  # fmt: skip
+]  # fmt: skip
             take = ""
         hold = 900 if k == 0 else 1000 if last else TICK_MS * times + 40 * times
-        out.append(Step(f"step {m.doc['step']}", take, f"{shown} && !flying && {UNNAMED}", hold))
+        out.append(Step(f"step {m.doc['step']}", take, f"{shown} && !flying", hold))
     return out + [
         Step("the end", "take('end', now_)", f"{RESULT} && !flying"),
-        Step("the result", "", f"{RESULT} && {UNNAMED}", 2400),
+        Step("the result", "", f"{RESULT}", 2400),
     ]
 
 
@@ -646,7 +644,6 @@ def result_steps(id: str) -> list[Step]:
     return [
         OPEN,
         Step("the run", f"location.hash = '#/run/{id}'", RESULT),
-        Step("no name", NAMELESS, UNNAMED),
         Step("rest", "mouse:move .5 .85 #stage canvas", hold=700),
         *turn(left=0.3, right=0.62),
         *down,

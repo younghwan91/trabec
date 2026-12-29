@@ -46,7 +46,7 @@ from ..records import load_json
 from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
 from . import parts, results, stl
-from .confirm import Confirmer, Refused
+from .confirm import Confirmer, Refused, run_title
 from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
@@ -209,11 +209,12 @@ class _Studio:
 
     # runs
 
-    def add_run(self, token: object, by: object) -> dict:
+    def add_run(self, token: object, title: object) -> dict:
+        title = run_title(title)  # a refused one spends no token
         folder = self.runner.new_folder()
         try:
-            accepted = self.confirmer.accept(token, by, folder)
-            title = title_of(_yaml(folder / "scene.yaml").get("name"))
+            accepted = self.confirmer.accept(token, folder)
+            title = title or title_of(_yaml(folder / "scene.yaml").get("name"))
             view = self.runner.add(accepted, title)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
@@ -393,8 +394,8 @@ def _routes(studio: _Studio) -> list:
         return JSONResponse(await studio.confirmer.ask(id, rev, body["run"]))
 
     async def add(request: Request) -> Response:
-        body = await body_of(request, "token", "by")
-        got = await run_in_threadpool(studio.add_run, body["token"], body["by"])
+        body = await body_of(request, "token", "title")
+        got = await run_in_threadpool(studio.add_run, body["token"], body["title"])
         return JSONResponse(got, status_code=201)
 
     def runs(request: Request) -> Response:

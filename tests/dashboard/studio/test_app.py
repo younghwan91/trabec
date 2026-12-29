@@ -80,7 +80,7 @@ class Studio:
 
     def run(self, **plan) -> str:
         self.plan(**plan)
-        return self.post("/api/runs", {"token": self.token(), "by": "Kim"}, 201)["id"]
+        return self.post("/api/runs", {"token": self.token(), "title": None}, 201)["id"]
 
     def until(self, id: str, *states: str) -> dict:
         end = time.monotonic() + 60
@@ -378,7 +378,7 @@ def test_an_opened_part_has_one_name(studio, line, title):
     assert studio.get(f"/api/drafts/{d['id']}").json()["title"] == title
     studio.preview(d["id"])
     token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", {"run": RUN})["token"]
-    run = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    run = studio.post("/api/runs", {"token": token, "title": None}, 201)
     assert run["title"] == title
     assert studio.get("/api/runs").json()["runs"][0]["title"] == title
     url = studio.until(run["id"], "done")["result"]["stl_url"]
@@ -576,8 +576,8 @@ def test_from_an_example_to_a_finished_run(studio):
     assert asked.keys() == {"token", "summary", "digest", "run", "expires"}
     assert "the conditions" in asked["summary"]
 
-    run = studio.post("/api/runs", {"token": asked["token"], "by": " Kim "}, 201)
-    assert (run["title"], run["by"], run["cells"]) == ("cantilever", "Kim", 1536)
+    run = studio.post("/api/runs", {"token": asked["token"], "title": None}, 201)
+    assert (run["title"], run["cells"]) == ("cantilever", 1536)
     assert (run["h_mm"], run["max_iter"]) == (2.5, 300)
     id = run["id"]
     done = studio.until(id, *ENDED)
@@ -597,12 +597,12 @@ def test_from_an_example_to_a_finished_run(studio):
     listed = studio.get("/api/runs").json()["runs"]
     assert [r["id"] for r in listed] == [id] and "result" not in listed[0]
     # the same confirmation cannot start a second run, and the refusal leaves no folder
-    again = studio.post("/api/runs", {"token": asked["token"], "by": "Kim"}, 409)
+    again = studio.post("/api/runs", {"token": asked["token"], "title": None}, 409)
     studio.error(again, "token")
     assert [p.name for p in (studio.repo / "build/studio/runs").iterdir()] == [id]
 
 
-def test_a_confirmation_needs_a_preview_a_name_and_good_settings(studio):
+def test_a_confirmation_needs_a_preview_and_good_settings(studio):
     d = studio.draft()["id"]
     url = f"/api/drafts/{d}/revisions/1/confirm"
     studio.error(studio.post(url, {"run": RUN}, 409), "h_mm")
@@ -610,11 +610,11 @@ def test_a_confirmation_needs_a_preview_a_name_and_good_settings(studio):
     studio.error(studio.post(url, {"run": {"h_mm": 2.5}}, 422), "max_iter")
     studio.error(studio.post(url, {}, 422), "run")
     token = studio.token()
-    studio.error(studio.post("/api/runs", {"token": token, "by": " "}, 422), "by")
-    studio.error(studio.post("/api/runs", {"token": token}, 422), "by")
-    studio.error(studio.post("/api/runs", {"token": 3, "by": "Kim"}, 409), "token")
+    studio.error(studio.post("/api/runs", {"token": token, "title": "a\nb"}, 422), "title")
+    studio.error(studio.post("/api/runs", {"token": token}, 422), "title")
+    studio.error(studio.post("/api/runs", {"token": 3, "title": None}, 409), "token")
     assert list((studio.repo / "build/studio/runs").iterdir()) == []
-    studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)  # a bad name spends nothing
+    studio.post("/api/runs", {"token": token, "title": None}, 201)  # a bad name spends nothing
 
 
 @pytest.mark.parametrize(
@@ -658,7 +658,7 @@ def test_the_name_of_a_download_is_safe(studio, name, saved):
     d = studio.post("/api/drafts", {"name": "x.yaml", "text": text}, 201)["id"]
     studio.preview(d)
     token = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": RUN})["token"]
-    run = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+    run = studio.post("/api/runs", {"token": token, "title": None}, 201)
     assert run["title"] and "\n" not in run["title"] and len(run["title"]) <= 80
     url = studio.until(run["id"], "done")["result"]["stl_url"]
     said = studio.get(url + "&download=1").headers["content-disposition"]
@@ -713,7 +713,7 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         one.preview(d["id"], 5.0, rev=2)
         body = {"run": {"h_mm": 5.0, "max_iter": 120}}
         token = one.post(f"/api/drafts/{d['id']}/revisions/2/confirm", body)["token"]
-        id = one.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+        id = one.post("/api/runs", {"token": token, "title": None}, 201)["id"]
         run = one.until(id, *ENDED)
     shutil.rmtree(repo / "build/studio/drafts")  # the first draft may be long gone
     with client_of(create_app(repo, ENGINE)) as client:
@@ -730,7 +730,7 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         assert "confirm" not in path.read_text() and "Kim" not in path.read_text()
         assert _digest(repo, path) == run["digest"]
         # it runs only after a preview, a new question and a new answer
-        studio.error(studio.post("/api/runs", {"token": token, "by": "Kim"}, 409), "token")
+        studio.error(studio.post("/api/runs", {"token": token, "title": None}, 409), "token")
         url = f"/api/drafts/{new['id']}/revisions/1/confirm"
         studio.error(studio.post(url, body, 409), "h_mm")
         assert [r["id"] for r in studio.get("/api/runs").json()["runs"]] == [id]
@@ -738,7 +738,7 @@ def test_a_past_run_gives_a_new_draft(repo, state):
         assert _files(studio.folder(id)) == before
         studio.preview(new["id"], 5.0)
         token = studio.post(url, body)["token"]
-        assert studio.post("/api/runs", {"token": token, "by": "Lee"}, 201)["id"] != id
+        assert studio.post("/api/runs", {"token": token, "title": None}, 201)["id"] != id
 
 
 def test_the_draft_of_a_run_starts_at_the_runs_cell_size(repo):
@@ -750,7 +750,7 @@ def test_the_draft_of_a_run_starts_at_the_runs_cell_size(repo):
         studio.preview(d["id"], 4.0)
         body = {"run": {"h_mm": 4.0, "max_iter": 120}}
         token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
-        id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+        id = studio.post("/api/runs", {"token": token, "title": None}, 201)["id"]
         studio.until(id, *ENDED)
         new = studio.post(f"/api/runs/{id}/draft", {}, 201)
         assert (new["own_h_mm"], new["start_h_mm"]) == (5.0, 4.0)
@@ -769,7 +769,7 @@ def test_a_run_tells_its_material_and_whether_its_part_is_held(studio):
         studio.preview(d["id"], h)
         url = f"/api/drafts/{d['id']}/revisions/1/confirm"
         token = studio.post(url, {"run": {"h_mm": h, "max_iter": 9}})["token"]
-        run = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+        run = studio.post("/api/runs", {"token": token, "title": None}, 201)
         listed = next(r for r in studio.get("/api/runs").json()["runs"] if r["id"] == run["id"])
         assert all(listed[k] == run[k] for k in ("h_mm", "material", "inertia_relief"))
         return run["material"], run["inertia_relief"]
@@ -989,7 +989,7 @@ def test_a_run_says_its_physics(studio, name, physics):
     studio.preview(d["id"], d["start_h_mm"])
     body = {"run": {"h_mm": d["start_h_mm"], "max_iter": 300}}
     token = studio.post(f"/api/drafts/{d['id']}/revisions/1/confirm", body)["token"]
-    assert studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["physics"] == physics
+    assert studio.post("/api/runs", {"token": token, "title": None}, 201)["physics"] == physics
 
 
 @pytest.mark.parametrize("h, finer", [(2.5, 2.0), (4.0, 3.0), (1.0, 0.5), (0.6, None)])
@@ -1000,7 +1000,7 @@ def test_a_refused_run_offers_the_next_finer_size_that_fits(studio, h, finer):
     studio.plan(refused="two pieces")
     body = {"run": {"h_mm": h, "max_iter": 300}}
     token = studio.post(f"/api/drafts/{d}/revisions/1/confirm", body)["token"]
-    id = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)["id"]
+    id = studio.post("/api/runs", {"token": token, "title": None}, 201)["id"]
     run = studio.until(id, *ENDED)
     assert run["state"] == "refused" and run["finer_h_mm"] == finer
     if finer:
@@ -1022,7 +1022,7 @@ def test_a_run_says_whether_it_was_continued(studio):
 def test_a_run_that_was_queued_is_named_even_when_its_answer_cannot_be_built(studio, monkeypatch):
     token = studio.token()
     monkeypatch.setattr(studio.client.app.state.runner, "ways_on", lambda view: 1 / 0)
-    got = studio.post("/api/runs", {"token": token, "by": "Test script"}, 201)
+    got = studio.post("/api/runs", {"token": token, "title": None}, 201)
     monkeypatch.undo()
     (run,) = studio.get("/api/runs").json()["runs"]
     assert got == {"id": run["id"]}
@@ -1069,7 +1069,7 @@ def test_the_run_of_an_stl_and_a_draft_made_of_it_have_the_shape(studio):
     studio.preview(id, h)
     run = {"h_mm": h, "max_iter": 300}
     token = studio.post(f"/api/drafts/{id}/revisions/1/confirm", {"run": run})["token"]
-    r = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+    r = studio.post("/api/runs", {"token": token, "title": None}, 201)
     assert r["cells"] == round(40 / h) ** 3
     shape = (studio.folder(r["id"]) / "part.stl").read_bytes()
     assert shape == (studio.repo / "build/studio/drafts" / id / "part.stl").read_bytes()
