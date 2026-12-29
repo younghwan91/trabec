@@ -339,6 +339,9 @@ def test_a_title_that_is_no_line_of_text_is_refused(title, code):
 
 def test_a_title_is_optional_and_stripped():
     assert [cf.run_title(t) for t in (None, "  ", " 얇은 판 2 ")] == ["", "", "얇은 판 2"]
+    assert cf.run_title("\u3164") == "" and cf.run_title("\u200d") == ""  # nothing to be seen
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    assert cf.run_title(family) == family
 
 
 def test_a_copy_that_reads_back_otherwise_is_removed(ctx, monkeypatch):

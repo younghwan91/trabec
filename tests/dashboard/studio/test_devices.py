@@ -43,6 +43,24 @@ def test_a_device_that_is_not_there_is_refused(studio, device):  # noqa: F811
     studio.error(studio.post(url, {"run": {**RUN, "device": device}}, 422), "device")
 
 
+def test_a_run_whose_gpu_is_gone_waits_for_it(studio):  # noqa: F811
+    """Continued without its GPU the run would fail, and could never go on again."""
+    studio.plan(devices={"torch": "2.16.0+cu132", "gpus": [GPU]}, converged=False)
+    d = studio.draft()["id"]
+    studio.preview(d)
+    run = {**RUN, "device": "cuda:0"}
+    token = studio.post(f"/api/drafts/{d}/revisions/1/confirm", {"run": run})["token"]
+    id = studio.post("/api/runs", {"token": token, "title": None}, 201)["id"]
+    studio.until(id, "not_converged")
+    studio.client.app.state.devices._found = {"gpus": [], "torch": "2.16.0+cpu"}
+    said = studio.error(studio.post(f"/api/runs/{id}/resume", status=409), "device")
+    assert "--no-sync" in said["en"]
+    after = studio.get(f"/api/runs/{id}").json()
+    assert after["state"] == "not_converged" and after["can_resume"]
+    studio.client.app.state.devices._found = {"gpus": [GPU], "torch": "2.16.0+cu132"}
+    studio.post(f"/api/runs/{id}/resume")
+
+
 def test_a_run_on_the_cpu_is_recorded_as_before(studio):  # noqa: F811
     d = studio.draft()["id"]
     studio.preview(d)

@@ -62,7 +62,9 @@ class Vibration:
             args.append(f"--mass={region}={grams!r}")
         command = [*self.engine, "modes", str(folder / results.RUN_DIR), "--problem",
                    str(folder / "scene.yaml"), "--density", repr(density), *args]  # fmt: skip
-        with self._lock:
+        if not self._lock.acquire(blocking=False):
+            raise Refused(409, "", say("modes_busy"))
+        try:
             try:
                 got = subprocess.run(command, cwd=self.repo, capture_output=True, text=True,
                                      timeout=LIMIT_S, stdin=subprocess.DEVNULL)  # fmt: skip
@@ -71,6 +73,8 @@ class Vibration:
             except OSError:
                 raise Refused(500, "", say("modes_failed", reason="")) from None
             doc = read(folder)
+        finally:
+            self._lock.release()
         if got.returncode or doc is None:
             last = (got.stderr.strip().splitlines() or [""])[-1]
             reason = last.removeprefix("trabec: error: ")[:300].replace(f"{self.repo}/", "")

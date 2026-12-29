@@ -2410,20 +2410,22 @@ def cmd_modes(args) -> int:
         raise UsageError("give the material's --density in g/cm3 (the scene has none)")
     free = raw.get("inertia_relief")
     masses = [(m["region"], float(m["mass_g"])) for m in free["masses"]] if free else []
-    for name, g in _masses(args.mass):
+    riding = _masses(args.mass)
+    for name, _ in riding:
         if name not in build.regions:
             raise UsageError(f"--mass: the scene has no region {name!r}")
-        masses.append((name, g))
     fixed = None if free else problem.basis.fixed.numpy()
     cells = (design > 0.5).numpy()
     try:
         doc, shapes = modes.design_modes(
             cells, problem.settings.h_mm, material, density, fixed=fixed,
-            masses=[(build.regions[n].nodes.numpy(), g) for n, g in masses],
+            masses=[(build.regions[n].nodes.numpy(), g) for n, g in [*masses, *riding]],
         )  # fmt: skip
     except ValueError as err:
         raise UsageError(str(err)) from None
+    # the free body's own lumped masses, and apart from them what --mass put on the part
     doc["masses"] = [{"region": n, "g": g} for n, g in masses]
+    doc["riding"] = [{"region": n, "g": g} for n, g in riding]
     parts = modes.surface(cells, problem.settings.h_mm, problem.domain.origin_mm, shapes)
     doc = modes.write(args.run, doc, *parts)
     for i, f in enumerate(doc["hz"]):

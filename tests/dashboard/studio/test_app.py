@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 import pytest
 import yaml
@@ -649,7 +649,7 @@ def test_a_number_that_is_none_does_not_break_the_answer(studio):
 
 @pytest.mark.parametrize(
     "name, saved",
-    [('a "b"; \\ c/../d\n', "a-b-c-d"), ("받침대", "part"), ("x" * 500, "x" * 60), (3, "part"),
+    [('a "b"; \\ c/../d\n', "a-b-c-d"), ("받침대 2", "받침대-2"), ("x" * 500, "x" * 60), (3, "part"),  # noqa: E501
      (".hidden", "hidden")],
 )  # fmt: skip
 def test_the_name_of_a_download_is_safe(studio, name, saved):
@@ -662,7 +662,11 @@ def test_the_name_of_a_download_is_safe(studio, name, saved):
     assert run["title"] and "\n" not in run["title"] and len(run["title"]) <= 80
     url = studio.until(run["id"], "done")["result"]["stl_url"]
     said = studio.get(url + "&download=1").headers["content-disposition"]
-    assert said == f'attachment; filename="{saved}-{run["id"]}.stl"'
+    whole = f"{saved}-{run['id']}.stl"
+    assert said in (
+        f'attachment; filename="{whole}"',
+        f"attachment; filename*=utf-8''{quote(whole)}",
+    )  # noqa: E501
 
 
 def test_stop_resume_and_requeue(studio):

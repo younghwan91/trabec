@@ -70,11 +70,14 @@ export function onLayers(f, signal) {
 const DRAG_PX = 5;  // moved less than this, it was a press
 // The reader marks an area of `body` on the view: a press, or a drag across one side. `done(area)` once, unless
 // `signal` is aborted first. Beside the part the view turns as ever.
-export function pickArea(view, body, { box: isBox, whole = false, done, signal }) {
+export function pickArea(view, body, { box: isBox, whole = false, through = false, done, signal }) {
   const canvas = view.renderer.domElement;
   let start = null;
   const sight = e => { const { from, dir } = view.ray(e.clientX, e.clientY); return [from, dir]; };
-  const area = (s, a, b) => areaOf(body, s, a, b, body.bounds, isBox);
+  const area = (s, a, b) => {
+    const found = areaOf(body, s, a, b, body.bounds, isBox);
+    return through ? { face: null, min_mm: found.min_mm.with(s.axis, body.bounds[0][s.axis]), max_mm: found.max_mm.with(s.axis, body.bounds[1][s.axis]) } : found;
+  };
   // with `whole`, a press on an outer side of a box takes all of it: {side: "+z"}
   const pressed = s => {
     const found = area(s, ...patch(body, s));

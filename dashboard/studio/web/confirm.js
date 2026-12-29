@@ -122,7 +122,7 @@ export function reviewAndRun(ready, app) {
     show("ready", "confirm.title",
       h("p", { class: "help", id: "engine-words" }, () => t("confirm.engine")),
       h("pre", { lang: "en", tabindex: "0", "aria-describedby": "engine-words", "aria-label": () => t("confirm.summary") }, summary),
-      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) }) + (run.device ? ` ${t("confirm.gpu")}` : "")),
+      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) }) + ` ${t(run.device ? "confirm.gpu" : "confirm.cpu")}`),
       h("form", { class: "confirm-form", novalidate: true, onsubmit: start },
         h("p", {}, () => t("confirm.means")),
         h("div", { class: "fld" }, h("label", { class: "lab", for: "run-title" }, () => t("confirm.name")), h("div", { class: "ctl" }, title_), wrong, h("p", { class: "help", id: "title-why" }, () => t("confirm.nameWhy"))),

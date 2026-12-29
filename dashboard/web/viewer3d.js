@@ -833,7 +833,7 @@ export class Viewer {
     this.labelPts = [];
     for (const a of items.arrows) {
       const at = a.push ? a.start : a.end;  // a push arrow's free end is its tail
-      this.labelPts.push({ p: V(at), q: V(a.push ? a.end : a.start), text: `${G.g3(a.force)} N`, colour: a.colour, layer: a.layer, case: a.case, force: a.force });
+      this.labelPts.push({ p: V(at), q: V(a.push ? a.end : a.start), text: `${G.g3(a.force)} N`, colour: a.colour, layer: a.layer, case: a.case, force: a.force, d: V(a.end).sub(V(a.start)).normalize() });
     }
     for (const g of items.rings) this.labelPts.push({ p: V(g.centre), text: `${G.g3(g.moment)} N·mm`, colour: g.colour, layer: g.layer, case: g.case, force: 0, moment: g.moment });
     this.labelPts.sort((a, b) => b.force - a.force);  // where numbers collide the largest force stays
@@ -942,10 +942,11 @@ export class Viewer {
     const v = V(at).project(this.camera);
     return v.z < 1 ? { x: (v.x + 1) / 2 * this.stage.clientWidth, y: (1 - v.y) / 2 * this.stage.clientHeight } : null;
   }
-  // The free end of the arrow that acts nearest to `at` (mm), null without arrows.
-  tail(at) {
-    const p = V(at), arrows = (this.labelPts || []).filter(l => l.q);
-    return arrows.length ? arrows.reduce((a, b) => b.q.distanceTo(p) < a.q.distanceTo(p) ? b : a).p.toArray() : null;
+  // The free end of the arrow that acts nearest to `at` (mm) along `dir`, null without arrows.
+  tail(at, dir) {
+    const p = V(at), d = V(dir).normalize(), arrows = (this.labelPts || []).filter(l => l.q), size = this.partBox().getSize(new THREE.Vector3()).length();
+    const off = l => l.q.distanceTo(p) + size * (1 - l.d.dot(d));  // another direction counts more than another place
+    return arrows.length ? arrows.reduce((a, b) => off(b) < off(a) ? b : a).p.toArray() : null;
   }
 
   setLayer(name, on) {

@@ -81,7 +81,7 @@ def _yaml(path: Path) -> dict:
 
 
 def _file_name(title: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]+", "-", title)[:60].strip("-_") or "part"
+    return re.sub(r"[^\w-]+", "-", title)[:60].strip("-_") or "part"
 
 
 def _material(raw: dict) -> dict | None:
@@ -316,6 +316,12 @@ class _Studio:
                        "modes": vibration.read(self.runs_dir / id)}  # fmt: skip
         return {**self.run_json(view), "result": result}
 
+    def on_its_device(self, id: str) -> None:
+        """Refused while the GPU of a run is not there: started without it, the run would fail and
+        could not go on any more."""
+        if not self.devices.known(self.runner.get(id)["run"].get("device", "cpu")):
+            raise Refused(409, "device", say("device_gone"))
+
     def modes(self, id: str, density: object, masses: object) -> dict:
         view, folder = self.runner.get(id), self.runs_dir / id
         if not self.result(view)["is_result"]:
@@ -450,6 +456,7 @@ def _routes(studio: _Studio) -> list:
     async def resume(request: Request) -> Response:
         await body_of(request)
         try:
+            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
             view = await run_in_threadpool(runner.resume, request.path_params["run"])
         except NotAllowed:
             return refusal(409, None, say("run_cannot_resume"))
@@ -458,6 +465,7 @@ def _routes(studio: _Studio) -> list:
     async def requeue(request: Request) -> Response:
         await body_of(request)
         try:
+            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
             view = await run_in_threadpool(runner.requeue, request.path_params["run"])
         except NotAllowed:
             return refusal(409, None, say("run_cannot_requeue"))
@@ -574,4 +582,5 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
     app = Starlette(routes=_routes(studio), middleware=[gate], lifespan=lifespan,
                     exception_handlers=_ANSWERS)  # fmt: skip
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
+    app.state.vibration, app.state.devices = studio.vibration, studio.devices
     return app

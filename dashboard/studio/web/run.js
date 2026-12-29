@@ -154,7 +154,7 @@ export async function run(root, { id }, app) {
   let told = null, before = null;
   const saysOf = () => R.stopping ? "run.stopping" : waiting() && R.held ? "run.held" : R.state === "done" && !isResult() ? "run.noRecord" : `run.${R.state}`;
   function draw() {
-    const key = JSON.stringify([R.state, R.held, R.stopping, R.started_at, R.reason, R.can_resume, R.goes_on, R.ahead, R.result]);
+    const key = JSON.stringify([R.state, R.held, R.stopping, R.started_at, R.reason, R.can_resume, R.goes_on, R.ahead, { ...R.result, modes: null }]);  // the card of the vibrations keeps its own
     if (key === told) return;
     const held = panel.contains(document.activeElement), life = `${R.state} ${R.started_at}`, turned = life !== before;
     told = key;

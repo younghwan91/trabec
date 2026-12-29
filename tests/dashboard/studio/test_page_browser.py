@@ -1125,3 +1125,49 @@ def test_the_card_says_what_a_run_computes_on(repo):
             ["for the next part", START, "state() === 'ready' && val('device') === 'cuda:0'"],
         ]  # fmt: skip
         walk(base, steps, allow=set())
+
+
+def test_two_forces_at_one_place_have_a_number_each_at_their_own_arrow(repo):
+    tag = "q('[data-tag=\"loads.load{}\"]').getBoundingClientRect()"
+    steps = [
+        *BOX,
+        ["another force", "press('Add a force')", "ready(2)"],
+        ["at the same place", "put('loads.load2.region', 'face_+x')", "ready(3)"],
+        ["both seen", "", f"(() => {{ const a = {tag.format(1)}, b = {tag.format(2)}; return a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left; }})()"],  # noqa: E501
+        ["to the side", "put('loads.load2.dir', '+x')", "ready(4)"],
+        ["at its own arrow", "", f"{tag.format(2)}.left > {tag.format(1)}.left + 40"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_a_tool_waits_for_the_picture(repo):
+    """Pressed before there is anything to press on, it would place something by itself."""
+    slow = """const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o);
+      if (String(u).endsWith("/preview")) await new Promise(ok => setTimeout(ok, 2500)); return r; };"""  # noqa: E501
+    force = "q('[data-tool=force]')"
+    steps = [
+        *OPEN,
+        ["the cards", slow, "q('[data-example=cantilever]')"],
+        ["before the picture", "q('[data-example=cantilever]').click()", f"{force}?.disabled"],
+        ["pressed in vain", f"{force}.click(); {force}.click()", "!at('loads.load1')"],
+        ["with the picture", "", f"state() === 'ready' && !{force}.disabled && rev() === '1'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_a_hole_goes_through_an_opened_shape(repo):
+    text = base64.b64encode(cube(0.0, 40.0)).decode()
+    choose = (f"const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('{text}'), c => c.charCodeAt(0))], 'cube.stl'));"  # noqa: E501
+              "const f = q('#stl-file'); f.files = d.files; f.dispatchEvent(new Event('change'));")  # fmt: skip  # noqa: E501
+    steps = [
+        *OPEN,
+        ["the ways", DRAG, "q('#open-stl')"],
+        ["opened", choose, "ready(1)"],
+        ["empty", "q('[data-tool=empty]').click()", "!q('.hint').hidden"],
+        ["through", "drag([.45, .5])", "!q('.hint') || q('.hint').hidden"],
+        ["from one side to the other", "", "(() => { const spans = [...at('areas.area3').querySelectorAll('.span')].map(s => [...s.querySelectorAll('input')].map(i => i.value).join()); return spans.includes('0,40'); })()"],  # noqa: E501
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)

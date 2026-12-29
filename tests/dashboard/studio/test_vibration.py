@@ -58,6 +58,7 @@ def test_a_result_tells_its_frequencies_and_a_weight_lowers_them(studio):
     laden = studio.post(f"/api/runs/{ID}/modes", {"density_g_cm3": 1.27, "masses": {"tip": 100}})
     assert alone["held"] and len(alone["hz"]) == len(alone["hz_half_cells"]) == 6
     assert laden["hz"][0] < 0.5 * alone["hz"][0] and laden["added_g"] == 100
+    assert laden["riding"] == [{"region": "tip", "g": 100}] and laden["masses"] == []
     assert studio.get(f"/api/runs/{ID}").json()["result"]["modes"] == laden  # kept
     shape = studio.get(f"/api/runs/{ID}/modes/shape").content
     assert len(shape) == 12 * laden["vertices"] * (1 + laden["modes"]) + 16 * laden["quads"]
@@ -85,6 +86,44 @@ def test_only_a_result_has_vibrations(studio):
     body = {"density_g_cm3": 1.27, "masses": {}}
     studio.error(studio.post(f"/api/runs/{ID}/modes", body, 409), None)
     assert "vibrates" not in studio.get(f"/api/runs/{ID}").json()["result"]
+
+
+def test_a_second_question_is_told_to_wait(studio):
+    vibration = studio.client.app.state.vibration
+    with vibration._lock:
+        body = {"density_g_cm3": 1.27, "masses": {}}
+        studio.error(studio.post(f"/api/runs/{ID}/modes", body, 409), None)
+
+
+def test_a_free_bodys_own_masses_are_counted_once(tmp_path, monkeypatch, capsys):
+    """The drone frame of the examples with a stand-in design: all of its grid is material.
+    Nothing is run: the scene is only read, as for a preview."""
+    import torch
+
+    from trabec import cli
+    from trabec.problem.scene import build_scene
+    from trabec.report import modes
+
+    path = ROOT / "problems/scenes/drone_frame.yaml"
+    problem = build_scene(path, h_mm=6.0).problem
+    solid = torch.ones_like(problem.domain.design)
+    (tmp_path / "runtime.json").write_text(json.dumps({"options": {"problem": str(path)}}))
+    monkeypatch.setattr(cli, "_finished_design", lambda run, p: (problem, solid, {}))
+    seen = {}
+
+    def solve(design, h, material, density, *, fixed, masses):
+        seen.update(fixed=fixed, g=sum(g for _, g in masses))
+        return {"hz": [1.0], "hz_half_cells": None, "added_g": seen["g"]}, torch.zeros(1).numpy()
+
+    monkeypatch.setattr(modes, "design_modes", solve)
+    monkeypatch.setattr(modes, "surface", lambda *a: ())
+    monkeypatch.setattr(modes, "write", lambda run, doc, *parts: doc)
+    own = sum(m["mass_g"] for m in yaml.safe_load(path.read_text())["inertia_relief"]["masses"])
+    assert cli.main(["modes", str(tmp_path), "--density", "1.27", "--mass", "pad_top_0=5"]) == 0
+    doc = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert seen["fixed"] is None and seen["g"] == pytest.approx(own + 5)
+    assert doc["riding"] == [{"region": "pad_top_0", "g": 5.0}]
+    assert sum(m["g"] for m in doc["masses"]) == pytest.approx(own)
 
 
 def test_heat_alone_does_not_vibrate():
@@ -123,10 +162,12 @@ def test_the_page_computes_and_shows_a_mode(tmp_path, done, monkeypatch):
         ["the result", look, "q('#modes-go') && q('#download')"],
         ["its density is known", "", "q('#density').value === '1.27'"],
         ["computed", "q('#rides-0').value = '50'; q('#modes-go').click()",
-         "q('#vibration table') && q('#vibration').innerText.includes('50 g ride on it')"],
+         "q('#vibration table') && q('#vibration').innerText.includes('You put 50 g on it')"],
         ["with its unit", "", f"/^[0-9.]+ Hz$/.test({first})"],
         ["shown", "q('[data-mode=\"0\"]').click()", "q('[data-mode=\"0\"]').ariaPressed === 'true'"],  # noqa: E501
         ["it moves", "moves()", "window.moved === true"],
+        ["a weight not computed yet", "q('#rides-0').value = '77'; document.dispatchEvent(new Event('visibilitychange')); window.t0 = Date.now()", "Date.now() > t0 + 1500"],  # noqa: E501
+        ["a look at the run again changes nothing", "", "q('[data-mode=\"0\"]').ariaPressed === 'true' && q('#rides-0').value === '77'"],  # noqa: E501
         ["another one", "q('[data-mode=\"2\"]').click()",
          "q('[data-mode=\"2\"]').ariaPressed === 'true' && q('[data-mode=\"0\"]').ariaPressed === 'false'"],  # noqa: E501
         ["stopped", "q('[data-mode=\"2\"]').click()", "!q('#vibration [aria-pressed=true]')"],

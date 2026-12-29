@@ -96,7 +96,11 @@ def run_title(title: object) -> str:
     if not isinstance(title, str):
         raise Refused(422, "title", say("not_text"))
     title = title.strip()
-    if any(unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" for c in title):
+    # joiners belong to emoji and to some scripts; the others here look like nothing at all
+    if not title.strip("\u200c\u200d\u115f\u1160\u2800\u3164\uffa0 "):
+        return ""
+    if any((unicodedata.category(c)[0] == "C" and c not in "\u200c\u200d")
+           or c in "\u2028\u2029" for c in title):  # fmt: skip
         raise Refused(422, "title", say("run_title_characters"))
     if len(title) > MAX_NAME:
         raise Refused(422, "title", say("run_title_too_long", limit=MAX_NAME))
