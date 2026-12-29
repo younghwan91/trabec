@@ -165,7 +165,7 @@ export function sameConditions(a, b) {
   return alike(plain(a), plain(b));
 }
 const RAD = Math.PI / 180;
-const vector = ({ magnitude_N: n, azimuth_deg: az, elevation_deg: el }) =>
+export const vector = ({ magnitude_N: n, azimuth_deg: az, elevation_deg: el }) =>
   [n * Math.cos(el * RAD) * Math.cos(az * RAD), n * Math.cos(el * RAD) * Math.sin(az * RAD), n * Math.sin(el * RAD), n];
 function alike(a, b, size = 1) {
   if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9 * Math.max(size, Math.abs(a), Math.abs(b));

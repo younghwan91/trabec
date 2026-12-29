@@ -253,6 +253,7 @@ dialog::backdrop { background: var(--scrim); }
 
 /* ---- the window that confirms, the run and its result ---- */
 input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padding: 0 var(--s-2); border: 1px solid var(--line-control); border-radius: var(--r-2); background-color: var(--card); }
+::placeholder { color: var(--muted); opacity: 1; }
 #confirm { width: min(760px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
 #confirm[open] { justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
 #confirm h2:focus, #run h2:focus { outline: none; }
@@ -284,6 +285,10 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
 .state :is(th, td):first-child { padding-left: 0; text-align: left; }
 .state thead th { color: var(--muted); font-weight: var(--fw-text); }
 .state tbody th { font-weight: var(--fw-strong); }
+.state .fld { grid-template-columns: minmax(0, 1fr) auto; }
+.state .fld input[type="number"] { width: 88px; }
+.big { font-size: var(--fs-6); font-weight: var(--fw-title); line-height: 1.2; }
+.btn.small[aria-pressed="true"] { background-color: var(--accent-soft); color: var(--accent); }
 .plot { display: grid; grid-template: auto 1fr auto auto / auto minmax(0, 1fr) auto; gap: 0 var(--s-2); color: var(--muted); font-size: var(--fs-1); }
 .plot .top { grid-area: 1 / 1; text-align: right; }
 .plot .low { grid-area: 3 / 1; text-align: right; }
@@ -340,5 +345,6 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
 .span { display: flex; gap: var(--s-2); min-width: 0; }
 .span input[type="number"] { width: 100%; max-width: 84px; }
 .onpart { display: flex; }
+.cmd { grid-column: 1 / -1; margin: 0; padding: var(--s-2); border-radius: var(--r-2); background: var(--sunken); font: var(--fs-1)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .hint { display: flex; align-items: center; justify-content: center; gap: var(--s-3); }
 [data-picking] canvas { cursor: crosshair; }

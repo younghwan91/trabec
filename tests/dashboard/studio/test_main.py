@@ -128,7 +128,7 @@ def run_of(port: int) -> str:
     at = f"/api/drafts/{d}/revisions/1"
     assert ask(port, "POST", f"{at}/preview", {"h_mm": 2.5})[0] == 200
     token = ask(port, "POST", f"{at}/confirm", {"run": RUN})[1]["token"]
-    status, run = ask(port, "POST", "/api/runs", {"token": token, "by": "Kim"})
+    status, run = ask(port, "POST", "/api/runs", {"token": token, "title": None})
     assert status == 201
     return run["id"]
 

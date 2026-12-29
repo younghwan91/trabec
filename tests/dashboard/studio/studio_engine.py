@@ -17,6 +17,9 @@ argv = sys.argv[1:]
 default = Path("plan.json")
 plan = json.loads(default.read_text()) if default.exists() else {}
 
+if argv[0] == "devices":
+    print(json.dumps({"torch": "2.16.0+cpu", "gpus": [], **plan.get("devices", {})}))
+    sys.exit(0)
 if argv[0] != "scene":
     if argv[0] == "p0":
         own = Path(argv[argv.index("--out") + 1]).parent / "plan.json"

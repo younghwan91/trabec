@@ -33,7 +33,7 @@ import trimesh  # noqa: E402
 from tests.dashboard.studio import procs  # noqa: E402
 from tests.dashboard.studio import test_page_browser as page  # noqa: E402
 from tests.dashboard.studio.page_server import ROOT  # noqa: E402
-from tests.dashboard.studio.test_run_browser import NAMED, STATE, STEP  # noqa: E402
+from tests.dashboard.studio.test_run_browser import STATE, STEP  # noqa: E402
 
 pytestmark = [
     *page.pytestmark,
@@ -264,7 +264,7 @@ def walk_through(lang: str) -> list:
         ["the window", "click:#review", "q('#confirm')?.dataset.state === 'ready'"],
         ["the engine's summary", "", "q('#confirm pre').textContent.includes('120') "
          "&& q('#confirm pre').textContent.startsWith('scene my hook: ')"],
-        ["a name", NAMED, "!q('#confirm .go').disabled"],
+        ["no name is asked of the visitor", "", "!q('#confirm .go').disabled"],
         ["confirmed", "click:#confirm .go", f"{STATE} === 'running'"],
         ["it grows", "", f"{STATE} === 'done' || ({STEP} > 0 && q('#stage canvas'))"],
         *waits,

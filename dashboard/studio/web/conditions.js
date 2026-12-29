@@ -10,7 +10,7 @@ import { ask, PREVIEW_MS } from "./api.js";
 import * as bench from "./bench.js";
 import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
-import { AXES, axisOf, cools, DIRECTIONS, dropLoad, FACES, free, freeName, hasForces, hasHeat, isArea, materialNeeds, materialOf, MATERIALS, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad, usesOf } from "./fields.js";
+import { AXES, axisOf, cools, DIRECTIONS, dropLoad, FACES, free, freeName, hasForces, hasHeat, isArea, materialNeeds, materialOf, MATERIALS, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad, usesOf, vector } from "./fields.js";
 import { bodyOf, enters, reach, skin } from "./picking.js";
 import * as stage from "./stage.js";
 import { listOf, nameOf, number, regionOf, say, t } from "./words.js";
@@ -30,6 +30,11 @@ export function keepSize(id, v) {
   try { localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries([...Object.entries(rest), [id, v]].slice(-SIZES_KEPT)))); } catch (e) { /* for this page only */ }
 }
 
+// What a run computes on is chosen once for this browser; "cpu" where the chosen one is not found.
+const DEVICE = "trabec-studio-device";
+const deviceKept = () => { try { return localStorage.getItem(DEVICE) || "cpu"; } catch (e) { return "cpu"; } };
+const keepDevice = v => { try { localStorage.setItem(DEVICE, v); } catch (e) { /* for this page only */ } };
+
 export async function conditions(root, { id }, app) {
   const url = `/api/drafts/${encodeURIComponent(id)}`;
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
@@ -42,7 +47,7 @@ export async function conditions(root, { id }, app) {
   const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
-    factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
+    device: "cpu", devices: null, factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
   app.title(name);
 
   // ---- controls ----
@@ -253,8 +258,8 @@ export async function conditions(root, { id }, app) {
     return n;
   }
   // The reader marks an area on the picture; `use(area)` puts it into the form.
-  let picking = null;
-  async function pick(use, at, { tool = null, whole = false, how = "place.how" } = {}) {
+  let picking = null;  // the area being marked
+  async function pick(use, at, { tool = null, whole = false, through = false, how = "place.how" } = {}) {
     stopPicking();
     const mine = picking = new AbortController(), view = await stage.viewer();
     if (!view || nowhere() || picking !== mine || signal.aborted) { if (picking === mine) stopPicking(); return; }
@@ -262,7 +267,7 @@ export async function conditions(root, { id }, app) {
     fill(hint.firstChild, () => t(how));
     picked(tool);
     place.scrollIntoView({ block: "nearest" });
-    stage.pickArea(view, S.body, { box: part === "box", whole, signal: mine.signal, done: area => {
+    stage.pickArea(view, S.body, { box: part === "box", whole, through, signal: mine.signal, done: area => {
       stopPicking();
       if (at) rebuild(() => use(area), at); else use(area);
     } });
@@ -271,7 +276,7 @@ export async function conditions(root, { id }, app) {
   // Nothing to mark an area on: no picture, or one of another size than the form says by now.
   const sized = () => JSON.stringify([S.form.size_mm, S.form.scale]);
   const nowhere = () => S.body?.sized !== sized() || S.canDraw === false;
-  const offer = () => { for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere(); };
+  const offer = () => { for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere(); picked(toolNow); };
 
   function areaItem(n, a, open) {
     const at = `areas.${n}`, title = () => regionOf(n), across = a.face ? AXES.indexOf(a.face[1]) : -1;
@@ -363,6 +368,17 @@ export async function conditions(root, { id }, app) {
     if (!names.length) return null;
     return item("roles", () => t("form.roles"), () => number(names.length), names.length <= FEW_REGIONS, h("p", { class: "help" }, () => t("form.rolesHelp")), ...rows);
   }
+  // CPU or one of the GPUs; without one it says why, and how to use a GPU that PyTorch cannot see yet.
+  function device() {
+    const { gpus = [], install = null } = S.devices ?? {};
+    const e = h("select", { onchange: x => { S.device = x.target.value; keepDevice(S.device); outline(); } },
+      [["cpu", () => t("device.cpu")], ...gpus.map(g => [g.id, g.name])].map(([v, words]) => h("option", { value: v }, words)));
+    e.value = S.device;
+    e.disabled = !gpus.length;
+    const box = field("device", "device.label", e, { help: !S.devices ? "device.looking" : gpus.length ? "device.help" : install ? "device.install" : "device.none" });
+    if (install) box.append(h("pre", { class: "cmd", tabindex: "0" }, install.join("\n")));
+    return box;
+  }
   function material() {
     const c = S.form.constraint, whole = "mass_g" in c;
     const amount = whole ? field("amount", "form.mass", numeric(() => c.mass_g, v => { c.mass_g = v; }, { min: 0 }), { unit: "g", help: "form.massHelp" })
@@ -370,7 +386,7 @@ export async function conditions(root, { id }, app) {
     const size = numeric(() => S.h, v => { S.h = v; }, { min: 0 });
     size.setAttribute("list", "sizes");
     const all = [...new Set([ownSize, ...limits.h_mm])].sort((a, b) => a - b);
-    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
+    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), device(), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
   }
   function draw() {
     stopPicking();
@@ -460,7 +476,7 @@ export async function conditions(root, { id }, app) {
     stage.box.toggleAttribute("data-tagged", known);  // the page's tags stand for the view's own numbers
     labels.draw([
       ...S.form.supports.map((s, i) => lockedSupport(i) || !boxAt(s.region) ? null : { key: `supports[${i}]`, tone: "held", name: () => t("form.support", { n: i + 1 }), at: () => boxAt(s.region)?.centre }),
-      ...(known ? forces : []).map(([n, l]) => ({ key: `loads.${n}`, tone: "force", name: () => loadName(n), value: l.force.magnitude_N, unit: "N", at: () => { const b = boxAt(l.region); return b && view3d?.tail(b.centre); },
+      ...(known ? forces : []).map(([n, l]) => ({ key: `loads.${n}`, tone: "force", name: () => loadName(n), value: l.force.magnitude_N, unit: "N", at: () => { const b = boxAt(l.region); return b && view3d?.tail(b.centre, vector(l.force).slice(0, 3)); },
         put: v => { l.force.magnitude_N = v; const e = places.get(`loads.${n}.size`); if (e) { e.input.value = v ?? ""; clear(e.input); } edited(); } })),
     ].filter(Boolean), S.at);
     if (view3d) labels.place(p => S.drawn ? view3d.spot(p) : null);
@@ -480,7 +496,7 @@ export async function conditions(root, { id }, app) {
     support: { how: "how.support", whole: true, use: a => newSupport(() => a?.side ? `face_${a.side}` : a ? addArea(a) : somewhere("-z")) },
     force: { how: "how.force", use: a => newLoad({ force: { ...NEW_FORCE } }, () => a ? addArea(a) : somewhere("+z")) },
     heat: { how: "how.heat", use: a => newLoad({ power_W: NEW_POWER_W }, () => a ? addArea(a) : somewhere("+z")) },
-    solid: { how: "how.solid", use: a => mark(a, "keep_solid") }, empty: { how: "how.empty", use: a => mark(a, "keep_out") },
+    solid: { how: "how.solid", through: true, use: a => mark(a, "keep_solid") }, empty: { how: "how.empty", through: true, use: a => mark(a, "keep_out") },
   };
   function mark(area, role) {
     let n;
@@ -494,12 +510,17 @@ export async function conditions(root, { id }, app) {
     stopPicking();
     if (again) return;
     if (!PLACED[name]) return choose(name === "size" && !boxOf("size") ? "physics" : name);
-    const { use: place, how, whole = false } = PLACED[name];
+    const { use: place, how, whole = false, through = false } = PLACED[name];
     if (nowhere()) return place(null);
-    pick(place, null, { tool: name, whole, how });
+    pick(place, null, { tool: name, whole, through, how });
   }
   const useless = () => [S.form.size_mm || scaled ? null : "size", hasForces(S.form.physics) ? null : "force", hasHeat(S.form.physics) ? null : "heat"].filter(Boolean);
-  function picked(tool) { tools?.set(tool, useless()); }
+  let toolNow = null;
+  // What places something waits for the picture, except in a browser that never draws one.
+  function picked(tool) {
+    toolNow = tool;
+    tools?.set(tool, [...useless(), ...(nowhere() && S.canDraw !== false ? Object.keys(PLACED) : [])]);
+  }
 
   // ---- what is wrong, at its field ----
   function clear(input) {  // the message of one control, or of all
@@ -545,7 +566,8 @@ export async function conditions(root, { id }, app) {
 
   // ---- the foot: how it stands, and the button ----
   const status = h("p", { class: "status", role: "status" }), general = h("div", { class: "ferr", role: "alert", hidden: true }), acts = h("div", { class: "adds" });
-  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
+  let devices = null;  // the question what a run can compute on, while it is asked
+  const review = button(() => t("form.review"), async () => { await devices; if (signal.aborted || S.phase !== "ready") return; reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, device: S.device, preview: S.preview }, app); }, "primary large");
   review.id = "review";
   // phase -> [data-state of the screen, its words, what the strip over the picture says]
   const PHASES = {
@@ -719,6 +741,13 @@ export async function conditions(root, { id }, app) {
   });
   stage.call(() => t("stage.name", { name: name() }));
   edited(0);
+  devices = ask("/api/devices", undefined, { signal, limit: PREVIEW_MS }).then(d => {
+    if (signal.aborted) return;
+    S.devices = d.ok ? d.body : { gpus: [], install: null };
+    S.device = S.devices.gpus.some(g => g.id === deviceKept()) ? deviceKept() : "cpu";
+    const old = places.get("device")?.box;
+    if (old) { const held = old.contains(document.activeElement); old.replaceWith(device()); if (held) places.get("device").input.focus(); }
+  });
 
   const stay = e => { if (dirty()) e.preventDefault(); };
   addEventListener("beforeunload", stay);

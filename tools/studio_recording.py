@@ -23,7 +23,7 @@ one's own time; the run's end is its real end. Only the waiting is shortened, ev
 the dashboard over them alone; the page is refused when it holds a home folder, this computer's or
 this user's name or an e-mail address.
 
-The line that names who confirmed a run is taken off the page before anything is photographed. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
+The page does not say who confirmed a run. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
 and all of them together at most 10 MB. Needs Chromium (see viewer_shot.py), Node 22 and Pillow.
 """  # noqa: E501
 
@@ -584,8 +584,6 @@ def studio_of(run: Path, work: Path, kept: Path | None = None):
 PICTURES = 72  # looks at a run
 # What stands above it names who confirmed the run. The page is made longer at its end, so that it
 # can always be scrolled so far.
-NAMELESS = "q('#run .by').hidden = true"
-UNNAMED = "!q('#run .by').checkVisibility()"
 
 
 def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
@@ -611,17 +609,19 @@ def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
             out += [Step("the first moment", take, "!flying"),
                     Step("the run", f"location.hash = '#/run/{id}'", "run() === 'running'"),
                     Step("the first shape", "", f"{shown} && q('#stage canvas')"),
-                    Step("no name", NAMELESS, UNNAMED)]  # fmt: skip
+]  # fmt: skip
             take = ""
         hold = 900 if k == 0 else 1000 if last else TICK_MS * times + 40 * times
-        out.append(Step(f"step {m.doc['step']}", take, f"{shown} && !flying && {UNNAMED}", hold))
+        out.append(Step(f"step {m.doc['step']}", take, f"{shown} && !flying", hold))
     return out + [
         Step("the end", "take('end', now_)", f"{RESULT} && !flying"),
-        Step("the result", "", f"{RESULT} && {UNNAMED}", 2400),
+        Step("the result", "", f"{RESULT}", 2400),
     ]
 
 
-RESULT = "run() === 'done' && q('#download') && q('#run .strip').hidden"
+# the 3D view may come after the numbers on a busy computer
+RESULT = ("run() === 'done' && q('#download') && q('#stage canvas')"
+          " && q('#run .strip').hidden")  # fmt: skip
 
 
 def turn(stage: str = "#stage canvas", left: float = 0.12, right: float = 0.5,
@@ -636,23 +636,36 @@ def turn(stage: str = "#stage canvas", left: float = 0.12, right: float = 0.5,
     return [*out, Step("let go", f"mouse:up {right} .55 {stage}", hold=500)]
 
 
-def result_steps(id: str) -> list[Step]:
+def result_steps(id: str, swings: bool = False) -> list[Step]:
+    """The result turned and its numbers; with `swings` (`trabec modes` was run in its folder) the
+    part in its first mode, too. The driver asks for no motion, which the page is told to forget."""
     state = "q('#run .state')"
-    down = [
-        Step("the numbers", f"{state}.scrollTop = 420 * {ease(i / 10):.4f}",
-             hold=2000 if i == 10 else TICK_MS)
-        for i in range(1, 11)
-    ]  # fmt: skip
+
+    def down(what: str, to: str, hold: int) -> list[Step]:
+        return [
+            Step(what, f"window.y0 = {state}.scrollTop; window.y1 = {to}"),
+            *(Step(what, f"{state}.scrollTop = y0 + (y1 - y0) * {ease(i / 8):.4f}",
+                   hold=hold if i == 8 else TICK_MS) for i in range(1, 9)),
+        ]  # fmt: skip
+
+    mode = '[data-mode="0"]'
+    pressed = f"q('{mode}')?.ariaPressed === 'true'"
+    moving = [
+        *down("the vibrations", "q('#vibration').offsetTop - 8", 1200),
+        *click("the first mode", mode, pressed, 100),
+        *(Step("it swings", "", pressed, TICK_MS) for _ in range(34)),
+    ]
     return [
         OPEN,
+        Step("motion", "const real = matchMedia; window.matchMedia = q => /motion/.test(q)"
+             " ? { matches: false, addEventListener() {} } : real(q)"),
         Step("the run", f"location.hash = '#/run/{id}'", RESULT),
-        Step("no name", NAMELESS, UNNAMED),
-        Step("rest", "mouse:move .5 .85 #stage canvas", hold=700),
-        *turn(left=0.3, right=0.62),
-        *down,
+        Step("rest", "mouse:move .5 .85 #stage canvas", hold=500),
+        *turn(left=0.3, right=0.62, n=28 if swings else 36),
+        *(moving if swings else down("the numbers", "420", 2000)),
         Step("back up", f"{state}.scrollTop = 0", hold=200),
-        Step("the button", "mouse:move .5 .5 #download", hold=2000),
-    ]
+        Step("the button", "mouse:move .5 .5 #download", hold=1500),
+    ]  # fmt: skip
 
 
 # ---- the research dashboard ----------------------------------------------------------------------
@@ -734,7 +747,8 @@ def dashboard(out: Path, work: Path) -> dict:
 def of_run(name: str, run: Path, kept: Path | None, out: Path, work: Path) -> dict:
     """The GIF `name` of a run: with `kept` its progress, else its result."""
     with studio_of(run, work, kept) as (base, seen):
-        steps = run_steps(run.name, seen) if kept else result_steps(run.name)
+        swings = (run / results.RUN_DIR / "modes.bin").is_file()
+        steps = run_steps(run.name, seen) if kept else result_steps(run.name, swings)
         shots = record(base, steps, work, window=BENCH)
     facts = write_gif(name, timeline(shots), out, BENCH["scale"])
     if seen:

@@ -1,4 +1,4 @@
-"""Confirming a studio run: a person reads the conditions, gives a name, and the run gets a
+"""Confirming a studio run: a person reads the conditions and confirms, and the run gets a
 frozen, confirmed copy of the scene.
 
 `Confirmer.ask` shows what `trabec scene confirm <file> --by studio` prints (without `--yes` it
@@ -11,7 +11,7 @@ anything changed. Then it writes `scene.yaml`: the revision's bytes plus the blo
 `{by, at, digest, via: studio}` in the engine's own text form. The copy is read back and removed
 unless it is the revision plus that block with the same digest. The draft never changes.
 
-The block records who read the conditions; it proves nothing. Agents never confirm here.
+The block records that a person read the conditions; it proves nothing. Agents never confirm here.
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ from .parts import MESH
 TOKEN_TTL_S = 600
 MAX_TOKENS = 32
 MAX_NAME = 80
+# who confirmed, in the engine's record: the page asks for the name of the run, not of the person
+BY = "the person at this computer"
 SUMMARY_TIMEOUT_S = 60.0
 SUMMARIES = Path("build/studio/confirm")
 # = trabec.problem.scene_confirm.MARKER (the test keeps it)
@@ -86,17 +88,23 @@ def confirmation_text(text: str, block: dict) -> str:
     return f"{text}{MARKER}\nconfirmation: {{{flow}}}\n"
 
 
-def _name(by: object) -> str:
-    """The person's name, stripped. Refused are control characters, line breaks and marks that
-    reorder text (Unicode's C* categories, Zl and Zp)."""
-    if not isinstance(by, str) or not by.strip():
-        raise Refused(422, "by", say("confirm_name_missing"))
-    if any(unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" for c in by):
-        raise Refused(422, "by", say("confirm_name_characters"))
-    by = by.strip()
-    if len(by) > MAX_NAME:
-        raise Refused(422, "by", say("confirm_name_too_long", limit=MAX_NAME))
-    return by
+def run_title(title: object) -> str:
+    """What the person calls the run, as one line; "" for none. Refused are control characters and
+    marks that reorder text (Unicode's C* categories, Zl and Zp)."""
+    if title is None:
+        return ""
+    if not isinstance(title, str):
+        raise Refused(422, "title", say("not_text"))
+    title = title.strip()
+    # joiners belong to emoji and to some scripts; the others here look like nothing at all
+    if not title.strip("\u200c\u200d\u115f\u1160\u2800\u3164\uffa0 "):
+        return ""
+    if any((unicodedata.category(c)[0] == "C" and c not in "\u200c\u200d")
+           or c in "\u2028\u2029" for c in title):  # fmt: skip
+        raise Refused(422, "title", say("run_title_characters"))
+    if len(title) > MAX_NAME:
+        raise Refused(422, "title", say("run_title_too_long", limit=MAX_NAME))
+    return title
 
 
 def _copy_mesh(draft: Path, folder: Path) -> None:
@@ -236,11 +244,10 @@ class Confirmer:
 
     # accepting
 
-    def accept(self, token: str, by: str, folder: Path) -> dict:
+    def accept(self, token: str, folder: Path) -> dict:
         """Write the confirmed copy into `folder`, which exists and is empty; `{scene, digest,
         run, by}`, `scene` relative to the repo. Refused leaves no file there, and the token is
-        spent by any outcome but a refused name."""
-        by = _name(by)
+        spent by any outcome."""
         with self._lock:
             asked = self._asked.pop(token, None) if isinstance(token, str) else None
         if asked is None or self.now() >= asked.expires:
@@ -259,11 +266,11 @@ class Confirmer:
             raise Refused(409, "rev", say("confirm_changed"))
         data, raw, digest = got
         at = datetime.fromtimestamp(self.now(), UTC).isoformat(timespec="seconds")
-        block = {"by": by, "at": at, "digest": digest, "via": "studio"}
+        block = {"by": BY, "at": at, "digest": digest, "via": "studio"}
         scene = Path(folder).resolve() / "scene.yaml"
         rel = scene.relative_to(self.repo).as_posix()
         self._freeze(scene, confirmation_text(data.decode("utf-8"), block), raw, block, path.parent)
-        return {"scene": rel, "digest": digest, "run": asked.run, "by": by}
+        return {"scene": rel, "digest": digest, "run": asked.run, "by": BY}
 
     def _freeze(self, scene: Path, text: str, raw: dict, block: dict, draft: Path) -> None:
         """Write the copy, with the mesh of the `draft` if it has one, and read it back: `raw`

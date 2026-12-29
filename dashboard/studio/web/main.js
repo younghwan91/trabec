@@ -14,7 +14,9 @@ import { run } from "./run.js";
 import { recolour } from "./stage.js";
 import { lang, onLang, say, setLang, t } from "./words.js";
 
-const COMMAND = "uv run --extra studio trabec studio", ASK_AGAIN_MS = 3000;
+const ASK_AGAIN_MS = 3000;
+// A plain `uv run` puts the CPU build of PyTorch back: who computes on a GPU starts without it (devices.py).
+const command = () => { try { if (/^cuda/.test(localStorage.getItem("trabec-studio-device"))) return "uv run --no-sync trabec studio"; } catch (e) { /* no storage */ } return "uv run --extra studio trabec studio"; };
 const SCREENS = { pick, draft: conditions, run };
 const main = document.getElementById("main"), top = document.getElementById("top"), band = document.getElementById("lost");
 
@@ -112,7 +114,7 @@ let asking = null;
 onLost(() => {
   if (asking) return;
   band.hidden = false;
-  fill(band, h("b", {}, () => t("lost.title")), h("p", {}, () => t("lost.how")), h("code", {}, COMMAND));
+  fill(band, h("b", {}, () => t("lost.title")), h("p", {}, () => t("lost.how")), h("code", {}, command()));
   const again = async () => {
     const got = await ask("/api/studio");
     asking = got.ok ? null : setTimeout(again, ASK_AGAIN_MS);

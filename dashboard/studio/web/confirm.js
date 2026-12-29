@@ -1,7 +1,7 @@
-// The window before a run: what the engine says the conditions are, a name, and [Confirm and run]. It asks
+// The window before a run: what the engine says the conditions are, a name for the run, and [Confirm and run]. It asks
 // the server once each time it is opened; the token it gets stands for these very conditions and settings,
-// and whatever has changed since then starts nothing. Only a person confirms, so nothing here fills in or
-// presses anything by itself, except for the name typed before in this browser.
+// and whatever has changed since then starts nothing. Only a person confirms, so nothing here
+// presses anything by itself.
 //
 // While a start is under way its window stays, and this page sends no second one: whoever left by the address
 // and opens the window again is first told how the start ended. Only a refusal (4xx) means that nothing was
@@ -13,9 +13,8 @@ import { ask } from "./api.js";
 import { fill, h } from "./dom.js";
 import { number, say, t } from "./words.js";
 
-const NAME = "trabec-studio-name", MAX_NAME = 80;  // confirm.py MAX_NAME
+const MAX_NAME = 80;  // confirm.py MAX_NAME
 const SUMMARY_MS = 90000;  // the server gives the engine 60 s
-const nameBefore = () => { try { return localStorage.getItem(NAME) || ""; } catch (e) { return ""; } };
 let under = null;  // the start under way: { name (of its part, a function), answer (a promise) }
 export const starting = () => under?.answer;
 // Whether a start has ended lately without a word on its run, which may still come to the list.
@@ -23,12 +22,11 @@ const UNCLEAR_MS = 60000;
 let unclearTill = 0;
 export const unclear = () => Date.now() < unclearTill;
 const refused = got => got.status >= 400 && got.status < 500;
-const keepName = v => { try { localStorage.setItem(NAME, v); } catch (e) { /* for this page only */ } };
 
 // `ready`: { draft (its id), name (of the part, a function), rev, h_mm, max_iter, preview }: conditions that are saved and have passed.
 export function reviewAndRun(ready, app) {
   const { signal } = app;
-  let name = nameBefore();
+  let called = "";  // what the run is to be called, kept while the window asks again
   const title = h("h2", { id: "confirm-title", tabindex: "-1" }), body = h("div", { class: "confirm-body" });
   const d = h("dialog", { id: "confirm", "aria-labelledby": "confirm-title", oncancel: e => { if (d.dataset.state === "starting") e.preventDefault(); }, onclose: () => {
     if (d.dataset.state === "starting" && !signal.aborted) { d.showModal(); return title.focus(); }  // a browser may close it all the same
@@ -72,7 +70,7 @@ export function reviewAndRun(ready, app) {
   async function question() {
     if (under) return earlier();
     show("asking", "confirm.title", h("p", { class: "muted", role: "status" }, () => t("confirm.asking")), h("div", { class: "adds" }, cancel()));
-    const got = await ask(`/api/drafts/${encodeURIComponent(ready.draft)}/revisions/${ready.rev}/confirm`, { run: { h_mm: ready.h_mm, max_iter: ready.max_iter } }, { signal, limit: SUMMARY_MS });
+    const got = await ask(`/api/drafts/${encodeURIComponent(ready.draft)}/revisions/${ready.rev}/confirm`, { run: { h_mm: ready.h_mm, max_iter: ready.max_iter, ...(ready.device === "cpu" ? {} : { device: ready.device }) } }, { signal, limit: SUMMARY_MS });
     if (signal.aborted || !d.open) return;
     if (got.ok) form(got.body);
     else if (got.status === 409) stale(got.error);
@@ -86,40 +84,37 @@ export function reviewAndRun(ready, app) {
   }
 
   function form({ token, summary, run }) {
-    const wrong = h("p", { class: "ferr", id: "by-wrong", role: "alert", hidden: true });
-    const by = h("input", { type: "text", id: "by", maxlength: MAX_NAME, autocomplete: "off", spellcheck: "false", required: true, "aria-describedby": "by-wrong", oninput: () => {
-      name = by.value;
-      go.disabled = !name.trim();
+    const wrong = h("p", { class: "ferr", id: "title-wrong", role: "alert", hidden: true });
+    const title_ = h("input", { type: "text", id: "run-title", maxlength: MAX_NAME, autocomplete: "off", placeholder: ready.name, "aria-describedby": "title-wrong title-why", oninput: () => {
+      called = title_.value;
       wrong.hidden = true;
-      by.removeAttribute("aria-invalid");
+      title_.removeAttribute("aria-invalid");
     } });
-    by.value = name;
+    title_.value = called;
     const go = h("button", { class: "btn primary large go", type: "submit" }, () => t("confirm.go")), state = h("p", { class: "muted", role: "status" }), shut = cancel();
-    go.disabled = !name.trim();
     async function start(e) {
       e.preventDefault();
       if (go.disabled) return;
       title.focus();  // a button that is off keeps no focus
-      go.disabled = by.disabled = shut.disabled = true;
+      go.disabled = title_.disabled = shut.disabled = true;
       d.dataset.state = "starting";
       fill(state, () => t("confirm.starting"));
-      under = { name: ready.name, answer: ask("/api/runs", { token, by: name }).then(a => {
+      under = { name: ready.name, answer: ask("/api/runs", { token, title: called.trim() || null }).then(a => {
         if (!a.ok && !refused(a)) unclearTill = Date.now() + UNCLEAR_MS;
         return a;
       }) };
       const got = await under.answer;
       under = null;
-      if (got.ok) keepName(name.trim());
       if (signal.aborted) return;
       d.dataset.state = "answered";  // it may close again
       if (got.ok) { close(); return app.show("run", { id: got.body.id }); }
-      if (got.status === 422 && got.error.field === "by") {  // the confirmation still stands
+      if (got.status === 422 && got.error.field === "title") {  // the confirmation still stands
         d.dataset.state = "ready";
         fill(state);
-        go.disabled = by.disabled = shut.disabled = wrong.hidden = false;
+        go.disabled = title_.disabled = shut.disabled = wrong.hidden = false;
         fill(wrong, () => say(got.error));
-        by.setAttribute("aria-invalid", "true");
-        return by.focus();
+        title_.setAttribute("aria-invalid", "true");
+        return title_.focus();
       }
       ended(got);
     }
@@ -127,10 +122,10 @@ export function reviewAndRun(ready, app) {
     show("ready", "confirm.title",
       h("p", { class: "help", id: "engine-words" }, () => t("confirm.engine")),
       h("pre", { lang: "en", tabindex: "0", "aria-describedby": "engine-words", "aria-label": () => t("confirm.summary") }, summary),
-      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) })),
+      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) }) + ` ${t(run.device ? "confirm.gpu" : "confirm.cpu")}`),
       h("form", { class: "confirm-form", novalidate: true, onsubmit: start },
         h("p", {}, () => t("confirm.means")),
-        h("div", { class: "fld" }, h("label", { class: "lab", for: "by" }, () => t("confirm.name")), h("div", { class: "ctl" }, by), wrong),
+        h("div", { class: "fld" }, h("label", { class: "lab", for: "run-title" }, () => t("confirm.name")), h("div", { class: "ctl" }, title_), wrong, h("p", { class: "help", id: "title-why" }, () => t("confirm.nameWhy"))),
         h("div", { class: "adds" }, go, shut, state)));
   }
 

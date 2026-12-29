@@ -66,9 +66,12 @@ export function tags(choose) {
     });
     box.replaceChildren(...all.map(x => x.e));
   }, place(spot) {
+    const taken = [];
     for (const { at, e } of all) {
       const p = at(), s = p && spot(p);
       e.hidden = !s;
+      while (s && taken.some(o => Math.abs(o.x - s.x) < 70 && Math.abs(o.y - s.y) < 30)) s.y -= 32;  // one over the other
+      if (s) taken.push(s);
       if (s) e.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
     }
   }, value(key, v) {

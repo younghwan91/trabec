@@ -45,8 +45,9 @@ from ..editor.words import say
 from ..records import load_json
 from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
-from . import parts, results, stl
-from .confirm import Confirmer, Refused
+from . import parts, results, stl, vibration
+from .confirm import Confirmer, Refused, run_title
+from .devices import Devices
 from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
@@ -80,7 +81,7 @@ def _yaml(path: Path) -> dict:
 
 
 def _file_name(title: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]+", "-", title)[:60].strip("-_") or "part"
+    return re.sub(r"[^\w-]+", "-", title)[:60].strip("-_") or "part"
 
 
 def _material(raw: dict) -> dict | None:
@@ -107,6 +108,8 @@ class _Studio:
                                    root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
+        self.devices = Devices(self.repo, engine)
+        self.vibration = vibration.Vibration(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
     # drafts
@@ -209,11 +212,12 @@ class _Studio:
 
     # runs
 
-    def add_run(self, token: object, by: object) -> dict:
+    def add_run(self, token: object, title: object) -> dict:
+        title = run_title(title)  # a refused one spends no token
         folder = self.runner.new_folder()
         try:
-            accepted = self.confirmer.accept(token, by, folder)
-            title = title_of(_yaml(folder / "scene.yaml").get("name"))
+            accepted = self.confirmer.accept(token, folder)
+            title = title or title_of(_yaml(folder / "scene.yaml").get("name"))
             view = self.runner.add(accepted, title)
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
@@ -268,11 +272,12 @@ class _Studio:
                 physics = raw["physics"][0]
             except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
                 return dict.fromkeys(("cells", "physics", "finer_h_mm", "material",
-                                      "inertia_relief"))  # fmt: skip
+                                      "inertia_relief", "vibrates"))  # fmt: skip
             self._run_facts[id] = {"cells": cells(raw, h, folder), "physics": physics,
                                    "finer_h_mm": finer_h(raw, h, folder),
                                    "material": _material(raw),
-                                   "inertia_relief": "inertia_relief" in raw}  # fmt: skip
+                                   "inertia_relief": "inertia_relief" in raw,
+                                   "vibrates": vibration.offered(raw)}  # fmt: skip
         return self._run_facts[id]
 
     def run_json(self, view: dict) -> dict:
@@ -305,7 +310,30 @@ class _Studio:
 
     def run(self, id: str) -> dict:
         view = self.runner.get(id)
-        return {**self.run_json(view), "result": self.result(view)}
+        result = self.result(view)
+        if result["is_result"]:
+            result |= {"vibrates": self._facts(view)["vibrates"],
+                       "modes": vibration.read(self.runs_dir / id)}  # fmt: skip
+        return {**self.run_json(view), "result": result}
+
+    def on_its_device(self, id: str) -> None:
+        """Refused while the GPU of a run is not there: started without it, the run would fail and
+        could not go on any more."""
+        if not self.devices.known(self.runner.get(id)["run"].get("device", "cpu")):
+            raise Refused(409, "device", say("device_gone"))
+
+    def modes(self, id: str, density: object, masses: object) -> dict:
+        view, folder = self.runner.get(id), self.runs_dir / id
+        if not self.result(view)["is_result"]:
+            raise Refused(409, "", say("modes_need_a_result"))
+        return self.vibration.compute(folder, _yaml(folder / "scene.yaml"), density, masses)
+
+    def modes_shape(self, id: str) -> Path:
+        self.runner.get(id)
+        path = self.runs_dir / id / results.RUN_DIR / vibration.BIN
+        if not path.is_file():
+            raise files.Refused("no modes yet")
+        return path
 
     # files
 
@@ -347,6 +375,9 @@ def _routes(studio: _Studio) -> list:
     def about(request: Request) -> Response:
         """Tells a second start that this is the studio of its checkout (`__main__.answers`)."""
         return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo)})
+
+    def devices(request: Request) -> Response:
+        return JSONResponse(studio.devices.get())
 
     def examples(request: Request) -> Response:
         return JSONResponse({"examples": studio.examples()})
@@ -390,11 +421,14 @@ def _routes(studio: _Studio) -> list:
     async def confirm(request: Request) -> Response:
         body = await body_of(request, "run")
         id, rev, _ = studio.revision(request)
+        device = body["run"].get("device", "cpu") if isinstance(body["run"], dict) else "cpu"
+        if not (isinstance(device, str) and await run_in_threadpool(studio.devices.known, device)):
+            raise FormError("device", say("unknown_device"))
         return JSONResponse(await studio.confirmer.ask(id, rev, body["run"]))
 
     async def add(request: Request) -> Response:
-        body = await body_of(request, "token", "by")
-        got = await run_in_threadpool(studio.add_run, body["token"], body["by"])
+        body = await body_of(request, "token", "title")
+        got = await run_in_threadpool(studio.add_run, body["token"], body["title"])
         return JSONResponse(got, status_code=201)
 
     def runs(request: Request) -> Response:
@@ -402,6 +436,16 @@ def _routes(studio: _Studio) -> list:
 
     def run(request: Request) -> Response:
         return JSONResponse(studio.run(request.path_params["run"]))
+
+    async def modes(request: Request) -> Response:
+        body = await body_of(request, "density_g_cm3", "masses")
+        id = request.path_params["run"]
+        got = await run_in_threadpool(studio.modes, id, body["density_g_cm3"], body["masses"])
+        return JSONResponse(got)
+
+    def modes_shape(request: Request) -> Response:
+        path = studio.modes_shape(request.path_params["run"])
+        return FileResponse(path, media_type="application/octet-stream")
 
     async def stop(request: Request) -> Response:
         await body_of(request)
@@ -412,6 +456,7 @@ def _routes(studio: _Studio) -> list:
     async def resume(request: Request) -> Response:
         await body_of(request)
         try:
+            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
             view = await run_in_threadpool(runner.resume, request.path_params["run"])
         except NotAllowed:
             return refusal(409, None, say("run_cannot_resume"))
@@ -420,6 +465,7 @@ def _routes(studio: _Studio) -> list:
     async def requeue(request: Request) -> Response:
         await body_of(request)
         try:
+            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
             view = await run_in_threadpool(runner.requeue, request.path_params["run"])
         except NotAllowed:
             return refusal(409, None, say("run_cannot_requeue"))
@@ -460,6 +506,7 @@ def _routes(studio: _Studio) -> list:
     revision = "/drafts/{draft}/revisions/{rev}"
     api = [
         Route("/studio", about),
+        Route("/devices", devices),
         Route("/examples", examples),
         Route("/drafts", create, methods=["POST"]),
         Route("/stl", open_stl, methods=["POST"]),
@@ -470,6 +517,8 @@ def _routes(studio: _Studio) -> list:
         Route("/runs", add, methods=["POST"]),
         Route("/runs", runs),
         Route("/runs/{run}", run),
+        Route("/runs/{run}/modes", modes, methods=["POST"]),
+        Route("/runs/{run}/modes/shape", modes_shape),
         Route("/runs/{run}/stop", stop, methods=["POST"]),
         Route("/runs/{run}/resume", resume, methods=["POST"]),
         Route("/runs/{run}/requeue", requeue, methods=["POST"]),
@@ -533,4 +582,5 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
     app = Starlette(routes=_routes(studio), middleware=[gate], lifespan=lifespan,
                     exception_handlers=_ANSWERS)  # fmt: skip
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
+    app.state.vibration, app.state.devices = studio.vibration, studio.devices
     return app
