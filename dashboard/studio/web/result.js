@@ -19,7 +19,7 @@ function table(id, unit, cases, of) {
 }
 const part = (id, title, ...inside) => h("section", { class: "group", id, "aria-labelledby": `${id}-title` }, h("h3", { id: `${id}-title` }, () => t(title)), ...inside);
 
-export function result({ physics, result: r }, ...ways) {
+export function result({ physics, result: r }, swings, ...ways) {
   const s = r.stress, own = s && [s.measure, s.caveat, s.strength_note].filter(Boolean), href = r.stl_url && `${r.stl_url}${r.stl_url.includes("?") ? "&" : "?"}download=1`;
   return [
     h("section", { class: "group" },
@@ -31,6 +31,7 @@ export function result({ physics, result: r }, ...ways) {
       table("compliance", unitOf(physics), r.cases, c => c), h("p", { class: "help" }, () => t("result.spreadHelp"))),
     s?.computed && s.cases ? part("stress", "result.stress", h("p", {}, () => t("result.stressIs")), table("stress", s.unit, s.cases, c => c.sampled_peak),
       own.length ? h("div", { class: "why" }, h("p", { class: "help" }, () => t("run.engine")), h("ul", { class: "engine", lang: "en" }, own.map(x => h("li", {}, x)))) : null) : null,
+    swings,
     part("limits", "result.limits", h("ul", { class: "points" }, ["result.assumed", ...(physics === "conduction" ? [] : ["result.stronger"]), "result.noFlow"].map(k => h("li", {}, () => t(k))))),
   ];
 }

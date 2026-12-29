@@ -285,6 +285,10 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
 .state :is(th, td):first-child { padding-left: 0; text-align: left; }
 .state thead th { color: var(--muted); font-weight: var(--fw-text); }
 .state tbody th { font-weight: var(--fw-strong); }
+.state .fld { grid-template-columns: minmax(0, 1fr) auto; }
+.state .fld input[type="number"] { width: 88px; }
+.big { font-size: var(--fs-6); font-weight: var(--fw-title); line-height: 1.2; }
+.btn.small[aria-pressed="true"] { background-color: var(--accent-soft); color: var(--accent); }
 .plot { display: grid; grid-template: auto 1fr auto auto / auto minmax(0, 1fr) auto; gap: 0 var(--s-2); color: var(--muted); font-size: var(--fs-1); }
 .plot .top { grid-area: 1 / 1; text-align: right; }
 .plot .low { grid-area: 3 / 1; text-align: right; }

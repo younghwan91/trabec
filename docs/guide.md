@@ -39,6 +39,7 @@ It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks ano
 - **Limit.** A run can have up to 200,000 cells.
 - **Confirm.** The studio shows the engine's summary of the conditions, in English. The run uses a frozen copy of exactly those conditions. You can give the run a name to find it by; left empty, it is called like the part. This proves less than typing the digest at a terminal: another program on your computer could send the same request.
 - **Stop and continue.** Closing the page leaves the run going. A run stops by itself after 300 steps. If it has not converged by then, **Continue** goes on from the last saved step, with a higher limit. A run you stop before that has to start again from the beginning; one you had already continued can go on.
+- **Vibration.** The result of a part that carries forces can be asked for its natural frequencies. Give the density, and the weight of what rides on the part, such as a motor. The part is solved again with cells of half the size where that is possible; the closer the two numbers, the better they can be trusted. `trabec modes <run dir>` does the same from the command line. The optimization itself does not aim at a frequency.
 - **Your files.** Everything is in `build/studio/`. Nothing there is cleaned up for you. Close the studio before you delete the folder; your past runs go with it.
 - **Shared computers.** The studio answers only on `127.0.0.1`, but it has no login. Other accounts on the same computer can open it.
 
@@ -70,7 +71,16 @@ This is the build the recorded GPU runs used (on Modal, Tesla T4). `trabec devic
 uv run --no-sync trabec studio
 ```
 
-GPUTABLE_EN
+A GPU is not always faster. Seconds per optimization step of the cantilever, measured on 2026-12-30 (mean of the steps after the fifth):
+
+| Cells | Desktop CPU (i5-13400, 4 threads) | Cloud CPU (4 cores) | Tesla T4 (2018), 2 cloud cores |
+|---:|---:|---:|---:|
+| 1,536 | 0.05 | 0.21 | 0.10 |
+| 24,000 | 0.88 | 2.97 | 0.78 |
+| 98,304 | 8.2 | not measured | 8.4 |
+
+Newer GPUs were not measured.
+
 AMD and Apple GPUs are not supported; the studio uses the CPU there.
 
 ## Command line

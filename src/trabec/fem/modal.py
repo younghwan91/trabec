@@ -87,7 +87,11 @@ def natural_modes(
         keep = ~np.repeat(np.asarray(fixed, dtype=bool).ravel()[used], 3)
         K, M = K[keep][:, keep], M[keep][:, keep]
     s = (2 * math.pi * shift_hz) ** 2
-    w2, phi = spla.eigsh(K, k=count, M=M, sigma=-s, which="LM", v0=np.ones(K.shape[0]))
+    # symmetric positive definite: an ordering of A + A^T without pivoting has far less fill
+    lu = spla.splu((K + s * M).tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                   options={"SymmetricMode": True})  # fmt: skip
+    solve = spla.LinearOperator(K.shape, matvec=lu.solve, dtype=np.float64)
+    w2, phi = spla.eigsh(K, k=count, M=M, sigma=-s, which="LM", v0=np.ones(K.shape[0]), OPinv=solve)
     order = np.argsort(w2)
     w2, phi = w2[order], phi[:, order]
     Mphi = M @ phi

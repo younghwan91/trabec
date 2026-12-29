@@ -231,6 +231,10 @@ KO: dict[str, Callable[..., str]] = {
         f"{fits} mm로 하면 들어갑니다"
     ),
     # the studio: a part of the reader's own
+    "modes_need_forces": lambda: "힘을 받는 부품만 진동을 계산할 수 있습니다",
+    "modes_need_a_result": lambda: "끝까지 계산된 결과만 진동을 계산할 수 있습니다",
+    "modes_too_slow": lambda seconds: f"진동 계산이 {seconds}초 안에 끝나지 않았습니다",
+    "modes_failed": lambda reason: f"진동을 계산하지 못했습니다. {reason}".strip(),
     "unknown_device": lambda: "이 컴퓨터에서 쓸 수 없는 계산 장치입니다",
     "not_three_numbers": lambda: "x, y, z 세 숫자가 있어야 합니다",
     "too_many": lambda limit: f"{limit}개까지 만들 수 있습니다",
@@ -460,6 +464,10 @@ EN: dict[str, Callable[..., str]] = {
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
     ),
     # the studio: a part of the reader's own
+    "modes_need_forces": lambda: "Only a part that carries forces has vibrations to compute",
+    "modes_need_a_result": lambda: "Only the result of a finished run can be asked how it vibrates",
+    "modes_too_slow": lambda seconds: f"The vibrations were not computed within {seconds} seconds",
+    "modes_failed": lambda reason: f"The vibrations could not be computed. {reason}".strip(),
     "unknown_device": lambda: "this computer cannot compute on that device",
     "not_three_numbers": lambda: "must be three numbers, x, y and z",
     "too_many": lambda limit: f"there can be at most {limit}",

@@ -45,7 +45,7 @@ from ..editor.words import say
 from ..records import load_json
 from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
-from . import parts, results, stl
+from . import parts, results, stl, vibration
 from .confirm import Confirmer, Refused, run_title
 from .devices import Devices
 from .examples import CARDS
@@ -109,6 +109,7 @@ class _Studio:
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
         self.devices = Devices(self.repo, engine)
+        self.vibration = vibration.Vibration(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
     # drafts
@@ -271,11 +272,12 @@ class _Studio:
                 physics = raw["physics"][0]
             except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
                 return dict.fromkeys(("cells", "physics", "finer_h_mm", "material",
-                                      "inertia_relief"))  # fmt: skip
+                                      "inertia_relief", "vibrates"))  # fmt: skip
             self._run_facts[id] = {"cells": cells(raw, h, folder), "physics": physics,
                                    "finer_h_mm": finer_h(raw, h, folder),
                                    "material": _material(raw),
-                                   "inertia_relief": "inertia_relief" in raw}  # fmt: skip
+                                   "inertia_relief": "inertia_relief" in raw,
+                                   "vibrates": vibration.offered(raw)}  # fmt: skip
         return self._run_facts[id]
 
     def run_json(self, view: dict) -> dict:
@@ -308,7 +310,24 @@ class _Studio:
 
     def run(self, id: str) -> dict:
         view = self.runner.get(id)
-        return {**self.run_json(view), "result": self.result(view)}
+        result = self.result(view)
+        if result["is_result"]:
+            result |= {"vibrates": self._facts(view)["vibrates"],
+                       "modes": vibration.read(self.runs_dir / id)}  # fmt: skip
+        return {**self.run_json(view), "result": result}
+
+    def modes(self, id: str, density: object, masses: object) -> dict:
+        view, folder = self.runner.get(id), self.runs_dir / id
+        if not self.result(view)["is_result"]:
+            raise Refused(409, "", say("modes_need_a_result"))
+        return self.vibration.compute(folder, _yaml(folder / "scene.yaml"), density, masses)
+
+    def modes_shape(self, id: str) -> Path:
+        self.runner.get(id)
+        path = self.runs_dir / id / results.RUN_DIR / vibration.BIN
+        if not path.is_file():
+            raise files.Refused("no modes yet")
+        return path
 
     # files
 
@@ -412,6 +431,16 @@ def _routes(studio: _Studio) -> list:
     def run(request: Request) -> Response:
         return JSONResponse(studio.run(request.path_params["run"]))
 
+    async def modes(request: Request) -> Response:
+        body = await body_of(request, "density_g_cm3", "masses")
+        id = request.path_params["run"]
+        got = await run_in_threadpool(studio.modes, id, body["density_g_cm3"], body["masses"])
+        return JSONResponse(got)
+
+    def modes_shape(request: Request) -> Response:
+        path = studio.modes_shape(request.path_params["run"])
+        return FileResponse(path, media_type="application/octet-stream")
+
     async def stop(request: Request) -> Response:
         await body_of(request)
         id = request.path_params["run"]
@@ -480,6 +509,8 @@ def _routes(studio: _Studio) -> list:
         Route("/runs", add, methods=["POST"]),
         Route("/runs", runs),
         Route("/runs/{run}", run),
+        Route("/runs/{run}/modes", modes, methods=["POST"]),
+        Route("/runs/{run}/modes/shape", modes_shape),
         Route("/runs/{run}/stop", stop, methods=["POST"]),
         Route("/runs/{run}/resume", resume, methods=["POST"]),
         Route("/runs/{run}/requeue", requeue, methods=["POST"]),

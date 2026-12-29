@@ -14,6 +14,7 @@ import { fill, h } from "./dom.js";
 import { TONE } from "./pick.js";
 import { curve, duration, Pace, rounded } from "./progress.js";
 import { result } from "./result.js";
+import { vibration } from "./vibration.js";
 import * as bench from "./bench.js";
 import * as stage from "./stage.js";
 import { nameOf, number, say, t, when } from "./words.js";
@@ -106,6 +107,9 @@ export async function run(root, { id }, app) {
   const text = key => h("p", {}, () => t(key));
   const group = (...inside) => h("section", { class: "group" }, ...inside);
 
+  // The part's vibrations; the view shows the swinging design only while its own shape is there.
+  const swings = () => vibration({ url, ...R.result, signal, view: () => drawn === "result" ? stage.viewer() : null });
+
   // [Stop] asks once, in its own place.
   function stopper() {
     const box = h("div", { id: "stop" });
@@ -132,7 +136,7 @@ export async function run(root, { id }, app) {
     if (working()) return [group(h("dl", { class: "facts" }, fact("run.step", step), fact(R.continued ? "run.elapsedPart" : "run.elapsed", elapsed), fact("run.pace", speed))), chart, group(text("run.leave"), stopper())];
     if (waiting() && R.held) return [group(text("run.heldWhy"), text(R.goes_on ? "run.goesOn" : "run.startsOver"), ways(button(() => t("run.start"), () => go("requeue"), "primary")), stopper())];
     if (waiting()) return [group(ahead, text("run.leave"), stopper())];
-    if (isResult()) return result(R, change("large"));
+    if (isResult()) return result(R, R.result.vibrates ? swings() : null, change("large"));
     const on = R.can_resume ? button(() => t("run.continue"), () => go("resume"), "primary") : null;
     switch (R.state) {
       case "not_converged": return [group(text("run.openWhy"), why(), ways(on, change()))];
