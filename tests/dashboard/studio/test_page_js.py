@@ -289,6 +289,93 @@ def test_a_new_load_takes_a_free_name(tmp_path):
     assert got == "load4"
 
 
+# ---- a part of the reader's own --------------------------------------------------------------
+
+PICK = """
+const p = await import(given[0]);
+const grid = { shape: [6, 4, 4], h: 5, origin: [0, 0, 0] };
+const box = p.bodyOf(grid, []), step = p.bodyOf(grid, given[1]), bounds = [[0, 0, 0], [30, 20, 18]];
+"""
+
+
+def picked(tmp_path, script: str):
+    # the upper half of cells i >= 3 is empty: a step
+    gone = [(i * 4 + j) * 4 + k for i in (3, 4, 5) for j in range(4) for k in (2, 3)]
+    return node(tmp_path, PICK + script, [(WEB / "picking.js").as_uri(), gone])
+
+
+@needs_node
+def test_a_line_of_sight_meets_the_first_cell_of_the_part(tmp_path):
+    got = picked(tmp_path, """return [
+        p.hit(box, [7, 7, 99], [0, 0, -1]), p.hit(step, [22, 7, 99], [0, 0, -1]),
+        p.hit(step, [99, 7, 17], [-1, 0, 0]), p.hit(box, [-9, 1, 1], [1, 0, 0]),
+        p.hit(box, [7, 7, 99], [0, 0, 1]), p.hit(box, [77, 7, 99], [0, 0, -1]),
+        p.hit(box, [-30, 10, 40], [0.7, 0.01, -0.7])];""")  # fmt: skip
+    assert got[:4] == [
+        {"cell": [1, 1, 3], "axis": 2, "sign": 1},
+        {"cell": [4, 1, 1], "axis": 2, "sign": 1},
+        {"cell": [2, 1, 3], "axis": 0, "sign": 1},
+        {"cell": [0, 0, 0], "axis": 0, "sign": -1},
+    ]
+    assert got[4:6] == [None, None] and got[6]["axis"] == 0 and got[6]["cell"][0] == 0
+
+
+@needs_node
+def test_a_drag_marks_a_patch_of_the_side_and_a_press_a_small_one(tmp_path):
+    got = picked(tmp_path, """
+        const down = [0, 0, -1], top = p.hit(box, [7, 7, 99], down), ledge = p.hit(step, [22, 7, 99], down);
+        const to = p.onLayer(box, top, [22, 99, 99], [0, -0.9, -0.8]);
+        return [to, p.areaOf(box, top, top.cell, p.onLayer(box, top, [22, 12, 99], down), bounds, true),
+                p.areaOf(box, top, top.cell, [5, 3, 3], bounds, false),
+                p.areaOf(step, ledge, ledge.cell, ledge.cell, bounds, true), p.patch(box, top)];""")  # fmt: skip  # noqa: E501
+    assert got[0][2] == 3 and all(0 <= v < n for v, n in zip(got[0], (6, 4, 4), strict=True))
+    assert got[1] == {"face": "+z", "min_mm": [5, 5, 0], "max_mm": [25, 15, 18]}
+    assert got[2] == {"face": None, "min_mm": [5, 5, 10], "max_mm": [30, 20, 18]}
+    assert got[3] == {"face": None, "min_mm": [20, 5, 0], "max_mm": [25, 10, 10]}
+    assert got[4] == [[1, 1, 3], [1, 1, 3]]
+
+
+@needs_node
+def test_the_skin_is_what_nothing_covers(tmp_path):
+    got = picked(tmp_path, "return [box, step].map(b => p.skin(b).position.length / 18);")
+    assert got == [2 * (24 + 24 + 16), 2 * (24 + 24 + 16) - 12]
+
+
+OWN = {**FORM, "areas": {"area1": {"face": "+z", "min_mm": [0, 0, 0], "max_mm": [9, 9, 9]}},
+       "cases": {"down": {"mean": {"tip": 1, "a.b": 0}, "weight": 1}}, "size_mm": [9, 9, 9],
+       "scale": None, "material": {"E0": 1900, "nu": 0.35, "k0": None, "alpha": None,
+                                   "density_g_cm3": None}}  # fmt: skip
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("field", "place"),
+    [("size_mm[1]", "size.1"), ("size_mm", "size"), ("geometry.source.path", "size"),
+     ("material.nu", "material.nu"), ("material.source", "material"),
+     ("areas.area1.max_mm", "areas.area1"), ("regions.area1_box", "areas.area1"),
+     ("regions.area1.within", "areas.area1"), ("areas.area9", "areas"),
+     ("cases.down.weight", "cases.down.weight"), ("cases.down.mean.tip", "cases.down.of.tip"),
+     ("cases.down", "cases.down"), ("cases.swing.direction.sigma_deg", "sigma")],
+)  # fmt: skip
+def test_a_refusal_of_the_new_fields_finds_its_place(tmp_path, field, place):
+    assert node(tmp_path, "return fields.placeOf(given[0], given[1])", [field, OWN]) == place
+
+
+@needs_node
+def test_the_new_fields_are_checked_and_sent(tmp_path):
+    got = node(tmp_path, """
+        const at = (change, scaled) => { const f = structuredClone(given); change(f); return fields.missing(f, 2.5, scaled).map(x => x.key); };
+        const heat = structuredClone(given); heat.physics = "conduction"; heat.loads.new = heat.loads.tip; heat.cases.b = { mean: { new: 1, "a.b": 1 }, weight: 1 };
+        const gone = structuredClone(given); fields.dropLoad(gone, "tip");
+        return [at(() => {}), at(f => { f.size_mm[1] = null; }), at(f => { f.areas.area1.max_mm = [9, 0, null]; }),
+          at(f => { f.cases.down.mean.tip = 0; }), at(f => { f.cases.down.weight = null; }), at(f => { f.material.nu = null; }),
+          at(f => { f.scale = null; }, true), fields.toSend(given, given).cases, fields.toSend(heat, given).cases.b.mean,
+          gone.cases, fields.materialOf(given), fields.free("area", ["area1", "area3"])];""", OWN)  # fmt: skip  # noqa: E501
+    assert got[:7] == [[], ["size.1"], ["areas.area1.y"], ["cases.down"], ["cases.down.weight"],
+                       ["material.nu"], ["scale"]]  # fmt: skip
+    assert got[7:] == [{"down": {"mean": {"tip": 1}, "weight": 1}}, {"a.b": 1}, {}, "petg", "area2"]
+
+
 # ---- the sources -----------------------------------------------------------------------------
 
 

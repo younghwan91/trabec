@@ -114,19 +114,19 @@ class Gate:
             await refusal(500, None, say("server_failed"))(scope, receive, wrapped)
 
 
-async def _read(request: Request) -> bytes:
-    """The body, refused past MAX_BODY without reading further."""
+async def _read(request: Request, limit: int) -> bytes:
+    """The body, refused past `limit` without reading further."""
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_BODY:
-            raise Refused(413, "", say("body_too_big", kb=MAX_BODY // 1024))
+        if len(body) > limit:
+            raise Refused(413, "", say("body_too_big", kb=limit // 1024))
     return bytes(body)
 
 
-async def read_body(request: Request) -> dict:
+async def read_body(request: Request, limit: int = MAX_BODY) -> dict:
     """The JSON object of a POST: finite numbers and whole characters only."""
-    raw = await _read(request)
+    raw = await _read(request, limit)
     try:
         body = json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
         json.dumps(body, ensure_ascii=False).encode()  # refuses half a character ("\ud800")
@@ -142,8 +142,8 @@ def exactly(body: dict, *keys: str) -> dict:
     return _keys(body, "", keys)
 
 
-async def body_of(request: Request, *keys: str) -> dict:
-    return exactly(await read_body(request), *keys)
+async def body_of(request: Request, *keys: str, limit: int = MAX_BODY) -> dict:
+    return exactly(await read_body(request, limit), *keys)
 
 
 def text_of(body: dict, key: str) -> str:

@@ -9,7 +9,8 @@
 import { ask, PREVIEW_MS } from "./api.js";
 import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
-import { AXES, axisOf, cools, DIRECTIONS, FACES, freeName, hasForces, hasHeat, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad } from "./fields.js";
+import { AXES, axisOf, cools, DIRECTIONS, dropLoad, FACES, free, freeName, hasForces, hasHeat, isArea, materialNeeds, materialOf, MATERIALS, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad, usesOf } from "./fields.js";
+import { bodyOf, skin } from "./picking.js";
 import * as stage from "./stage.js";
 import { listOf, nameOf, number, regionOf, say, t } from "./words.js";
 
@@ -35,9 +36,9 @@ export async function conditions(root, { id }, app) {
   if (signal.aborted) return null;
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
-  const { form, start_form: start, locked, limits, design_list: canVoid, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, title } = got.body;
+  const { form, start_form: start, locked, limits, design_list: canVoid, part, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, title } = got.body;
   const name = () => nameOf(title);
-  const sending = f => copy(toSend(f, start));
+  const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
     factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
@@ -88,7 +89,9 @@ export async function conditions(root, { id }, app) {
   const tick = (words, on, put) => h("label", { class: "tick" }, h("input", { type: "checkbox", ...(on ? { checked: true } : {}), onchange: change(x => put(x.checked)) }), h("span", {}, words));
   function regions() {
     const used = f => [...Object.values(f.loads), ...f.supports].map(x => x.region);
-    return [...new Set([...Object.keys(S.form.roles), ...used(start), ...used(S.form), ...FACES])].map(n => [n, () => regionOf(n)]);
+    // a whole side of an opened shape is a plate beside it: only a box has sides
+    const names = [...Object.keys(S.form.areas), ...Object.keys(S.form.roles), ...used(start), ...used(S.form), ...(scaled ? [] : FACES)];
+    return [...new Set(names)].filter(n => !isArea(n) || n in S.form.areas).map(n => [n, () => regionOf(n)]);
   }
 
   // ---- the form ----
@@ -138,7 +141,7 @@ export async function conditions(root, { id }, app) {
 
   function loadItem(n, l, open, last) {
     const at = `loads.${n}`, title = () => t("form.load", { name: n });
-    const rows = [field(`${at}.region`, "form.region", choice(regions(), l.region, v => { l.region = v; }))];
+    const rows = [place3d(`${at}.region`, l)];
     if (l.force) {
       rows.push(field(`${at}.size`, "form.size", numeric(() => l.force.magnitude_N, v => { l.force.magnitude_N = v; }, { min: 0 }), { unit: "N", times: () => timesOf(at, "force", l.force.magnitude_N, "N") }), ...direction(n, l),
         field(`${at}.plane`, "form.plane", choice([["", () => t("form.planeNone")], ...PLANES.map(p => [p, () => t("form.planeIn", { plane: p.split("").join("-") })])], l.plane || "", v => {
@@ -148,7 +151,7 @@ export async function conditions(root, { id }, app) {
           if (had !== swings(S.form)) rebuild(() => {}, `${at}.plane`);
         }), { help: "form.planeHelp" }));
     } else rows.push(field(`${at}.power`, "form.power", numeric(() => l.power_W, v => { l.power_W = v; }, { min: 0 }), { unit: "W", times: () => timesOf(at, "heat", l.power_W, "W") }));
-    if (!last) rows.push(removal(title, () => { delete S.form.loads[n]; }, "loads"));
+    if (!last) rows.push(removal(title, () => { dropLoad(S.form, n); }, "loads"));
     return item(at, title, () => loadSum(n, l), open, ...rows);
   }
   function loads() {
@@ -156,7 +159,8 @@ export async function conditions(root, { id }, app) {
     const add = load => {
       const n = freeName(form, start, locked);
       rebuild(() => {
-        form.loads[n] = { region: "face_+z", force: null, power_W: null, plane: null, ...load };
+        form.loads[n] = { region: somewhere("+z"), force: null, power_W: null, plane: null, ...load };
+        form.cases[free("case", Object.keys({ ...start.cases, ...form.cases }))] = { mean: { [n]: 1 }, weight: 1 };
         folds.set(`loads.${n}`, true);
       }, `loads.${n}.region`);
     };
@@ -172,7 +176,7 @@ export async function conditions(root, { id }, app) {
   const lockedSupport = i => locked.some(x => x.field === `supports[${i}]`);
   function supportItem(s, i, open, stays) {
     const at = `supports[${i}]`, title = () => t("form.support", { n: i + 1 }), { form } = S;
-    const rows = [field(`${at}.region`, "form.region", choice(regions(), s.region, v => { s.region = v; }))];
+    const rows = [place3d(`${at}.region`, s)];
     if (hasForces(form.physics)) rows.push(field(`${at}.fix`, "form.fix", h("div", { class: "ticks", role: "group" },
       AXES.map(a => tick(a, s.fix.includes(a), on => { s.fix = AXES.filter(x => x === a ? on : s.fix.includes(x)); }))), { group: true }));
     if (hasHeat(form.physics)) rows.push(field(`${at}.cooled`, "form.cooledLabel", h("div", { class: "ticks", role: "group" }, tick(() => t("form.cooled"), s.cooled, on => {
@@ -191,14 +195,125 @@ export async function conditions(root, { id }, app) {
       h("div", { class: "adds" }, button(() => t("form.addSupport"), () => rebuild(() => {
         const cooled = !hasForces(form.physics);
         folds.set(`supports[${form.supports.length}]`, true);
-        form.supports.push({ region: "face_-z", fix: cooled ? [] : [...AXES], cooled });
+        form.supports.push({ region: somewhere("-z"), fix: cooled ? [] : [...AXES], cooled });
         if (cooled) form.temperature_K ??= start.temperature_K ?? ROOM_K;
       }, `supports[${form.supports.length}].region`), "small")));
   }
+  const KINDS = ["design", "keep_solid", "keep_out", ...(canVoid ? ["void"] : [])];
+  const roleOf = n => choice(KINDS.map(k => [k, () => t(`role.${k}`)]), S.form.roles[n], v => { S.form.roles[n] = v; });
+
+  // ---- places of the reader's own ----
+  // Where a load or a support sits: a region by its name, or an area marked on the picture.
+  function place3d(at, holder) {
+    const row = field(at, "form.region", choice(regions(), holder.region, v => { rebuild(() => { holder.region = v; }, at); }));
+    row.append(h("div", { class: "help onpart" }, button(() => t("place.pick"), () => pick(area => {
+      const mine = holder.region in S.form.areas && usesOf(S.form, holder.region) === 1;
+      holder.region = mine ? moveArea(holder.region, area) : addArea(area);
+    }, at), "small pick")));
+    return row;
+  }
+  function addArea(area) {
+    const n = free("area", Object.keys({ ...start.areas, ...S.form.areas }));
+    S.form.areas[n] = area;
+    S.form.roles[n] = "design";
+    folds.set(`areas.${n}`, true);
+    return n;
+  }
+  const moveArea = (n, area) => { S.form.areas[n] = area; return n; };
+  const corners = () => S.preview?.grid.bounds_mm ?? [[0, 0, 0], S.form.size_mm ?? [10, 10, 10]];
+  // A whole side to start a new load or support on: of a box the side itself, of any other shape its cells there.
+  function somewhere(side) {
+    if (!scaled) return `face_${side}`;
+    const [lo, hi] = copy(corners()), deep = Math.min((hi[2] - lo[2]) / 4, 2 * S.h);
+    if (side === "+z") lo[2] = hi[2] - deep; else hi[2] = lo[2] + deep;
+    return addArea({ face: null, min_mm: lo, max_mm: hi });
+  }
+  // The reader marks an area on the picture; `use(area)` puts it into the form.
+  let picking = null;
+  async function pick(use, at) {
+    stopPicking();
+    const mine = picking = new AbortController(), view = await stage.viewer();
+    if (!view || !S.body || picking !== mine || signal.aborted) { if (picking === mine) stopPicking(); return; }
+    hint.hidden = false;
+    place.scrollIntoView({ block: "nearest" });
+    stage.pickArea(view, S.body, { bounds: corners(), box: part === "box", signal: mine.signal, done: area => {
+      stopPicking();
+      rebuild(() => use(area), at);
+    } });
+  }
+  function stopPicking() { picking?.abort(); picking = null; hint.hidden = true; }
+  const nowhere = () => !S.body || S.canDraw === false;  // nothing to mark an area on
+
+  function areaItem(n, a, open) {
+    const at = `areas.${n}`, title = () => regionOf(n), across = a.face ? AXES.indexOf(a.face[1]) : -1;
+    const spans = AXES.map((x, k) => k === across ? null : field(`${at}.${x}`, `place.${x}`, h("div", { class: "span", role: "group" },
+      ...[["min_mm", "place.from"], ["max_mm", "place.to"]].map(([end, words]) => {
+        const e = numeric(() => a[end][k], v => { a[end][k] = v; });
+        e.setAttribute("aria-label", t(words));
+        return e;
+      })), { unit: "mm", group: true }));
+    const used = usesOf(S.form, n);
+    const row = field(`roles.${n}`, "place.role", roleOf(n));
+    if (used) { row.querySelector("select").disabled = true; row.append(h("p", { class: "help" }, () => t("form.madeSolid"))); }
+    const again = button(() => t("place.again"), () => pick(area => { moveArea(n, area); }, at), "small pick");
+    const sum = () => a.face ? t("place.onSide", { face: a.face.replace("-", "\u2212") }) : t("place.inside");
+    return item(at, title, sum, open, ...spans, row, h("div", { class: "end" }, again, used ? null : button(() => t("form.remove"), () => rebuild(() => { delete S.form.areas[n]; delete S.form.roles[n]; }, "areas"), "small", () => t("form.removeNamed", { name: title() }))));
+  }
+  function areas() {
+    const all = Object.entries(S.form.areas);
+    return group("areas", "place.title", h("p", { class: "help" }, () => t("place.help")), ...all.map(([n, a]) => areaItem(n, a, all.length <= FEW)),
+      h("div", { class: "adds" }, button(() => t("place.pickNew"), () => pick(area => { addArea(area); }, "areas"), "small pick"),
+        button(() => t("place.typeNew"), () => rebuild(() => {
+          const [lo, hi] = copy(corners()), third = (x, k) => Number((lo[k] + x * (hi[k] - lo[k]) / 3).toFixed(3));
+          addArea({ face: null, min_mm: AXES.map((_, k) => third(1, k)), max_mm: AXES.map((_, k) => third(2, k)) });
+        }, "areas"), "small")));
+  }
+
+  // ---- the size of the part ----
+  function size() {
+    const { size_mm: mm } = S.form;
+    if (mm) return group("size", "size.title", ...AXES.map((x, k) => field(`size.${k}`, `size.${x}`, numeric(() => mm[k], v => { mm[k] = v; }, { min: 0 }), { unit: "mm" })));
+    if (!scaled) return null;
+    const now = () => S.preview ? t("size.now", { size: S.preview.grid.bounds_mm[1].map(v => number(Number(v.toPrecision(4)))).join(" × ") }) : "";
+    return group("size", "size.title", field("scale", "size.scale", numeric(() => S.form.scale, v => { S.form.scale = v; }, { min: 0 }), { help: "size.scaleHelp", times: now }));
+  }
+
+  // ---- load cases ----
+  function caseItem(n, c, open) {
+    const at = `cases.${n}`, { form } = S, title = () => t("case.name", { name: n });
+    const acting = [...Object.keys(form.loads).filter(x => usesLoad(form.physics, form.loads[x])), ...Object.keys(c.mean).filter(x => !(x in form.loads))];
+    const rows = [...new Set(acting)].map(x => {
+      const row = field(`${at}.of.${x}`, "form.region", numeric(() => c.mean[x] ?? 0, v => { c.mean[x] = v ?? 0; }), { unit: "×" });
+      fill(row.querySelector("label"), () => t("form.load", { name: x }));
+      return row;
+    });
+    const sum = () => listOf(Object.entries(c.mean).filter(([, x]) => x).map(([x, f]) => f === 1 ? x : `${x} ×${number(f)}`));
+    return item(at, title, sum, open, ...rows, field(`${at}.weight`, "case.weight", numeric(() => c.weight, v => { c.weight = v; }, { min: 0 }), { help: "case.weightHelp" }),
+      removal(title, () => { delete form.cases[n]; }, "cases"));
+  }
+  function loadCases() {
+    const { form } = S, all = Object.entries(form.cases);
+    return group("cases", "case.title", h("p", { class: "help" }, () => t("case.help")), swings(form) ? h("p", { class: "help" }, () => t("case.swings")) : null,
+      ...all.map(([n, c]) => caseItem(n, c, false)),
+      h("div", { class: "adds" }, button(() => t("case.add"), () => {
+        const n = free("case", Object.keys({ ...start.cases, ...form.cases }));
+        folds.set(`cases.${n}`, true);
+        rebuild(() => { form.cases[n] = { mean: Object.fromEntries(Object.entries(form.loads).filter(([, l]) => usesLoad(form.physics, l)).map(([x]) => [x, 1])), weight: 1 }; }, `cases.${n}`);
+      }, "small")));
+  }
+
+  // ---- what it is made of ----
+  const UNITS = { E0: "MPa", nu: null, k0: "W/(mm·K)", alpha: "1/K", density_g_cm3: "g/cm³" };
+  function stuff() {
+    const { form } = S, known = materialOf(form);
+    const which = choice([...Object.keys(MATERIALS), "other"].map(m => [m, () => t(`stuff.${m}`)]), known ?? "other", m => rebuild(() => { if (m !== "other") form.material = { ...MATERIALS[m] }; }, "material.which"));
+    return item("material", () => t("stuff.title"), () => t(`stuff.${materialOf(S.form) ?? "other"}`), false, field("material.which", "stuff.which", which, { help: "stuff.help" }),
+      ...materialNeeds(form).map(k => field(`material.${k}`, `stuff.${k}`, numeric(() => form.material[k], v => { form.material[k] = v; }), { unit: UNITS[k] })));
+  }
   function roles() {
-    const names = Object.keys(S.form.roles), kinds = ["design", "keep_solid", "keep_out", ...(canVoid ? ["void"] : [])];
+    const names = Object.keys(S.form.roles).filter(n => !(n in S.form.areas));
     const rows = names.map(n => {
-      const row = field(`roles.${n}`, "form.region", choice(kinds.map(k => [k, () => t(`role.${k}`)]), S.form.roles[n], v => { S.form.roles[n] = v; }));
+      const row = field(`roles.${n}`, "form.region", roleOf(n));
       fill(row.querySelector("label"), () => regionOf(n));
       row.append(h("p", { class: "help solid", hidden: true }, () => t("form.madeSolid")));
       return row;
@@ -213,17 +328,19 @@ export async function conditions(root, { id }, app) {
     const size = numeric(() => S.h, v => { S.h = v; }, { min: 0 });
     size.setAttribute("list", "sizes");
     const all = [...new Set([ownSize, ...limits.h_mm])].sort((a, b) => a - b);
-    return group("material", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
+    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
   }
   function draw() {
+    stopPicking();
     places.clear();
     wrong = null;
     const physics = choice(PHYSICS.map(p => [p, () => t(`physics.${p}`)]), S.form.physics, v => rebuild(() => { S.form.physics = v; }, "physics"));
     physics.disabled = !!locked.length;
-    fill(body, field("physics", "form.physics", physics, { help: locked.length ? "form.physicsLocked" : null }), loads(), supports(), roles(), material(),
+    fill(body, field("physics", "form.physics", physics, { help: locked.length ? "form.physicsLocked" : null }), size(), loads(), supports(), areas(), loadCases(), roles(), stuff(), material(),
       locked.length ? h("section", { class: "group", id: "locked" }, h("h2", {}, () => t("form.locked")), h("p", { class: "help" }, () => t("form.lockedHelp")),
         h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple", moments[x.field], "N·mm")].filter(Boolean).join(". "))))) : null,
       h("div", { class: "adds" }, reset));
+    for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere();
   }
   const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; folds.clear(); }, "physics"), "small");
   reset.id = "reset";
@@ -307,6 +424,7 @@ export async function conditions(root, { id }, app) {
   const missingDraft = () => { clear(); complain(null, () => t("page.noDraftWhy")); phase("gone"); };  // no other try can help
   const dirty = () => !same(sending(S.form), S.saved);
   function edited(wait = REST_MS) {
+    stopPicking();
     S.edits++;
     S.passed = null;
     if (signal.aborted) return;
@@ -319,7 +437,7 @@ export async function conditions(root, { id }, app) {
     clearTimeout(S.timer);
     S.timer = null;
     if (S.saving) return;  // what comes back looks again
-    const at = S.edits, holes = missing(S.form, S.h);
+    const at = S.edits, holes = missing(S.form, S.h, scaled);
     if (holes.length) {
       if (signal.aborted) return;
       clear();
@@ -365,9 +483,17 @@ export async function conditions(root, { id }, app) {
     const view = doc?.ok ? await stage.viewer() : null;
     if (signal.aborted || at !== S.edits) return;
     let ok = false;
-    try { if (view) { view.showScene(doc.body, !S.drawn); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
+    try { S.body = doc?.ok ? await bodyIn(doc.body) : null; } catch (e) { S.body = null; console.warn("the part cannot be drawn:", e); }
+    if (signal.aborted || at !== S.edits) return;
+    for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere();
+    try { if (view) { view.showScene(doc.body, !S.drawn); if (S.body) view.showBody(skin(S.body)); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
     phase("ready");
     if (!ok && S.canDraw !== false) { strip.hidden = false; fill(strip, () => t("stage.noPicture")); }
+  }
+  // The cells of the part: what the view keeps empty is not the part's.
+  async function bodyIn(doc) {
+    const G = await import("/shared/scene-geom.js");
+    return bodyOf(doc.grid, G.hasLayers(doc).void ? G.maskCells(doc, "void") : []);
   }
   // What the saved conditions say beyond the form: how the cases multiply the loads, and that a region which
   // carries a load or a support is kept solid whatever the form says.
@@ -393,13 +519,16 @@ export async function conditions(root, { id }, app) {
   }
 
   // ---- the screen ----
+  const hint = h("div", { class: "strip hint", role: "status", hidden: true }, h("span", {}, () => t("place.how")), button(() => t("place.cancel"), () => stopPicking(), "small"));
+  const escape = e => { if (e.key === "Escape" && picking) stopPicking(); };
+  addEventListener("keydown", escape);
   const strip = h("p", { class: "strip" }), noView = h("p", { class: "noview", hidden: true }, () => t("stage.noView"));
   const layer = (name, words) => {
     const on = h("input", { type: "checkbox", disabled: true, onchange: async () => { const v = await stage.viewer(); if (!signal.aborted) v?.setLayer(name, on.checked); } });
     return [h("label", { class: "tick" }, on, h("span", {}, () => t(words))), on, name];
   };
   const layers = stage.AREAS.map(name => layer(name, `stage.${name}`));
-  const place = h("div", { class: "place" }, stage.box, strip);
+  const place = h("div", { class: "place" }, stage.box, strip, hint);
   // a free body's arrows are its loads with its own inertia, not the numbers of the form
   const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
   const screen = h("div", { id: "conditions", "data-state": "busy", "data-draft": id },
@@ -429,6 +558,8 @@ export async function conditions(root, { id }, app) {
     back() { if (S.phase === "failed" || S.phase === "unchecked") edited(0); },
     leave() {
       removeEventListener("beforeunload", stay);
+      removeEventListener("keydown", escape);
+      stopPicking();
       if (dirty()) { unsaved.set(id, { form: copy(S.form), rev: S.rev, unanswered: S.unanswered }); save(); } else clearTimeout(S.timer);
       stage.release(place);
     },

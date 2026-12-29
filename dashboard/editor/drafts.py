@@ -38,11 +38,10 @@ from pathlib import Path
 
 import yaml
 
+from . import form as _form
 from .form import (
     FormError,
-    apply_form,
     dump_scene,
-    form_from_scene,
     locked_conditions,
     void_allowed,
 )
@@ -104,11 +103,13 @@ class DraftStore:
         max_drafts: int = 50,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         drafts: Path = DRAFTS,
+        model=_form,
     ):
         self.repo = Path(repo).resolve()
         self.base = self.repo / drafts
         self.max_drafts = max_drafts
         self.now = now
+        self.model = model  # whose form it is: `form_from_scene` and `apply_form` (studio/parts.py)
         self._lock = threading.Lock()  # creating and pruning drafts, one at a time
 
     # templates
@@ -125,7 +126,7 @@ class DraftStore:
                 return None
             if _is_mesh(raw):  # a mesh path is relative to the scene; a draft lives elsewhere
                 return None
-            form_from_scene(raw)  # the form must be able to show it
+            self.model.form_from_scene(raw)  # the form must be able to show it
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
                 yaml.YAMLError):  # fmt: skip
             return None
@@ -215,16 +216,18 @@ class DraftStore:
         return self.create_from(template, got[0], login, opened=False)
 
     def create_from(self, name: str, data: bytes, login: str, *, opened: bool = True,
-                    start_h_mm: float | None = None) -> dict:  # fmt: skip
+                    start_h_mm: float | None = None,
+                    beside: dict[str, bytes] | None = None) -> dict:  # fmt: skip
         """A new draft from `data`, the already checked UTF-8 bytes of a scene called `name`: an
         opened file, or with `opened=False` the template of that stem (`create`). `start_h_mm` is
-        kept in its meta.json for the studio: the cell size to start at, when not the file's."""
+        kept in its meta.json for the studio: the cell size to start at, when not the file's.
+        `beside`: files the scene names (its mesh), written into the draft's folder first."""
         # YAML refuses control characters even in the header comment, UTF-8 a lone surrogate
         name = "".join(c for c in name if c.isprintable() or c.isspace())
         if not name.strip():
             name = "scene"
         raw = yaml.safe_load(data.decode("utf-8"))
-        doc, changes = apply_form(raw, form_from_scene(raw))
+        doc, changes = self.model.apply_form(raw, self.model.form_from_scene(raw))
         with self._lock:
             self.base.mkdir(parents=True, exist_ok=True)
             now = self.now()
@@ -247,6 +250,8 @@ class DraftStore:
                     meta["opened"] = True  # later revisions name the file, not a template
                 if start_h_mm is not None:
                     meta["start_h_mm"] = start_h_mm
+                for file, content in (beside or {}).items():
+                    _write_once(d / file, content)
                 self._write_revision(d, draft_id, 1, meta, doc, changes)
                 _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
             except BaseException:  # no half-written draft stays
@@ -296,7 +301,7 @@ class DraftStore:
         try:
             return json.loads((d / f"r{rev}.json").read_text(encoding="utf-8"))["changes"]
         except (OSError, ValueError, KeyError, TypeError):
-            return apply_form(start, form_from_scene(raw))[1]
+            return self.model.apply_form(start, self.model.form_from_scene(raw))[1]
 
     def changes(self, draft_id: str, rev: int) -> list[dict]:
         """`[{field, what}]` of revision `rev` against the start; NotFound as `revision_path`."""
@@ -327,9 +332,9 @@ class DraftStore:
             "id": draft_id,
             "template": meta["template"],
             "revisions": revisions,
-            "form": form_from_scene(raw),
+            "form": self.model.form_from_scene(raw),
             "changes": self._changes(d, latest, start, raw),
-            "start_form": form_from_scene(start),
+            "start_form": self.model.form_from_scene(start),
             "design_list": void_allowed(start),
             "locked": locked_conditions(raw),
         }
@@ -344,7 +349,7 @@ class DraftStore:
             raise Conflict(latest)
         if latest >= MAX_REV:
             raise FormError("base_rev", say("too_many_revisions", limit=MAX_REV))
-        doc, changes = apply_form(self._start(d), form)
+        doc, changes = self.model.apply_form(self._start(d), form)
         rev = latest + 1
         try:
             sha = self._write_revision(d, draft_id, rev, self._meta(d), doc, changes)

@@ -4,6 +4,7 @@ a checkout of its own in tmp_path; one test asks the real engine."""
 from __future__ import annotations
 
 import ast
+import base64
 import json
 import re
 import shutil
@@ -27,6 +28,7 @@ from dashboard.studio.confirm import confirmation_text  # noqa: E402
 from dashboard.studio.examples import CARDS  # noqa: E402
 from tests.dashboard.client import BASE, client_of  # noqa: E402
 from tests.dashboard.conftest import write_live  # noqa: E402
+from tests.dashboard.studio.test_parts import cube  # noqa: E402
 from tests.dashboard.test_viewer import scene_doc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -481,7 +483,7 @@ def test_a_draft_whose_answer_fails_is_removed(studio, monkeypatch, where):
     if where == "the store":
         monkeypatch.setattr(studio_app.DraftStore, "get", fail)
     else:
-        monkeypatch.setattr(studio_app, "apply_form", fail)
+        monkeypatch.setattr(studio_app.parts, "apply_form", fail)
     studio.error(studio.post("/api/drafts", {"example": "cantilever"}, 500), None)
     studio.error(studio.post("/api/drafts", _cantilever(), 500), None)
     studio.error(studio.post(f"/api/runs/{id}/draft", {}, 500), None)
@@ -1024,3 +1026,66 @@ def test_a_run_that_was_queued_is_named_even_when_its_answer_cannot_be_built(stu
     monkeypatch.undo()
     (run,) = studio.get("/api/runs").json()["runs"]
     assert got == {"id": run["id"]}
+
+
+# ---- a part of the reader's own ----------------------------------------------------------------
+
+
+def _stl_body(name: str = "bracket v2.stl", data: bytes | None = None) -> dict:
+    return {
+        "name": name,
+        "stl": base64.b64encode(cube(3.0, 43.0) if data is None else data).decode(),
+    }
+
+
+def test_a_blank_box_becomes_a_draft_whose_size_can_change(studio):
+    made = studio.post("/api/drafts", {"size_mm": [80, 40, 20]}, 201)
+    assert made["form"]["size_mm"] == [80, 40, 20] and made["example"] is None
+    form = {**made["form"], "size_mm": [90, 40, 20]}
+    got = studio.post(f"/api/drafts/{made['id']}/revisions", {"base_rev": 1, "form": form}, 201)
+    assert [c["field"] for c in got["changes"]] == ["size_mm"]
+    assert studio.get(f"/api/drafts/{made['id']}").json()["form"] == form
+    studio.error(studio.post("/api/drafts", {"size_mm": [0, 1, 1]}, 422), "size_mm[0]")
+
+
+def test_an_stl_becomes_a_draft_and_its_shape_goes_with_every_copy(repo):
+    with client_of(create_app(repo, REAL)) as client:
+        studio = Studio(repo, client)
+        made = studio.post("/api/stl", _stl_body(), 201)
+        assert made["title"] == "bracket v2" and made["form"]["scale"] == 1.0
+        id, h = made["id"], made["start_h_mm"]
+        shown = studio.preview(id, h)
+        assert shown["ok"] and shown["grid"]["bounds_mm"][1] == [40, 40, 40]
+        run = {"h_mm": h, "max_iter": 300}
+        got = studio.post(f"/api/drafts/{id}/revisions/1/confirm", {"run": run})
+        assert "mesh part.stl" in got["summary"]
+        assert not list((repo / "build/studio/confirm").iterdir())
+
+
+def test_the_run_of_an_stl_and_a_draft_made_of_it_have_the_shape(studio):
+    studio.plan()
+    made = studio.post("/api/stl", _stl_body(), 201)
+    id, h = made["id"], made["start_h_mm"]
+    studio.preview(id, h)
+    run = {"h_mm": h, "max_iter": 300}
+    token = studio.post(f"/api/drafts/{id}/revisions/1/confirm", {"run": run})["token"]
+    r = studio.post("/api/runs", {"token": token, "by": "Kim"}, 201)
+    assert r["cells"] == round(40 / h) ** 3
+    shape = (studio.folder(r["id"]) / "part.stl").read_bytes()
+    assert shape == (studio.repo / "build/studio/drafts" / id / "part.stl").read_bytes()
+    again = studio.post(f"/api/runs/{r['id']}/draft", status=201)
+    assert again["form"]["scale"] == 1.0 and again["start_h_mm"] == h
+    assert (studio.repo / "build/studio/drafts" / again["id"] / "part.stl").read_bytes() == shape
+
+
+@pytest.mark.parametrize("body", [_stl_body(data=b"no stl"), {"name": "x", "stl": "§"}])
+def test_what_is_no_stl_leaves_no_draft(studio, body):
+    studio.error(studio.post("/api/stl", body, 422), "file")
+    drafts = studio.repo / "build/studio/drafts"
+    assert not drafts.exists() or not list(drafts.iterdir())
+
+
+def test_only_an_stl_may_be_large(studio):
+    big = "x" * (600 * 1024)
+    studio.error(studio.post("/api/drafts", {"name": "a", "text": big}, 413), None)
+    studio.error(studio.post("/api/stl", {"name": "a", "stl": big}, 422), "file")

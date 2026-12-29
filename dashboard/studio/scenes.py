@@ -10,6 +10,7 @@ import json
 import math
 import re
 import sys
+from pathlib import Path
 
 import yaml
 
@@ -21,15 +22,14 @@ from ..editor.form import (
     _keys,
     _num_text,
     _out_of_range,
-    apply_form,
     dump_scene,
-    form_from_scene,
     grid_cells,
     locked_conditions,
     void_allowed,
 )
 from ..editor.words import say
 from .grid import bounds_mm, cells
+from .parts import apply_form, form_from_scene
 
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
@@ -195,11 +195,11 @@ def _fitting_h(bounds_mm: list, own_h: float, max_cells: int) -> float:
     return min([multiple(hi), *(h for h in H_CHOICES if fits(h))])
 
 
-def finer_h(raw: dict, h_mm: float) -> float | None:
+def finer_h(raw: dict, h_mm: float, folder: Path | None = None) -> float | None:
     """The next finer cell size than `h_mm` that a run of `raw` may use: one of H_CHOICES, the
     file's own or, below those, half of `h_mm`. None when none fits."""
     try:
-        own_h, bounds = float(raw["geometry"]["h_mm"]), bounds_mm(raw)
+        own_h, bounds = float(raw["geometry"]["h_mm"]), bounds_mm(raw, folder)
     except (LookupError, TypeError, ValueError):
         return None
     if bounds is None:
@@ -213,16 +213,16 @@ def finer_h(raw: dict, h_mm: float) -> float | None:
     return None
 
 
-def start_h(raw: dict) -> float:
+def start_h(raw: dict, folder: Path | None = None) -> float:
     """The cell size the studio starts an opened scene at: its own, or the smallest that fits when
     that gives more than MAX_CELLS. FormError("file") for a grid that cannot be counted at its own
     size or that no size fits. (Without a readable geometry its own: the engine says why.)"""
     own_h = float(raw["geometry"]["h_mm"])
-    count = cells(raw, own_h)
+    count = cells(raw, own_h, folder)
     if count is None or count <= MAX_CELLS:
         return own_h
     try:
-        h = math.inf if count == math.inf else _fitting_h(bounds_mm(raw), own_h, MAX_CELLS)
+        h = math.inf if count == math.inf else _fitting_h(bounds_mm(raw, folder), own_h, MAX_CELLS)
     except OverflowError:
         h = math.inf
     if math.isinf(h):

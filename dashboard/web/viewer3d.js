@@ -856,7 +856,7 @@ export class Viewer {
     G.validateScene(doc);
     if (this.lost) this.renew();
     this.clearScene();
-    this.drop("frame");
+    for (const k of ["frame", "body", "mark"]) this.drop(k);
     this.sel = null;
     this.drawScene(doc);
     this.groups.frame = gridFrame(doc);  // with no shape, the grid's outline places the conditions
@@ -866,6 +866,37 @@ export class Viewer {
     this.message("");
     this.render();
     return { scene: doc, sceneError: null, has: this.has, refused: this.refused };
+  }
+
+  // The part itself behind a preview's conditions, seen through: its surface as triangles (`position` and
+  // `normal`, 9 numbers each a triangle). It goes with the next scene.
+  showBody({ position, normal }) {
+    this.drop("body");
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colours.part, roughness: 0.8, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false }));
+    this.groups.body = new THREE.Group().add(mesh);
+    this.scene.add(this.groups.body);
+    this.render();
+  }
+  // One box in the part's colour, `lo` to `hi` in mm: what the reader points at; null: none.
+  mark(lo = null, hi = null) {
+    this.drop("mark");
+    if (lo) {
+      const size = hi.map((v, i) => v - lo[i]), grow = 0.004 * Math.max(...this.partBox().getSize(new THREE.Vector3()).toArray());
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size.map(v => v + 2 * grow)), new THREE.MeshBasicMaterial({ color: this.colours.part, transparent: true, opacity: 0.55, depthWrite: false }));
+      mesh.position.set(...lo.map((v, i) => v + size[i] / 2));
+      this.groups.mark = new THREE.Group().add(mesh);
+      this.scene.add(this.groups.mark);
+    }
+    this.render();
+  }
+  // The line of sight through a point of the window: {from, dir} in mm.
+  ray(clientX, clientY) {
+    const at = this.renderer.domElement.getBoundingClientRect(), caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2(2 * (clientX - at.left) / at.width - 1, 1 - 2 * (clientY - at.top) / at.height), this.camera);
+    return { from: caster.ray.origin.toArray(), dir: caster.ray.direction.toArray() };
   }
 
   setLayer(name, on) {
