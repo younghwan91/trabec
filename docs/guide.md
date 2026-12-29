@@ -62,7 +62,16 @@ uv pip install --index-url https://download.pytorch.org/whl/cu132 "torch==2.16.0
 uv run --no-sync trabec p0 run problems/cantilever.yaml --out build/run --device cuda
 ```
 
-This is the build the recorded GPU runs used (on Modal, Tesla T4).
+This is the build the recorded GPU runs used (on Modal, Tesla T4). `trabec devices` lists the GPUs that PyTorch finds.
+
+**In the studio.** Start it so that uv keeps the CUDA build, then choose the GPU under **Amount**, **Computes on**:
+
+```bash
+uv run --no-sync trabec studio
+```
+
+GPUTABLE_EN
+AMD and Apple GPUs are not supported; the studio uses the CPU there.
 
 ## Command line
 

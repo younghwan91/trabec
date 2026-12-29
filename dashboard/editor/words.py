@@ -231,6 +231,7 @@ KO: dict[str, Callable[..., str]] = {
         f"{fits} mm로 하면 들어갑니다"
     ),
     # the studio: a part of the reader's own
+    "unknown_device": lambda: "이 컴퓨터에서 쓸 수 없는 계산 장치입니다",
     "not_three_numbers": lambda: "x, y, z 세 숫자가 있어야 합니다",
     "too_many": lambda limit: f"{limit}개까지 만들 수 있습니다",
     "bad_area_name": lambda: "직접 만든 위치의 이름은 area1, area2처럼 적어야 합니다",
@@ -459,6 +460,7 @@ EN: dict[str, Callable[..., str]] = {
         f"h {h} mm gives {cells:,} cells, more than the limit of {limit:,}; {fits} mm fits"
     ),
     # the studio: a part of the reader's own
+    "unknown_device": lambda: "this computer cannot compute on that device",
     "not_three_numbers": lambda: "must be three numbers, x, y and z",
     "too_many": lambda limit: f"there can be at most {limit}",
     "bad_area_name": lambda: "a place of your own must be named like area1, area2",

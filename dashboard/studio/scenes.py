@@ -28,13 +28,17 @@ from ..editor.form import (
     void_allowed,
 )
 from ..editor.words import say
+from .devices import DEVICE
 from .grid import bounds_mm, cells
 from .parts import MAX_CELLS, apply_form, form_from_scene
 
 MAX_DEPTH = 50  # nested lists and mappings; a scene needs about 6
 MAX_NODES = 2500  # values, lists and mappings: the form code is quadratic; drone_frame has 1108
 MAX_TITLE = 80
-RUN_KEYS = ("h_mm", "max_iter")  # a run on the visitor's own machine costs no money
+RUN_KEYS = (
+    "h_mm",
+    "max_iter",
+)  # a run on the visitor's own machine costs no money; `device` may be added
 
 
 def _one_line(text: object) -> str:
@@ -230,10 +234,15 @@ def start_h(raw: dict, folder: Path | None = None) -> float:
 
 
 def check_run(run: dict, bounds_mm: list, own_h: float, max_cells: int = MAX_CELLS) -> dict:
-    """`{h_mm, max_iter}` checked: h the file's own `own_h` or finer, a multiple of it or one
-    of H_CHOICES, with a grid within `max_cells`; 1 <= max_iter <= 300 (an integer)."""
+    """`{h_mm, max_iter}` and, for a GPU, `device`, checked: h the file's own `own_h` or finer, a
+    multiple of it or one of H_CHOICES, with a grid within `max_cells`; 1 <= max_iter <= 300 (an
+    integer)."""
     _check_own_h(own_h)
-    _keys(run, "", RUN_KEYS)
+    device = run.get("device", "cpu") if isinstance(run, dict) else "cpu"
+    _keys({k: v for k, v in run.items() if k != "device"} if isinstance(run, dict) else run,
+          "", RUN_KEYS)  # fmt: skip
+    if not (isinstance(device, str) and DEVICE.fullmatch(device)):
+        raise FormError("device", say("unknown_device"))
     h = run["h_mm"]
     lo, hi = bounds_mm
     if not (
@@ -255,4 +264,5 @@ def check_run(run: dict, bounds_mm: list, own_h: float, max_cells: int = MAX_CEL
         raise FormError("max_iter", say("not_an_integer"))
     if not 1 <= it <= MAX_ITER:
         raise FormError("max_iter", _out_of_range(1, MAX_ITER))
-    return {"h_mm": float(h), "max_iter": it}
+    more = {} if device == "cpu" else {"device": device}
+    return {"h_mm": float(h), "max_iter": it, **more}

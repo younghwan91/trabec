@@ -70,7 +70,7 @@ export function reviewAndRun(ready, app) {
   async function question() {
     if (under) return earlier();
     show("asking", "confirm.title", h("p", { class: "muted", role: "status" }, () => t("confirm.asking")), h("div", { class: "adds" }, cancel()));
-    const got = await ask(`/api/drafts/${encodeURIComponent(ready.draft)}/revisions/${ready.rev}/confirm`, { run: { h_mm: ready.h_mm, max_iter: ready.max_iter } }, { signal, limit: SUMMARY_MS });
+    const got = await ask(`/api/drafts/${encodeURIComponent(ready.draft)}/revisions/${ready.rev}/confirm`, { run: { h_mm: ready.h_mm, max_iter: ready.max_iter, ...(ready.device === "cpu" ? {} : { device: ready.device }) } }, { signal, limit: SUMMARY_MS });
     if (signal.aborted || !d.open) return;
     if (got.ok) form(got.body);
     else if (got.status === 409) stale(got.error);
@@ -122,7 +122,7 @@ export function reviewAndRun(ready, app) {
     show("ready", "confirm.title",
       h("p", { class: "help", id: "engine-words" }, () => t("confirm.engine")),
       h("pre", { lang: "en", tabindex: "0", "aria-describedby": "engine-words", "aria-label": () => t("confirm.summary") }, summary),
-      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) })),
+      h("p", {}, () => t("confirm.settings", { h: number(run.h_mm), cells: number(cells), steps: number(run.max_iter) }) + (run.device ? ` ${t("confirm.gpu")}` : "")),
       h("form", { class: "confirm-form", novalidate: true, onsubmit: start },
         h("p", {}, () => t("confirm.means")),
         h("div", { class: "fld" }, h("label", { class: "lab", for: "run-title" }, () => t("confirm.name")), h("div", { class: "ctl" }, title_), wrong, h("p", { class: "help", id: "title-why" }, () => t("confirm.nameWhy"))),

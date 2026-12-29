@@ -1101,3 +1101,27 @@ def test_no_panel_lies_over_another(repo, size):
                           ["in the middle", "", "(() => { const r = q('#confirm').getBoundingClientRect(); "  # noqa: E501
                            "return Math.abs(r.left - (innerWidth - r.right)) < 20; })()"]]  # fmt: skip  # noqa: E501
             walk(base, steps, allow=set(), **size)
+
+
+def test_the_card_says_what_a_run_computes_on(repo):
+    shown = "at('device').innerText"
+    tool = "q('[data-tool=amounts]').click()"
+    with serve(repo, ENGINE) as base:
+        steps = [*opened(base, "cantilever"), ["no GPU", tool, f"{shown}.includes('No NVIDIA GPU')"],  # noqa: E501
+                 ["nothing to choose", "", "at('device').querySelector('select').disabled"]]  # fmt: skip  # noqa: E501
+        walk(base, steps, allow=set())
+    gpu = {"torch": "2.16.0+cu132", "gpus": [{"id": "cuda:0", "name": "NVIDIA Test 9000"}]}
+    (repo / "plan.json").write_text(json.dumps({"devices": gpu}))
+    asked = (
+        "q('#confirm')?.dataset.state === 'ready' && q('#confirm').innerText.includes('on the GPU')"  # noqa: E501
+    )
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *opened(base, "cantilever"),
+            ["a GPU", tool, f"{shown}.includes('NVIDIA Test 9000') && val('device') === 'cpu'"],
+            ["chosen", "put('device', 'cuda:0')", "val('device') === 'cuda:0' && state() === 'ready'"],  # noqa: E501
+            ["said before the run", "q('#review').click()", asked],
+            ["kept", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+            ["for the next part", START, "state() === 'ready' && val('device') === 'cuda:0'"],
+        ]  # fmt: skip
+        walk(base, steps, allow=set())

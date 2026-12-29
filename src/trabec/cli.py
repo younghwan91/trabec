@@ -2351,6 +2351,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-gb", type=float, default=None,
         help="skip a mesh expected to need more memory (default: 80 %% of what is free)",
     )  # fmt: skip
+    devices = groups.add_parser("devices", help="list what --device may name on this computer")
+    devices.add_argument("--json", action="store_true", help="one JSON line")
     studio = groups.add_parser("studio", help="set up and run a part of your own in the browser")
     studio.add_argument(
         "--port", type=_port, default=STUDIO_PORT, help="port, or the next free one (%(default)s)"
@@ -2364,6 +2366,21 @@ def _port(text: str) -> int:
     if not 0 <= port <= 65535:
         raise ValueError(text)
     return port
+
+
+def cmd_devices(args) -> int:
+    """What `--device` may name here: the CPU, and every GPU that this PyTorch can use."""
+    import torch
+
+    n = torch.cuda.device_count() if torch.cuda.is_available() else 0
+    gpus = [{"id": f"cuda:{i}", "name": torch.cuda.get_device_name(i)} for i in range(n)]
+    if args.json:
+        print(json.dumps({"torch": torch.__version__, "gpus": gpus}))
+        return EXIT_OK
+    print(f"cpu (PyTorch {torch.__version__})")
+    for g in gpus:
+        print(f"{g['id']}  {g['name']}")
+    return EXIT_OK
 
 
 def cmd_studio(args) -> int:
@@ -2869,6 +2886,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_export(args)
         if args.group == "studio":
             return cmd_studio(args)
+        if args.group == "devices":
+            return cmd_devices(args)
         if args.threads is not None and args.threads < 1:
             raise UsageError(f"--threads must be at least 1, got {args.threads}")
         record = runtime.configure(threads=args.threads)

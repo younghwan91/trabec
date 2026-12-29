@@ -47,6 +47,7 @@ from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
 from . import parts, results, stl
 from .confirm import Confirmer, Refused, run_title
+from .devices import Devices
 from .examples import CARDS
 from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
@@ -107,6 +108,7 @@ class _Studio:
                                    root_id=ROOT_ID, previews=Path(STUDIO) / "previews")  # fmt: skip
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
+        self.devices = Devices(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
     # drafts
@@ -349,6 +351,9 @@ def _routes(studio: _Studio) -> list:
         """Tells a second start that this is the studio of its checkout (`__main__.answers`)."""
         return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo)})
 
+    def devices(request: Request) -> Response:
+        return JSONResponse(studio.devices.get())
+
     def examples(request: Request) -> Response:
         return JSONResponse({"examples": studio.examples()})
 
@@ -391,6 +396,9 @@ def _routes(studio: _Studio) -> list:
     async def confirm(request: Request) -> Response:
         body = await body_of(request, "run")
         id, rev, _ = studio.revision(request)
+        device = body["run"].get("device", "cpu") if isinstance(body["run"], dict) else "cpu"
+        if not (isinstance(device, str) and await run_in_threadpool(studio.devices.known, device)):
+            raise FormError("device", say("unknown_device"))
         return JSONResponse(await studio.confirmer.ask(id, rev, body["run"]))
 
     async def add(request: Request) -> Response:
@@ -461,6 +469,7 @@ def _routes(studio: _Studio) -> list:
     revision = "/drafts/{draft}/revisions/{rev}"
     api = [
         Route("/studio", about),
+        Route("/devices", devices),
         Route("/examples", examples),
         Route("/drafts", create, methods=["POST"]),
         Route("/stl", open_stl, methods=["POST"]),

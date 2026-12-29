@@ -164,7 +164,7 @@ export async function run(root, { id }, app) {
     mark.className = `mark ${isResult() || R.state !== "done" ? TONE[R.state] ?? "" : "bad"}`;
     fill(mark, word);
     mark.hidden = word() === line();
-    fill(facts, () => [t("card.cells", { cells: R.cells == null ? "?" : number(R.cells), h: number(R.h_mm) }), t("run.limit", { n: number(R.max_iter) }), t("run.by", { at: when(R.created_at) }),
+    fill(facts, () => [t("card.cells", { cells: R.cells == null ? "?" : number(R.cells), h: number(R.h_mm) }), t("run.limit", { n: number(R.max_iter) }), R.device ? t("device.gpu") : null, t("run.by", { at: when(R.created_at) }),
       isResult() && R.ended_at && R.started_at ? t(R.continued ? "run.tookLast" : "run.took", { time: t(...duration(R.ended_at - R.started_at)) }) : null].filter(Boolean).join(" · "));
     const same = !turned && (working() || waiting()) && panel.dataset.for === panelKey();
     queue();

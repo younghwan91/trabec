@@ -342,11 +342,13 @@ class Runner:
         h_mm, max_iter = float(accepted["run"]["h_mm"]), int(accepted["run"]["max_iter"])
         if not (math.isfinite(h_mm) and h_mm > 0 and max_iter > 0):
             raise ValueError(f"h_mm and max_iter must be positive, got {h_mm} and {max_iter}")
+        device = accepted["run"].get("device")
+        gpu = {} if device is None else {"device": str(device)}
         with self._cond:
             if folder.name in self._runs or (folder / RECORD).exists():
                 raise ValueError(f"{folder.name} is already a run")
             rec = {"id": folder.name, "title": title, "digest": accepted["digest"],
-                   "by": accepted["by"], "run": {"h_mm": h_mm, "max_iter": max_iter},
+                   "by": accepted["by"], "run": {"h_mm": h_mm, "max_iter": max_iter, **gpu},
                    "resume": False, "created_at": time.time()}  # fmt: skip
             return self._enqueue(rec)
 
@@ -439,6 +441,7 @@ class Runner:
         command = [*self.engine, "p0", "run", str(folder / "scene.yaml"),
                    "--out", str(folder / RUN_DIR), "--h", str(rec["run"]["h_mm"]),
                    "--max-iter", str(rec["run"]["max_iter"]), "--live",
+                   *(["--device", rec["run"]["device"]] if "device" in rec["run"] else []),
                    *(["--resume"] if rec["resume"] else [])]  # fmt: skip
         code, cause = self._execute(rec, command, folder / "log.txt", append=rec["resume"])
         return _outcome(folder, code, cause)

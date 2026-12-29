@@ -30,6 +30,11 @@ export function keepSize(id, v) {
   try { localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries([...Object.entries(rest), [id, v]].slice(-SIZES_KEPT)))); } catch (e) { /* for this page only */ }
 }
 
+// What a run computes on is chosen once for this browser; "cpu" where the chosen one is not found.
+const DEVICE = "trabec-studio-device";
+const deviceKept = () => { try { return localStorage.getItem(DEVICE) || "cpu"; } catch (e) { return "cpu"; } };
+const keepDevice = v => { try { localStorage.setItem(DEVICE, v); } catch (e) { /* for this page only */ } };
+
 export async function conditions(root, { id }, app) {
   const url = `/api/drafts/${encodeURIComponent(id)}`;
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
@@ -42,7 +47,7 @@ export async function conditions(root, { id }, app) {
   const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
-    factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
+    device: "cpu", devices: null, factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
   app.title(name);
 
   // ---- controls ----
@@ -363,6 +368,17 @@ export async function conditions(root, { id }, app) {
     if (!names.length) return null;
     return item("roles", () => t("form.roles"), () => number(names.length), names.length <= FEW_REGIONS, h("p", { class: "help" }, () => t("form.rolesHelp")), ...rows);
   }
+  // CPU or one of the GPUs; without one it says why, and how to use a GPU that PyTorch cannot see yet.
+  function device() {
+    const { gpus = [], install = null } = S.devices ?? {};
+    const e = h("select", { onchange: x => { S.device = x.target.value; keepDevice(S.device); outline(); } },
+      [["cpu", () => t("device.cpu")], ...gpus.map(g => [g.id, g.name])].map(([v, words]) => h("option", { value: v }, words)));
+    e.value = S.device;
+    e.disabled = !gpus.length;
+    const box = field("device", "device.label", e, { help: !S.devices ? "device.looking" : gpus.length ? "device.help" : install ? "device.install" : "device.none" });
+    if (install) box.append(h("pre", { class: "cmd", tabindex: "0" }, install.join("\n")));
+    return box;
+  }
   function material() {
     const c = S.form.constraint, whole = "mass_g" in c;
     const amount = whole ? field("amount", "form.mass", numeric(() => c.mass_g, v => { c.mass_g = v; }, { min: 0 }), { unit: "g", help: "form.massHelp" })
@@ -370,7 +386,7 @@ export async function conditions(root, { id }, app) {
     const size = numeric(() => S.h, v => { S.h = v; }, { min: 0 });
     size.setAttribute("list", "sizes");
     const all = [...new Set([ownSize, ...limits.h_mm])].sort((a, b) => a - b);
-    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
+    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), device(), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
   }
   function draw() {
     stopPicking();
@@ -545,7 +561,7 @@ export async function conditions(root, { id }, app) {
 
   // ---- the foot: how it stands, and the button ----
   const status = h("p", { class: "status", role: "status" }), general = h("div", { class: "ferr", role: "alert", hidden: true }), acts = h("div", { class: "adds" });
-  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
+  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, device: S.device, preview: S.preview }, app), "primary large");
   review.id = "review";
   // phase -> [data-state of the screen, its words, what the strip over the picture says]
   const PHASES = {
@@ -719,6 +735,13 @@ export async function conditions(root, { id }, app) {
   });
   stage.call(() => t("stage.name", { name: name() }));
   edited(0);
+  ask("/api/devices", undefined, { signal, limit: PREVIEW_MS }).then(d => {
+    if (signal.aborted) return;
+    S.devices = d.ok ? d.body : { gpus: [], install: null };
+    S.device = S.devices.gpus.some(g => g.id === deviceKept()) ? deviceKept() : "cpu";
+    const old = places.get("device")?.box;
+    if (old) { const held = old.contains(document.activeElement); old.replaceWith(device()); if (held) places.get("device").input.focus(); }
+  });
 
   const stay = e => { if (dirty()) e.preventDefault(); };
   addEventListener("beforeunload", stay);
