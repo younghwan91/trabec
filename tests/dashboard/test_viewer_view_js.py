@@ -380,8 +380,10 @@ def test_a_shape_that_did_not_come_says_why():
         troubleOf("형상을", "파일이", s, "너무 큽니다."));
       const waits = [[0, NaN], [0, 2e6], [1e6, 2e6]].map(a => waitWords("형상을", ...a));
       console.log(JSON.stringify([told.map(t => [t.why, t.message]), waits]));"""
-    out = subprocess.run([NODE, "-e", src.replace("export ", "") + ask], capture_output=True,
-                         text=True, timeout=60)  # fmt: skip
+    table = json.dumps((WEB / "viewer-words.js").as_uri())
+    body = src.replace("export ", "") + ask
+    run = f"import({table}).then(({{ W }}) => {{ globalThis.W = W; {body} }});"
+    out = subprocess.run([NODE, "-e", run], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     told, waits = json.loads(out.stdout)
     assert [why for why, _ in told] == ["down", "down", "down", "gone", "size"]

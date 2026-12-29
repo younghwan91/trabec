@@ -2790,7 +2790,7 @@ wheels = [
 
 [[package]]
 name = "trabec"
-version = "0.1.1"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "lxml" },
@@ -2822,6 +2822,10 @@ dashboard = [
     { name = "uvicorn" },
     { name = "webauthn" },
 ]
+studio = [
+    { name = "starlette" },
+    { name = "uvicorn" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -2850,13 +2854,15 @@ requires-dist = [
     { name = "scipy" },
     { name = "shapely", specifier = ">=2.2.0" },
     { name = "starlette", marker = "extra == 'dashboard'", specifier = ">=1.0" },
+    { name = "starlette", marker = "extra == 'studio'", specifier = ">=1.0" },
     { name = "threadpoolctl", specifier = ">=3.5" },
     { name = "torch", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
     { name = "trimesh" },
     { name = "uvicorn", marker = "extra == 'dashboard'", specifier = ">=0.30" },
+    { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.30" },
     { name = "webauthn", marker = "extra == 'dashboard'", specifier = ">=2.0" },
 ]
-provides-extras = ["cloud", "dashboard", "agent"]
+provides-extras = ["cloud", "dashboard", "studio", "agent"]
 
 [package.metadata.requires-dev]
 dev = [

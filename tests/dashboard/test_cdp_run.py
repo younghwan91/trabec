@@ -48,11 +48,11 @@ def _skip_if_not_started(d: Driver) -> None:
                     f"{d.proc.stderr.read()!r}")  # fmt: skip
 
 
-def _chromium(d: Driver, timeout: float = 60) -> dict[int, int]:
+def _chromium(d: Driver, timeout: float = 60) -> dict[int, str]:
     """{pid: start time} of the Chromium processes in the driver's group, once the browser is up
     with its children (the driver itself excluded)."""
     t0 = time.monotonic()
-    seen: dict[int, int] = {}
+    seen: dict[int, str] = {}
     while time.monotonic() - t0 < timeout:
         seen = {p: t for p, t in group(d.pgid).items() if p != d.proc.pid}
         if len(seen) >= 2:  # the browser and at least one child (zygote, renderer, gpu)
@@ -63,7 +63,7 @@ def _chromium(d: Driver, timeout: float = 60) -> dict[int, int]:
     return seen
 
 
-def _gone(pids: dict[int, int], timeout: float = 60) -> list[int]:
+def _gone(pids: dict[int, str], timeout: float = 60) -> list[int]:
     t0 = time.monotonic()
     while (left := alive(pids)) and time.monotonic() - t0 < timeout:
         time.sleep(0.05)
@@ -86,7 +86,42 @@ def test_the_drivers_deadline_ends_a_hung_page():
         assert seen["steps"].get("hanging") is True, why
         assert seen.get("phase") == "ready" and "deadline" in seen.get("error", ""), why
         assert _gone(group(d.pgid)) == [], why  # "ready": Chromium ran, and in this group
-        assert not d.profile.exists()  # removed by the driver itself
+        assert not d.profile.exists(), why  # removed by the driver itself
+
+
+# A browser that never opens its port, and whose child still writes to the profile for a moment
+# after the browser is killed, as Chromium's own children do.
+LATE_CHILD = """#!{python}
+import os, sys, time
+from pathlib import Path
+profile = next(Path(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--user-data-dir="))
+browser = os.getpid()
+if os.fork():
+    time.sleep(60)
+    os._exit(0)
+end, i = time.monotonic() + 60, 0
+while time.monotonic() < end:
+    if os.getppid() != browser:
+        end, browser = min(end, time.monotonic() + 0.5), os.getppid()
+    (profile / "Default").mkdir(parents=True, exist_ok=True)
+    (profile / "Default" / str(i)).touch()
+    i += 1
+    time.sleep(0.001)
+"""
+
+
+def test_the_profile_goes_after_the_browsers_last_process(tmp_path):
+    """The driver removes the profile once every process of the browser is gone, not only the first:
+    one that still writes there makes the removal fail, or the folder come back."""
+    browser = tmp_path / "browser"
+    browser.write_text(LATE_CHILD.format(python=sys.executable))
+    browser.chmod(0o755)
+    with Driver([str(browser), "about:blank", "hang"], timeout=60, deadline_s=1, startup_s=2) as d:
+        rc = d.proc.wait(60)
+        why = f"exit {rc}; stdout: {d.proc.stdout.read()!r}; stderr: {d.proc.stderr.read()!r}"
+        assert rc == NOT_STARTED, why
+        assert group(d.pgid) == {}, why
+        assert not d.profile.exists(), why
 
 
 def test_the_callers_timeout_ends_a_stuck_driver():

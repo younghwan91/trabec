@@ -16,6 +16,10 @@ STAMP = re.compile(r"-(\d{8}T\d{6}Z)$")
 MAX_FILES_VISITED = 200_000  # per root and walk; a build tree with more is not scanned further
 # the problem editor's drafts, previews and job copies (build/editor/); no collector lists them
 EDITOR_DIR = "editor"
+# the studio's visitor drafts, previews and jobs (build/studio/), not the research dashboard's
+STUDIO_DIR = "studio"
+# the top folders of build/ that no collector enters
+SKIPPED = (EDITOR_DIR, STUDIO_DIR)
 
 # The editor's runs: `modal_p0.py --tag editor-<job>` makes `build/modal/editor-<job>-<stamp>/`
 EDITOR_PREFIX = "editor-"

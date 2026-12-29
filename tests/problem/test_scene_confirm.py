@@ -546,6 +546,24 @@ def test_a_passkey_block_confirms_an_editor_scene(tmp_path):
     assert load_problem(p).name == "cantilever"
 
 
+def test_a_studio_confirmation_is_accepted(tmp_path):
+    """The studio's block names no passkey: it is valid without a `credential`."""
+    p = _copy_cantilever(tmp_path, author="editor")
+    _append_block(p, via="studio")
+    assert confirmation_state(read_yaml(p), p.parent) == "confirmed"
+    assert load_problem(p).name == "cantilever"
+    assert jsonschema.Draft202012Validator(scene_json_schema()).is_valid(read_yaml(p))
+
+
+def test_a_studio_confirmation_goes_stale_when_a_load_changes(tmp_path):
+    p = _copy_cantilever(tmp_path, author="editor")
+    _append_block(p, via="studio")
+    _edit(p, "force_N: [0.0, 0.0, -100.0]", "force_N: [0.0, 0.0, -90.0]")
+    assert confirmation_state(read_yaml(p), p.parent) == "stale"
+    with pytest.raises(SceneUnconfirmed):
+        load_problem(p)
+
+
 def test_terminal_confirmation_records_via(tmp_path):
     p = _copy_cantilever(tmp_path, author="agent")
     block = write_confirmation(p, "owner", digest=conditions_digest(read_yaml(p), p.parent))
@@ -586,6 +604,8 @@ def test_write_confirmation_checks_via(tmp_path):
         write_confirmation(p, "Kim", digest=digest, via="phone")
     with pytest.raises(SceneError, match="^confirmation.credential: "):
         write_confirmation(p, "Kim", digest=digest, via="dashboard-passkey")
+    with pytest.raises(SceneError, match="dashboard or the studio writes that block"):
+        write_confirmation(p, "Kim", digest=digest, via="studio")
     assert p.read_text() == before
 
 

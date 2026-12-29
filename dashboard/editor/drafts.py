@@ -2,7 +2,8 @@
 
 On disk, under the editor's repo (`editor.repo`):
 
-    build/editor/drafts/<id>/meta.json      {template, template_sha256, created_at, login}
+    build/editor/drafts/<id>/meta.json      {template, template_sha256, created_at, login},
+                                            for the studio opened, start_h_mm (`create_from`)
     build/editor/drafts/<id>/r<n>.yaml      revision n, written once and never changed
     build/editor/drafts/<id>/r<n>.json      {changes} of revision n against the start
 
@@ -37,14 +38,14 @@ from pathlib import Path
 
 import yaml
 
+from . import form as _form
 from .form import (
     FormError,
-    apply_form,
     dump_scene,
-    form_from_scene,
     locked_conditions,
     void_allowed,
 )
+from .words import say
 
 DRAFT_ID = re.compile(r"^d\d{8}T\d{6}-[0-9a-f]{6}$")
 REV = re.compile(r"^[1-9]\d{0,3}$")
@@ -101,11 +102,14 @@ class DraftStore:
         repo: Path,
         max_drafts: int = 50,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        drafts: Path = DRAFTS,
+        model=_form,
     ):
         self.repo = Path(repo).resolve()
-        self.base = self.repo / DRAFTS
+        self.base = self.repo / drafts
         self.max_drafts = max_drafts
         self.now = now
+        self.model = model  # whose form it is: `form_from_scene` and `apply_form` (studio/parts.py)
         self._lock = threading.Lock()  # creating and pruning drafts, one at a time
 
     # templates
@@ -122,7 +126,7 @@ class DraftStore:
                 return None
             if _is_mesh(raw):  # a mesh path is relative to the scene; a draft lives elsewhere
                 return None
-            form_from_scene(raw)  # the form must be able to show it
+            self.model.form_from_scene(raw)  # the form must be able to show it
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
                 yaml.YAMLError):  # fmt: skip
             return None
@@ -182,16 +186,15 @@ class DraftStore:
                 revs.append(int(n))
         return sorted(revs)
 
-    def _header(self, draft_id: str, rev: int, template: str) -> str:
-        return (
-            f"problem editor draft {draft_id} revision {rev}, from "
-            f"{TEMPLATES.as_posix()}/{template}.yaml"
-        )
+    def _header(self, draft_id: str, rev: int, template: str, opened: bool) -> str:
+        source = template if opened else f"{TEMPLATES.as_posix()}/{template}.yaml"
+        return f"problem editor draft {draft_id} revision {rev}, from {source}"
 
     def _write_revision(
-        self, d: Path, draft_id: str, rev: int, template: str, doc: dict, changes: list
+        self, d: Path, draft_id: str, rev: int, meta: dict, doc: dict, changes: list
     ) -> str:
-        text = dump_scene(doc, self._header(draft_id, rev, template)).encode("utf-8")
+        header = self._header(draft_id, rev, meta["template"], meta.get("opened", False))
+        text = dump_scene(doc, header).encode("utf-8")
         _write_once(d / f"r{rev}.yaml", text)  # FileExistsError: someone took this number
         sha = _sha256(text)
         try:
@@ -206,12 +209,25 @@ class DraftStore:
         draft as `get` gives it. FormError("template") for a name that is not a template."""
         path = self._template_paths().get(template) if isinstance(template, str) else None
         if path is None:
-            raise FormError("template", "출발점 목록에 없는 이름입니다")
+            raise FormError("template", say("unknown_template"))
         got = self._read_template(path)
         if got is None:
-            raise FormError("template", "편집기에서 쓸 수 있는 출발점이 아닙니다")
-        data, raw = got
-        doc, changes = apply_form(raw, form_from_scene(raw))
+            raise FormError("template", say("unusable_template"))
+        return self.create_from(template, got[0], login, opened=False)
+
+    def create_from(self, name: str, data: bytes, login: str, *, opened: bool = True,
+                    start_h_mm: float | None = None,
+                    beside: dict[str, bytes] | None = None) -> dict:  # fmt: skip
+        """A new draft from `data`, the already checked UTF-8 bytes of a scene called `name`: an
+        opened file, or with `opened=False` the template of that stem (`create`). `start_h_mm` is
+        kept in its meta.json for the studio: the cell size to start at, when not the file's.
+        `beside`: files the scene names (its mesh), written into the draft's folder first."""
+        # YAML refuses control characters even in the header comment, UTF-8 a lone surrogate
+        name = "".join(c for c in name if c.isprintable() or c.isspace())
+        if not name.strip():
+            name = "scene"
+        raw = yaml.safe_load(data.decode("utf-8"))
+        doc, changes = self.model.apply_form(raw, self.model.form_from_scene(raw))
         with self._lock:
             self.base.mkdir(parents=True, exist_ok=True)
             now = self.now()
@@ -223,16 +239,30 @@ class DraftStore:
                     break
                 except FileExistsError:
                     continue
-            meta = {
-                "template": template,
-                "template_sha256": _sha256(data),
-                "created_at": now.isoformat(),
-                "login": login,
-            }
-            self._write_revision(d, draft_id, 1, template, doc, changes)
-            _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+            try:
+                meta = {
+                    "template": name,
+                    "template_sha256": _sha256(data),
+                    "created_at": now.isoformat(),
+                    "login": login,
+                }
+                if opened:
+                    meta["opened"] = True  # later revisions name the file, not a template
+                if start_h_mm is not None:
+                    meta["start_h_mm"] = start_h_mm
+                for file, content in (beside or {}).items():
+                    _write_once(d / file, content)
+                self._write_revision(d, draft_id, 1, meta, doc, changes)
+                _write_once(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+            except BaseException:  # no half-written draft stays
+                shutil.rmtree(d, ignore_errors=True)
+                raise
             self._prune(keep=draft_id)
-        return self.get(draft_id)
+        try:
+            return self.get(draft_id)
+        except BaseException:  # nobody learns its id: it must not stay
+            shutil.rmtree(d, ignore_errors=True)
+            raise
 
     def _prune(self, keep: str) -> None:
         """Remove the oldest drafts until at most `max_drafts` are left (never `keep`)."""
@@ -271,7 +301,7 @@ class DraftStore:
         try:
             return json.loads((d / f"r{rev}.json").read_text(encoding="utf-8"))["changes"]
         except (OSError, ValueError, KeyError, TypeError):
-            return apply_form(start, form_from_scene(raw))[1]
+            return self.model.apply_form(start, self.model.form_from_scene(raw))[1]
 
     def changes(self, draft_id: str, rev: int) -> list[dict]:
         """`[{field, what}]` of revision `rev` against the start; NotFound as `revision_path`."""
@@ -302,9 +332,9 @@ class DraftStore:
             "id": draft_id,
             "template": meta["template"],
             "revisions": revisions,
-            "form": form_from_scene(raw),
+            "form": self.model.form_from_scene(raw),
             "changes": self._changes(d, latest, start, raw),
-            "start_form": form_from_scene(start),
+            "start_form": self.model.form_from_scene(start),
             "design_list": void_allowed(start),
             "locked": locked_conditions(raw),
         }
@@ -318,11 +348,11 @@ class DraftStore:
         if base_rev != latest:
             raise Conflict(latest)
         if latest >= MAX_REV:
-            raise FormError("base_rev", f"초안의 판은 {MAX_REV}개까지입니다")
-        doc, changes = apply_form(self._start(d), form)
+            raise FormError("base_rev", say("too_many_revisions", limit=MAX_REV))
+        doc, changes = self.model.apply_form(self._start(d), form)
         rev = latest + 1
         try:
-            sha = self._write_revision(d, draft_id, rev, self._meta(d)["template"], doc, changes)
+            sha = self._write_revision(d, draft_id, rev, self._meta(d), doc, changes)
         except FileExistsError:
             raise Conflict(rev) from None
         return {"rev": rev, "sha256": sha, "changes": changes}

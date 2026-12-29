@@ -3,6 +3,8 @@
 New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 - [Install and test](#install-and-test)
+- [Run a part in the studio](#run-a-part-in-the-studio)
+- [Research dashboard](#research-dashboard)
 - [Use a GPU](#use-a-gpu)
 - [Command line](#command-line)
 - [Bring your own part](#bring-your-own-part)
@@ -12,7 +14,7 @@ New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 
 ## Install and test
 
-Use trabec from a clone of the repository: the examples and sample scenes are not in the Python package, and it is not on PyPI. [uv](https://docs.astral.sh/uv/) sets up Python 3.12. Only Linux is tested. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
+Use trabec from a clone of the repository: the examples and sample scenes are not in the Python package, and it is not on PyPI. [uv](https://docs.astral.sh/uv/) sets up Python 3.12. The full test suite runs on Linux. The studio is also tested on macOS 15 with Apple silicon, and needs macOS 14 or later there; Intel Macs have no PyTorch build. On Windows, try WSL, which is untested. Tests use one thread; `TRABEC_THREADS=<n>` changes that.
 
 ```bash
 uv sync --extra dashboard --extra cloud --extra agent --group viz
@@ -20,6 +22,36 @@ uv run --extra dashboard --extra cloud --extra agent --group viz pytest -m "not 
 ```
 
 `fem` tests compare against CalculiX (`tools/install_calculix.sh`, for Debian or Ubuntu on x86-64), `gpu` tests need CUDA, and `slow` tests take minutes each.
+
+## Run a part in the studio
+
+```bash
+uv run --extra studio trabec studio
+```
+
+It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks another one and `--no-browser` only prints the address. Ctrl+C ends the studio and the run that is under way.
+
+- **Start from a box.** Enter its size on the first screen. You can change it later.
+- **Open an STL.** The shape is the space the part may fill. It has to be one closed surface with at most 50,000 triangles. The studio reads it in millimetres; a scale of 25.4 turns inches into millimetres. STEP files are not read, so export an STL from your CAD program.
+- **Mark places.** Choose **Mark it on the part** at a load or a support, then press or drag on the 3D view. Every place can also be typed in numbers, and kept solid or empty.
+- **Load cases and material.** Loads in one case act together, and the part is shaped for all cases. The materials in the list are typical handbook values.
+- **Open a scene file.** The first screen also takes a [scene file](../problems/scenes/). The size of such a part stays as it is. A scene file that names a mesh is refused: open its STL instead, or use the [command line](#command-line).
+- **Limit.** A run can have up to 200,000 cells.
+- **Confirm.** The studio shows the engine's summary of the conditions, in English. You type a name, and the run uses a frozen copy of exactly those conditions. The name stays in the local files. This proves less than typing the digest at a terminal: another program on your computer could send the same request.
+- **Stop and continue.** Closing the page leaves the run going. A run stops by itself after 300 steps. If it has not converged by then, **Continue** goes on from the last saved step, with a higher limit. A run you stop before that has to start again from the beginning; one you had already continued can go on.
+- **Your files.** Everything is in `build/studio/`. Nothing there is cleaned up for you. Close the studio before you delete the folder; your past runs go with it.
+- **Shared computers.** The studio answers only on `127.0.0.1`, but it has no login. Other accounts on the same computer can open it.
+
+## Research dashboard
+
+A separate page for following many runs at once: lists, convergence curves, 3D shapes and spending. It was built for this project's own research, and its text is in Korean. Only Linux is tested.
+
+```bash
+mkdir -p build && cp dashboard/config.example.toml build/dashboard.toml
+uv run --extra dashboard python -m dashboard --config build/dashboard.toml
+```
+
+Before the second command, set `roots` in `build/dashboard.toml` to the folder of your clone. The default is `~/git/trabec`. Then open `http://127.0.0.1:8770/`. It lists the runs under `build/`, except those of the studio.
 
 ## Use a GPU
 

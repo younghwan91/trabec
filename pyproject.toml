@@ -1,6 +1,6 @@
 [project]
 name = "trabec"
-version = "0.1.1"
+version = "0.2.0"
 description = "Voxel topology optimization with load uncertainty built in, and an agent that sets up the physics"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -36,6 +36,12 @@ dashboard = [
     "uvicorn>=0.30",
     "httpx2>=2.0",
     "webauthn>=2.0",
+]
+
+# The local studio (`trabec studio`; dashboard/studio/, outside the engine)
+studio = [
+    "starlette>=1.0",
+    "uvicorn>=0.30",
 ]
 
 # The Claude API runner of `trabec draft` and `trabec edit` (src/trabec/agent/api.py); without it

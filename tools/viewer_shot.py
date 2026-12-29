@@ -7,7 +7,8 @@ already there; about 6 s on a CPU), serves the dashboard with this checkout as i
 free 127.0.0.1 port (never the live 8770), opens `/#3d=<run id>` in headless Chromium with
 SwiftShader WebGL, writes the screenshot and prints the viewer's state from the DOM
 (`data-state`, `data-scene` on <dialog id="v3d">). Chromium: $TRABEC_CHROMIUM, a chromium or
-chrome on PATH, or Playwright's download in ~/.cache/ms-playwright (the headless shell first).
+chrome on PATH, Playwright's download in ~/.cache/ms-playwright (the headless shell first), or on a
+Mac the one in /Applications.
 tests/dashboard/test_viewer_browser.py uses the same helpers.
 """
 
@@ -35,6 +36,11 @@ PLAYWRIGHT = (
     "~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome",
 )
 
+MAC = (  # GitHub's macOS image has the first
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+)
+
 
 def find_chrome() -> str | None:
     env = os.environ.get("TRABEC_CHROMIUM")
@@ -47,7 +53,7 @@ def find_chrome() -> str | None:
         hits = sorted(glob.glob(os.path.expanduser(pattern)))
         if hits:
             return hits[-1]
-    return None
+    return next((path for path in MAC if os.path.isfile(path)), None)
 
 
 @contextlib.contextmanager

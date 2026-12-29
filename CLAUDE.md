@@ -12,6 +12,7 @@ comments and commit messages are in English.
   spread or a stated baseline.
 - Agents never write or edit a `confirmation:` block, never run `scene confirm --yes`, and never set
   `provenance.author` to `human` or `editor`: a person confirms the conditions.
+- Agents never confirm through the studio, neither on its page nor by a request to it.
 - Refactors that touch problem code keep the golden digests (`tests/examples/`) unchanged.
 - The dashboard never imports trabec, torch, numpy or scipy.
 
