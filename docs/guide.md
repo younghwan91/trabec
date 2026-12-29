@@ -33,7 +33,7 @@ It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks ano
 
 - **Start from a box.** Enter its size on the first screen. You can change it later.
 - **Open an STL.** The shape is the space the part may fill. It has to be one closed surface with at most 50,000 triangles. The studio reads it in millimetres; a scale of 25.4 turns inches into millimetres. STEP files are not read, so export an STL from your CAD program.
-- **Mark places.** Choose **Mark it on the part** at a load or a support, then press or drag on the 3D view. Every place can also be typed in numbers, and kept solid or empty.
+- **Place conditions.** Pick a tool on top (**Support**, **Force**, **Heat**, **Solid**, **Empty**), then press or drag on the part. A press with **Support** holds the whole side of a box. **Solid** and **Empty** go through the part. The list on the left shows what is set and what is missing; choose an item there, or on the part, to change it. Every place can also be typed in numbers.
 - **Load cases and material.** Loads in one case act together, and the part is shaped for all cases. The materials in the list are typical handbook values.
 - **Open a scene file.** The first screen also takes a [scene file](../problems/scenes/). The size of such a part stays as it is. A scene file that names a mesh is refused: open its STL instead, or use the [command line](#command-line).
 - **Limit.** A run can have up to 200,000 cells.

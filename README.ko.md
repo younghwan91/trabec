@@ -50,7 +50,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 <table>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio에서 길이 120 mm 상자를 만들고, 윗면을 끌어 위치를 표시하자 하중이 그곳으로 옮겨 가고, 힘을 100 N에서 300 N으로 바꾸는 화면" src="docs/media/studio-own.gif" width="100%"><br><sub><b>내 부품 만들기.</b> 상자의 크기를 정하거나 STL을 열고, 하중이나 지지가 놓일 곳을 부품 위에서 끌어 표시합니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio에서 길이 120 mm 상자를 만들고, 힘 도구로 윗면에 하중을 하나 더 놓아 화살표 옆에 250 N을 적고, 비움 도구로 부품에 구멍을 내는 화면" src="docs/media/studio-own.gif" width="100%"><br><sub><b>내 부품 만들기.</b> 상자의 크기를 정하거나 STL을 열고, 도구를 골라 부품을 누르면 힘, 지지, 구멍이 놓입니다. 힘의 크기는 화살표 옆에서 바로 적습니다.</sub></td>
 <td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고, 조건 요약이 담긴 확인 창이 열리는 화면" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 부품을 고르고 하중과 방향의 흔들림을 바꾼 뒤, 확인하기 전에 엔진이 계산할 조건을 읽습니다. 기다리는 시간은 잘라 냈습니다.</sub></td>
 </tr>
 <tr>

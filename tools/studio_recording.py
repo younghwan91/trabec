@@ -23,8 +23,7 @@ one's own time; the run's end is its real end. Only the waiting is shortened, ev
 the dashboard over them alone; the page is refused when it holds a home folder, this computer's or
 this user's name or an e-mail address.
 
-The name of who confirmed a run stands above what is shown: the page is scrolled past it, with room
-added at its end. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
+The line that names who confirmed a run is taken off the page before anything is photographed. A GIF replaces the one in `--out` (docs/media) only when it lasts 8 to 15 s and has at most 2.5 MB,
 and all of them together at most 10 MB. Needs Chromium (see viewer_shot.py), Node 22 and Pillow.
 """  # noqa: E501
 
@@ -73,8 +72,8 @@ FAIR = MAX_TOTAL // 6  # what each may have if all six are as big; fewer colours
 COLOURS = (255, 192, 128, 96)
 SHORTEST_S, LONGEST_S = 8.0, 15.0
 TICK_MS = 80  # one picture of a movement
-GUTTER = 15  # px at the right of the studio's page that it keeps free for a scroll bar
 WINDOW = {"width": 640, "height": 680, "scale": 1.25, "phone": False}
+BENCH = {"width": 1120, "height": 700, "scale": 1, "phone": False}  # the studio fills a window
 ENGINE = (sys.executable, "-m", "trabec.cli")
 NO_ENGINE = (sys.executable, "-c", "raise SystemExit('a recording runs no engine')")
 
@@ -146,12 +145,13 @@ def timeline(shots: list[Shot]) -> list[Frame]:
     return out
 
 
-def record(base: str, steps: list[Step], folder: Path, hash: str = "#/") -> list[Shot]:
+def record(base: str, steps: list[Step], folder: Path, hash: str = "#/",
+           window: dict = WINDOW) -> list[Shot]:  # fmt: skip
     """The steps on the page at `base`, in English and in light colours; Refused when one of them
     does not come true or the page reports an error."""
     plan = driver_steps(steps)
     job = {"key": "film", "hash": hash, "scenario": "none", "dark": False, "focus": False,
-           "wait": None, **WINDOW, "steps": plan}  # fmt: skip
+           "wait": None, **window, "steps": plan}  # fmt: skip
     feeds = {"none": {"bodies": dashboard_shots.WHOAMI}}
     (page,) = dashboard_shots.visit(base, [job], feeds, folder, browsers=1,
                                     tabs=1, timeout=150 + 2.5 * len(plan))  # fmt: skip
@@ -249,14 +249,13 @@ def palette_of(pictures: list, colours: int):
     return out
 
 
-def encode(frames: list[Frame], path: Path, colours: int, cut: int = 0) -> None:
+def encode(frames: list[Frame], path: Path, colours: int, scale: float) -> None:
     from PIL import Image
 
-    scale, opened = WINDOW["scale"], {}
+    opened = {}
     for f in frames:
         if f.file not in opened:
             with Image.open(f.file) as im:
-                im = im.crop((0, 0, im.width - round(cut * scale), im.height))
                 opened[f.file] = im.convert("RGB")
     palette = palette_of(list(opened.values()), colours)
     drawn = [with_pointer(opened[f.file], f.at, f.pressed, scale)
@@ -265,7 +264,8 @@ def encode(frames: list[Frame], path: Path, colours: int, cut: int = 0) -> None:
                   loop=0, optimize=False, disposal=1)  # fmt: skip
 
 
-def write_gif(name: str, frames: list[Frame], out: Path, cut: int = 0) -> dict:
+def write_gif(name: str, frames: list[Frame], out: Path,
+              scale: float = WINDOW["scale"]) -> dict:  # fmt: skip
     """`<out>/<name>.gif` within the limits, with fewer colours when it needs them; else Refused and
     what was there stays."""
     check_length(frames)
@@ -274,7 +274,7 @@ def write_gif(name: str, frames: list[Frame], out: Path, cut: int = 0) -> dict:
     part = target.with_name(f".{name}.part.gif")
     try:
         for colours in COLOURS:
-            encode(frames, part, colours, cut)
+            encode(frames, part, colours, scale)
             size = part.stat().st_size
             if size <= FAIR:
                 break
@@ -327,21 +327,20 @@ def number_steps(place: str, text: str) -> list[Step]:
 
 
 def conditions_steps() -> list[Step]:
-    form = "q('form.conditions')"
-    under = "(top_(at('{}')) - q('.picture').offsetHeight - 24)"
     return [
         OPEN,
         Step("the cards", "", "document.querySelectorAll('[data-example]').length === 8"),
         Step("rest", "mouse:move .5 .8 #main .lead", hold=700),
         *click("the wall bracket", "[data-example=wall_bracket]", "state() === 'ready'", 800),
-        *slide("the load", under.format("loads.lug.size"), hold=300),
         *number_steps("loads.lug.size", "250"),
-        Step("its picture", "", f"state() === 'ready' && {form}.innerText.includes('250 N')", 900),
+        Step(
+            "its picture",
+            "",
+            "state() === 'ready' && q('.node[aria-current] .sum').textContent === '250 N'",
+            900,
+        ),
         *number_steps("sigma", "50"),
         Step("its picture", "", "state() === 'ready'", 1200),
-        *slide(
-            "the end of the form", "document.documentElement.scrollHeight - innerHeight", 8, 250
-        ),
         *click("the review", "#review", "q('#confirm')?.dataset.state === 'ready'", 900),
         Step(
             "the loads",
@@ -361,44 +360,40 @@ def conditions_steps() -> list[Step]:
     ]
 
 
-def own_steps() -> list[Step]:
-    pick = '[data-field="loads.load1.region"] .pick'
+def drag(what: str, corner: tuple, end: tuple, want: str, hold: int) -> list[Step]:
+    """The pointer goes over the picture from `corner` to `end` (shares of it), its button down."""
     canvas = "#stage canvas"
-    corner, end = (0.36, 0.42), (0.47, 0.46)
-    drag = [
-        Step(
-            "across the top",
-            f"mouse:move {corner[0] + (end[0] - corner[0]) * i / 6:.3f} "
-            f"{corner[1] + (end[1] - corner[1]) * i / 6:.3f} {canvas}",
-            hold=TICK_MS,
-        )
-        for i in range(1, 7)
+    spots = [tuple(a + (b - a) * i / 6 for a, b in zip(corner, end, strict=True))
+             for i in range(1, 7)]  # fmt: skip
+    return [
+        Step(f"to {what}", f"mouse:move {corner[0]} {corner[1]} {canvas}", hold=350),
+        Step(f"press {what}", f"mouse:down {corner[0]} {corner[1]} {canvas}", hold=200),
+        *(Step(what, f"mouse:move {x:.3f} {y:.3f} {canvas}", hold=TICK_MS) for x, y in spots),
+        Step(what, f"mouse:up {end[0]} {end[1]} {canvas}", want, hold),
     ]
+
+
+def own_steps() -> list[Step]:
+    ready = "state() === 'ready' && q('#conditions').dataset.rev === '{}'"
+    typed = '[data-tag="loads.load2"] input'
     return [
         OPEN,
         Step("the ways to begin", "", "q('#new-box')"),
-        *slide("a part of one's own", "top_(q('.ways')) - 80", 1, 500),
-        *click("its length", "#box-x", "document.activeElement === q('#box-x')", 120),
-        Step("over the old one", "q('#box-x').select()", hold=300),
-        *(Step(f"type {c}", f"key:{c}", hold=170) for c in "120"),
-        *click("the box", "#new-box", "state() === 'ready'", 1000),
         *slide(
-            "the load",
-            "(top_(at('loads.load1.region')) - q('.picture').offsetHeight - 60)",
-            hold=300,
+            "a part of one's own", "document.documentElement.scrollHeight - innerHeight", 1, 500
         ),
-        *click("marking", pick, "!q('.hint').hidden", 700),
-        Step("to the top", f"mouse:move {corner[0]} {corner[1]} {canvas}", hold=400),
-        Step("press", f"mouse:down {corner[0]} {corner[1]} {canvas}", hold=250),
-        *drag,
-        Step("let go", f"mouse:up {end[0]} {end[1]} {canvas}", "q('.hint').hidden", 300),
-        Step(
-            "its picture", "", "state() === 'ready' && q('#conditions').dataset.rev === '2'", 1500
-        ),
-        *number_steps("loads.load1.size", "300"),
-        Step(
-            "its picture", "", "state() === 'ready' && q('#conditions').dataset.rev === '3'", 2200
-        ),
+        *click("its length", "#box-x", "document.activeElement === q('#box-x')", 120),
+        Step("over the old one", "q('#box-x').select()", hold=250),
+        *(Step(f"type {c}", f"key:{c}", hold=150) for c in "120"),
+        *click("the box", "#new-box", "state() === 'ready'", 900),
+        *click("a force", "[data-tool=force]", "!q('.hint').hidden", 350),
+        *drag("its place", (0.44, 0.4), (0.48, 0.42), ready.format(2), 700),
+        *click("its size", typed, f"document.activeElement === q('{typed}')", 100),
+        Step("over the old one", f"q('{typed}').select()", hold=200),
+        *(Step(f"type {c}", f"key:{c}", hold=150) for c in "250"),
+        Step("its picture", "", ready.format(3), 700),
+        *click("a hole", "[data-tool=empty]", "!q('.hint').hidden", 350),
+        *drag("where it goes", (0.4, 0.62), (0.44, 0.66), ready.format(4), 2300),
     ]
 
 
@@ -589,10 +584,8 @@ def studio_of(run: Path, work: Path, kept: Path | None = None):
 PICTURES = 72  # looks at a run
 # What stands above it names who confirmed the run. The page is made longer at its end, so that it
 # can always be scrolled so far.
-LONGER = Step("a longer page", "q('#main').style.paddingBottom = '100vh'",
-              "document.documentElement.scrollHeight > 2 * innerHeight")  # fmt: skip
-NAMELESS = "top_(q('#run .split')) - 8"
-UNNAMED = "q('#run .lead').getBoundingClientRect().bottom <= 0"
+NAMELESS = "q('#run .by').hidden = true"
+UNNAMED = "!q('#run .by').checkVisibility()"
 
 
 def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
@@ -618,14 +611,13 @@ def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
             out += [Step("the first moment", take, "!flying"),
                     Step("the run", f"location.hash = '#/run/{id}'", "run() === 'running'"),
                     Step("the first shape", "", f"{shown} && q('#stage canvas')"),
-                    LONGER,
-                    Step("the picture first", f"scrollTo(0, {NAMELESS})", UNNAMED)]  # fmt: skip
+                    Step("no name", NAMELESS, UNNAMED)]  # fmt: skip
             take = ""
         hold = 900 if k == 0 else 1000 if last else TICK_MS * times + 40 * times
         out.append(Step(f"step {m.doc['step']}", take, f"{shown} && !flying && {UNNAMED}", hold))
     return out + [
         Step("the end", "take('end', now_)", f"{RESULT} && !flying"),
-        Step("the result", f"scrollTo(0, {NAMELESS})", f"{RESULT} && {UNNAMED}", 2400),
+        Step("the result", "", f"{RESULT} && {UNNAMED}", 2400),
     ]
 
 
@@ -645,16 +637,20 @@ def turn(stage: str = "#stage canvas", left: float = 0.12, right: float = 0.5,
 
 
 def result_steps(id: str) -> list[Step]:
-    first = "top_(q('#{}')) - q('.picture').offsetHeight - 16"
+    state = "q('#run .state')"
+    down = [
+        Step("the numbers", f"{state}.scrollTop = 420 * {ease(i / 10):.4f}",
+             hold=2000 if i == 10 else TICK_MS)
+        for i in range(1, 11)
+    ]  # fmt: skip
     return [
         OPEN,
         Step("the run", f"location.hash = '#/run/{id}'", RESULT),
-        LONGER,
-        Step("the picture first", f"scrollTo(0, {NAMELESS})", UNNAMED),
+        Step("no name", NAMELESS, UNNAMED),
         Step("rest", "mouse:move .5 .85 #stage canvas", hold=700),
-        *turn(),
-        *slide("the numbers", first.format("compliance"), hold=1800),
-        *slide("the button", NAMELESS, hold=200),
+        *turn(left=0.3, right=0.62),
+        *down,
+        Step("back up", f"{state}.scrollTop = 0", hold=200),
         Step("the button", "mouse:move .5 .5 #download", hold=2000),
     ]
 
@@ -715,15 +711,15 @@ def dashboard_steps() -> list[Step]:
 def conditions(out: Path, work: Path) -> dict:
     repo = page_server.checkout(work)
     with page_server.serve(repo, ENGINE, around=Stage) as base:
-        shots = record(base, conditions_steps(), work)
-    return write_gif("studio-conditions", timeline(shots), out, GUTTER)
+        shots = record(base, conditions_steps(), work, window=BENCH)
+    return write_gif("studio-conditions", timeline(shots), out, BENCH["scale"])
 
 
 def own(out: Path, work: Path) -> dict:
     repo = page_server.checkout(work)
     with page_server.serve(repo, ENGINE, around=Stage) as base:
-        shots = record(base, own_steps(), work)
-    return write_gif("studio-own", timeline(shots), out, GUTTER)
+        shots = record(base, own_steps(), work, window=BENCH)
+    return write_gif("studio-own", timeline(shots), out, BENCH["scale"])
 
 
 def dashboard(out: Path, work: Path) -> dict:
@@ -739,8 +735,8 @@ def of_run(name: str, run: Path, kept: Path | None, out: Path, work: Path) -> di
     """The GIF `name` of a run: with `kept` its progress, else its result."""
     with studio_of(run, work, kept) as (base, seen):
         steps = run_steps(run.name, seen) if kept else result_steps(run.name)
-        shots = record(base, steps, work)
-    facts = write_gif(name, timeline(shots), out, GUTTER)
+        shots = record(base, steps, work, window=BENCH)
+    facts = write_gif(name, timeline(shots), out, BENCH["scale"])
     if seen:
         facts["run_seconds_shown"] = round(seen[-1].at - seen[0].at, 1)
     return {**facts, "run": run.name}

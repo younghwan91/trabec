@@ -832,8 +832,8 @@ BALANCE = "q('#balance')?.checkVisibility()"
 @pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
 def test_the_arrows_of_a_free_body_are_explained_beside_its_run(repo, size):
     said = "This part is not held, so its own inertia balances the loads."
-    beside = ("(() => { const a = q('#balance').getBoundingClientRect(), b = q('.picture')"
-              ".getBoundingClientRect(); return a.bottom <= b.top && b.top - a.bottom < 24; })()")  # fmt: skip  # noqa: E501
+    beside = ("(() => { const a = q('.outline #balance').getBoundingClientRect(); "
+              "return a.top > 0 && a.bottom <= innerHeight; })()")  # fmt: skip
     with serve(repo, ENGINE) as base:
         more = {"steps": [3, 0.05], "shape": True, "final_json": RESULT, "view": VIEW}
         held = finished(base, repo, **more)
@@ -996,7 +996,7 @@ def test_the_last_step_is_not_called_the_result_while_that_is_loading(repo):
 def test_an_error_goes_once_it_is_no_longer_true(repo):
     fail = """window.real = window.fetch; window.fetch = async (u, o) => {
       if (o?.method === "POST" && window.fails) return window.fails(); return real(u, o); };"""
-    shown = "q('.side > .ferr:not([hidden])')"
+    shown = "q('.state > .ferr:not([hidden])')"
     with serve(repo, ENGINE) as base:
         over = finished(base, repo, converged=False)
         id = start(base, repo, hold=True)
@@ -1030,7 +1030,7 @@ def test_the_question_stays_while_the_queue_moves(repo):
 
 
 def test_the_time_of_a_continued_run_is_that_of_its_last_part(repo):
-    facts = "q('#run .lead').textContent"
+    facts = "q('#run .outline').textContent"
     with serve(repo, ENGINE) as base:
         whole = finished(base, repo, shape=True, final_json=RESULT)
         id = finished(base, repo, converged=False, shape=True)

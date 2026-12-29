@@ -903,6 +903,17 @@ export class Viewer {
     return { from: caster.ray.origin.toArray(), dir: caster.ray.direction.toArray() };
   }
 
+  // Where a point of the part (mm) stands on the stage, in px; null behind the reader.
+  spot(at) {
+    const v = V(at).project(this.camera);
+    return v.z < 1 ? { x: (v.x + 1) / 2 * this.stage.clientWidth, y: (1 - v.y) / 2 * this.stage.clientHeight } : null;
+  }
+  // The free end of the arrow that acts nearest to `at` (mm), null without arrows.
+  tail(at) {
+    const p = V(at), arrows = (this.labelPts || []).filter(l => l.q);
+    return arrows.length ? arrows.reduce((a, b) => b.q.distanceTo(p) < a.q.distanceTo(p) ? b : a).p.toArray() : null;
+  }
+
   setLayer(name, on) {
     this.layers[name] = on;
     this.applyLayers();
@@ -1506,6 +1517,7 @@ export class Viewer {
       this.labelNote.hidden = !said;
       if (this.labelNote.textContent !== said) this.labelNote.textContent = said;
     }
+    if (this.onframe) this.onframe();
   }
   // Where a number stands at its arrow: at the free end, or, where that lies outside the window or under a panel
   // (the frame follows the part, not the arrows), at the first point of the arrow that is seen; null: none is.
