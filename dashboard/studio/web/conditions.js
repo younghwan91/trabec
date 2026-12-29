@@ -132,6 +132,7 @@ export async function conditions(root, { id }, app) {
     });
     return [field(`${at}.dir`, "form.direction", pick), angles];
   }
+  const loadName = n => t("form.load", { name: n.replace(/^load(?=\d+$)/, "") });  // the ones made here are numbered
   function loadSum(n, l) {
     if (!l.force) return `${l.power_W ?? "?"} W${marks(`loads.${n}`)}`;
     const axis = axisOf(l.force.azimuth_deg, l.force.elevation_deg);
@@ -140,7 +141,7 @@ export async function conditions(root, { id }, app) {
   const removal = (label, act, place) => h("div", { class: "end" }, button(() => t("form.remove"), () => rebuild(act, place), "small", () => t("form.removeNamed", { name: label() })));
 
   function loadItem(n, l, open, last) {
-    const at = `loads.${n}`, title = () => t("form.load", { name: n });
+    const at = `loads.${n}`, title = () => loadName(n);
     const rows = [place3d(`${at}.region`, l)];
     if (l.force) {
       rows.push(field(`${at}.size`, "form.size", numeric(() => l.force.magnitude_N, v => { l.force.magnitude_N = v; }, { min: 0 }), { unit: "N", times: () => timesOf(at, "force", l.force.magnitude_N, "N") }), ...direction(n, l),
@@ -293,11 +294,11 @@ export async function conditions(root, { id }, app) {
 
   // ---- load cases ----
   function caseItem(n, c, open) {
-    const at = `cases.${n}`, { form } = S, title = () => t("case.name", { name: n });
+    const at = `cases.${n}`, { form } = S, title = () => t("case.name", { name: n.replace(/^case(?=\d+$)/, "") });
     const acting = [...Object.keys(form.loads).filter(x => usesLoad(form.physics, form.loads[x])), ...Object.keys(c.mean).filter(x => !(x in form.loads))];
     const rows = [...new Set(acting)].map(x => {
       const row = field(`${at}.of.${x}`, "form.region", numeric(() => c.mean[x] ?? 0, v => { c.mean[x] = v ?? 0; }), { unit: "×" });
-      fill(row.querySelector("label"), () => t("form.load", { name: x }));
+      fill(row.querySelector("label"), () => loadName(x));
       return row;
     });
     const sum = () => listOf(Object.entries(c.mean).filter(([, x]) => x).map(([x, f]) => f === 1 ? x : `${x} ×${number(f)}`));
@@ -499,7 +500,7 @@ export async function conditions(root, { id }, app) {
     try { S.body = doc?.ok ? await bodyIn(doc.body) : null; } catch (e) { S.body = null; console.warn("the part cannot be drawn:", e); }
     if (signal.aborted || at !== S.edits) return;
     for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere();
-    try { if (view) { view.showScene(doc.body, !S.drawn); if (S.body) view.showBody(skin(S.body)); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
+    try { if (view) { view.showScene(doc.body, !S.drawn || !view.moved); if (S.body) view.showBody(skin(S.body)); ok = S.drawn = true; if (balance) balance.hidden = false; } } catch (e) { console.warn("the conditions cannot be drawn:", e); }
     phase("ready");
     if (!ok && S.canDraw !== false) { strip.hidden = false; fill(strip, () => t("stage.noPicture")); }
   }

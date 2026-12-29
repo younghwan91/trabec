@@ -73,8 +73,8 @@ def _scene(name: str, source: dict, size: list[float], regions: dict, at: tuple)
         "regions": regions,
         "roles": {"keep_solid": [held, pulled]},
         "supports": [{"region": held, "fix": ["x", "y", "z"]}],
-        "loads": {"load": {"region": pulled, "force_N": [0.0, 0.0, -100.0]}},
-        "cases": {"load": {"mean": {"load": 1.0}, "weight": 1.0}},
+        "loads": {"load1": {"region": pulled, "force_N": [0.0, 0.0, -100.0]}},
+        "cases": {"case1": {"mean": {"load1": 1.0}, "weight": 1.0}},
         "objective": {"kind": "robust_compliance", "k": 1.0, "normalise": "uniform"},
         "constraint": {"volume_fraction": 0.3},
         "material": {
@@ -105,7 +105,7 @@ def blank(size: object, name: str = "my_part") -> dict:
     regions = {n: dict(base.FACE_REGIONS[n]) for n in (held, pushed)}
     raw = _scene(name, source, size, regions, (held, pushed))
     if axis == "z":
-        raw["loads"]["load"]["force_N"] = [100.0, 0.0, 0.0]
+        raw["loads"]["load1"]["force_N"] = [100.0, 0.0, 0.0]
     return raw
 
 

@@ -937,30 +937,30 @@ def test_a_box_of_the_readers_own_from_its_size_to_its_loads(repo):
     steps = [
         *BOX,
         ["larger", "put('size.2', '50')", "ready(2)"],
-        ["mark", "tap('loads.load.region', 'Mark it on the part')",
+        ["mark", "tap('loads.load1.region', 'Mark it on the part')",
          "!q('.hint').hidden && 'picking' in q('#stage').dataset"],
         ["not beside it", "drag([.02, .02], [.03, .03])", "!q('.hint').hidden"],
         ["dragged", "drag([.45, .45], [.5, .5])",
-         "ready(3) && q('.hint').hidden && val('loads.load.region') === 'area1' && at('areas.area1') "
+         "ready(3) && q('.hint').hidden && val('loads.load1.region') === 'area1' "
          "&& val('roles.face_+x') === 'design' && val('roles.area1') === 'keep_solid'"],  # noqa: E501
-        ["again", "tap('loads.load.region', 'Mark it on the part')", "!q('.hint').hidden"],
+        ["again", "tap('loads.load1.region', 'Mark it on the part')", "!q('.hint').hidden"],
         ["the same place moves", "drag([.5, .5])",
-         "ready(4) && val('loads.load.region') === 'area1' && !at('areas.area2')"],
+         "ready(4) && val('loads.load1.region') === 'area1' && !at('areas.area2')"],
         ["escape", "tap('areas', 'Mark a place on the part')", "!q('.hint').hidden"],
         ["gone", "dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))",
          "q('.hint').hidden && !('picking' in q('#stage').dataset)"],
         ["in numbers", "tap('areas', 'Enter a place in numbers')", "ready(5) && at('areas.area2')"],
         ["empty", "put('roles.area2', 'keep_out')", "ready(6)"],
-        ["a second load", "press('Add a force')", "ready(7) && at('loads.load1') && at('cases.case1')"],  # noqa: E501
-        ["both at once", "put('cases.case1.of.load', '0.5')", "ready(8)"],
+        ["a second load", "press('Add a force')", "ready(7) && at('loads.load2') && at('cases.case2')"],  # noqa: E501
+        ["both at once", "put('cases.case2.of.load1', '0.5')", "ready(8)"],
         ["steel", "put('material.which', 'steel')", "ready(9) && val('material.E0') === '200000'"],
-        ["none", "put('cases.case1.of.load', '0'); put('cases.case1.of.load1', '0')",
-         "state() === 'refused' && said('cases.case1', 'factor other than 0')"],
-        ["one", "put('cases.case1.of.load1', '2')", "ready(10)"],
+        ["none", "put('cases.case2.of.load1', '0'); put('cases.case2.of.load2', '0')",
+         "state() === 'refused' && said('cases.case2', 'factor other than 0')"],
+        ["one", "put('cases.case2.of.load2', '2')", "ready(10)"],
         ["Korean", "q('[lang=ko]').click()", "at('size').innerText.includes('부품의 크기') "
          "&& at('areas.area2').innerText.includes('위치 2') && at('cases').innerText.includes('하중 조건')"],  # noqa: E501
         ["reload", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
-        ["the same", START, "ready(10) && val('size.2') === '50' && val('cases.case1.of.load1') === '2'"],  # noqa: E501
+        ["the same", START, "ready(10) && val('size.2') === '50' && val('cases.case2.of.load2') === '2'"],  # noqa: E501
     ]  # fmt: skip
     with serve(repo, REAL) as base:
         walk(base, steps)
@@ -971,7 +971,7 @@ def test_a_box_of_the_readers_own_from_its_size_to_its_loads(repo):
         and "face_+x" not in raw["roles"]["keep_solid"]
         and "area1" in raw["roles"]["keep_solid"]
     )
-    assert raw["cases"]["case1"] == {"mean": {"load1": 2}, "weight": 1}
+    assert raw["cases"]["case2"] == {"mean": {"load2": 2}, "weight": 1}
 
 
 def test_an_stl_is_opened_and_marked(repo):

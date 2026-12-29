@@ -97,7 +97,7 @@ def test_a_blank_box_without_a_size_is_refused(size):
 def test_a_box_is_held_at_one_end_of_its_longest_side():
     start = parts.blank([10, 20, 90])
     assert start["supports"][0]["region"] == "face_-z"
-    assert start["loads"]["load"] == {"region": "face_+z", "force_N": [100.0, 0.0, 0.0]}
+    assert start["loads"]["load1"] == {"region": "face_+z", "force_N": [100.0, 0.0, 0.0]}
 
 
 def test_a_box_changes_its_size():
@@ -118,7 +118,7 @@ def test_a_part_whose_regions_are_fixed_has_no_size():
 
 def _on_top(f: dict) -> None:
     f["areas"] = {"area1": copy.deepcopy(TOP)}
-    f["loads"]["load"]["region"] = "area1"
+    f["loads"]["load1"]["region"] = "area1"
 
 
 def test_a_load_on_a_patch_of_a_face():
@@ -204,7 +204,7 @@ def test_a_load_on_an_area_that_is_gone_is_refused():
     start, _ = applied(parts.blank([100, 40, 40]), _on_top)
     with pytest.raises(FormError) as e:
         applied(start, lambda f: f["areas"].clear() or f["roles"].pop("area1"))
-    assert e.value.field == "loads.load.region"
+    assert e.value.field == "loads.load1.region"
 
 
 # load cases
@@ -219,11 +219,11 @@ def test_two_loads_at_once_or_in_turn():
 
     def together(f):
         _two_loads(f)
-        f["cases"] = {"both": {"mean": {"load": 1.0, "side": -2.0}, "weight": 3.0}}
+        f["cases"] = {"both": {"mean": {"load1": 1.0, "side": -2.0}, "weight": 3.0}}
 
     doc, fields = applied(start, together)
-    assert doc["cases"] == {"both": {"mean": {"load": 1.0, "side": -2.0}, "weight": 3.0}}
-    assert "cases.both" in fields and "cases.load" in fields
+    assert doc["cases"] == {"both": {"mean": {"load1": 1.0, "side": -2.0}, "weight": 3.0}}
+    assert "cases.both" in fields and "cases.case1" in fields
     assert parts.form_from_scene(doc)["cases"] == doc["cases"]
     built(doc, h_mm=5.0)
 
@@ -358,7 +358,7 @@ def test_marked_on_a_box_the_cantilever_is_the_one_in_the_examples():
 
     def edit(f):
         f["areas"] = {"area1": {"face": "+x", "min_mm": [0, 5, 5], "max_mm": [60, 15, 15]}}
-        f["loads"]["load"].update(region="area1", plane="yz")
+        f["loads"]["load1"].update(region="area1", plane="yz")
         f["sigma_deg"] = 30.0
         f["roles"].update({"face_+x": "design", "area1": "keep_solid"})
 

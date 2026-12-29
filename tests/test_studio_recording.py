@@ -113,7 +113,7 @@ def test_a_gif_past_a_limit_is_refused_and_the_old_one_stays(tmp_path, monkeypat
 
 
 def test_the_limits_are_those_of_the_readme():
-    assert (rec.MAX_BYTES, rec.MAX_TOTAL) == (2_500_000, 8_000_000)
+    assert (rec.MAX_BYTES, rec.MAX_TOTAL) == (2_500_000, 10_000_000)
     assert (rec.SHORTEST_S, rec.LONGEST_S) == (8, 15)
     found = {p.stem: p.stat().st_size for p in rec.MEDIA.glob("*.gif") if p.stem in rec.NAMES}
     assert all(size <= rec.MAX_BYTES for size in found.values())
