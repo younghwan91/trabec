@@ -136,7 +136,7 @@ export async function run(root, { id }, app) {
     if (working()) return [group(h("dl", { class: "facts" }, fact("run.step", step), fact(R.continued ? "run.elapsedPart" : "run.elapsed", elapsed), fact("run.pace", speed))), chart, group(text("run.leave"), stopper())];
     if (waiting() && R.held) return [group(text("run.heldWhy"), text(R.goes_on ? "run.goesOn" : "run.startsOver"), ways(button(() => t("run.start"), () => go("requeue"), "primary")), stopper())];
     if (waiting()) return [group(ahead, text("run.leave"), stopper())];
-    if (isResult()) return result(R, R.result.vibrates ? swings() : null, change("large"));
+    if (isResult()) return result(R, { url, signal, swings: R.result.vibrates ? swings() : null }, change("large"));
     const on = R.can_resume ? button(() => t("run.continue"), () => go("resume"), "primary") : null;
     switch (R.state) {
       case "not_converged": return [group(text("run.openWhy"), why(), ways(on, change()))];
