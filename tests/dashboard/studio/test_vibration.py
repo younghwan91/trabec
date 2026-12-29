@@ -16,6 +16,7 @@ pytest.importorskip("httpx2")
 from dashboard.studio.app import create_app
 from dashboard.studio.vibration import offered
 from tests.dashboard.client import client_of
+from tests.dashboard.studio import test_page_browser as page
 from tests.dashboard.studio.test_app import REAL, ROOT, Studio
 
 ID = "r20261230T000000Zabcdef"
@@ -102,3 +103,34 @@ def test_the_command_says_what_is_missing(done):
     assert "--density" in said()
     assert "no region 'nose'" in said("--density", "1", "--mass", "nose=3")
     assert "<region>=<grams>" in said("--density", "1", "--mass", "tip")
+
+
+@pytest.mark.skipif(
+    page.CHROME is None or shutil.which("node") is None, reason="needs Chromium and Node"
+)  # noqa: E501
+def test_the_page_computes_and_shows_a_mode(tmp_path, done, monkeypatch):
+    """The part really moves: two pictures, taken as they are drawn, differ while a mode is shown
+    and are the same once it stops."""
+    monkeypatch.setenv("TRABEC_CHROMIUM", page.CHROME)
+    repo = page.checkout(tmp_path)
+    shutil.copytree(done, repo / "build/studio/runs" / ID)
+    look = """window.matchMedia = () => ({ matches: false, addEventListener() {} });
+      window.shot = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok(q('#stage canvas').toDataURL()))));
+      window.moves = async () => { window.moved = null; const a = await shot(); await new Promise(ok => setTimeout(ok, 300)); window.moved = a !== await shot(); };"""  # noqa: E501
+    first = "q('#vibration tbody tr td').innerText"
+    steps = [
+        *page.OPEN,
+        ["the result", look, "q('#modes-go') && q('#download')"],
+        ["its density is known", "", "q('#density').value === '1.27'"],
+        ["computed", "q('#rides-0').value = '50'; q('#modes-go').click()",
+         "q('#vibration table') && q('#vibration').innerText.includes('50 g ride on it')"],
+        ["with its unit", "", f"/^[0-9.]+ Hz$/.test({first})"],
+        ["shown", "q('[data-mode=\"0\"]').click()", "q('[data-mode=\"0\"]').ariaPressed === 'true'"],  # noqa: E501
+        ["it moves", "moves()", "window.moved === true"],
+        ["another one", "q('[data-mode=\"2\"]').click()",
+         "q('[data-mode=\"2\"]').ariaPressed === 'true' && q('[data-mode=\"0\"]').ariaPressed === 'false'"],  # noqa: E501
+        ["stopped", "q('[data-mode=\"2\"]').click()", "!q('#vibration [aria-pressed=true]')"],
+        ["Korean", "q('[lang=ko]').click()", "q('#vibration').innerText.includes('고유 진동수')"],
+    ]  # fmt: skip
+    with page.serve(repo, REAL) as base:
+        page.walk(base, steps, hash=f"#/run/{ID}", allow=set())

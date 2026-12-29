@@ -1046,7 +1046,7 @@ def test_a_tool_and_a_press_place_each_kind_of_condition(repo):
         ["taken again", tool.format("force"), held.format("force")],
         ["a patch", "drag([.55, .45], [.58, .46])", "ready(4) && val('loads.load2.region') === 'area2'"],  # noqa: E501
         ["in the tree", "", "q('[data-key=\"areas.area1\"] .chip.empty') && q('[data-key=\"loads.load2\"]')"],  # noqa: E501
-        ["a setting", tool.format("amounts"), f"{SHOWN}.join() === 'amount,h'"],
+        ["a setting", tool.format("amounts"), f"{SHOWN}.join() === 'amount,h,device'"],
     ]  # fmt: skip
     with serve(repo, REAL) as base:
         walk(base, steps)
