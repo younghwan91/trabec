@@ -144,6 +144,7 @@ class _Studio:
             "example": example,
             "title": example or title_of(start.get("name"), got["template"]),
             "part": start["geometry"]["source"]["kind"],
+            "bounds_mm": bounds_mm(start, folder),
             "own_h_mm": float(start["geometry"]["h_mm"]),
             "start_h_mm": meta.get("start_h_mm")
             or (CARDS[example].h_mm if example else start_h(start, folder)),

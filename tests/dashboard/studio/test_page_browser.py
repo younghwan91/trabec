@@ -941,7 +941,8 @@ def test_a_box_of_the_readers_own_from_its_size_to_its_loads(repo):
          "!q('.hint').hidden && 'picking' in q('#stage').dataset"],
         ["not beside it", "drag([.02, .02], [.03, .03])", "!q('.hint').hidden"],
         ["dragged", "drag([.45, .45], [.5, .5])",
-         "ready(3) && q('.hint').hidden && val('loads.load.region') === 'area1' && at('areas.area1')"],  # noqa: E501
+         "ready(3) && q('.hint').hidden && val('loads.load.region') === 'area1' && at('areas.area1') "
+         "&& val('roles.face_+x') === 'design' && val('roles.area1') === 'keep_solid'"],  # noqa: E501
         ["again", "tap('loads.load.region', 'Mark it on the part')", "!q('.hint').hidden"],
         ["the same place moves", "drag([.5, .5])",
          "ready(4) && val('loads.load.region') === 'area1' && !at('areas.area2')"],
@@ -965,7 +966,11 @@ def test_a_box_of_the_readers_own_from_its_size_to_its_loads(repo):
         walk(base, steps)
     raw = newest(repo)
     assert raw["geometry"]["source"]["max_mm"] == [80, 40, 50]
-    assert raw["roles"]["keep_out"] == ["area2"] and "area1" in raw["roles"]["keep_solid"]
+    assert (
+        raw["roles"]["keep_out"] == ["area2"]
+        and "face_+x" not in raw["roles"]["keep_solid"]
+        and "area1" in raw["roles"]["keep_solid"]
+    )
     assert raw["cases"]["case1"] == {"mean": {"load1": 2}, "weight": 1}
 
 

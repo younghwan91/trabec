@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 import pytest
+import torch
 import yaml
 
 from dashboard.editor.form import FormError, dump_scene
@@ -347,3 +348,26 @@ def test_too_many_triangles_are_refused(monkeypatch):
     with pytest.raises(FormError) as e:
         stl.read(cube())
     assert e.value.message.code == "stl_too_fine"
+
+
+# against a scene a person wrote
+
+
+def test_marked_on_a_box_the_cantilever_is_the_one_in_the_examples():
+    """The same numbers entered on the page give the engine the very problem of the file."""
+
+    def edit(f):
+        f["areas"] = {"area1": {"face": "+x", "min_mm": [0, 5, 5], "max_mm": [60, 15, 15]}}
+        f["loads"]["load"].update(region="area1", plane="yz")
+        f["sigma_deg"] = 30.0
+        f["roles"].update({"face_+x": "design", "area1": "keep_solid"})
+
+    ours = built(applied(parts.blank([60, 20, 20]), edit)[0], h_mm=2.5).problem
+    theirs = built(CANT, h_mm=2.5).problem
+    for name in ("design", "solid", "void"):
+        assert torch.equal(getattr(ours.domain, name), getattr(theirs.domain, name)), name
+    assert torch.equal(ours.basis.F, theirs.basis.F)
+    assert torch.equal(ours.basis.fixed, theirs.basis.fixed)
+    assert len(ours.cases) == len(theirs.cases)
+    for a, b in zip(ours.cases, theirs.cases, strict=True):
+        assert torch.equal(a.mean, b.mean) and torch.equal(a.cov, b.cov)

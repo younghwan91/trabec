@@ -31,7 +31,12 @@ uv run --extra studio trabec studio
 
 It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks another one and `--no-browser` only prints the address. Ctrl+C ends the studio and the run that is under way.
 
-- **Open a scene file.** The first screen takes a [scene file](../problems/scenes/) of your own. You change its loads, supports, material amount and cell size in the browser, but not its geometry. Scenes built from a mesh are refused; run those from the [command line](#command-line). The limit is 200,000 cells.
+- **Start from a box.** Enter its size on the first screen. You can change it later.
+- **Open an STL.** The shape is the space the part may fill. It has to be one closed surface with at most 50,000 triangles. The studio reads it in millimetres; a scale of 25.4 turns inches into millimetres. STEP files are not read, so export an STL from your CAD program.
+- **Mark places.** Choose **Mark it on the part** at a load or a support, then press or drag on the 3D view. Every place can also be typed in numbers, and kept solid or empty.
+- **Load cases and material.** Loads in one case act together, and the part is shaped for all cases. The materials in the list are typical handbook values.
+- **Open a scene file.** The first screen also takes a [scene file](../problems/scenes/). The size of such a part stays as it is. A scene file that names a mesh is refused: open its STL instead, or use the [command line](#command-line).
+- **Limit.** A run can have up to 200,000 cells.
 - **Confirm.** The studio shows the engine's summary of the conditions, in English. You type a name, and the run uses a frozen copy of exactly those conditions. The name stays in the local files. This proves less than typing the digest at a terminal: another program on your computer could send the same request.
 - **Stop and continue.** Closing the page leaves the run going. A run stops by itself after 300 steps. If it has not converged by then, **Continue** goes on from the last saved step, with a higher limit. A run you stop before that has to start again from the beginning; one you had already continued can go on.
 - **Your files.** Everything is in `build/studio/`. Nothing there is cleaned up for you. Close the studio before you delete the folder; your past runs go with it.

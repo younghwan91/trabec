@@ -36,7 +36,7 @@ export async function conditions(root, { id }, app) {
   if (signal.aborted) return null;
   if (got.status === 404) return app.nothing(root, "noDraft");
   if (!got.ok) return app.failed(root, got);
-  const { form, start_form: start, locked, limits, design_list: canVoid, part, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, title } = got.body;
+  const { form, start_form: start, locked, limits, design_list: canVoid, part, bounds_mm: bounds, own_h_mm: ownSize, start_h_mm: startSize, moments_Nmm: moments, title } = got.body;
   const name = () => nameOf(title);
   const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
@@ -151,7 +151,7 @@ export async function conditions(root, { id }, app) {
           if (had !== swings(S.form)) rebuild(() => {}, `${at}.plane`);
         }), { help: "form.planeHelp" }));
     } else rows.push(field(`${at}.power`, "form.power", numeric(() => l.power_W, v => { l.power_W = v; }, { min: 0 }), { unit: "W", times: () => timesOf(at, "heat", l.power_W, "W") }));
-    if (!last) rows.push(removal(title, () => { dropLoad(S.form, n); }, "loads"));
+    if (!last) rows.push(removal(title, () => { dropLoad(S.form, n); leave(l.region); }, "loads"));
     return item(at, title, () => loadSum(n, l), open, ...rows);
   }
   function loads() {
@@ -184,7 +184,7 @@ export async function conditions(root, { id }, app) {
       if (on) form.temperature_K ??= start.temperature_K ?? ROOM_K;
       rebuild(() => {}, `${at}.cooled`);
     })), { group: true }));
-    if (!stays) rows.push(removal(title, () => { form.supports.splice(i, 1); }, "supports"));
+    if (!stays) rows.push(removal(title, () => { form.supports.splice(i, 1); leave(s.region); }, "supports"));
     const sum = () => [regionOf(s.region), hasForces(form.physics) && s.fix.length ? `${t("sum.fixed")} ${s.fix.join(" ")}` : null, hasHeat(form.physics) && s.cooled ? t("sum.cooled") : null].filter(Boolean).join(", ");
     return item(at, title, sum, open, ...rows);
   }
@@ -205,10 +205,10 @@ export async function conditions(root, { id }, app) {
   // ---- places of the reader's own ----
   // Where a load or a support sits: a region by its name, or an area marked on the picture.
   function place3d(at, holder) {
-    const row = field(at, "form.region", choice(regions(), holder.region, v => { rebuild(() => { holder.region = v; }, at); }));
+    const row = field(at, "form.region", choice(regions(), holder.region, v => { rebuild(() => settle(holder, v), at); }));
     row.append(h("div", { class: "help onpart" }, button(() => t("place.pick"), () => pick(area => {
       const mine = holder.region in S.form.areas && usesOf(S.form, holder.region) === 1;
-      holder.region = mine ? moveArea(holder.region, area) : addArea(area);
+      if (mine) moveArea(holder.region, area); else settle(holder, addArea(area));
     }, at), "small pick")));
     return row;
   }
@@ -219,14 +219,27 @@ export async function conditions(root, { id }, app) {
     folds.set(`areas.${n}`, true);
     return n;
   }
-  const moveArea = (n, area) => { S.form.areas[n] = area; return n; };
-  const corners = () => S.preview?.grid.bounds_mm ?? [[0, 0, 0], S.form.size_mm ?? [10, 10, 10]];
+  const moveArea = (n, area) => { S.form.areas[n] = area; };
+  // The part's own corners, which its cells only come near.
+  const corners = () => scaled ? bounds.map(c => c.map(v => v * S.form.scale / start.scale)) : [bounds[0], S.form.size_mm?.map((v, k) => bounds[0][k] + v) ?? bounds[1]];
+  // A load or a support takes the place `to`. What it leaves is free to shape again, if it was made for that.
+  function settle(holder, to) {
+    const from = holder.region, { roles } = S.form;
+    holder.region = to;
+    if (isArea(to)) roles[to] = "keep_solid";
+    leave(from);
+  }
+  function leave(region) {
+    if (!usesOf(S.form, region) && region in S.form.roles && (isArea(region) || FACES.includes(region))) S.form.roles[region] = "design";
+  }
   // A whole side to start a new load or support on: of a box the side itself, of any other shape its cells there.
   function somewhere(side) {
     if (!scaled) return `face_${side}`;
     const [lo, hi] = copy(corners()), deep = Math.min((hi[2] - lo[2]) / 4, 2 * S.h);
     if (side === "+z") lo[2] = hi[2] - deep; else hi[2] = lo[2] + deep;
-    return addArea({ face: null, min_mm: lo, max_mm: hi });
+    const n = addArea({ face: null, min_mm: lo, max_mm: hi });
+    S.form.roles[n] = "keep_solid";
+    return n;
   }
   // The reader marks an area on the picture; `use(area)` puts it into the form.
   let picking = null;
@@ -274,7 +287,7 @@ export async function conditions(root, { id }, app) {
     const { size_mm: mm } = S.form;
     if (mm) return group("size", "size.title", ...AXES.map((x, k) => field(`size.${k}`, `size.${x}`, numeric(() => mm[k], v => { mm[k] = v; }, { min: 0 }), { unit: "mm" })));
     if (!scaled) return null;
-    const now = () => S.preview ? t("size.now", { size: S.preview.grid.bounds_mm[1].map(v => number(Number(v.toPrecision(4)))).join(" × ") }) : "";
+    const now = () => S.form.scale > 0 ? t("size.now", { size: corners()[1].map(v => number(Number(v.toPrecision(4)))).join(" × ") }) : "";
     return group("size", "size.title", field("scale", "size.scale", numeric(() => S.form.scale, v => { S.form.scale = v; }, { min: 0 }), { help: "size.scaleHelp", times: now }));
   }
 

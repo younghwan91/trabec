@@ -875,8 +875,11 @@ export class Viewer {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
     geo.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colours.part, roughness: 0.8, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false }));
-    this.groups.body = new THREE.Group().add(mesh);
+    // drawn after all the rest, its depth first: what lies in it shows through, its own far sides do not
+    const depth = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: this.colours.part, roughness: 0.8, metalness: 0, transparent: true, opacity: 0.32, depthWrite: false }));
+    [depth.renderOrder, mesh.renderOrder] = [5, 6];
+    this.groups.body = new THREE.Group().add(depth, mesh);
     this.scene.add(this.groups.body);
     this.render();
   }
@@ -886,6 +889,7 @@ export class Viewer {
     if (lo) {
       const size = hi.map((v, i) => v - lo[i]), grow = 0.004 * Math.max(...this.partBox().getSize(new THREE.Vector3()).toArray());
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size.map(v => v + 2 * grow)), new THREE.MeshBasicMaterial({ color: this.colours.part, transparent: true, opacity: 0.55, depthWrite: false }));
+      mesh.renderOrder = 7;
       mesh.position.set(...lo.map((v, i) => v + size[i] / 2));
       this.groups.mark = new THREE.Group().add(mesh);
       this.scene.add(this.groups.mark);

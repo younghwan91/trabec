@@ -64,7 +64,7 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 </table>
 
 - **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing.
-- **Eight examples to start from**, or open your own [scene file](docs/guide.md#run-a-part-in-the-studio).
+- **Bring your own part.** Start from a box of any size or an STL, then press or drag on it to say where it is held and loaded. Eight examples are there to begin with.
 - **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows.
 - **Only a finished run counts.** A run that did not converge or was refused says so, and gives no numbers and no STL.
 
