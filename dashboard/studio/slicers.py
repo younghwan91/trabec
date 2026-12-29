@@ -21,6 +21,7 @@ from .confirm import Refused
 
 FILE = "design_smooth.3mf"
 EXPORT_S = 120.0
+PLATFORM = sys.platform  # of its own, so that a test can look at the other one's way
 MAC = Path("/Applications")
 # id: (name, commands on PATH, Flathub id, bundles in /Applications)
 KNOWN: dict[str, tuple[str, tuple[str, ...], str | None, tuple[str, ...]]] = {
@@ -48,7 +49,7 @@ def _flatpaks() -> set[str]:
 def installed() -> dict[str, tuple[str, list[str]]]:
     """{id: (name, the command that opens a file given after it)} of the slicers found here."""
     out: dict[str, tuple[str, list[str]]] = {}
-    if sys.platform == "darwin":
+    if PLATFORM == "darwin":
         for id, (name, _, _, bundles) in KNOWN.items():
             if app := next((MAC / b for b in bundles if (MAC / b).is_dir()), None):
                 out[id] = (name, ["open", "-a", str(app)])
