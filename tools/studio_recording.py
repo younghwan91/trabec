@@ -619,7 +619,9 @@ def run_steps(id: str, seen: list[Moment], n: int = PICTURES) -> list[Step]:
     ]
 
 
-RESULT = "run() === 'done' && q('#download') && q('#run .strip').hidden"
+# the 3D view may come after the numbers on a busy computer
+RESULT = ("run() === 'done' && q('#download') && q('#stage canvas')"
+          " && q('#run .strip').hidden")  # fmt: skip
 
 
 def turn(stage: str = "#stage canvas", left: float = 0.12, right: float = 0.5,
