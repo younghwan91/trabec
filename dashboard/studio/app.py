@@ -53,6 +53,7 @@ from .gate import Gate, body_of, both, exactly, read_body, refusal, text_of
 from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
 from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h, title_of
+from .slicers import Slicers
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ class _Studio:
         self.confirmer = Confirmer(self.repo, self.drafts, self.previewer, engine)
         self.runner = Runner(self.repo, engine)
         self.devices = Devices(self.repo, engine)
+        self.slicers = Slicers(self.repo, engine)
         self.vibration = vibration.Vibration(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
@@ -328,6 +330,22 @@ class _Studio:
             raise Refused(409, "", say("modes_need_a_result"))
         return self.vibration.compute(folder, _yaml(folder / "scene.yaml"), density, masses)
 
+    def printable(self, id: str) -> tuple[dict, Path]:
+        """(the run, its folder) of a result with a smoothed surface; else Refused."""
+        view = self.runner.get(id)
+        result = self.result(view)
+        if not result["is_result"] or result["stl_raw"] or not result["stl_url"]:
+            raise Refused(409, "", say("stl_not_a_result"))
+        return view, self.runs_dir / id
+
+    def print_file(self, id: str) -> Response:
+        view, folder = self.printable(id)
+        name = f"{_file_name(view['title'])}-{view['id']}.3mf"
+        return FileResponse(self.slicers.file(folder), media_type="model/3mf", filename=name)
+
+    def open_slicer(self, id: str, slicer: object) -> None:
+        self.slicers.open(self.printable(id)[1], slicer)
+
     def modes_shape(self, id: str) -> Path:
         self.runner.get(id)
         path = self.runs_dir / id / results.RUN_DIR / vibration.BIN
@@ -443,6 +461,17 @@ def _routes(studio: _Studio) -> list:
         got = await run_in_threadpool(studio.modes, id, body["density_g_cm3"], body["masses"])
         return JSONResponse(got)
 
+    def slicers(request: Request) -> Response:
+        return JSONResponse({"slicers": studio.slicers.list()})
+
+    def print_file(request: Request) -> Response:
+        return studio.print_file(request.path_params["run"])
+
+    async def open_slicer(request: Request) -> Response:
+        body = await body_of(request, "slicer")
+        await run_in_threadpool(studio.open_slicer, request.path_params["run"], body["slicer"])
+        return JSONResponse({"opened": body["slicer"]})
+
     def modes_shape(request: Request) -> Response:
         path = studio.modes_shape(request.path_params["run"])
         return FileResponse(path, media_type="application/octet-stream")
@@ -517,6 +546,9 @@ def _routes(studio: _Studio) -> list:
         Route("/runs", add, methods=["POST"]),
         Route("/runs", runs),
         Route("/runs/{run}", run),
+        Route("/slicers", slicers),
+        Route("/runs/{run}/3mf", print_file),
+        Route("/runs/{run}/open", open_slicer, methods=["POST"]),
         Route("/runs/{run}/modes", modes, methods=["POST"]),
         Route("/runs/{run}/modes/shape", modes_shape),
         Route("/runs/{run}/stop", stop, methods=["POST"]),

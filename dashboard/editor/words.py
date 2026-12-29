@@ -239,6 +239,9 @@ KO: dict[str, Callable[..., str]] = {
         "이 실행이 쓰던 GPU를 찾지 못했습니다. 스튜디오를 닫고 터미널에서 "
         "‘uv run --no-sync trabec studio’를 실행한 뒤 이어서 해 주세요"
     ),
+    "print_file_failed": lambda: "3MF 파일을 만들지 못했습니다. STL 파일을 내려받아 쓰세요",
+    "unknown_slicer": lambda: "이 컴퓨터에서 찾지 못한 슬라이서입니다",
+    "slicer_not_started": lambda name: f"{name} 프로그램을 시작하지 못했습니다",
     "modes_busy": lambda: "다른 진동을 계산하고 있습니다. 끝난 뒤에 다시 눌러 주세요",
     "unknown_device": lambda: "이 컴퓨터에서 쓸 수 없는 계산 장치입니다",
     "not_three_numbers": lambda: "x, y, z 세 숫자가 있어야 합니다",
@@ -477,6 +480,9 @@ EN: dict[str, Callable[..., str]] = {
         "The GPU of this run was not found. Close the studio, start it with "
         "uv run --no-sync trabec studio, and go on from there"
     ),
+    "print_file_failed": lambda: "The 3MF file could not be made. Download the STL instead",
+    "unknown_slicer": lambda: "This slicer was not found on this computer",
+    "slicer_not_started": lambda name: f"{name} could not be started",
     "modes_busy": lambda: "Another vibration is being computed. Try again once it is done",
     "unknown_device": lambda: "this computer cannot compute on that device",
     "not_three_numbers": lambda: "must be three numbers, x, y and z",
