@@ -1,52 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Isometric voxel domain with a topology-optimized arch strut, matching docs/media/logo*.svg -->
+  <!-- Isometric voxel domain with stress-colormap arch strut, matching docs/media/logo*.svg -->
   <defs>
-    <linearGradient id="top-l" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#34d399"/>
     </linearGradient>
     <linearGradient id="left-l" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1e40af"/>
-      <stop offset="100%" stop-color="#0f2366"/>
-    </linearGradient>
-    <linearGradient id="right-l" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
-    </linearGradient>
-    <linearGradient id="top-d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#67e8f9"/>
-      <stop offset="100%" stop-color="#3b82f6"/>
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0b1220"/>
     </linearGradient>
     <linearGradient id="left-d" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#1e3a8a"/>
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
     </linearGradient>
-    <linearGradient id="right-d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="100%" stop-color="#2563eb"/>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="52%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f87171"/>
     </linearGradient>
   </defs>
   <style>
-    .wire { fill: none; stroke: #94a3b8; stroke-opacity: 0.55; stroke-width: 2.2; stroke-linejoin: round }
-    .top { fill: url(#top-l) }
+    .wire { fill: none; stroke: #94a3b8; stroke-opacity: 0.6; stroke-width: 2.2; stroke-linejoin: round }
     .left { fill: url(#left-l) }
-    .right { fill: url(#right-l) }
-    .vox-l { fill: #1e40af; opacity: 0.22 }
-    .vox-r { fill: #2563eb; opacity: 0.22 }
+    .vox { fill: #64748b; opacity: 0.22 }
     @media (prefers-color-scheme: dark) {
-      .wire { stroke: #64748b; stroke-opacity: 0.7 }
-      .top { fill: url(#top-d) }
+      .wire { stroke: #64748b; stroke-opacity: 0.75 }
       .left { fill: url(#left-d) }
-      .right { fill: url(#right-d) }
-      .vox-l { fill: #60a5fa; opacity: 0.24 }
-      .vox-r { fill: #67e8f9; opacity: 0.24 }
+      .vox { fill: #94a3b8; opacity: 0.24 }
     }
   </style>
   <path class="wire" d="M32 4 L56 18 V46 L32 60 L8 46 V18 Z"/>
   <path class="left" d="M8 18 L32 32 V60 L22.5 54.5 C22.5 41.5 18 33.5 8 27.5 Z"/>
-  <path class="right" d="M56 18 L32 32 V60 L41.5 54.5 C41.5 41.5 46 33.5 56 27.5 Z"/>
-  <polygon class="vox-l" points="9.5,35.5 16.5,39.6 16.5,47.2 9.5,43.1"/>
-  <polygon class="vox-r" points="54.5,35.5 47.5,39.6 47.5,47.2 54.5,43.1"/>
-  <polygon class="top" points="32,4 56,18 32,32 8,18"/>
-  <polygon fill="#ffffff" opacity="0.18" points="32,10.5 44.5,18 32,25.5 19.5,18"/>
+  <path fill="url(#right)" d="M56 18 L32 32 V60 L41.5 54.5 C41.5 41.5 46 33.5 56 27.5 Z"/>
+  <polygon class="vox" points="9.5,35.5 16.5,39.6 16.5,47.2 9.5,43.1"/>
+  <polygon class="vox" points="54.5,35.5 47.5,39.6 47.5,47.2 54.5,43.1"/>
+  <polygon fill="url(#top)" points="32,4 56,18 32,32 8,18"/>
+  <polygon fill="#ffffff" opacity="0.2" points="32,10.5 44.5,18 32,25.5 19.5,18"/>
 </svg>

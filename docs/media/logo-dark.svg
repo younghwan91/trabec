@@ -1,35 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="trabec">
-  <!-- Isometric voxel domain with a topology-optimized arch strut (dark) -->
+  <!-- Isometric voxel domain with topology-optimized arch strut, stress-colormap palette (dark) -->
   <defs>
     <linearGradient id="trabec-top-d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#67e8f9"/>
-      <stop offset="100%" stop-color="#3b82f6"/>
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
     </linearGradient>
     <linearGradient id="trabec-left-d" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#1e3a8a"/>
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
     </linearGradient>
     <linearGradient id="trabec-right-d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="100%" stop-color="#2563eb"/>
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="52%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f87171"/>
     </linearGradient>
   </defs>
   <!-- Design-domain wireframe cube -->
-  <path fill="none" stroke="#64748b" stroke-opacity="0.7" stroke-width="2" stroke-linejoin="round"
+  <path fill="none" stroke="#64748b" stroke-opacity="0.75" stroke-width="2" stroke-linejoin="round"
     d="M32 4 L56 18 V46 L32 60 L8 46 V18 Z"/>
-  <!-- Left face: optimized arch strut with true transparent void -->
+  <!-- Left face: slate arch strut with true transparent void -->
   <path fill="url(#trabec-left-d)" d="
     M8 18 L32 32 V60 L22.5 54.5
     C22.5 41.5 18 33.5 8 27.5 Z"/>
-  <!-- Right face: mirror arch strut with true transparent void -->
+  <!-- Right face: von Mises stress-gradient arch strut with true transparent void -->
   <path fill="url(#trabec-right-d)" d="
     M56 18 L32 32 V60 L41.5 54.5
     C41.5 41.5 46 33.5 56 27.5 Z"/>
-  <!-- Subtle voxel corner marks inside the removed voids -->
-  <polygon fill="#60a5fa" opacity="0.22" points="9.5,35.5 16.5,39.6 16.5,47.2 9.5,43.1"/>
-  <polygon fill="#67e8f9" opacity="0.22" points="54.5,35.5 47.5,39.6 47.5,47.2 54.5,43.1"/>
+  <!-- Subtle removed-voxel marks inside the transparent voids -->
+  <polygon fill="#94a3b8" opacity="0.24" points="9.5,35.5 16.5,39.6 16.5,47.2 9.5,43.1"/>
+  <polygon fill="#94a3b8" opacity="0.24" points="54.5,35.5 47.5,39.6 47.5,47.2 54.5,43.1"/>
   <!-- Top face: solid load-bearing crown -->
   <polygon fill="url(#trabec-top-d)" points="32,4 56,18 32,32 8,18"/>
   <!-- Subtle inner voxel diamond highlight on top face -->
-  <polygon fill="#ffffff" opacity="0.2" points="32,10.5 44.5,18 32,25.5 19.5,18"/>
+  <polygon fill="#ffffff" opacity="0.22" points="32,10.5 44.5,18 32,25.5 19.5,18"/>
 </svg>
