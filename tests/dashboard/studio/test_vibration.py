@@ -23,7 +23,7 @@ ID = "r20261230T000000Zabcdef"
 pytestmark = pytest.mark.xdist_group("vibration")  # one run of the engine serves them all
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def done(tmp_path_factory) -> Path:
     """A folder as the studio keeps it, of the example cantilever."""
     folder = tmp_path_factory.mktemp("run") / ID
@@ -31,7 +31,7 @@ def done(tmp_path_factory) -> Path:
     scene = ROOT / "problems/scenes/cantilever.yaml"
     shutil.copy(scene, folder / "scene.yaml")
     got = subprocess.run([*REAL, "p0", "run", str(folder / "scene.yaml"), "--out",
-                          str(folder / "run"), "--h", "2.5", "--threads", "4"], capture_output=True, text=True)  # fmt: skip  # noqa: E501
+                          str(folder / "run"), "--h", "2.5", "--threads", "1"], capture_output=True, text=True)  # fmt: skip  # noqa: E501
     assert got.returncode == 0, got.stderr[-800:]
     record = {"id": ID, "title": "cantilever", "digest": "sha256:0", "by": "x", "resume": False,
               "run": {"h_mm": 2.5, "max_iter": 300}, "state": "done", "reason": None,
