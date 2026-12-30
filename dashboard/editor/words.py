@@ -329,7 +329,7 @@ KO: dict[str, Callable[..., str]] = {
     "ask_rate_limit": lambda: "Claude API 호출 한도에 도달했습니다. 잠시 뒤 다시 해 주세요",
     "ask_timeout": lambda seconds: f"응답이 {seconds}초 안에 오지 않았습니다",
     "ask_runner_failed": lambda: "응답을 받아오지 못했습니다. 다시 시도해 주세요",
-    "ask_failed": lambda: "조건에 맞는 답을 만들지 못했습니다. 더 구체적으로 적어 주세요",
+    "ask_failed": lambda: "올바른 조건을 만들지 못했습니다. 더 구체적으로 적어 주세요",
 }
 
 EN: dict[str, Callable[..., str]] = {
