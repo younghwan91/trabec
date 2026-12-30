@@ -95,7 +95,7 @@ jobs:
       # Nothing may skip here. The three files that open a browser have a step of their own below.
       - shell: bash
         run: |
-          uv run pytest -n auto --durations=15 tests/dashboard/studio tests/test_cli_studio.py \
+          uv run pytest -n auto --dist loadgroup --durations=15 tests/dashboard/studio tests/test_cli_studio.py \
             --ignore=tests/dashboard/studio/test_visitor.py \
             --ignore=tests/dashboard/studio/test_page_browser.py \
             --ignore=tests/dashboard/studio/test_run_browser.py | tee pytest.txt
