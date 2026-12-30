@@ -195,7 +195,10 @@ def test_the_environment_is_never_made_anew(tmp_path, monkeypatch):
         text + "[project.optional-dependencies]\nstudio = []\n"
     )  # noqa: E501
     env = tmp_path / "env"
-    for command in (["lock"], ["venv", "--no-project", "--python", sys.executable, str(env)]):
+    for command in (
+        ["lock", "--python", sys.executable],
+        ["venv", "--no-project", "--python", sys.executable, str(env)],
+    ):
         subprocess.run([uv, "-q", *command], cwd=tmp_path, check=True)
     (env / "mine").write_text("mine")
     (tmp_path / ".python-version").write_text("3.99\n")  # not the one of the environment
