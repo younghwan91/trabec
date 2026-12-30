@@ -63,16 +63,16 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 <td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고, 조건 요약이 담긴 확인 창이 열리는 화면" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 부품을 고르고 하중과 방향의 흔들림을 바꾼 뒤, 확인하기 전에 엔진이 계산할 조건을 읽습니다. 기다리는 시간은 잘라 냈습니다.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 단계 수가 늘고 목적함수 곡선이 내려가는 동안 외팔보의 형상이 자라고, 끝나면 완성된 형상과 수치가 나타나는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 외팔보를 첫 단계부터 결과까지 보여 줍니다. 최적화 27초를 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
-<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 완성된 외팔보를 돌려 보고, 고유 진동수 표로 내려가 1차 모드로 떨리는 모습을 보고, STL 내려받기 단추에 포인터가 머무는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 형상을 돌려 보고, 단단한 정도와 응력을 산포와 함께 확인하고, 무게를 얹었을 때 어떻게 떨리는지 봅니다. 움직임은 실제보다 훨씬 크게 그렸습니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 9,216셀 다리 상판(2.5 mm)이 차량 하중 세 곳과 옆바람 아래 아치형으로 자라며 목적함수 곡선이 5.7%까지 내려가는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 9,216셀 다리 상판(2.5 mm, 무료 Colab T4에서 196단계)이 차량 위치 세 곳과 옆바람을 받아 자라는 과정을 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 고해상도 벽 브래킷(1.25 mm 셀 73,728개)을 3D로 돌린 뒤, 오른쪽 패널의 Vibration에서 화살표를 숨기고 슬레이트-시안-앰버-코랄 색으로 1,633 Hz 1차 진동 모드를 재생하는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 73,728셀 벽 브래킷(1.25 mm, 무료 Colab T4 계산)을 3D로 돌려 본 뒤, 화살표를 숨긴 깔끔한 변위 색상으로 1,633 Hz 1차 진동 모드를 재생합니다.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 뜨거운 바닥과 차가운 막대 두 개 사이에 재료가 자라 방열판이 완성되는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 칩과 차가운 막대 두 개 사이에서 방열판이 자랍니다. 최적화 7초를 고르게 줄였습니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 16,384셀 방열판(1.25 mm)이 가열 바닥과 이동하는 핫스팟, 차가운 막대 두 개 사이에 가지형 핀을 키워 목적함수 곡선이 4.8%까지 내려가는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 16,384셀 방열판(1.25 mm, 무료 Colab T4에서 186단계)이 칩과 차가운 막대 두 개 사이에 가지형 핀을 키웁니다. 고르게 줄였습니다.</sub></td>
 <td width="50%" valign="top"><img alt="연구용 대시보드에서 예제 실행 다섯 개의 목록, 목적함수 곡선이 내려가는 다리 상판 실행의 기록, 포인터로 돌려 보는 3D 형상이 차례로 나오는 화면" src="docs/media/dashboard.gif" width="100%"><br><sub><b>여러 실행 비교하기.</b> 따로 띄우는 연구용 대시보드입니다. 예제 실행 목록, 한 실행의 수렴 곡선, 하중을 함께 그린 형상을 보여 줍니다. <a href="docs/guide.ko.md#연구용-대시보드">띄우는 법</a></sub></td>
 </tr>
 </table>
 
-<sub>녹화한 외팔보와 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
+<sub>녹화한 다리 상판, 벽 브래킷, 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
 
 - **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다. [NVIDIA GPU](docs/guide.ko.md#gpu-쓰기)도 쓸 수 있습니다. 업데이트 확인과 말로 조건 채우기를 직접 쓸 때만 바깥으로 요청합니다.
 - **내 부품으로 시작할 수 있습니다.** 원하는 크기의 상자나 STL에서 시작해, 잡아 줄 곳과 힘을 받을 곳을 부품 위에 직접 표시합니다. 처음이라면 예제 여덟 개를 써 보세요.
@@ -121,8 +121,8 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 <td width="50%" valign="top"><img alt="첫 번째 진동 모드로 휘는 드론 프레임 두 개. 납작한 쪽은 느리게, 최적화한 쪽은 훨씬 빠르게 움직임" src="docs/media/vibration.gif" width="100%"><br><sub><b>진동.</b> 모터와 적재물을 달고 공중에 떠 있을 때의 1차 고유 진동수입니다. 같은 질량에서 납작한 프레임은 27 Hz, 최적화한 프레임은 73 Hz입니다. <a href="docs/results/README.md#how-much-is-depth">대부분은 높이 덕입니다</a>. 단순한 리브 프레임도 63 Hz까지 올라가지만, 설계 하중에서는 약 두 배 더 휩니다. 21배 느리게, 움직임은 과장해서 보여 줍니다. <a href="docs/results/README.md#natural-frequencies">수치</a></sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img alt="옆면과 정면 사이를 오가며 보여 주는 벽 브래킷 두 개" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>같은 재료, 다른 답.</b> 위에 나온 브래킷 두 개입니다. 왼쪽은 똑바로 매달린 하중, 오른쪽은 흔들리는 하중(σ = 30°)에 맞췄습니다.</sub></td>
-<td width="50%" valign="top"><img alt="길이 방향으로 잘라 속이 빈 것을 보여 주는 외팔보" src="docs/media/beam-section.gif" width="100%"><br><sub><b>속.</b> Quick start의 외팔보를 잘라 본 모습입니다. 최적화가 속을 비워 냈습니다.</sub></td>
+<td width="50%" valign="top"><img alt="부피 20%의 73,728셀 벽 브래킷(1.25 mm) 두 개를 나란히 돌린 모습: 결정론적 설계(σ = 0°, 슬레이트)와 흔들리는 하중용 강건 설계(σ = 30°, 코발트)" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>같은 재료, 다른 답.</b> 고해상도 벽 브래킷(1.25 mm 셀 73,728개, 부피 20%)입니다. 왼쪽은 똑바로 매달린 하중(σ = 0°), 오른쪽은 흔들리는 하중(σ = 30°)에 맞췄습니다.</sub></td>
+<td width="50%" valign="top"><img alt="73,728셀 벽 브래킷(1.25 mm)을 가로지르는 움직이는 단면도. 주황빛 절단면이 속이 빈 아치와 볼트 구멍, 핀 구멍을 보여 줌" src="docs/media/beam-section.gif" width="100%"><br><sub><b>속.</b> 73,728셀 벽 브래킷(1.25 mm)의 움직이는 단면입니다. 코랄색 단면으로 볼트 구멍과 핀 구멍, 속이 빈 아치 구조를 볼 수 있습니다.</sub></td>
 </tr>
 </table>
 

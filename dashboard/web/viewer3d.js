@@ -884,24 +884,33 @@ export class Viewer {
     this.render();
   }
   // A design as it swings in one of its modes, in the place of the shape: `position` (n * 3, mm), `shape` (n * 3, the
-  // largest movement 1) and `quads` (q * 4). It moves by a tenth of the part, far more than it really does, and
-  // its colour goes with the movement. `slow`: seconds for one swing; 0 stands at its widest.
+  // largest movement 1) and `quads` (q * 4). It moves by 4.5% of the part, far more than it really does, hides load
+  // arrows so nothing floats behind it, and colours each vertex by its relative displacement. `slow`: seconds per
+  // swing; 0 stands at its widest.
   showMode({ position, shape, quads }, slow = 1.6) {
     this.stopMode();
     const n = position.length / 3, index = new Uint32Array(quads.length / 4 * 6);
     for (let q = 0, i = 0; q < quads.length; q += 4) index.set([quads[q], quads[q + 1], quads[q + 2], quads[q], quads[q + 2], quads[q + 3]], (i += 6) - 6);
     const geo = new THREE.BufferGeometry(), now = new Float32Array(position), colour = new Float32Array(3 * n);
-    const low = this.colours.low, high = rgb(this.ink(G.CASE_COLOURS[0])), mix = new THREE.Color();
-    for (let i = 0; i < n; i++) mix.copy(low).lerp(high, Math.min(1, Math.hypot(shape[3 * i], shape[3 * i + 1], shape[3 * i + 2]))).toArray(colour, 3 * i);
+    const c0 = new THREE.Color("#334155"), c1 = new THREE.Color("#38bdf8"), c2 = new THREE.Color("#fbbf24"), c3 = new THREE.Color("#f87171"), mix = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const s = Math.min(1, Math.hypot(shape[3 * i], shape[3 * i + 1], shape[3 * i + 2]));
+      if (s < 0.4) mix.copy(c0).lerp(c1, s / 0.4);
+      else if (s < 0.75) mix.copy(c1).lerp(c2, (s - 0.4) / 0.35);
+      else mix.copy(c2).lerp(c3, (s - 0.75) / 0.25);
+      mix.toArray(colour, 3 * i);
+    }
     geo.setAttribute("position", new THREE.BufferAttribute(now, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(colour, 3));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.7, metalness: 0, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.65, metalness: 0.04, side: THREE.DoubleSide }));
     mesh.frustumCulled = false;
     this.groups.mode = new THREE.Group().add(mesh);
     this.scene.add(this.groups.mode);
     if (this.groups.shape) this.groups.shape.visible = false;
-    const size = this.partBox().getSize(new THREE.Vector3()), reach = 0.1 * Math.max(size.x, size.y, size.z), at = geo.getAttribute("position");
+    for (const k of ["loads", "uncertainty", "heat"]) if (this.groups[k]) this.groups[k].visible = false;
+    if (this.labels) this.labels.hidden = true;
+    const size = this.partBox().getSize(new THREE.Vector3()), reach = 0.045 * Math.max(size.x, size.y, size.z), at = geo.getAttribute("position");
     const draw = share => {
       for (let i = 0; i < now.length; i++) now[i] = position[i] + share * reach * shape[i];
       at.needsUpdate = true;
@@ -915,6 +924,8 @@ export class Viewer {
     if (!this.groups.mode) return;
     this.drop("mode");
     if (this.groups.shape) this.groups.shape.visible = true;
+    if (this.labels) this.labels.hidden = false;
+    this.applyLayers();
     this.render();
   }
   // One box in the part's colour, `lo` to `hi` in mm: what the reader points at; null: none.
