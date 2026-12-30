@@ -285,6 +285,8 @@ raise SystemExit(main(argv, repo=Path(repo), engine={engine!r},
 """
 
 
+SIGNALS = [(signal.SIGINT, False), (signal.SIGINT, True), (signal.SIGTERM, False),
+           (signal.SIGHUP, False)]  # fmt: skip
 SLOW_END = """
 import asyncio
 from dashboard.studio.runner import Runner
@@ -298,7 +300,7 @@ Runner.close = slow
 """
 
 
-def start(world, *argv, slow_end=False):
+def start(world, *argv, slow_end=False, behind=False):
     text = START.replace("{official!r}", repr(str(world.official)))
     text = text.replace("{latest!r}", repr(world.latest.as_uri()))
     text = text.replace("{engine!r}", repr(ENGINE)).replace("{text}", "open(repo + '.py').read()")
@@ -306,7 +308,7 @@ def start(world, *argv, slow_end=False):
         text = text.replace("\nraise SystemExit", SLOW_END + "raise SystemExit")
     (world.repo.parent / "checkout.py").write_text(text)
     # Process runs `before` first; it never gets to its own start
-    return Process(world.repo, *argv, before=text)
+    return Process(world.repo, *argv, before=text, behind=behind)
 
 
 def test_the_studio_comes_back_as_the_new_version(world):
@@ -332,9 +334,9 @@ def test_the_studio_comes_back_as_the_new_version(world):
 
 
 @pytest.mark.parametrize("ending", ["ending1", "ending2"])  # of the server, then of the studio
-@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-def test_who_ends_the_studio_as_it_starts_again_ends_it(world, sig, ending):
-    p = start(world, "--port", str(free_port()), "--no-browser", slow_end=True)
+@pytest.mark.parametrize("sig, behind", SIGNALS)
+def test_who_ends_the_studio_as_it_starts_again_ends_it(world, sig, behind, ending):
+    p = start(world, "--port", str(free_port()), "--no-browser", slow_end=True, behind=behind)
     port = p.port()
     ask(port, "POST", "/api/update", {"version": "0.4.0"})
     until((world.repo / ending).exists)
@@ -342,10 +344,10 @@ def test_who_ends_the_studio_as_it_starts_again_ends_it(world, sig, ending):
     assert code == 0 and "starting again" not in out, out + err
 
 
-@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-def test_an_update_that_is_done_as_the_studio_ends_does_not_start_it_again(world, sig):
+@pytest.mark.parametrize("sig, behind", SIGNALS)
+def test_an_update_that_is_done_as_the_studio_ends_does_not_start_it_again(world, sig, behind):
     world.uv_ends(0, "trap '' TERM; sleep 1")
-    p = start(world, "--port", str(free_port()), "--no-browser")
+    p = start(world, "--port", str(free_port()), "--no-browser", behind=behind)
     ask(p.port(), "POST", "/api/update", {"version": "0.4.0"})
     until(world.synced.exists)
     time.sleep(0.2)  # the script has got as far as its trap

@@ -153,6 +153,12 @@ class _Server(uvicorn.Server):
     def __init__(self, config: uvicorn.Config, browser: bool):
         super().__init__(config)
         self.browser = browser
+        self.ended = False  # by a signal
+
+    def handle_exit(self, sig, frame) -> None:
+        # noted here: started with `&`, a studio ignores the SIGINT that uvicorn raises again
+        self.ended = True
+        super().handle_exit(sig, frame)
 
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets=sockets)
@@ -188,21 +194,20 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
     signal.signal(signal.SIGTERM, _interrupt)
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:  # ignored under nohup: stay
         signal.signal(signal.SIGHUP, _hung_up)
-    server, again, ended = _Server(config, browser), False, False
+    server, again = _Server(config, browser), False
 
     def restart() -> None:
         nonlocal again
         again = server.should_exit = True
 
     def stay_ended(*_) -> None:  # somebody ends the studio while it is about to start again
-        nonlocal ended
-        ended = True
+        server.ended = True
 
     app.state.restart = restart
     try:
         server.run(sockets=[sock])
     except KeyboardInterrupt:
-        ended = True  # an update that is just done may still ask for the start
+        server.ended = True  # an update that is just done may still ask for the start
     except SystemExit:  # uvicorn's, after the traceback of what the app raised as it started
         if server.started:
             raise
@@ -212,12 +217,13 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         # a second Ctrl+C makes the server skip the app's own end: no run may outlive the studio.
         # It takes at most three grace periods of the runner, so nothing interrupts it
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            if signal.getsignal(sig) is not signal.SIG_IGN:
+            if sig != signal.SIGHUP or signal.getsignal(sig) is not signal.SIG_IGN:
                 signal.signal(sig, stay_ended)
         app.state.updates.stop()
         asyncio.run(app.state.runner.close())
         sock.close()  # it is inheritable: the program that follows needs the port
-    if again and not ended:  # what is ignored now would stay ignored in the program that follows
+    if again and not server.ended:
+        # what is ignored now would stay ignored in the program that follows
         for sig, was in held.items():
             signal.signal(sig, was)
         return RESTART
