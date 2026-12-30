@@ -18,7 +18,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[스튜디오](#브라우저에서-내-부품-돌리기) · [사용 안내](docs/guide.ko.md) · [결과](docs/results/README.md) · [English](README.md)
+[스튜디오](#브라우저에서-내-부품-돌리기) · [Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) · [사용 안내](docs/guide.ko.md) · [결과](docs/results/README.md) · [English](README.md)
 
 </div>
 
@@ -86,7 +86,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 - **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 표준편차를 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
 - **세 가지 물리.** 탄성, 정상 상태 열전도, 단방향 열탄성을 풉니다.
-- **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다([설정](docs/guide.ko.md#gpu-쓰기)).
+- **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다([설정](docs/guide.ko.md#gpu-쓰기)). 요소 연산을 `torch.matmul`로 바꿔 `wall_bracket` 최적화 시간을 2.14배 줄였습니다(15.63 s → 7.29 s, 목적함수 동일).
 - **공중에 뜬 부품.** 날고 있는 드론에는 고정된 벽이 없습니다. 입력한 질량의 관성력으로 하중을 평형시킵니다.
 - **고유 진동수.** 같은 요소 행렬로 모드 해석을 합니다.
 - **최종 형상의 응력.** 탄성 문제에서는 잘라 낸 형상의 폰 미제스 응력을 하중 조건마다 알려 줍니다.
@@ -174,7 +174,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 
 | 문서 | 내용 |
 |---|---|
-| [사용 안내](docs/guide.ko.md) | 스튜디오, 연구용 대시보드, 명령줄, 장면 파일, 에이전트, Modal, 영상 |
+| [사용 안내](docs/guide.ko.md) | 스튜디오, 연구용 대시보드, Google Colab, 명령줄, 장면 파일, 에이전트, Modal, 영상 |
 | [Colab 노트북](notebooks/trabec_quickstart.ipynb) | Google Colab(T4 GPU·CPU)에서 예제를 돌려 보고 STL/3MF 내려받기 |
 | [결과](docs/results/README.md) | 무엇을 어떻게 쟀고 무엇이 실패했는지(영어) |
 | [기준 형상](problems/reference/README.md) | 드론 비교 형상의 출처와 라이선스 |

@@ -6,6 +6,7 @@ New here? Start with the [README](../README.md). [한국어](guide.ko.md)
 - [Run a part in the studio](#run-a-part-in-the-studio)
 - [Research dashboard](#research-dashboard)
 - [Use a GPU](#use-a-gpu)
+- [Run in Google Colab](#run-in-google-colab)
 - [Command line](#command-line)
 - [Bring your own part](#bring-your-own-part)
 - [Use the agent](#use-the-agent)
@@ -85,6 +86,18 @@ A GPU is not always faster. Seconds per optimization step of the cantilever, mea
 Newer GPUs were not measured.
 
 AMD and Apple GPUs are not supported; the studio uses the CPU there.
+
+## Run in Google Colab
+
+Run any example without installing Python, `uv`, or CUDA locally using [notebooks/trabec_quickstart.ipynb](../notebooks/trabec_quickstart.ipynb) ([Open in Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb)).
+
+- **Runtime:** choose `Runtime → Change runtime type → T4 GPU` (free tier works; CPU also works).
+- **Dependencies:** the notebook clones the repository and installs only the five lightweight packages Colab lacks (`trimesh`, `shapely`, `mapbox-earcut`, `rtree`, `threadpoolctl`), leaving Colab's preinstalled CUDA PyTorch (`2.14.1+cu130` at the time of testing) untouched.
+- **Form controls:** pick an example (`cantilever`, `wall_bracket`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device` (`auto`/`cuda`/`cpu`), and export format (`stl`/`3mf`).
+- **Safety gate:** metrics, `design.png`, and mesh export are shown only when both `converged` and `check_ok` are true, alongside the voxel stress caveat.
+- **Measured on a free T4:** `cantilever.yaml` finished in ~51 s (188 steps, converged; `J: 2.0388 → 0.2006`) and exported `design_smooth.stl` (472.7 KiB).
+
+To run headless from an SSH terminal or an agent, install [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) (`uv tool install google-colab-cli`) and run `colab new --gpu T4`, `colab upload`, `colab exec`, `colab download`, and `colab stop` — keeping Colab's preinstalled CUDA `torch` instead of running `uv sync`.
 
 ## Command line
 

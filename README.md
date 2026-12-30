@@ -18,7 +18,7 @@ Named after *trabecula*, the lattice inside bone that grows along the loads it c
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[Studio](#run-your-own-part-in-the-browser) · [Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
+[Studio](#run-your-own-part-in-the-browser) · [Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) · [Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -86,7 +86,7 @@ The page is in English, with a switch to Korean.
 
 - **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
 - **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
-- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)).
+- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)). `torch.matmul` element ops cut `wall_bracket` optimize time 2.14× (15.63 s → 7.29 s) with identical objectives.
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
 - **Stress of the final shape.** Every elastic run reports the von Mises stress of the cut design for each load case.
@@ -174,7 +174,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 | Document | Contents |
 |---|---|
-| [Guide](docs/guide.md) | the studio, the research dashboard, commands, scene files, the agent, Modal, videos |
+| [Guide](docs/guide.md) | the studio, the research dashboard, Google Colab, commands, scene files, the agent, Modal, videos |
 | [Colab notebook](notebooks/trabec_quickstart.ipynb) | run any example in Google Colab (T4 GPU or CPU) and export STL/3MF |
 | [Results](docs/results/README.md) | what was measured, how, and what failed |
 | [Reference outline](problems/reference/README.md) | source and license of the drone comparison shape (Korean) |
