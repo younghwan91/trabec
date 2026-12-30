@@ -39,39 +39,116 @@ jobs:
             esac
           done <<< "$files"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-  test:
-    needs: changes
+
+  # Fast lint & environment check; runs on every PR/push (and locally via ci-local).
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - if: needs.changes.outputs.docs_only == 'true'
-        run: echo "Docs-only PR; skipping test suite."
       - uses: actions/checkout@v4
-        if: needs.changes.outputs.docs_only != 'true'
       - uses: astral-sh/setup-uv@v5
-        if: needs.changes.outputs.docs_only != 'true'
         with:
           version: "0.12.12"
           python-version: "3.12"
       - run: uv sync --locked --extra dashboard
-        if: needs.changes.outputs.docs_only != 'true'
       # The dashboard tests skip without the extra, node or Chromium; fail here instead.
-      - if: needs.changes.outputs.docs_only != 'true'
-        run: |
+      - run: |
           uv run python -c "import cbor2, cryptography, httpx2, starlette, uvicorn, webauthn"
           node --version
           PYTHONPATH=tools uv run python -c "import viewer_shot as v; p = v.find_chrome(); print(p); assert p"
       - run: uv run ruff check .
-        if: needs.changes.outputs.docs_only != 'true'
       - run: uv run ruff format --check .
-        if: needs.changes.outputs.docs_only != 'true'
-      # One xdist worker per vCPU; tests/conftest.py pins each to one
-      # thread.
+
+  # Four parallel Linux test shards (free on public GitHub repositories); `test` joins them.
+  engine:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      # One xdist worker per vCPU; tests/conftest.py pins each to one thread.
       - run: uv run pytest -n auto --durations=15 --ignore=tests/dashboard -m "not fem and not gpu and not slow"
-        if: needs.changes.outputs.docs_only != 'true'
-      # After the engine's tests, not beside them: a browser that draws 3D on a CPU got so little of it
-      # that pages took minutes. loadgroup keeps a file whose fixture visits every page on one worker.
-      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard
-        if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+
+  studio:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard/studio
+
+  dashboard-views:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      - run: |
+          uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" \
+            tests/dashboard/test_views_browser.py tests/dashboard/test_budgets.py
+
+  dashboard-rest:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      - run: |
+          uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" \
+            tests/dashboard \
+            --ignore=tests/dashboard/studio \
+            --ignore=tests/dashboard/test_views_browser.py \
+            --ignore=tests/dashboard/test_budgets.py
+
+  # Required status check name `test` in repository rulesets.
+  test:
+    needs: [changes, lint, engine, studio, dashboard-views, dashboard-rest]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check shard outcomes
+        shell: bash
+        run: |
+          if [ "${{ needs.lint.result }}" != "success" ]; then
+            echo "lint failed (${{ needs.lint.result }})"
+            exit 1
+          fi
+          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
+            echo "Docs-only PR; test shards skipped."
+            exit 0
+          fi
+          for job in engine studio dashboard-views dashboard-rest; do
+            case "$job" in
+              engine) res="${{ needs.engine.result }}" ;;
+              studio) res="${{ needs.studio.result }}" ;;
+              dashboard-views) res="${{ needs.dashboard-views.result }}" ;;
+              dashboard-rest) res="${{ needs.dashboard-rest.result }}" ;;
+            esac
+            if [ "$res" != "success" ]; then
+              echo "$job did not succeed ($res)"
+              exit 1
+            fi
+          done
+
   # The studio (`trabec studio`) on a Mac: Apple silicon, the oldest macOS GitHub still runs.
   macos:
     needs: changes
@@ -84,7 +161,6 @@ jobs:
         with:
           version: "0.12.12"
           python-version: "3.12"
-      - run: uv sync --locked --extra dashboard
       # The studio's tests skip without the extra, node or a browser; fail here instead.
       - run: |
           test "$(uname -m)" = arm64
@@ -136,6 +212,7 @@ jobs:
           wait $studio
         timeout-minutes: 3
         if: ${{ !cancelled() }}
+
   fem:
     needs: changes
     runs-on: ubuntu-latest
