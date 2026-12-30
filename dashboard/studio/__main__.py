@@ -188,21 +188,21 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
     signal.signal(signal.SIGTERM, _interrupt)
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:  # ignored under nohup: stay
         signal.signal(signal.SIGHUP, _hung_up)
-    server, again = _Server(config, browser), False
+    server, again, ended = _Server(config, browser), False, False
 
     def restart() -> None:
         nonlocal again
         again = server.should_exit = True
 
     def stay_ended(*_) -> None:  # somebody ends the studio while it is about to start again
-        nonlocal again
-        again = False
+        nonlocal ended
+        ended = True
 
     app.state.restart = restart
     try:
         server.run(sockets=[sock])
     except KeyboardInterrupt:
-        again = False
+        ended = True  # an update that is just done may still ask for the start
     except SystemExit:  # uvicorn's, after the traceback of what the app raised as it started
         if server.started:
             raise
@@ -217,7 +217,7 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         app.state.updates.stop()
         asyncio.run(app.state.runner.close())
         sock.close()  # it is inheritable: the program that follows needs the port
-    if again:  # what is ignored now would stay ignored in the program that follows
+    if again and not ended:  # what is ignored now would stay ignored in the program that follows
         for sig, was in held.items():
             signal.signal(sig, was)
         return RESTART

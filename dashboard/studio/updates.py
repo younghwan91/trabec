@@ -238,7 +238,7 @@ class Updates:
             back = self._sync(torch, BACK_S, "--offline")
         if not back:
             raise _Failed(say("update_not_put_back"))
-        raise _Failed(say("update_sync_failed" if moved else "update_failed"))
+        raise _Failed(say("update_sync_failed") if moved else say("update_failed"))
 
     def start(self, version: object, torch: str, busy: Callable[[], bool],
               done: Callable[[], None]) -> None:  # fmt: skip

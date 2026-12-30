@@ -290,7 +290,8 @@ import asyncio
 from dashboard.studio.runner import Runner
 close = Runner.close
 async def slow(self):
-    (Path(repo) / "ending").touch()
+    first = Path(repo) / "ending1"
+    (Path(repo) / "ending2" if first.exists() else first).touch()
     await asyncio.sleep(1.5)
     await close(self)
 Runner.close = slow
@@ -330,14 +331,27 @@ def test_the_studio_comes_back_as_the_new_version(world):
     assert code == 0, err
 
 
+@pytest.mark.parametrize("ending", ["ending1", "ending2"])  # of the server, then of the studio
 @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-def test_who_ends_the_studio_as_it_starts_again_ends_it(world, sig):
+def test_who_ends_the_studio_as_it_starts_again_ends_it(world, sig, ending):
     p = start(world, "--port", str(free_port()), "--no-browser", slow_end=True)
     port = p.port()
     ask(port, "POST", "/api/update", {"version": "0.4.0"})
-    until((world.repo / "ending").exists)
+    until((world.repo / ending).exists)
     code, out, err = p.end(sig)
     assert code == 0 and "starting again" not in out, out + err
+
+
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_an_update_that_is_done_as_the_studio_ends_does_not_start_it_again(world, sig):
+    world.uv_ends(0, "trap '' TERM; sleep 1")
+    p = start(world, "--port", str(free_port()), "--no-browser")
+    ask(p.port(), "POST", "/api/update", {"version": "0.4.0"})
+    until(world.synced.exists)
+    time.sleep(0.2)  # the script has got as far as its trap
+    code, out, err = p.end(sig)
+    assert code == 0 and "starting again" not in out, out + err
+    assert world.version() == "0.4.0"
 
 
 @pytest.mark.skipif(page.CHROME is None or shutil.which("node") is None, reason="needs Chromium")
