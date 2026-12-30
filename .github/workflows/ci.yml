@@ -73,7 +73,7 @@ jobs:
       # One xdist worker per vCPU; tests/conftest.py pins each to one thread.
       - run: uv run pytest -n auto --durations=15 --ignore=tests/dashboard -m "not fem and not gpu and not slow"
 
-  studio:
+  studio-page:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
@@ -84,7 +84,40 @@ jobs:
           version: "0.12.12"
           python-version: "3.12"
       - run: uv sync --locked --extra dashboard
-      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard/studio
+      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard/studio/test_page_browser.py
+
+  studio-run:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      - run: |
+          uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" \
+            tests/dashboard/studio/test_run_browser.py tests/dashboard/studio/test_visitor.py
+
+  studio-rest:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.12"
+          python-version: "3.12"
+      - run: uv sync --locked --extra dashboard
+      - run: |
+          uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" \
+            tests/dashboard/studio \
+            --ignore=tests/dashboard/studio/test_page_browser.py \
+            --ignore=tests/dashboard/studio/test_run_browser.py \
+            --ignore=tests/dashboard/studio/test_visitor.py
 
   dashboard-views:
     needs: changes
@@ -121,7 +154,7 @@ jobs:
 
   # Required status check name `test` in repository rulesets.
   test:
-    needs: [changes, lint, engine, studio, dashboard-views, dashboard-rest]
+    needs: [changes, lint, engine, studio-page, studio-run, studio-rest, dashboard-views, dashboard-rest]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -136,10 +169,12 @@ jobs:
             echo "Docs-only PR; test shards skipped."
             exit 0
           fi
-          for job in engine studio dashboard-views dashboard-rest; do
+          for job in engine studio-page studio-run studio-rest dashboard-views dashboard-rest; do
             case "$job" in
               engine) res="${{ needs.engine.result }}" ;;
-              studio) res="${{ needs.studio.result }}" ;;
+              studio-page) res="${{ needs.studio-page.result }}" ;;
+              studio-run) res="${{ needs.studio-run.result }}" ;;
+              studio-rest) res="${{ needs.studio-rest.result }}" ;;
               dashboard-views) res="${{ needs.dashboard-views.result }}" ;;
               dashboard-rest) res="${{ needs.dashboard-rest.result }}" ;;
             esac
