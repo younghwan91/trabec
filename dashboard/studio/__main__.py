@@ -194,11 +194,15 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         nonlocal again
         again = server.should_exit = True
 
+    def stay_ended(*_) -> None:  # somebody ends the studio while it is about to start again
+        nonlocal again
+        again = False
+
     app.state.restart = restart
     try:
         server.run(sockets=[sock])
     except KeyboardInterrupt:
-        pass
+        again = False
     except SystemExit:  # uvicorn's, after the traceback of what the app raised as it started
         if server.started:
             raise
@@ -208,7 +212,9 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         # a second Ctrl+C makes the server skip the app's own end: no run may outlive the studio.
         # It takes at most three grace periods of the runner, so nothing interrupts it
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, signal.SIG_IGN)
+            if signal.getsignal(sig) is not signal.SIG_IGN:
+                signal.signal(sig, stay_ended)
+        app.state.updates.stop()
         asyncio.run(app.state.runner.close())
         sock.close()  # it is inheritable: the program that follows needs the port
     if again:  # what is ignored now would stay ignored in the program that follows

@@ -4,32 +4,40 @@ GitHub is asked only when the page says so (its button, or its own check at the 
 switched that on): the studio sends nothing anywhere by itself. The request holds no more than any
 visit of the releases page does.
 
-`update` moves the checkout only the way `git pull` on `main` would: forward, to the tag of the
-release, from the official repository, and only when no tracked file has been changed. Then it
-brings the packages in line with `uv sync` (a CUDA build of PyTorch stays). If a step fails, the checkout is
-put back. Everything in `build/` stays. The caller starts the studio again.
+`start` moves the checkout only the way `git pull` on `main` would: forward, to the tag of the
+release, from the official repository. It leaves a checkout alone whose tracked files were changed, or
+that holds a file, ignored or not, where the release brings one. Then it brings the packages in line
+with `uv sync`, in the environment the studio runs in, which is never made anew (a CUDA build of
+PyTorch stays). If a step fails, the version of before is put back, and it is checked that it is.
+Everything in `build/` stays. This runs in a thread of its own, since fetching can take minutes; the
+page asks how it stands. At its end the studio starts again.
 """  # noqa: E501
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import tomllib
 import urllib.request
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from ..editor.words import Said, say
 from .confirm import Refused
 
+log = logging.getLogger("trabec.studio")
 REPO = "https://github.com/younghwan91/trabec"
 LATEST = "https://api.github.com/repos/younghwan91/trabec/releases/latest"
 TAG = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})")
-ASK_S, GIT_S, SYNC_S = 15.0, 120.0, 900.0
+ASK_S, GIT_S, SYNC_S, BACK_S = 15.0, 120.0, 1800.0, 120.0
 MAX_ANSWER, MAX_NOTES = 1024 * 1024, 20_000
 KEEP_TORCH = ["--no-install-package", "torch"]
 
@@ -57,20 +65,35 @@ def _numbers(version: str) -> tuple[int, ...] | None:
     return tuple(map(int, m.groups())) if m else None
 
 
+class _Failed(Exception):
+    """Why an update did not come about: `args[0]`, for the reader."""
+
+
 class Updates:
     def __init__(self, repo: Path):
         self.repo, self.remote, self.latest = Path(repo), REPO, LATEST
         self.version = version_of(self.repo)  # of the code that runs, whatever lies there later
-        self.working = False  # an update is under way: nothing else may start
+        self.working = False  # from the start of an update until it failed or the studio ended
+        self.error: Said | None = None  # of the last one
+        self._using = 0
+        self._stopping = False
+        self._thread: threading.Thread | None = None
+        self._child: subprocess.Popen | None = None
         self._lock = threading.Lock()
 
-    def begin(self) -> None:
-        """Takes the one place there is for an update; `working` is set back when it fails and
-        stays when it is done, until the studio has started again."""
+    @contextmanager
+    def using(self) -> Iterator[None]:
+        """Around whatever needs the engine to stay as it is: refused during an update, and no
+        update begins meanwhile."""
         with self._lock:
             if self.working:
                 raise Refused(409, "", say("update_under_way"))
-            self.working = True
+            self._using += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._using -= 1
 
     # asking
 
@@ -99,10 +122,33 @@ class Updates:
 
     # the checkout
 
-    def _git(self, *args: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
-        return subprocess.run(["git", *args], cwd=self.repo, env=env, capture_output=True,
-                              text=True, timeout=GIT_S, stdin=subprocess.DEVNULL)  # fmt: skip
+    def _call(self, command: list[str], limit: float, **env: str) -> tuple[int, str]:
+        """(exit code, what it printed). In a session of its own: Ctrl+C at the terminal does not
+        cut it off halfway, `stop` ends it in order."""
+        child = subprocess.Popen(command, cwd=self.repo, env={**os.environ, **env}, text=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)  # fmt: skip
+        self._child = child
+        if self._stopping and limit == SYNC_S:  # `stop` came before there was a child to end
+            child.terminate()
+        try:
+            return self._wait(child, limit)
+        finally:
+            self._child = None
+
+    @staticmethod
+    def _wait(child: subprocess.Popen, limit: float) -> tuple[int, str]:
+        try:
+            out, _ = child.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.communicate()
+            return -1, ""
+        return child.returncode, out
+
+    def _git(self, *args: str) -> tuple[int, str]:
+        return self._call(["git", *args], GIT_S, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
 
     def _uv(self) -> str | None:
         return os.environ.get("UV") or shutil.which("uv")
@@ -110,54 +156,134 @@ class Updates:
     def _hindrance(self) -> Said | None:
         """Why the studio leaves this checkout alone, None when it may move it."""
         try:
-            top = self._git("rev-parse", "--show-toplevel")
-            branch = self._git("symbolic-ref", "--short", "-q", "HEAD")
-            changed = self._git("status", "--porcelain", "--untracked-files=no")
-        except (OSError, subprocess.SubprocessError):
+            no_top, top = self._git("rev-parse", "--show-toplevel")
+            _, branch = self._git("symbolic-ref", "--short", "-q", "HEAD")
+            no_status, changed = self._git("status", "--porcelain", "--untracked-files=no")
+        except OSError:
             return say("update_no_git")
         # a copy unpacked inside another repository is not that repository
-        if top.returncode or changed.returncode or Path(top.stdout.strip()) != self.repo.resolve():
+        if no_top or no_status or Path(top.strip()) != self.repo.resolve():
             return say("update_no_git")
-        if branch.stdout.strip() != "main":
+        if branch.strip() != "main":
             return say("update_other_branch")
-        if changed.stdout.strip():
+        if changed.strip():
             return say("update_changed_files")
         return None if self._uv() else say("update_no_uv")
 
-    def _synced(self, torch: str) -> bool:
+    def _sync(self, torch: str, limit: float, *more: str) -> bool:
+        """`--python`: without it uv deletes an environment of another Python than the one the
+        checkout names, with all that was installed there, and makes a new one."""
         # an unknown build is left alone as well: better than a CPU build in the place of a CUDA one
         keep = KEEP_TORCH if "+cu" in torch or not torch else []
-        env = {**os.environ, "UV_PROJECT_ENVIRONMENT": sys.prefix}
-        command = [str(self._uv()), "sync", "--locked", "--inexact", "--extra", "studio", *keep]
+        command = [str(self._uv()), "sync", "--locked", "--inexact", "--extra", "studio",
+                   "--python", sys.executable, *keep, *more]  # fmt: skip
         try:
-            got = subprocess.run(command, cwd=self.repo, env=env, capture_output=True,
-                                 timeout=SYNC_S, stdin=subprocess.DEVNULL)  # fmt: skip
-        except (OSError, subprocess.SubprocessError):
+            return self._call(command, limit, UV_PROJECT_ENVIRONMENT=sys.prefix)[0] == 0
+        except OSError:
             return False
-        return got.returncode == 0
 
-    def update(self, version: object, torch: str = "") -> str:
-        """The checkout at the release `version`, the one the person was shown; `torch`: the build
-        that is installed."""
+    def _brought(self, tag: str) -> list[Path]:
+        """The files the release adds; refused when something of the user's lies there: git would
+        write over a file that it ignores."""
+        code, names = self._git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z",
+                                "HEAD", tag)  # fmt: skip
+        if code:
+            raise _Failed(say("update_failed"))
+        paths = [self.repo / name for name in names.split("\0") if name]
+        for path in paths:
+            above = [p for p in path.parents if self.repo in p.parents]
+            if os.path.lexists(path) or any(
+                p.is_symlink() or (p.exists() and not p.is_dir()) for p in above
+            ):
+                raise _Failed(say("update_file_in_the_way", path=str(path.relative_to(self.repo))))
+        return paths
+
+    def _put_back(self, before: str, brought: list[Path]) -> bool:
+        """The checkout as it was at `before`, where no tracked file differed from it. What the files
+        hold now is kept in a stash first, should somebody have changed one meanwhile."""  # noqa: E501
+        try:
+            who = ("-c", "user.name=trabec", "-c", "user.email=trabec@localhost")  # git wants one
+            code, now = self._git(*who, "stash", "create", "trabec: a failed update")
+            if code:
+                return False
+            if now.strip():
+                self._git(*who, "stash", "store", "-m", "trabec: a failed update", now.strip())
+            self._git("reset", "--hard", before)
+            for path in brought:  # nothing was there before; a merge cut short leaves them behind
+                path.unlink(missing_ok=True)
+            at, changed = (
+                self._git("rev-parse", "HEAD"),
+                self._git("status", "--porcelain", "--untracked-files=no"),
+            )
+        except OSError:
+            return False
+        return at == (0, f"{before}\n") and changed == (0, "")
+
+    def _move(self, version: str, torch: str) -> None:
+        tag = f"refs/tags/v{version}"
+        if self._git("fetch", "--no-tags", self.remote, f"{tag}:{tag}")[0]:
+            raise _Failed(say("update_no_answer"))
+        code, before = self._git("rev-parse", "HEAD")
+        before = before.strip()
+        if code or self._git("merge-base", "--is-ancestor", "HEAD", tag)[0]:
+            raise _Failed(say("update_own_commits"))
+        brought = self._brought(tag)
+        if why := self._hindrance():  # fetching took a while
+            raise _Failed(why)
+        moved = self._git("merge", "--ff-only", "--no-overwrite-ignore", tag)[0] == 0
+        if moved and not self._stopping and self._sync(torch, SYNC_S):
+            return
+        back = self._put_back(before, brought)
+        if moved and back:  # from uv's own store: what it replaced was installed from there
+            back = self._sync(torch, BACK_S, "--offline")
+        if not back:
+            raise _Failed(say("update_not_put_back"))
+        raise _Failed(say("update_sync_failed" if moved else "update_failed"))
+
+    def start(self, version: object, torch: str, busy: Callable[[], bool],
+              done: Callable[[], None]) -> None:  # fmt: skip
+        """Begins to bring the checkout to the release `version`, the one the person was shown.
+        `torch`: the build that is installed; `busy`: whether a run is under way; `done`: called
+        once the new version is there."""
         if not isinstance(version, str) or _numbers(version) is None:
             raise Refused(422, "version", say("update_failed"))
         if (_numbers(version) or ()) <= (_numbers(self.version) or ()):
             raise Refused(409, "version", say("update_not_newer"))
-        if why := self._hindrance():
+        with self._lock:
+            if self.working:
+                raise Refused(409, "", say("update_under_way"))
+            if self._using or busy():
+                raise Refused(409, "", say("update_while_running"))
+            self.working, self.error = True, None
+        why = self._hindrance()
+        if why:
+            self.working = False
             raise Refused(409, "", why)
-        tag = f"refs/tags/v{version}"
-        try:
-            if self._git("fetch", "--no-tags", self.remote, f"{tag}:{tag}").returncode:
-                raise Refused(502, "", say("update_no_answer"))
-            before = self._git("rev-parse", "HEAD").stdout.strip()
-            if self._git("merge-base", "--is-ancestor", "HEAD", tag).returncode:
-                raise Refused(409, "", say("update_other_branch"))
-            if self._git("merge", "--ff-only", tag).returncode:
-                raise Refused(409, "", say("update_failed"))
-        except (OSError, subprocess.SubprocessError):
-            raise Refused(500, "", say("update_failed")) from None
-        if not self._synced(torch):
-            self._git("reset", "--keep", before)  # stops at a file that was changed meanwhile
-            self._synced(torch)  # the packages of before, as far as some were replaced
-            raise Refused(500, "", say("update_sync_failed"))
-        return version
+
+        def work() -> None:
+            try:
+                self._move(version, torch)
+            except _Failed as err:
+                self.error = err.args[0]
+            except Exception:
+                log.exception("the update to %s", version)
+                self.error = say("update_not_put_back")
+            if self.error is None:
+                done()
+            else:
+                self.working = False
+
+        self._thread = threading.Thread(target=work, name="update")
+        self._thread.start()
+
+    def stop(self) -> None:
+        """At the end of the studio: an update under way is given up and the old version put back,
+        before another studio may take this checkout."""
+        self._stopping = True
+        thread, child = self._thread, self._child
+        if thread is None or not thread.is_alive():
+            return
+        if child is not None and Path(str(child.args[0])).name != "git":  # git is quick
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGTERM)
+        thread.join()

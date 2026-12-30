@@ -6,20 +6,25 @@ import { fill, h, reword } from "./dom.js";
 import { say, t } from "./words.js";
 
 const AUTO = "trabec-studio-look-for-updates";
-const UPDATE_MS = 40 * 60000, BACK_MS = 90000, POLL_MS = 700;
+const BACK_MS = 90000, POLL_MS = 700;
 const wanted = () => { try { return localStorage.getItem(AUTO) === "yes"; } catch (e) { return false; } };
 const want = on => { try { on ? localStorage.setItem(AUTO, "yes") : localStorage.removeItem(AUTO); } catch (e) { /* for this page only */ } };
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-// Whether the studio answers as `version`; asked past ask(), whose band would say that it has stopped.
-async function back(version) {
-  for (const end = Date.now() + BACK_MS; Date.now() < end; await wait(POLL_MS)) {
+// How the update to `version` ends: null once the studio answers as that version, an error of the server, or
+// "gone" when nobody has answered for a while. Asked past ask(), whose band would say that the studio has
+// stopped. `starting` is called when it does not answer any more: it is starting again.
+async function outcome(version, starting) {
+  for (let heard = Date.now(); Date.now() < heard + BACK_MS; await wait(POLL_MS)) {
     try {
-      const r = await fetch("/api/studio", { cache: "no-store", signal: AbortSignal.timeout(5000) });
-      if (r.ok && (await r.json()).version === version) return true;
-    } catch (e) { /* not yet */ }
+      const r = await fetch("/api/update", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+      const got = r.ok ? await r.json() : null;
+      if (got?.version === version) return null;
+      if (got?.error) return got.error;
+      if (got?.working) heard = Date.now();
+    } catch (e) { starting(); }
   }
-  return false;
+  return "gone";
 }
 
 // The notes of a release as plain lines, bold where they are bold: without the commands (the button does
@@ -64,25 +69,27 @@ export function updates(command) {
     mark(u);
     fill(state, () => u.newer ? t("update.newer", u) : t("update.latest", { version: u.current }));
     if (!u.newer) return;
+    const hands = h("div", { class: "news", hidden: !u.why }, h("p", {}, () => t("update.byHand")), byHand(u.by_hand));
     fill(body, h("h3", {}, () => t("update.notes")), h("div", { class: "notes", tabindex: "0", role: "region", "aria-label": () => t("update.notes") }, plain(u.notes)),
       h("a", { href: u.url, target: "_blank", rel: "noreferrer" }, () => t("update.page")),
       u.why ? h("p", {}, () => say(u.why)) : h("p", {}, () => t("update.keeps")),
-      u.why ? h("p", {}, () => t("update.byHand")) : null, u.why ? byHand(u.by_hand) : null,
+      hands,
       u.unfinished ? h("p", { class: "care" }, () => t("update.unfinished", { n: u.unfinished })) : null);
     go.hidden = !!u.why;
     go.onclick = async () => {
       busy = go.disabled = close.disabled = wrong.hidden = true;
       fill(state, () => t("update.working"));
-      const done = await ask("/api/update", { version: u.latest }, { limit: UPDATE_MS });
-      if (done.ok) {
-        fill(state, () => t("update.restarting"));
-        if (done.body.restarts && await back(u.latest)) return location.reload();
+      const begun = await ask("/api/update", { version: u.latest });
+      const error = begun.ok ? await outcome(u.latest, () => fill(state, () => t("update.restarting"))) : begun.error;
+      if (!error) return location.reload();
+      if (error === "gone") {
         fill(state, () => t("update.notBack"));
         fill(body, byHand([command()]));
         go.hidden = true;
       } else {
         fill(state, () => t("update.newer", u));
-        fails(done.error);
+        fails(error);
+        hands.hidden = false;
       }
       busy = go.disabled = close.disabled = false;
     };

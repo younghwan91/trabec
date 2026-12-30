@@ -15,7 +15,6 @@ holds the lock of the checkout first (`__main__.take_lock`).
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import json
@@ -25,6 +24,7 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -229,25 +229,26 @@ class _Studio:
         got = self.updates.check()
         why = got["why"]
         return {**got, "why": both(why) if why else None, "unfinished": self._unfinished(),
-                "by_hand": by_hand(self.devices.torch()) if why else None}  # fmt: skip
+                "by_hand": by_hand(self.devices.torch())}  # fmt: skip
 
-    def update(self, version: object) -> str:
-        """Moves the checkout; nothing may run meanwhile, nor start before the studio is back."""
-        self.updates.begin()
-        try:
-            if any(v["state"] in ("running", "queued") for v in self.runner.list()):
-                raise Refused(409, "", say("update_while_running"))
-            return self.updates.update(version, self.devices.torch())
-        except BaseException:
-            self.updates.working = False
-            raise
+    def update(self, version: object, done: Callable[[], None]) -> None:
+        """Begins it; nothing may run meanwhile, nor start before the studio is back."""
 
-    def not_updating(self) -> None:
-        if self.updates.working:
-            raise Refused(409, "", say("update_under_way"))
+        def busy() -> bool:
+            return any(v["state"] in ("running", "queued") for v in self.runner.list())
+
+        self.updates.start(version, self.devices.torch(), busy, done)
+
+    def update_state(self) -> dict:
+        u = self.updates
+        return {"version": u.version, "working": u.working,
+                "error": both(u.error) if u.error else None}  # fmt: skip
 
     def add_run(self, token: object, title: object) -> dict:
-        self.not_updating()
+        with self.updates.using():
+            return self._add_run(token, title)
+
+    def _add_run(self, token: object, title: object) -> dict:
         title = run_title(title)  # a refused one spends no token
         folder = self.runner.new_folder()
         try:
@@ -356,13 +357,19 @@ class _Studio:
         could not go on any more."""
         if not self.devices.known(self.runner.get(id)["run"].get("device", "cpu")):
             raise Refused(409, "device", say("device_gone"))
-        self.not_updating()
+
+    def goes_on(self, id: str, again: Callable[[str], dict]) -> dict:
+        """`again`: the runner's `resume` or `requeue`."""
+        with self.updates.using():
+            self.on_its_device(id)
+            return again(id)
 
     def modes(self, id: str, density: object, masses: object) -> dict:
         view, folder = self.runner.get(id), self.runs_dir / id
         if not self.result(view)["is_result"]:
             raise Refused(409, "", say("modes_need_a_result"))
-        return self.vibration.compute(folder, _yaml(folder / "scene.yaml"), density, masses)
+        with self.updates.using():
+            return self.vibration.compute(folder, _yaml(folder / "scene.yaml"), density, masses)
 
     def printable(self, id: str) -> tuple[dict, Path]:
         """(the run, its folder) of a result with a smoothed surface; else Refused."""
@@ -375,10 +382,13 @@ class _Studio:
     def print_file(self, id: str) -> Response:
         view, folder = self.printable(id)
         name = f"{_file_name(view['title'])}-{view['id']}.3mf"
-        return FileResponse(self.slicers.file(folder), media_type="model/3mf", filename=name)
+        with self.updates.using():
+            path = self.slicers.file(folder)
+        return FileResponse(path, media_type="model/3mf", filename=name)
 
     def open_slicer(self, id: str, slicer: object) -> None:
-        self.slicers.open(self.printable(id)[1], slicer)
+        with self.updates.using():
+            self.slicers.open(self.printable(id)[1], slicer)
 
     def modes_shape(self, id: str) -> Path:
         self.runner.get(id)
@@ -502,11 +512,12 @@ def _routes(studio: _Studio) -> list:
 
     async def update(request: Request) -> Response:
         body = await body_of(request, "version")
-        version = await run_in_threadpool(studio.update, body["version"])
-        restart = getattr(request.app.state, "restart", None)
-        if restart is not None:  # once this answer is out
-            asyncio.get_running_loop().call_later(0.5, restart)
-        return JSONResponse({"version": version, "restarts": restart is not None})
+        restart = getattr(request.app.state, "restart", lambda: None)
+        await run_in_threadpool(studio.update, body["version"], restart)
+        return JSONResponse(studio.update_state(), status_code=202)
+
+    def update_state(request: Request) -> Response:
+        return JSONResponse(studio.update_state())
 
     def slicers(request: Request) -> Response:
         return JSONResponse({"slicers": studio.slicers.list()})
@@ -532,8 +543,9 @@ def _routes(studio: _Studio) -> list:
     async def resume(request: Request) -> Response:
         await body_of(request)
         try:
-            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
-            view = await run_in_threadpool(runner.resume, request.path_params["run"])
+            view = await run_in_threadpool(
+                studio.goes_on, request.path_params["run"], runner.resume
+            )
         except NotAllowed:
             return refusal(409, None, say("run_cannot_resume"))
         return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
@@ -541,8 +553,8 @@ def _routes(studio: _Studio) -> list:
     async def requeue(request: Request) -> Response:
         await body_of(request)
         try:
-            await run_in_threadpool(studio.on_its_device, request.path_params["run"])
-            view = await run_in_threadpool(runner.requeue, request.path_params["run"])
+            id = request.path_params["run"]
+            view = await run_in_threadpool(studio.goes_on, id, runner.requeue)
         except NotAllowed:
             return refusal(409, None, say("run_cannot_requeue"))
         return JSONResponse(await run_in_threadpool(studio.run, view["id"]))
@@ -595,6 +607,7 @@ def _routes(studio: _Studio) -> list:
         Route("/runs/{run}", run),
         Route("/update/check", check_update, methods=["POST"]),
         Route("/update", update, methods=["POST"]),
+        Route("/update", update_state),
         Route("/slicers", slicers),
         Route("/runs/{run}/3mf", print_file),
         Route("/runs/{run}/open", open_slicer, methods=["POST"]),
