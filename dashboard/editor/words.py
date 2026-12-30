@@ -317,6 +317,19 @@ KO: dict[str, Callable[..., str]] = {
     "stl_too_big": lambda mb: f"STL 파일이 {mb} MiB를 넘어 보낼 수 없습니다",
     "stl_not_a_result": lambda: "끝까지 계산되고 검사를 통과한 결과만 파일로 받을 수 있습니다",
     "scene_view_unusable": lambda: "조건을 그릴 파일(scene.json)을 읽을 수 없습니다",
+    # the studio: filling conditions from a plain-language request
+    "ask_empty": lambda: "바꾸고 싶은 내용을 적어 주세요",
+    "ask_too_long": lambda limit: f"요청은 {limit}자까지 적을 수 있습니다",
+    "ask_no_runner": lambda: "이 컴퓨터에서 사용할 수 있는 Claude API 키나 Claude Code가 없습니다",
+    "ask_bad_runner": lambda: "TRABEC_AGENT_RUNNER 값이 올바르지 않습니다(api 또는 claude-code)",
+    "ask_no_sdk": lambda: (
+        "Claude API를 쓰려면 anthropic 패키지가 필요합니다(uv sync --extra agent)"
+    ),
+    "ask_bad_key": lambda: "Claude API 키가 거부되었습니다. ANTHROPIC_API_KEY를 확인해 주세요",
+    "ask_rate_limit": lambda: "Claude API 호출 한도에 도달했습니다. 잠시 뒤 다시 해 주세요",
+    "ask_timeout": lambda seconds: f"응답이 {seconds}초 안에 오지 않았습니다",
+    "ask_runner_failed": lambda: "응답을 받아오지 못했습니다. 다시 시도해 주세요",
+    "ask_failed": lambda: "올바른 조건을 만들지 못했습니다. 더 구체적으로 적어 주세요",
 }
 
 EN: dict[str, Callable[..., str]] = {
@@ -590,4 +603,15 @@ EN: dict[str, Callable[..., str]] = {
         "Only the result of a run that converged and passed its check can be downloaded"
     ),
     "scene_view_unusable": lambda: "The view of the conditions (scene.json) cannot be read",
+    # the studio: filling conditions from a plain-language request
+    "ask_empty": lambda: "Write what you want to change",
+    "ask_too_long": lambda limit: f"The request can have at most {limit} characters",
+    "ask_no_runner": lambda: "No Claude API key or Claude Code is available on this computer",
+    "ask_bad_runner": lambda: "TRABEC_AGENT_RUNNER must be api or claude-code",
+    "ask_no_sdk": lambda: "The Claude API needs the anthropic package (uv sync --extra agent)",
+    "ask_bad_key": lambda: "The Claude API key was refused; check ANTHROPIC_API_KEY",
+    "ask_rate_limit": lambda: "The Claude API rate limit was reached; try again later",
+    "ask_timeout": lambda seconds: f"No answer came within {seconds} s",
+    "ask_runner_failed": lambda: "Could not get an answer. Try again",
+    "ask_failed": lambda: "Could not turn that into valid conditions. Try being more specific",
 }

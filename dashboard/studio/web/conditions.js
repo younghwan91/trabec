@@ -7,6 +7,7 @@
 // refuses is found by placeOf(); a refusal without a field stands beside the button.
 
 import { ask, PREVIEW_MS } from "./api.js";
+import { assistantBar, isChanged } from "./assistant.js";
 import * as bench from "./bench.js";
 import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
@@ -47,7 +48,7 @@ export async function conditions(root, { id }, app) {
   const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
-    device: "cpu", devices: null, factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
+    device: "cpu", devices: null, factors: got.body.factors, unanswered: [], touched: new Set(), beforeAsk: null };  // unanswered: forms sent whose answer never came; one of them may have been saved;
   app.title(name);
 
   // ---- controls ----
@@ -400,7 +401,7 @@ export async function conditions(root, { id }, app) {
     offer();
     choose(S.at, false);
   }
-  const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; grown = start.scale; folds.clear(); }, "physics"), "small");
+  const reset = button(() => t("form.reset"), () => { S.touched = new Set(); S.beforeAsk = null; assistant?.clear(); rebuild(() => { S.form = copy(start); S.h = startSize; grown = start.scale; folds.clear(); }, "physics"); }, "small");
   reset.id = "reset";
 
   // ---- the frame: tools, the tree, the card of the chosen item, tags on the part ----
@@ -440,7 +441,7 @@ export async function conditions(root, { id }, app) {
   const TONE = { keep_solid: "solid", keep_out: "empty", design: "free", void: "free" };
   function outline() {
     const { form } = S, bad = key => { const b = boxOf(key); return !!b && (b.hasAttribute("data-bad") || !!b.querySelector("[data-bad]")); };
-    const node = (key, name, value = null, more = {}) => ({ key, name, value, bad: bad(key), ...more });
+    const node = (key, name, value = null, more = {}) => ({ key, name, value, bad: bad(key), touched: isChanged(S.touched, key), ...more });
     const used = Object.entries(form.loads).filter(([, l]) => usesLoad(form.physics, l)), own = Object.keys(form.areas);
     const out = [
       form.size_mm || scaled ? node("size", () => t("size.title"), () => form.size_mm ? form.size_mm.map(v => v ?? "?").join("×") : `×${form.scale ?? "?"}`) : null,
@@ -475,8 +476,8 @@ export async function conditions(root, { id }, app) {
     const forces = used.filter(([, l]) => l.force), known = forces.every(([, l]) => boxAt(l.region)) && !locked.length;
     stage.box.toggleAttribute("data-tagged", known);  // the page's tags stand for the view's own numbers
     labels.draw([
-      ...S.form.supports.map((s, i) => lockedSupport(i) || !boxAt(s.region) ? null : { key: `supports[${i}]`, tone: "held", name: () => t("form.support", { n: i + 1 }), at: () => boxAt(s.region)?.centre }),
-      ...(known ? forces : []).map(([n, l]) => ({ key: `loads.${n}`, tone: "force", name: () => loadName(n), value: l.force.magnitude_N, unit: "N", at: () => { const b = boxAt(l.region); return b && view3d?.tail(b.centre, vector(l.force).slice(0, 3)); },
+      ...S.form.supports.map((s, i) => lockedSupport(i) || !boxAt(s.region) ? null : { key: `supports[${i}]`, tone: "held", touched: isChanged(S.touched, `supports[${i}]`), name: () => t("form.support", { n: i + 1 }), at: () => boxAt(s.region)?.centre }),
+      ...(known ? forces : []).map(([n, l]) => ({ key: `loads.${n}`, tone: "force", touched: isChanged(S.touched, `loads.${n}`), name: () => loadName(n), value: l.force.magnitude_N, unit: "N", at: () => { const b = boxAt(l.region); return b && view3d?.tail(b.centre, vector(l.force).slice(0, 3)); },
         put: v => { l.force.magnitude_N = v; const e = places.get(`loads.${n}.size`); if (e) { e.input.value = v ?? ""; clear(e.input); } edited(); } })),
     ].filter(Boolean), S.at);
     if (view3d) labels.place(p => S.drawn ? view3d.spot(p) : null);
@@ -717,8 +718,31 @@ export async function conditions(root, { id }, app) {
   const side = h("aside", { class: "panel outline", "aria-label": () => t("bench.tree") }, h("h1", { tabindex: "-1" }, name), h("p", { class: "sr" }, () => t("form.lead")), balance, nodes.box, h("div", { class: "end" }, reset));
   const card = h("form", { class: "conditions panel", novalidate: true, hidden: true, "aria-label": () => t("form.label"), onsubmit: e => e.preventDefault() }, close, body);
   const looks = bench.views(async v => (await stage.viewer())?.fit(v));
+  const assistant = assistantBar({
+    url,
+    signal,
+    getForm: () => copy(sending(S.form)),
+    apply(next, changed) {
+      S.beforeAsk = { form: copy(S.form), h: S.h, grown };
+      S.touched = changed;
+      S.form = copy(next);
+      grown = S.form.scale > 0 ? S.form.scale : start.scale;
+      draw();
+      edited(0);
+    },
+    undo() {
+      if (!S.beforeAsk) return;
+      [S.form, S.h, grown] = [copy(S.beforeAsk.form), S.beforeAsk.h, S.beforeAsk.grown];
+      S.beforeAsk = null;
+      S.touched = new Set();
+      draw();
+      edited(0);
+    },
+    clearMarks() { S.touched = new Set(); outline(); },
+  });
   const screen = h("div", { id: "conditions", class: "bench", "data-state": "busy", "data-draft": id }, tools.box,
     h("div", { class: "desk" }, h("section", { class: "picture", "aria-label": () => t("stage.label") }, place, noView), side, looks, card),
+    assistant.box,
     h("div", { class: "foot" }, status, general, acts, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0])))));
   fill(root, screen);
   stage.cover(() => bench.covered(place, [side, card, looks]));
