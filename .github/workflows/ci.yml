@@ -8,31 +8,74 @@ on:
 env:
   OMP_NUM_THREADS: "1"  # timings and float32 iteration counts depend on the thread count
 jobs:
-  test:
+  # Skip heavy pytest jobs on PRs that only touch docs or README files, while keeping
+  # required check names (test, fem) green for repository rulesets.
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          files=$(git diff --name-only "$base...HEAD")
+          if [ -z "$files" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          docs_only=true
+          while IFS= read -r f; do
+            case "$f" in
+              docs/*|README.md|README.*.md|LICENSE) ;;
+              *) docs_only=false; break ;;
+            esac
+          done <<< "$files"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+  test:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.changes.outputs.docs_only == 'true'
+        run: echo "Docs-only PR; skipping test suite."
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
       - uses: astral-sh/setup-uv@v5
+        if: needs.changes.outputs.docs_only != 'true'
         with:
           version: "0.12.12"
           python-version: "3.12"
       - run: uv sync --locked --extra dashboard
+        if: needs.changes.outputs.docs_only != 'true'
       # The dashboard tests skip without the extra, node or Chromium; fail here instead.
-      - run: |
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: |
           uv run python -c "import cbor2, cryptography, httpx2, starlette, uvicorn, webauthn"
           node --version
           PYTHONPATH=tools uv run python -c "import viewer_shot as v; p = v.find_chrome(); print(p); assert p"
       - run: uv run ruff check .
+        if: needs.changes.outputs.docs_only != 'true'
       - run: uv run ruff format --check .
+        if: needs.changes.outputs.docs_only != 'true'
       # One xdist worker per vCPU; tests/conftest.py pins each to one
       # thread.
       - run: uv run pytest -n auto --durations=15 --ignore=tests/dashboard -m "not fem and not gpu and not slow"
+        if: needs.changes.outputs.docs_only != 'true'
       # After the engine's tests, not beside them: a browser that draws 3D on a CPU got so little of it
       # that pages took minutes. loadgroup keeps a file whose fixture visits every page on one worker.
       - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
   # The studio (`trabec studio`) on a Mac: Apple silicon, the oldest macOS GitHub still runs.
   macos:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -94,18 +137,27 @@ jobs:
         timeout-minutes: 3
         if: ${{ !cancelled() }}
   fem:
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - if: needs.changes.outputs.docs_only == 'true'
+        run: echo "Docs-only PR; skipping FEM suite."
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
       - uses: astral-sh/setup-uv@v5
+        if: needs.changes.outputs.docs_only != 'true'
         with:
           version: "0.12.12"
           python-version: "3.12"
       # User-prefix install (no sudo), so the local pre-push runner can execute this job too.
       - run: test -x "$HOME/.local/opt/calculix/usr/bin/ccx" || command -v ccx || bash tools/install_calculix.sh
+        if: needs.changes.outputs.docs_only != 'true'
       # The fem tests skip without ccx; fail here instead.
       - run: test -x "$HOME/.local/opt/calculix/usr/bin/ccx" || command -v ccx
+        if: needs.changes.outputs.docs_only != 'true'
       - run: uv sync --locked
+        if: needs.changes.outputs.docs_only != 'true'
       - run: uv run pytest -m fem -rs
+        if: needs.changes.outputs.docs_only != 'true'
         timeout-minutes: 5

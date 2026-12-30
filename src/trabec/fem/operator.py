@@ -80,15 +80,25 @@ def apply_K_prepared(
     Eh = E * h and ke in u's dtype, free = (~fixed) in u's dtype, all on u's device.
     """
     n = _grid(Eh)
+    nc = n[0] * n[1] * n[2]
     d = u.shape[-4]
     ue = _element_disp(u * free, n)  # (..., 8, d, nx, ny, nz)
-    ue = ue.reshape(*ue.shape[:-5], 8 * d, *n)  # dof = d * a + c
-    fe = torch.tensordot(ue.movedim(-4, -1), ke, dims=([-1], [1]))  # (..., nx, ny, nz, 8 d)
-    fe = fe * Eh.unsqueeze(-1)
-    fe = fe.movedim(-1, -4).reshape(*fe.shape[:-4], 8, d, *n)
+    ue = ue.reshape(*ue.shape[:-5], 8 * d, nc)  # dof = d * a + c
+    fe = torch.matmul(ke, ue)  # (..., 8 d, nc), avoids movedim copies
+    grad = torch.is_grad_enabled() and (u.requires_grad or Eh.requires_grad or ke.requires_grad)
+    if grad:
+        fe = fe * Eh.reshape(1, nc)
+    else:
+        fe.mul_(Eh.reshape(1, nc))
+    fe = fe.reshape(*fe.shape[:-2], 8, d, *n)
     f = torch.zeros_like(u)
     for a, (ix, iy, iz) in enumerate(LOCAL_OFFSETS):
-        f[..., ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]] += fe[..., a, :, :, :, :]
+        if grad:
+            f[..., ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]] = (
+                f[..., ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]] + fe[..., a, :, :, :, :]
+            )
+        else:
+            f[..., ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]].add_(fe[..., a, :, :, :, :])
     return torch.where(fixed, u, f)  # f on fixed dofs is discarded, so it needs no masking
 
 
