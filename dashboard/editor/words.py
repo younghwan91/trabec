@@ -239,6 +239,29 @@ KO: dict[str, Callable[..., str]] = {
         "이 실행이 쓰던 GPU를 찾지 못했습니다. 스튜디오를 닫고 터미널에서 "
         "‘uv run --no-sync trabec studio’를 실행한 뒤 이어서 해 주세요"
     ),
+    "update_no_answer": lambda: "GitHub에서 답을 받지 못했습니다. 인터넷 연결을 확인해 주세요",
+    "update_no_git": lambda: "git으로 받은 저장소가 아니어서 스튜디오가 업데이트할 수 없습니다",
+    "update_other_branch": lambda: "main 브랜치가 아니어서 스튜디오가 업데이트하지 않습니다",
+    "update_changed_files": lambda: "직접 고친 파일이 있어 스튜디오가 업데이트하지 않습니다",
+    "update_own_commits": lambda: (
+        "main 브랜치에 직접 만든 커밋이 있어 스튜디오가 업데이트하지 않습니다"
+    ),
+    "update_file_in_the_way": lambda path: (
+        f"새 버전에 들어 있는 파일 자리에 이미 다른 파일이 있습니다: {path}. "
+        "그 파일을 옮긴 뒤 다시 해 보세요"
+    ),
+    "update_not_put_back": lambda: (
+        "업데이트가 도중에 멈췄고 원래 버전으로 다 되돌리지 못했습니다. "
+        "저장소 폴더에서 git status로 확인해 주세요"
+    ),
+    "update_no_uv": lambda: "uv를 찾지 못해 스튜디오가 업데이트할 수 없습니다",
+    "update_not_newer": lambda: "지금 버전보다 새로운 버전이 아닙니다",
+    "update_under_way": lambda: "업데이트하는 중입니다. 스튜디오가 다시 켜질 때까지 기다려 주세요",
+    "update_while_running": lambda: (
+        "계산 중이거나 기다리는 것이 있습니다. 끝난 뒤에 업데이트하세요"
+    ),  # noqa: E501
+    "update_failed": lambda: "업데이트하지 못했습니다. 지금 버전을 그대로 씁니다",
+    "update_sync_failed": lambda: "필요한 패키지를 설치하지 못해 원래 버전으로 되돌렸습니다",
     "print_file_failed": lambda: "3MF 파일을 만들지 못했습니다. STL 파일을 내려받아 쓰세요",
     "unknown_slicer": lambda: "이 컴퓨터에서 찾지 못한 슬라이서입니다",
     "slicer_not_started": lambda name: f"{name} 프로그램을 시작하지 못했습니다",
@@ -479,6 +502,30 @@ EN: dict[str, Callable[..., str]] = {
     "device_gone": lambda: (
         "The GPU of this run was not found. Close the studio, start it with "
         "uv run --no-sync trabec studio, and go on from there"
+    ),
+    "update_no_answer": lambda: "GitHub did not answer. Check the internet connection",
+    "update_no_git": lambda: "This copy was not made with git, so the studio cannot update it",
+    "update_other_branch": lambda: "This copy is not on the main branch, so the studio leaves it",
+    "update_changed_files": lambda: "Files of this copy were changed, so the studio leaves it",
+    "update_own_commits": lambda: (
+        "The main branch holds commits of your own, so the studio leaves this copy"
+    ),
+    "update_file_in_the_way": lambda path: (
+        f"The new version brings a file where you have one: {path}. Move yours and try again"
+    ),
+    "update_not_put_back": lambda: (
+        "The update stopped halfway and your version could not be put back completely. "
+        "Look at git status in the folder of the repository"
+    ),
+    "update_no_uv": lambda: "uv was not found, so the studio cannot update itself",
+    "update_not_newer": lambda: "This is not a newer version than the one you have",
+    "update_under_way": lambda: "An update is under way. Wait until the studio is back",
+    "update_while_running": lambda: (
+        "Something is still being computed or waits. Update once it is done"
+    ),
+    "update_failed": lambda: "The update did not work. You keep the version you have",
+    "update_sync_failed": lambda: (
+        "The packages it needs could not be installed. Your version was put back"
     ),
     "print_file_failed": lambda: "The 3MF file could not be made. Download the STL instead",
     "unknown_slicer": lambda: "This slicer was not found on this computer",

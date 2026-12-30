@@ -249,6 +249,12 @@ body.work .screen > p { padding: var(--s-4); }
 
 dialog { width: min(480px, calc(100% - 32px)); padding: var(--s-5); border: 1px solid var(--line-layer); border-radius: var(--r-3); background: var(--layer); color: var(--fg); box-shadow: var(--shadow); }
 dialog[open] { display: grid; justify-items: start; gap: var(--s-3); }
+.news { display: grid; gap: var(--s-2); min-width: 0; width: 100%; }
+.news h3 { margin: 0; }
+.news:empty { display: none; }
+.news .notes { max-height: 34vh; overflow: auto; padding: var(--s-3); border: 1px solid var(--line-layer); border-radius: var(--r-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.news pre { margin: 0; padding: var(--s-3); overflow-x: auto; border: 1px solid var(--line-layer); border-radius: var(--r-3); }
+#update .ver { font-variant-numeric: tabular-nums; margin-inline-end: var(--s-2); }
 dialog::backdrop { background: var(--scrim); }
 
 /* ---- the window that confirms, the run and its result ---- */
@@ -327,6 +333,7 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
   #top { column-gap: var(--s-2); }
   .tools .seg button { padding-inline: var(--s-2); }
   .tools select { width: 92px; }
+  #update:not(.primary) > :last-child { display: none; } #update .ver { margin: 0; } #update.primary .ver { display: none; }
   .runs a { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--s-2); }
   .runs :is(.settings, time) { grid-column: 1 / -1; text-align: left; }
   .runs .mark { grid-area: 1 / 2; }

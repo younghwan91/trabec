@@ -54,18 +54,26 @@ def repo(tmp_path):
 
 
 class Process:
-    def __init__(self, repo: Path, *argv: str, nohup: bool = False, before: str = ""):
+    def __init__(self, repo: Path, *argv: str, nohup: bool = False, before: str = "",
+                 behind: bool = False):  # fmt: skip
+        """`behind`: as a shell starts it with `&`, which ignores SIGINT."""
         self.repo, self.opened = repo, repo / "opened.txt"
         browser = repo / "browser.sh"
         browser.write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
         browser.chmod(0o755)
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
         hup = signal.SIG_IGN if nohup else signal.SIG_DFL
+        interrupt = signal.SIG_IGN if behind else signal.SIG_DFL
+
+        def as_started():
+            signal.signal(signal.SIGHUP, hup)
+            signal.signal(signal.SIGINT, interrupt)
+
         self.proc = subprocess.Popen(
             [sys.executable, "-c", before + START.format(engine=ENGINE), str(repo), *argv],
             cwd=ROOT, env={**env, "BROWSER": f"{browser} %s"}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-            preexec_fn=lambda: signal.signal(signal.SIGHUP, hup),
+            preexec_fn=as_started,
         )  # fmt: skip
 
     def port(self) -> int:
