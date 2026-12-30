@@ -175,6 +175,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 | Document | Contents |
 |---|---|
 | [Guide](docs/guide.md) | the studio, the research dashboard, commands, scene files, the agent, Modal, videos |
+| [Colab notebook](notebooks/trabec_quickstart.ipynb) | run any example in Google Colab (T4 GPU or CPU) and export STL/3MF |
 | [Results](docs/results/README.md) | what was measured, how, and what failed |
 | [Reference outline](problems/reference/README.md) | source and license of the drone comparison shape (Korean) |
 

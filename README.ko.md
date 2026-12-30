@@ -175,6 +175,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 | 문서 | 내용 |
 |---|---|
 | [사용 안내](docs/guide.ko.md) | 스튜디오, 연구용 대시보드, 명령줄, 장면 파일, 에이전트, Modal, 영상 |
+| [Colab 노트북](notebooks/trabec_quickstart.ipynb) | Google Colab(T4 GPU·CPU)에서 예제를 돌려 보고 STL/3MF 내려받기 |
 | [결과](docs/results/README.md) | 무엇을 어떻게 쟀고 무엇이 실패했는지(영어) |
 | [기준 형상](problems/reference/README.md) | 드론 비교 형상의 출처와 라이선스 |
 
