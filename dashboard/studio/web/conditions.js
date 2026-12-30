@@ -7,10 +7,11 @@
 // refuses is found by placeOf(); a refusal without a field stands beside the button.
 
 import { ask, PREVIEW_MS } from "./api.js";
+import * as bench from "./bench.js";
 import { reviewAndRun } from "./confirm.js";
 import { fill, h, reword } from "./dom.js";
-import { AXES, axisOf, cools, DIRECTIONS, dropLoad, FACES, free, freeName, hasForces, hasHeat, isArea, materialNeeds, materialOf, MATERIALS, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad, usesOf } from "./fields.js";
-import { bodyOf, skin } from "./picking.js";
+import { AXES, axisOf, cools, DIRECTIONS, dropLoad, FACES, free, freeName, hasForces, hasHeat, isArea, materialNeeds, materialOf, MATERIALS, missing, percent, PHYSICS, placeOf, PLANES, sameConditions, share, swings, toSend, usesLoad, usesOf, vector } from "./fields.js";
+import { bodyOf, enters, reach, skin } from "./picking.js";
 import * as stage from "./stage.js";
 import { listOf, nameOf, number, regionOf, say, t } from "./words.js";
 
@@ -29,6 +30,11 @@ export function keepSize(id, v) {
   try { localStorage.setItem(SIZES, JSON.stringify(Object.fromEntries([...Object.entries(rest), [id, v]].slice(-SIZES_KEPT)))); } catch (e) { /* for this page only */ }
 }
 
+// What a run computes on is chosen once for this browser; "cpu" where the chosen one is not found.
+const DEVICE = "trabec-studio-device";
+const deviceKept = () => { try { return localStorage.getItem(DEVICE) || "cpu"; } catch (e) { return "cpu"; } };
+const keepDevice = v => { try { localStorage.setItem(DEVICE, v); } catch (e) { /* for this page only */ } };
+
 export async function conditions(root, { id }, app) {
   const url = `/api/drafts/${encodeURIComponent(id)}`;
   fill(root, h("p", { class: "muted" }, () => t("page.loading")));
@@ -41,7 +47,7 @@ export async function conditions(root, { id }, app) {
   const sending = f => copy(toSend(f, start)), scaled = part === "mesh";
   const kept = sizes()[id];
   const S = { form, h: kept > 0 ? kept : startSize, rev: got.body.revisions.at(-1).rev, saved: sending(form), edits: 0, passed: null, saving: false, timer: null, phase: "checking", preview: null, drawn: false,
-    factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
+    device: "cpu", devices: null, factors: got.body.factors, unanswered: [] };  // unanswered: forms sent whose answer never came; one of them may have been saved;
   app.title(name);
 
   // ---- controls ----
@@ -114,8 +120,10 @@ export async function conditions(root, { id }, app) {
   function rebuild(act, place) {
     act();
     draw();
+    const to = keyOf(places.get(place)?.box);
+    if (to) choose(to, false);
     edited();
-    (places.get(place)?.input || places.get(place)?.box.querySelector("summary, select, input"))?.focus();
+    (places.get(place)?.input || places.get(place)?.box.querySelector("select, input, button:not(.off)"))?.focus();
   }
 
   function direction(n, load) {
@@ -155,23 +163,35 @@ export async function conditions(root, { id }, app) {
     if (!last) rows.push(removal(title, () => { dropLoad(S.form, n); leave(l.region); }, "loads"));
     return item(at, title, () => loadSum(n, l), open, ...rows);
   }
+  // A new load, or a support, at the region that `where()` names (inside the change, since it may add an area).
+  function newLoad(load, where) {
+    const { form } = S, n = freeName(form, start, locked);
+    rebuild(() => {
+      form.loads[n] = { region: where(), force: null, power_W: null, plane: null, ...load };
+      if (isArea(form.loads[n].region)) form.roles[form.loads[n].region] = "keep_solid";
+      form.cases[free("case", Object.keys({ ...start.cases, ...form.cases }))] = { mean: { [n]: 1 }, weight: 1 };
+      folds.set(`loads.${n}`, true);
+    }, `loads.${n}.region`);
+  }
+  function newSupport(where) {
+    const { form } = S, i = form.supports.length, cooled = !hasForces(form.physics);
+    rebuild(() => {
+      const region = where();
+      if (isArea(region)) form.roles[region] = "keep_solid";
+      folds.set(`supports[${i}]`, true);
+      form.supports.push({ region, fix: cooled ? [] : [...AXES], cooled });
+      if (cooled) form.temperature_K ??= start.temperature_K ?? ROOM_K;
+    }, `supports[${i}].region`);
+  }
   function loads() {
     const { form } = S, all = Object.entries(form.loads), used = all.filter(([, l]) => usesLoad(form.physics, l)), idle = all.filter(([, l]) => !usesLoad(form.physics, l)).map(([n]) => n);
-    const add = load => {
-      const n = freeName(form, start, locked);
-      rebuild(() => {
-        form.loads[n] = { region: somewhere("+z"), force: null, power_W: null, plane: null, ...load };
-        form.cases[free("case", Object.keys({ ...start.cases, ...form.cases }))] = { mean: { [n]: 1 }, weight: 1 };
-        folds.set(`loads.${n}`, true);
-      }, `loads.${n}.region`);
-    };
     const only = used.length + locked.filter(x => x.field.startsWith("loads.")).length === 1;
     return group("loads", "form.loads", h("p", { class: "help" }, () => t("form.cases")), ...used.map(([n, l]) => loadItem(n, l, used.length <= FEW, only)),
       idle.length ? h("p", { class: "help" }, () => t("form.leftOut", { names: idle.join(", ") })) : null,
       swings(form) ? field("sigma", "form.sigma", numeric(() => form.sigma_deg, v => { form.sigma_deg = v; }, { min: 0, max: 60 }), { unit: "°", help: "form.sigmaHelp" }) : null,
       form.physics === "thermoelastic" && start.delta_T_K != null ? field("delta", "form.delta", numeric(() => form.delta_T_K, v => { form.delta_T_K = v; }), { unit: "K", help: "form.deltaHelp", times: () => timesOf("delta_T_K", "delta", form.delta_T_K, "K") }) : null,
-      h("div", { class: "adds" }, hasForces(form.physics) ? button(() => t("form.addForce"), () => add({ force: { ...NEW_FORCE } }), "small") : null,
-        hasHeat(form.physics) ? button(() => t("form.addHeat"), () => add({ power_W: NEW_POWER_W }), "small") : null));
+      h("div", { class: "adds" }, hasForces(form.physics) ? button(() => t("form.addForce"), () => newLoad({ force: { ...NEW_FORCE } }, () => somewhere("+z")), "small") : null,
+        hasHeat(form.physics) ? button(() => t("form.addHeat"), () => newLoad({ power_W: NEW_POWER_W }, () => somewhere("+z")), "small") : null));
   }
 
   const lockedSupport = i => locked.some(x => x.field === `supports[${i}]`);
@@ -193,12 +213,7 @@ export async function conditions(root, { id }, app) {
     const { form } = S, stays = form.supports.length === 1 || locked.some(x => x.field.startsWith("supports["));  // removing one would move a locked one's place
     return group("supports", "form.supports", ...form.supports.map((s, i) => lockedSupport(i) ? null : supportItem(s, i, form.supports.length <= FEW, stays)),
       cools(form) ? field("temperature", "form.temperature", numeric(() => form.temperature_K, v => { form.temperature_K = v; }, { min: 0 }), { unit: "K", help: "form.temperatureHelp" }) : null,
-      h("div", { class: "adds" }, button(() => t("form.addSupport"), () => rebuild(() => {
-        const cooled = !hasForces(form.physics);
-        folds.set(`supports[${form.supports.length}]`, true);
-        form.supports.push({ region: somewhere("-z"), fix: cooled ? [] : [...AXES], cooled });
-        if (cooled) form.temperature_K ??= start.temperature_K ?? ROOM_K;
-      }, `supports[${form.supports.length}].region`), "small")));
+      h("div", { class: "adds" }, button(() => t("form.addSupport"), () => newSupport(() => somewhere("-z")), "small")));
   }
   const KINDS = ["design", "keep_solid", "keep_out", ...(canVoid ? ["void"] : [])];
   const roleOf = n => choice(KINDS.map(k => [k, () => t(`role.${k}`)]), S.form.roles[n], v => { S.form.roles[n] = v; });
@@ -243,23 +258,25 @@ export async function conditions(root, { id }, app) {
     return n;
   }
   // The reader marks an area on the picture; `use(area)` puts it into the form.
-  let picking = null;
-  async function pick(use, at) {
+  let picking = null;  // the area being marked
+  async function pick(use, at, { tool = null, whole = false, through = false, how = "place.how" } = {}) {
     stopPicking();
     const mine = picking = new AbortController(), view = await stage.viewer();
     if (!view || nowhere() || picking !== mine || signal.aborted) { if (picking === mine) stopPicking(); return; }
     hint.hidden = false;
+    fill(hint.firstChild, () => t(how));
+    picked(tool);
     place.scrollIntoView({ block: "nearest" });
-    stage.pickArea(view, S.body, { box: part === "box", signal: mine.signal, done: area => {
+    stage.pickArea(view, S.body, { box: part === "box", whole, through, signal: mine.signal, done: area => {
       stopPicking();
-      rebuild(() => use(area), at);
+      if (at) rebuild(() => use(area), at); else use(area);
     } });
   }
-  function stopPicking() { picking?.abort(); picking = null; hint.hidden = true; }
+  function stopPicking() { picking?.abort(); picking = null; hint.hidden = true; picked(null); }
   // Nothing to mark an area on: no picture, or one of another size than the form says by now.
   const sized = () => JSON.stringify([S.form.size_mm, S.form.scale]);
   const nowhere = () => S.body?.sized !== sized() || S.canDraw === false;
-  const offer = () => { for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere(); };
+  const offer = () => { for (const b of body.querySelectorAll(".pick")) b.disabled = nowhere(); picked(toolNow); };
 
   function areaItem(n, a, open) {
     const at = `areas.${n}`, title = () => regionOf(n), across = a.face ? AXES.indexOf(a.face[1]) : -1;
@@ -281,8 +298,7 @@ export async function conditions(root, { id }, app) {
     return group("areas", "place.title", h("p", { class: "help" }, () => t("place.help")), ...all.map(([n, a]) => areaItem(n, a, all.length <= FEW)),
       h("div", { class: "adds" }, button(() => t("place.pickNew"), () => pick(area => { addArea(area); }, "areas"), "small pick"),
         button(() => t("place.typeNew"), () => rebuild(() => {
-          const [lo, hi] = copy(corners()), third = (x, k) => Number((lo[k] + x * (hi[k] - lo[k]) / 3).toFixed(3));
-          addArea({ face: null, min_mm: AXES.map((_, k) => third(1, k)), max_mm: AXES.map((_, k) => third(2, k)) });
+          addArea(middle());
         }, "areas"), "small")));
   }
 
@@ -352,6 +368,17 @@ export async function conditions(root, { id }, app) {
     if (!names.length) return null;
     return item("roles", () => t("form.roles"), () => number(names.length), names.length <= FEW_REGIONS, h("p", { class: "help" }, () => t("form.rolesHelp")), ...rows);
   }
+  // CPU or one of the GPUs; without one it says why, and how to use a GPU that PyTorch cannot see yet.
+  function device() {
+    const { gpus = [], install = null } = S.devices ?? {};
+    const e = h("select", { onchange: x => { S.device = x.target.value; keepDevice(S.device); outline(); } },
+      [["cpu", () => t("device.cpu")], ...gpus.map(g => [g.id, g.name])].map(([v, words]) => h("option", { value: v }, words)));
+    e.value = S.device;
+    e.disabled = !gpus.length;
+    const box = field("device", "device.label", e, { help: !S.devices ? "device.looking" : gpus.length ? "device.help" : install ? "device.install" : "device.none" });
+    if (install) box.append(h("pre", { class: "cmd", tabindex: "0" }, install.join("\n")));
+    return box;
+  }
   function material() {
     const c = S.form.constraint, whole = "mass_g" in c;
     const amount = whole ? field("amount", "form.mass", numeric(() => c.mass_g, v => { c.mass_g = v; }, { min: 0 }), { unit: "g", help: "form.massHelp" })
@@ -359,7 +386,7 @@ export async function conditions(root, { id }, app) {
     const size = numeric(() => S.h, v => { S.h = v; }, { min: 0 });
     size.setAttribute("list", "sizes");
     const all = [...new Set([ownSize, ...limits.h_mm])].sort((a, b) => a - b);
-    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
+    return group("amounts", "form.material", amount, field("h", "form.h", size, { unit: "mm", help: "form.hHelp" }), device(), h("datalist", { id: "sizes" }, all.map(v => h("option", { value: v }))));
   }
   function draw() {
     stopPicking();
@@ -369,12 +396,131 @@ export async function conditions(root, { id }, app) {
     physics.disabled = !!locked.length;
     fill(body, field("physics", "form.physics", physics, { help: locked.length ? "form.physicsLocked" : null }), size(), loads(), supports(), areas(), loadCases(), roles(), stuff(), material(),
       locked.length ? h("section", { class: "group", id: "locked" }, h("h2", {}, () => t("form.locked")), h("p", { class: "help" }, () => t("form.lockedHelp")),
-        h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple", moments[x.field], "N·mm")].filter(Boolean).join(". "))))) : null,
-      h("div", { class: "adds" }, reset));
+        h("ul", {}, locked.map(x => h("li", {}, () => [say(x), timesOf(x.field, "couple", moments[x.field], "N·mm")].filter(Boolean).join(". "))))) : null);
     offer();
+    choose(S.at, false);
   }
   const reset = button(() => t("form.reset"), () => rebuild(() => { S.form = copy(start); S.h = startSize; grown = start.scale; folds.clear(); }, "physics"), "small");
   reset.id = "reset";
+
+  // ---- the frame: tools, the tree, the card of the chosen item, tags on the part ----
+  // Every field is in the page; the card shows those of `S.at`, the place of a group or of an item in it.
+  const GROUPS = ["physics", "size", "loads", "supports", "areas", "cases", "roles", "material", "amounts", "locked"];
+  const heads = () => [...body.children].filter(e => !e.classList.contains("adds"));
+  const boxOf = key => key === "locked" ? body.querySelector("#locked") : places.get(key)?.box;
+  // The key that shows `box`: its item's when that has a node of its own, else its group's.
+  function keyOf(box) {
+    if (!box) return null;
+    if (box.id === "locked") return "locked";
+    const own = box.closest(".item[data-field]"), place = own?.dataset.field;
+    if (own && !place.startsWith("cases.")) return place;
+    return GROUPS.find(k => boxOf(k)?.contains(box)) ?? null;
+  }
+  function choose(key, focus = true) {
+    if (key && !boxOf(key)) key = null;
+    S.at = key;
+    const target = key && boxOf(key), item = target?.matches(".group > .item");
+    for (const g of heads()) {
+      g.classList.toggle("off", !target || !g.contains(target));
+      if (!g.contains(target) || !g.matches(".group")) continue;
+      for (const e of g.children) {
+        const kid = e.matches(".item"), cases = key === "cases";
+        // an item shows itself and what it shares with the others (the swing, the temperature); its group the rest
+        e.classList.toggle("off", item ? kid ? e !== target : !e.matches(".fld") : kid && !cases);
+      }
+    }
+    if (target?.matches("details")) target.open = true;
+    card.hidden = !target;
+    outline();
+    if (focus && target) (target.querySelector("select:not(:disabled), input:not(:disabled)") ?? card.querySelector("button"))?.focus({ preventScroll: true });
+    if (S.drawn) stage.viewer().then(v => { if (!signal.aborted) v?.resize(); });
+  }
+  const close = h("button", { type: "button", class: "shut", "aria-label": () => t("page.close"), onclick: () => { const k = S.at; choose(null, false); nodes.box.querySelector(`[data-key="${CSS.escape(k)}"]`)?.focus(); } }, "×");
+  const nodes = bench.tree(key => choose(key)), labels = bench.tags((key, focus) => choose(key, focus));
+  const TONE = { keep_solid: "solid", keep_out: "empty", design: "free", void: "free" };
+  function outline() {
+    const { form } = S, bad = key => { const b = boxOf(key); return !!b && (b.hasAttribute("data-bad") || !!b.querySelector("[data-bad]")); };
+    const node = (key, name, value = null, more = {}) => ({ key, name, value, bad: bad(key), ...more });
+    const used = Object.entries(form.loads).filter(([, l]) => usesLoad(form.physics, l)), own = Object.keys(form.areas);
+    const out = [
+      form.size_mm || scaled ? node("size", () => t("size.title"), () => form.size_mm ? form.size_mm.map(v => v ?? "?").join("×") : `×${form.scale ?? "?"}`) : null,
+      node("physics", () => t("tree.physics"), () => t(`physics.${form.physics}`)),
+      node("material", () => t("stuff.title"), () => t(`stuff.${materialOf(form) ?? "other"}`)),
+      node("supports", () => t("form.supports"), () => number(form.supports.length)),
+      ...form.supports.map((s, i) => lockedSupport(i) ? null : node(`supports[${i}]`, () => t("form.support", { n: i + 1 }), () => regionOf(s.region), { under: true, tone: s.cooled && !s.fix.length ? "cold" : "held" })),
+      node("loads", () => t("form.loads"), () => number(used.length)),
+      ...used.map(([n, l]) => node(`loads.${n}`, () => loadName(n), () => l.force ? `${l.force.magnitude_N ?? "?"} N` : `${l.power_W ?? "?"} W`, { under: true, tone: l.force ? "force" : "heat" })),
+      node("cases", () => t("case.title"), () => number(Object.keys(form.cases).length)),
+      node("areas", () => t("tree.areas"), () => own.length ? number(own.length) : ""),
+      ...own.map(n => node(`areas.${n}`, () => regionOf(n), () => t(usesOf(form, n) ? "tree.used" : `tree.${form.roles[n]}`), { under: true, tone: TONE[form.roles[n]] })),
+      boxOf("roles") ? node("roles", () => t("form.roles"), () => number(Object.keys(form.roles).length - own.length)) : null,
+      node("amounts", () => t("form.material"), () => "mass_g" in form.constraint ? `${form.constraint.mass_g ?? "?"} g` : `${percent(form.constraint.volume_fraction) ?? "?"}%`),
+      boxOf("locked") ? node("locked", () => t("form.locked"), () => number(locked.length)) : null,
+    ].filter(Boolean);
+    // a group whose item is wrong says so itself, so that the mark is seen at a glance
+    nodes.draw(out, S.at);
+    drawTags(used);
+  }
+  // The box of a region in mm, as far as the page knows it: areas of its own and whole sides.
+  function boxAt(region) {
+    const a = S.form.areas[region], [lo, hi] = corners(), side = a ? a.face : region.startsWith("face_") ? region.slice(5) : null;
+    if (!a && !side) return null;
+    const from = [...(a ? a.min_mm : lo)], to = [...(a ? a.max_mm : hi)];
+    if (![...from, ...to].every(Number.isFinite)) return null;
+    if (side) { const k = AXES.indexOf(side[1]); if (side[0] === "+") from[k] = to[k]; else to[k] = from[k]; }
+    return { from, to, centre: from.map((v, k) => (v + to[k]) / 2) };
+  }
+  let view3d = null;
+  function drawTags(used) {
+    const forces = used.filter(([, l]) => l.force), known = forces.every(([, l]) => boxAt(l.region)) && !locked.length;
+    stage.box.toggleAttribute("data-tagged", known);  // the page's tags stand for the view's own numbers
+    labels.draw([
+      ...S.form.supports.map((s, i) => lockedSupport(i) || !boxAt(s.region) ? null : { key: `supports[${i}]`, tone: "held", name: () => t("form.support", { n: i + 1 }), at: () => boxAt(s.region)?.centre }),
+      ...(known ? forces : []).map(([n, l]) => ({ key: `loads.${n}`, tone: "force", name: () => loadName(n), value: l.force.magnitude_N, unit: "N", at: () => { const b = boxAt(l.region); return b && view3d?.tail(b.centre, vector(l.force).slice(0, 3)); },
+        put: v => { l.force.magnitude_N = v; const e = places.get(`loads.${n}.size`); if (e) { e.input.value = v ?? ""; clear(e.input); } edited(); } })),
+    ].filter(Boolean), S.at);
+    if (view3d) labels.place(p => S.drawn ? view3d.spot(p) : null);
+  }
+  // A press on the picture chooses what stands there.
+  function pressedAt(from, dir) {
+    if (!S.body) return;
+    const near = reach(S.body, from, dir);
+    const on = (key, region) => { const b = boxAt(region), d = b && enters(b.from.map(v => v - S.body.h), b.to.map(v => v + S.body.h), from, dir); return d == null || d > near + 0.1 * S.body.h ? null : { key, size: Math.hypot(...b.to.map((v, k) => v - b.from[k])) }; };
+    const found = [...S.form.supports.map((s, i) => lockedSupport(i) ? null : on(`supports[${i}]`, s.region)), ...Object.entries(S.form.loads).map(([n, l]) => usesLoad(S.form.physics, l) ? on(`loads.${n}`, l.region) : null),
+      ...Object.keys(S.form.areas).map(n => usesOf(S.form, n) ? null : on(`areas.${n}`, n))].filter(Boolean).sort((a, b) => a.size - b.size);  // the smallest that was met
+    choose(found[0]?.key ?? null, false);
+  }
+
+  // The tools. One that places something asks for a press on the part; without a picture it takes a whole side.
+  const PLACED = {
+    support: { how: "how.support", whole: true, use: a => newSupport(() => a?.side ? `face_${a.side}` : a ? addArea(a) : somewhere("-z")) },
+    force: { how: "how.force", use: a => newLoad({ force: { ...NEW_FORCE } }, () => a ? addArea(a) : somewhere("+z")) },
+    heat: { how: "how.heat", use: a => newLoad({ power_W: NEW_POWER_W }, () => a ? addArea(a) : somewhere("+z")) },
+    solid: { how: "how.solid", through: true, use: a => mark(a, "keep_solid") }, empty: { how: "how.empty", through: true, use: a => mark(a, "keep_out") },
+  };
+  function mark(area, role) {
+    let n;
+    rebuild(() => { n = addArea(area ? { ...area, face: null } : middle());  // through the part from a side, not its outermost cells
+      S.form.roles[n] = role; }, "areas");
+    choose(`areas.${n}`);
+  }
+  const middle = () => { const [lo, hi] = corners(), third = (x, k) => Number((lo[k] + x * (hi[k] - lo[k]) / 3).toFixed(3)); return { face: null, min_mm: AXES.map((_, k) => third(1, k)), max_mm: AXES.map((_, k) => third(2, k)) }; };
+  function use(name) {
+    const again = tools.box.querySelector('[aria-pressed="true"]')?.dataset.tool === name;
+    stopPicking();
+    if (again) return;
+    if (!PLACED[name]) return choose(name === "size" && !boxOf("size") ? "physics" : name);
+    const { use: place, how, whole = false, through = false } = PLACED[name];
+    if (nowhere()) return place(null);
+    pick(place, null, { tool: name, whole, through, how });
+  }
+  const useless = () => [S.form.size_mm || scaled ? null : "size", hasForces(S.form.physics) ? null : "force", hasHeat(S.form.physics) ? null : "heat"].filter(Boolean);
+  let toolNow = null;
+  // What places something waits for the picture, except in a browser that never draws one.
+  function picked(tool) {
+    toolNow = tool;
+    tools?.set(tool, [...useless(), ...(nowhere() && S.canDraw !== false ? Object.keys(PLACED) : [])]);
+  }
 
   // ---- what is wrong, at its field ----
   function clear(input) {  // the message of one control, or of all
@@ -420,7 +566,8 @@ export async function conditions(root, { id }, app) {
 
   // ---- the foot: how it stands, and the button ----
   const status = h("p", { class: "status", role: "status" }), general = h("div", { class: "ferr", role: "alert", hidden: true }), acts = h("div", { class: "adds" });
-  const review = button(() => t("form.review"), () => reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, preview: S.preview }, app), "primary large");
+  let devices = null;  // the question what a run can compute on, while it is asked
+  const review = button(() => t("form.review"), async () => { await devices; if (signal.aborted || S.phase !== "ready") return; reviewAndRun({ draft: id, name, rev: S.rev, h_mm: S.h, max_iter: limits.max_iter, device: S.device, preview: S.preview }, app); }, "primary large");
   review.id = "review";
   // phase -> [data-state of the screen, its words, what the strip over the picture says]
   const PHASES = {
@@ -434,6 +581,7 @@ export async function conditions(root, { id }, app) {
     const [state, words, over] = PHASES[to];
     screen.dataset.state = state;
     screen.dataset.rev = S.rev;
+    outline();
     review.disabled = to !== "ready";
     const text = () => t(words, { cells: S.preview ? number(S.preview.grid.cells) : "" });
     if (status.textContent !== text()) fill(status, text);
@@ -446,6 +594,7 @@ export async function conditions(root, { id }, app) {
       ...(to === "moved" ? [button(() => t("save.theirs"), theirs, "small"), button(() => t("save.mine"), mine, "small")] : []));
   }
   function goToWrong() {
+    choose(keyOf(wrong.box), false);
     const to = wrong.input && !wrong.input.matches("[role=group]") ? wrong.input : wrong.input?.querySelector("input") || wrong.err;
     to.focus();
     wrong.box.scrollIntoView({ block: "center" });
@@ -561,30 +710,44 @@ export async function conditions(root, { id }, app) {
     return [h("label", { class: "tick" }, on, h("span", {}, () => t(words))), on, name];
   };
   const layers = stage.AREAS.map(name => layer(name, `stage.${name}`));
-  const place = h("div", { class: "place" }, stage.box, strip, hint);
+  const place = h("div", { class: "place" }, stage.box, labels.box, strip, hint);
   // a free body's arrows are its loads with its own inertia, not the numbers of the form
-  const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
-  const screen = h("div", { id: "conditions", "data-state": "busy", "data-draft": id },
-    h("div", { class: "lead" }, h("h1", { tabindex: "-1" }, name), h("p", {}, () => t("form.lead"))),
-    h("div", { class: "split" },
-      h("div", { class: "beside" }, balance, h("section", { class: "picture card", "aria-label": () => t("stage.label") }, place, noView, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0]))))),
-      h("form", { class: "conditions card", novalidate: true, "aria-label": () => t("form.label"), onsubmit: e => e.preventDefault() }, body,
-        h("div", { class: "foot" }, status, general, acts, review))));
+  const balance = locked.some(x => x.field === "inertia_relief") ? h("p", { id: "balance", class: "small panel", hidden: true }, () => t("stage.balance")) : null;
+  const tools = bench.ribbon([["kit.part", ["size"]], ["kit.held", ["support"]], ["kit.acts", ["force", "heat"]], ["kit.areas", ["solid", "empty"]], ["kit.made", ["material", "amounts"]]], use, review);
+  const side = h("aside", { class: "panel outline", "aria-label": () => t("bench.tree") }, h("h1", { tabindex: "-1" }, name), h("p", { class: "sr" }, () => t("form.lead")), balance, nodes.box, h("div", { class: "end" }, reset));
+  const card = h("form", { class: "conditions panel", novalidate: true, hidden: true, "aria-label": () => t("form.label"), onsubmit: e => e.preventDefault() }, close, body);
+  const looks = bench.views(async v => (await stage.viewer())?.fit(v));
+  const screen = h("div", { id: "conditions", class: "bench", "data-state": "busy", "data-draft": id }, tools.box,
+    h("div", { class: "desk" }, h("section", { class: "picture", "aria-label": () => t("stage.label") }, place, noView), side, looks, card),
+    h("div", { class: "foot" }, status, general, acts, h("div", { class: "under" }, h("p", { class: "muted small" }, h("span", { class: "long" }, () => t("stage.tag")), h("span", { class: "short" }, () => t("stage.tagShort"))), h("div", { class: "ticks" }, layers.map(l => l[0])))));
   fill(root, screen);
+  stage.cover(() => bench.covered(place, [side, card, looks]));
 
   const lost = unsaved.get(id);  // on the revision it was made on: another window's change since is not written over
   if (lost && !same(sending(lost.form), S.saved)) [S.form, S.rev, S.unanswered] = [copy(lost.form), lost.rev, lost.unanswered];
   grown = S.form.scale > 0 ? S.form.scale : start.scale;
+  S.at = Object.keys(S.form.loads).filter(n => usesLoad(S.form.physics, S.form.loads[n])).map(n => `loads.${n}`)[0] ?? "supports";
   draw();
   stage.viewer().then(v => {
     S.canDraw = !!v;
     if (signal.aborted) return;
-    if (v) { v.resize(); for (const [, on, name] of layers) { on.checked = v.layers[name]; on.disabled = false; } }
-    else { place.hidden = true; noView.hidden = false; screen.querySelector(".under").hidden = true; }
+    if (v) {
+      view3d = v;
+      v.onframe = () => labels.place(p => S.drawn ? v.spot(p) : null);
+      stage.onPress(v, pressedAt, signal);
+      v.resize(); for (const [, on, name] of layers) { on.checked = v.layers[name]; on.disabled = false; } }
+    else { place.hidden = looks.hidden = true; noView.hidden = false; screen.querySelector(".under").hidden = true; }
     phase(S.phase);
   });
   stage.call(() => t("stage.name", { name: name() }));
   edited(0);
+  devices = ask("/api/devices", undefined, { signal, limit: PREVIEW_MS }).then(d => {
+    if (signal.aborted) return;
+    S.devices = d.ok ? d.body : { gpus: [], install: null };
+    S.device = S.devices.gpus.some(g => g.id === deviceKept()) ? deviceKept() : "cpu";
+    const old = places.get("device")?.box;
+    if (old) { const held = old.contains(document.activeElement); old.replaceWith(device()); if (held) places.get("device").input.focus(); }
+  });
 
   const stay = e => { if (dirty()) e.preventDefault(); };
   addEventListener("beforeunload", stay);
@@ -594,6 +757,9 @@ export async function conditions(root, { id }, app) {
       removeEventListener("beforeunload", stay);
       removeEventListener("keydown", escape);
       stopPicking();
+      if (view3d) view3d.onframe = null;
+      delete stage.box.dataset.tagged;
+      stage.cover(() => null);
       if (dirty()) { unsaved.set(id, { form: copy(S.form), rev: S.rev, unanswered: S.unanswered }); save(); } else clearTimeout(S.timer);
       stage.release(place);
     },

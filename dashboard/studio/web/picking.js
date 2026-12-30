@@ -64,6 +64,22 @@ export function patch(body, start) {
   return [to(-r), to(r)];
 }
 
+// How far along the line it enters the box `lo` to `hi`, null when it misses it.
+export function enters(lo, hi, from, dir) {
+  let near = -Infinity, far = Infinity;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(dir[a]) < 1e-12) { if (from[a] < lo[a] || from[a] > hi[a]) return null; continue; }
+    const s = (lo[a] - from[a]) / dir[a], e = (hi[a] - from[a]) / dir[a];
+    [near, far] = [Math.max(near, Math.min(s, e)), Math.min(far, Math.max(s, e))];
+  }
+  return near <= far && far > 0 ? Math.max(0, near) : null;
+}
+// How far along the line the part begins; Infinity when it is missed.
+export function reach(body, from, dir) {
+  const met = hit(body, from, dir);
+  return met ? (body.origin[met.axis] + (met.cell[met.axis] + (met.sign > 0 ? 1 : 0)) * body.h - from[met.axis]) / dir[met.axis] : Infinity;
+}
+
 // The part's surface as quads: {position, normal}, 18 numbers for each side of a cell that nothing covers.
 export function skin(body) {
   const { shape: [nx, ny, nz], h, origin } = body, position = [], normal = [];

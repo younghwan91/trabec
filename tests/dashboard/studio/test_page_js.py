@@ -376,6 +376,22 @@ def test_the_new_fields_are_checked_and_sent(tmp_path):
     assert got[7:] == [{"down": {"mean": {"tip": 1}, "weight": 1}}, {"a.b": 1}, {}, "petg", "area2"]
 
 
+@needs_node
+def test_the_file_of_the_modes_is_taken_apart(tmp_path):
+    import base64
+    import struct
+
+    data = struct.pack("<6f", 0, 1, 2, 3, 4, 5) + struct.pack("<6f", *[0.5] * 6)
+    data += struct.pack("<6f", *[1] * 6) + struct.pack("<4I", 0, 1, 1, 0)
+    got = node(tmp_path, """
+        const v = await import(given[0]), bytes = Uint8Array.from(atob(given[1]), c => c.charCodeAt(0));
+        const p = v.unpack(bytes, { vertices: 2, modes: 2, quads: 1 });
+        let refused = false; try { v.unpack(bytes, { vertices: 3, modes: 2, quads: 1 }); } catch (e) { refused = true; }
+        return [[...p.position], p.shapes.map(s => s[0]), [...p.quads], refused];""",  # noqa: E501
+        [(WEB / "vibration.js").as_uri(), base64.b64encode(data).decode()])  # fmt: skip  # noqa: E501
+    assert got == [[0, 1, 2, 3, 4, 5], [0.5, 1], [0, 1, 1, 0], True]
+
+
 # ---- the sources -----------------------------------------------------------------------------
 
 

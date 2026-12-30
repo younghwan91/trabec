@@ -18,6 +18,8 @@ trajectories and data CPU seconds needed).
     trabec from-photo <image> --known-mm <L> --thickness-mm <T> [--description "..."] --out <dir>
     trabec export <run dir> [--format stl|3mf] [--out <file>] [--min-wall-mm 0.8] [--smooth 100]
     trabec mesh-error <run dir> [--max-seconds 3600] [--max-gb <n>] [--out <file>]
+    trabec modes <run dir> [--density <g/cm3>] [--mass <region>=<g> ...]
+    trabec devices
     trabec studio [--port 8780] [--no-browser]
 
 draft lets an agent pick the physics and write the scene (`trabec.agent.draft`), checked by the
@@ -2351,6 +2353,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-gb", type=float, default=None,
         help="skip a mesh expected to need more memory (default: 80 %% of what is free)",
     )  # fmt: skip
+    modes = groups.add_parser("modes", help="how a finished run's design vibrates")
+    modes.add_argument("run", type=Path, metavar="RUN_DIR", help="output folder of p0 run")
+    modes.add_argument("--problem", type=Path, default=None, help="the run's scene, if it moved")
+    modes.add_argument("--density", type=float, default=None, help="g/cm3 (default: the scene's)")
+    modes.add_argument("--mass", action="append", default=[], metavar="REGION=G",
+                       help="something of G grams that rides on a region; repeatable")  # fmt: skip
+    devices = groups.add_parser("devices", help="list what --device may name on this computer")
+    devices.add_argument("--json", action="store_true", help="one JSON line")
     studio = groups.add_parser("studio", help="set up and run a part of your own in the browser")
     studio.add_argument(
         "--port", type=_port, default=STUDIO_PORT, help="port, or the next free one (%(default)s)"
@@ -2364,6 +2374,80 @@ def _port(text: str) -> int:
     if not 0 <= port <= 65535:
         raise ValueError(text)
     return port
+
+
+def _masses(texts: list[str]) -> list[tuple[str, float]]:
+    out = []
+    for text in texts:
+        name, _, g = text.rpartition("=")
+        try:
+            grams = float(g)
+        except ValueError:
+            grams = math.nan
+        if not name or not (math.isfinite(grams) and grams > 0):
+            raise UsageError(f"--mass: {text!r} is not <region>=<grams>")
+        out.append((name, grams))
+    return out
+
+
+def cmd_modes(args) -> int:
+    """modes.json and modes.bin: how a finished run's design vibrates (`report.modes`)."""
+    from trabec.problem.scene import build_scene, is_scene, read_yaml
+    from trabec.report import modes
+
+    problem, design, _ = _finished_design(args.run, args.problem)
+    material = problem.settings.material
+    if not all(hasattr(material, k) for k in ("E0", "nu")):
+        raise UsageError(f"{args.run}: only a design that carries forces vibrates")
+    options = json.loads((args.run / "runtime.json").read_text())["options"]
+    path = args.problem or Path(options["problem"])
+    raw = read_yaml(path)
+    if not is_scene(raw):
+        raise UsageError(f"{path} is not a scene file; modes works on runs of scenes")
+    build = build_scene({"name": path.stem} | raw, path.parent, h_mm=problem.settings.h_mm)
+    density = args.density if args.density is not None else build.density_g_cm3
+    if density is None or not (math.isfinite(density) and 0 < density <= 50):
+        raise UsageError("give the material's --density in g/cm3 (the scene has none)")
+    free = raw.get("inertia_relief")
+    masses = [(m["region"], float(m["mass_g"])) for m in free["masses"]] if free else []
+    riding = _masses(args.mass)
+    for name, _ in riding:
+        if name not in build.regions:
+            raise UsageError(f"--mass: the scene has no region {name!r}")
+    fixed = None if free else problem.basis.fixed.numpy()
+    cells = (design > 0.5).numpy()
+    try:
+        doc, shapes = modes.design_modes(
+            cells, problem.settings.h_mm, material, density, fixed=fixed,
+            masses=[(build.regions[n].nodes.numpy(), g) for n, g in [*masses, *riding]],
+        )  # fmt: skip
+    except ValueError as err:
+        raise UsageError(str(err)) from None
+    # the free body's own lumped masses, and apart from them what --mass put on the part
+    doc["masses"] = [{"region": n, "g": g} for n, g in masses]
+    doc["riding"] = [{"region": n, "g": g} for n, g in riding]
+    parts = modes.surface(cells, problem.settings.h_mm, problem.domain.origin_mm, shapes)
+    doc = modes.write(args.run, doc, *parts)
+    for i, f in enumerate(doc["hz"]):
+        half = doc["hz_half_cells"]
+        _say(f"trabec: mode {i + 1}: {f:.4g} Hz" + (f" ({half[i]:.4g} at h/2)" if half else ""))
+    print(json.dumps({"command": "modes", "out": str(args.run / modes.JSON), **doc, "exit": 0}))
+    return EXIT_OK
+
+
+def cmd_devices(args) -> int:
+    """What `--device` may name here: the CPU, and every GPU that this PyTorch can use."""
+    import torch
+
+    n = torch.cuda.device_count() if torch.cuda.is_available() else 0
+    gpus = [{"id": f"cuda:{i}", "name": torch.cuda.get_device_name(i)} for i in range(n)]
+    if args.json:
+        print(json.dumps({"torch": torch.__version__, "gpus": gpus}))
+        return EXIT_OK
+    print(f"cpu (PyTorch {torch.__version__})")
+    for g in gpus:
+        print(f"{g['id']}  {g['name']}")
+    return EXIT_OK
 
 
 def cmd_studio(args) -> int:
@@ -2869,6 +2953,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_export(args)
         if args.group == "studio":
             return cmd_studio(args)
+        if args.group == "devices":
+            return cmd_devices(args)
+        if args.group == "modes":
+            return cmd_modes(args)
         if args.threads is not None and args.threads < 1:
             raise UsageError(f"--threads must be at least 1, got {args.threads}")
         record = runtime.configure(threads=args.threads)

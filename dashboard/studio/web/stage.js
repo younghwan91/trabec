@@ -7,6 +7,8 @@ import { areaOf, hit, onLayer, patch } from "./picking.js";
 import { lang, onLang, t } from "./words.js";
 
 export const AREAS = ["solid", "void"];  // the layers with a switch of their own
+let covered = () => null;  // what panels of the screen cover of the stage, px on each side
+export const cover = f => { covered = f; };
 let made = null, words = null, name = () => "";
 export const box = h("div", { class: "v3d-stage", id: "stage" });
 
@@ -22,7 +24,7 @@ async function make() {
   let Viewer;
   [{ Viewer }, words] = await Promise.all([import("/shared/viewer3d.js"), import("/shared/viewer-words.js")]);
   speak();
-  return new Viewer(box);  // throws without WebGL
+  return new Viewer(box, { insets: () => ({ top: 0, right: 0, bottom: 0, left: 0, ...covered() }) });  // throws without WebGL
 }
 
 // The viewer, or null when this browser cannot draw.
@@ -68,11 +70,19 @@ export function onLayers(f, signal) {
 const DRAG_PX = 5;  // moved less than this, it was a press
 // The reader marks an area of `body` on the view: a press, or a drag across one side. `done(area)` once, unless
 // `signal` is aborted first. Beside the part the view turns as ever.
-export function pickArea(view, body, { box: isBox, done, signal }) {
+export function pickArea(view, body, { box: isBox, whole = false, through = false, done, signal }) {
   const canvas = view.renderer.domElement;
   let start = null;
   const sight = e => { const { from, dir } = view.ray(e.clientX, e.clientY); return [from, dir]; };
-  const area = (s, a, b) => areaOf(body, s, a, b, body.bounds, isBox);
+  const area = (s, a, b) => {
+    const found = areaOf(body, s, a, b, body.bounds, isBox);
+    return through ? { face: null, min_mm: found.min_mm.with(s.axis, body.bounds[0][s.axis]), max_mm: found.max_mm.with(s.axis, body.bounds[1][s.axis]) } : found;
+  };
+  // with `whole`, a press on an outer side of a box takes all of it: {side: "+z"}
+  const pressed = s => {
+    const found = area(s, ...patch(body, s));
+    return whole && found.face ? { side: found.face, face: found.face, min_mm: [...body.bounds[0]], max_mm: [...body.bounds[1]] } : found;
+  };
   const show = found => {  // a patch of an outer side is drawn one cell deep
     if (!found) return view.mark();
     const lo = [...found.min_mm], hi = [...found.max_mm], k = found.face ? "xyz".indexOf(found.face[1]) : -1;
@@ -80,7 +90,7 @@ export function pickArea(view, body, { box: isBox, done, signal }) {
     view.mark(lo, hi);
   };
   const now = e => {
-    if (!start.moved) return area(start, ...patch(body, start));
+    if (!start.moved) return pressed(start);
     start.end = onLayer(body, start, ...sight(e)) || start.end;
     return area(start, start.cell, start.end);
   };
@@ -98,7 +108,7 @@ export function pickArea(view, body, { box: isBox, done, signal }) {
     if (!start) {
       if (e.target !== canvas || e.buttons) return;
       const met = hit(body, ...sight(e));
-      return show(met && area(met, ...patch(body, met)));
+      return show(met && pressed(met));
     }
     start.moved ||= Math.hypot(e.clientX - start.x, e.clientY - start.y) >= DRAG_PX;
     show(now(e));
@@ -112,6 +122,20 @@ export function pickArea(view, body, { box: isBox, done, signal }) {
   on(window, "pointercancel", e => { if (start && e.pointerId !== start.id) return; start = null; view.mark(); });
   signal.addEventListener("abort", () => { view.mark(); delete box.dataset.picking; });
   box.dataset.picking = "";
+}
+
+// Presses on the view that neither turn it nor mark an area: `f(from, dir)`, until `signal` is aborted.
+export function onPress(view, f, signal) {
+  const canvas = view.renderer.domElement;
+  let at = null;
+  box.addEventListener("pointerdown", e => { at = e.target === canvas && e.button === 0 && e.isPrimary && !("picking" in box.dataset) ? [e.clientX, e.clientY] : null; }, { signal });
+  window.addEventListener("pointerup", e => {
+    const from = at;
+    at = null;
+    if (!from || !e.isPrimary || Math.hypot(e.clientX - from[0], e.clientY - from[1]) >= DRAG_PX) return;
+    const sight = view.ray(e.clientX, e.clientY);
+    f(sight.from, sight.dir);
+  }, { signal });
 }
 
 // The screen that has the view in `place` lets go of it: what it drew is gone. Nothing happens when another

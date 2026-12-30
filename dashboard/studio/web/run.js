@@ -14,6 +14,8 @@ import { fill, h } from "./dom.js";
 import { TONE } from "./pick.js";
 import { curve, duration, Pace, rounded } from "./progress.js";
 import { result } from "./result.js";
+import { vibration } from "./vibration.js";
+import * as bench from "./bench.js";
 import * as stage from "./stage.js";
 import { nameOf, number, say, t, when } from "./words.js";
 
@@ -36,12 +38,15 @@ export async function run(root, { id }, app) {
   const status = h("div", { class: "group", role: "status" }, h("div", { class: "head" }, said, mark), silent);
   const panel = h("div", { class: "groups" }), wrong = h("p", { class: "ferr", role: "alert", hidden: true });
   const strip = h("p", { class: "strip", hidden: true }), noView = h("p", { class: "noview", hidden: true }, () => t("run.noView"));
-  const place = h("div", { class: "place" }, stage.box, strip), picture = h("section", { class: "picture card", "aria-label": () => t("run.picture") }, place, noView);
+  const place = h("div", { class: "place" }, stage.box, strip), picture = h("section", { class: "picture", "aria-label": () => t("run.picture") }, place, noView);
   // as beside the conditions: a free body's arrows are its loads with its own inertia
   const balance = R.inertia_relief ? h("p", { id: "balance", class: "small", hidden: true }, () => t("stage.balance")) : null;
   const facts = h("p", { class: "muted small" });
-  const screen = h("div", { id: "run" }, h("div", { class: "lead" }, h("p", {}, h("a", { href: "#/" }, () => t("page.back"))), h("h1", { tabindex: "-1" }, name), facts),
-    h("div", { class: "split" }, h("div", { class: "beside" }, balance, picture), h("section", { class: "card side", "aria-label": () => t("run.label") }, status, wrong, panel)));
+  const left = h("aside", { class: "panel outline" }, h("a", { href: "#/" }, () => t("page.back")), h("h1", { tabindex: "-1" }, name), facts, balance);
+  const right = h("section", { class: "panel state", "aria-label": () => t("run.label") }, status, wrong, panel);
+  const looks = bench.views(async v => (await stage.viewer())?.fit(v));
+  const screen = h("div", { id: "run", class: "bench" }, h("div", { class: "desk" }, picture, left, looks, right));
+  stage.cover(() => bench.covered(place, [left, right, looks]));
 
   // ---- the answers ----
   function take(got, n) {
@@ -102,6 +107,9 @@ export async function run(root, { id }, app) {
   const text = key => h("p", {}, () => t(key));
   const group = (...inside) => h("section", { class: "group" }, ...inside);
 
+  // The part's vibrations; the view shows the swinging design only while its own shape is there.
+  const swings = () => vibration({ url, ...R.result, signal, view: () => drawn === "result" ? stage.viewer() : null });
+
   // [Stop] asks once, in its own place.
   function stopper() {
     const box = h("div", { id: "stop" });
@@ -128,7 +136,7 @@ export async function run(root, { id }, app) {
     if (working()) return [group(h("dl", { class: "facts" }, fact("run.step", step), fact(R.continued ? "run.elapsedPart" : "run.elapsed", elapsed), fact("run.pace", speed))), chart, group(text("run.leave"), stopper())];
     if (waiting() && R.held) return [group(text("run.heldWhy"), text(R.goes_on ? "run.goesOn" : "run.startsOver"), ways(button(() => t("run.start"), () => go("requeue"), "primary")), stopper())];
     if (waiting()) return [group(ahead, text("run.leave"), stopper())];
-    if (isResult()) return result(R, change("large"));
+    if (isResult()) return result(R, R.result.vibrates ? swings() : null, change("large"));
     const on = R.can_resume ? button(() => t("run.continue"), () => go("resume"), "primary") : null;
     switch (R.state) {
       case "not_converged": return [group(text("run.openWhy"), why(), ways(on, change()))];
@@ -146,7 +154,7 @@ export async function run(root, { id }, app) {
   let told = null, before = null;
   const saysOf = () => R.stopping ? "run.stopping" : waiting() && R.held ? "run.held" : R.state === "done" && !isResult() ? "run.noRecord" : `run.${R.state}`;
   function draw() {
-    const key = JSON.stringify([R.state, R.held, R.stopping, R.started_at, R.reason, R.can_resume, R.goes_on, R.ahead, R.result]);
+    const key = JSON.stringify([R.state, R.held, R.stopping, R.started_at, R.reason, R.can_resume, R.goes_on, R.ahead, { ...R.result, modes: null }]);  // the card of the vibrations keeps its own
     if (key === told) return;
     const held = panel.contains(document.activeElement), life = `${R.state} ${R.started_at}`, turned = life !== before;
     told = key;
@@ -160,7 +168,7 @@ export async function run(root, { id }, app) {
     mark.className = `mark ${isResult() || R.state !== "done" ? TONE[R.state] ?? "" : "bad"}`;
     fill(mark, word);
     mark.hidden = word() === line();
-    fill(facts, () => [t("card.cells", { cells: R.cells == null ? "?" : number(R.cells), h: number(R.h_mm) }), t("run.limit", { n: number(R.max_iter) }), t("run.by", { name: R.by, at: when(R.created_at) }),
+    fill(facts, () => [t("card.cells", { cells: R.cells == null ? "?" : number(R.cells), h: number(R.h_mm) }), t("run.limit", { n: number(R.max_iter) }), R.device ? t("device.gpu") : null, t("run.by", { at: when(R.created_at) }),
       isResult() && R.ended_at && R.started_at ? t(R.continued ? "run.tookLast" : "run.took", { time: t(...duration(R.ended_at - R.started_at)) }) : null].filter(Boolean).join(" · "));
     const same = !turned && (working() || waiting()) && panel.dataset.for === panelKey();
     queue();
@@ -244,7 +252,7 @@ export async function run(root, { id }, app) {
     if (words) fill(strip, () => t(words));
     stage.call(() => t(drawn === "result" ? "run.nameResult" : "run.nameOpen", { name: name() }));
   }
-  function show(on) { picture.hidden = !on; arrows(); }
+  function show(on) { picture.hidden = looks.hidden = !on; arrows(); }
   function arrows() { if (balance) balance.hidden = picture.hidden || !stage.layers().includes("loads"); }
   function pictures() {
     const mine = ++turn, now = () => !signal.aborted && mine === turn;
@@ -327,11 +335,11 @@ export async function run(root, { id }, app) {
   stage.onLayers(arrows, signal);
   stage.viewer().then(v => {
     if (signal.aborted) return;
-    if (v) { v.resize(); stage.bare(v); } else { place.hidden = true; noView.hidden = false; }
+    if (v) { v.resize(); stage.bare(v); } else { place.hidden = looks.hidden = true; noView.hidden = false; }
   });
   draw();
   ticking = setInterval(figures, 1000);
   document.addEventListener("visibilitychange", seen);
   if (working() || waiting()) timer = setTimeout(look, RUN_MS);
-  return { back() { look(); watch(); }, leave() { stop(); stage.release(place); } };
+  return { back() { look(); watch(); }, leave() { stop(); stage.cover(() => null); stage.release(place); } };
 }

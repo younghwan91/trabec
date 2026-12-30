@@ -35,7 +35,7 @@ from tests.dashboard.studio.test_page_browser import (  # noqa: E402
 )
 
 pytestmark = page.pytestmark
-BY = "Test script"
+BY = "Test run"
 RESULT = {
     "cases": {
         "down": {"mean": 88.88839, "std": 1e-14, "weight": 1.0, "scale": 968.9},
@@ -74,7 +74,8 @@ STEP_S = 0.7
 GROWS = [300, STEP_S]
 STATE = "q('#run')?.dataset.state"
 SAYS = "q('#main').innerText.includes"
-NAMED = f"q('#by').value = '{BY}'; q('#by').dispatchEvent(new Event('input', {{ bubbles: true }}))"
+NAMED = (f"q('#run-title').value = '{BY}'; "
+         "q('#run-title').dispatchEvent(new Event('input', { bubbles: true }))")  # fmt: skip
 WINDOW = [
     *CANTILEVER,
     ["the window", "q('#review').click()", "q('#confirm')?.dataset.state === 'ready'"],
@@ -113,7 +114,7 @@ def start(
     url, h = f"/api/drafts/{d['id']}/revisions/1", h or d["start_h_mm"]
     post(base, f"{url}/preview", {"h_mm": h})
     token = post(base, f"{url}/confirm", {"run": {"h_mm": h, "max_iter": 300}})["token"]
-    return post(base, "/api/runs", {"token": token, "by": BY})["id"]
+    return post(base, "/api/runs", {"token": token, "title": None})["id"]
 
 
 def folder(repo: Path, id: str) -> Path:
@@ -172,7 +173,7 @@ def look(id: str, what: str, *more: str) -> list:
 # ---- the confirmation ------------------------------------------------------------------------
 
 
-def test_the_window_shows_the_engines_summary_and_waits_for_a_name(repo):
+def test_the_window_shows_the_engines_summary_and_asks_for_no_more_than_a_title(repo):
     keep = """const real = window.fetch; window.asked = 0; window.fetch = async (u, o) => {
       const r = await real(u, o);
       if (String(u).endsWith("/confirm")) { window.asked++; window.summary = (await r.clone().json()).summary; }
@@ -187,10 +188,7 @@ def test_the_window_shows_the_engines_summary_and_waits_for_a_name(repo):
          "&& window.summary.includes('digest of these conditions') && q('#confirm pre').lang === 'en'"],  # noqa: E501
         ["the settings", "", "/2.5 mm/.test(q('#confirm').innerText) && /1,536/.test(q('#confirm').innerText) "  # noqa: E501
          "&& /300/.test(q('#confirm').innerText)"],
-        ["no name", "", f"{go} && q('#by').value === '' && q('#by').autocomplete === 'off'"],
-        ["a blank is no name",
-         "q('#by').value = '  '; q('#by').dispatchEvent(new Event('input', { bubbles: true }))",
-         go],
+        ["no name is needed", "", f"!{go} && q('#run-title').value === '' && q('#run-title').placeholder === 'Cantilever'"],  # noqa: E501
         ["a name", NAMED, f"!{go}"],
         ["the focus stays inside",
          "key:Tab*9",
@@ -198,7 +196,7 @@ def test_the_window_shows_the_engines_summary_and_waits_for_a_name(repo):
         ["Korean says whose words these are",
          "q('[lang=ko]').click()",
          "/엔진이 영어로/.test(q('#confirm').innerText) && q('#confirm pre').textContent === window.summary "  # noqa: E501
-         f"&& q('#by').value === '{BY}'"],
+         f"&& q('#run-title').value === '{BY}'"],
         ["Esc", "key:Escape", "!q('#confirm') && document.activeElement.id === 'review'"],
         ["asked once", "", "window.asked === 1"],
     ]  # fmt: skip
@@ -207,7 +205,7 @@ def test_the_window_shows_the_engines_summary_and_waits_for_a_name(repo):
     assert not runs(repo)
 
 
-def test_two_presses_start_one_run_and_the_browser_keeps_the_name(repo):
+def test_two_presses_start_one_run_that_has_the_name_given(repo):
     plan(repo, hold=True, steps=[3, 0.05])
     go = "q('#confirm .go')"
     slow = """const real = window.fetch; window.sent = 0; window.fetch = async (u, o) => {
@@ -222,14 +220,13 @@ def test_two_presses_start_one_run_and_the_browser_keeps_the_name(repo):
             f"location.hash.startsWith('#/run/') && {STATE} === 'running' && !q('dialog')",
         ],
         ["sent once", "", "window.sent === 1"],
-        ["another part", "location.hash = '#/'", "q('[data-example=cantilever]')"],
-        *WINDOW[-2:],
-        ["the name", "", f"q('#by').value === '{BY}' && !q('#confirm .go').disabled"],
+        ["its name", "", f"q('h1').textContent === '{BY}'"],
+        ["in the list", "location.hash = '#/'", f"q('.runs a b')?.textContent === '{BY}'"],
     ]
     with serve(repo, ENGINE) as base:
         walk(base, steps)
     (record,) = runs(repo)
-    assert json.loads(record.read_text())["by"] == BY
+    assert json.loads(record.read_text())["title"] == BY
 
 
 def test_conditions_changed_in_another_window_start_nothing(repo):
@@ -265,7 +262,7 @@ def test_an_expired_confirmation_is_asked_for_again(repo):
         ["said", "", "/expired/.test(q('#confirm').innerText)"],
         ["again",
          "press('Look again')",
-         f"q('#confirm').dataset.state === 'ready' && q('#by').value === '{BY}'"],
+         f"q('#confirm').dataset.state === 'ready' && q('#run-title').value === '{BY}'"],
         ["now it starts", "q('#confirm .go').click()", "location.hash.startsWith('#/run/')"],
     ]  # fmt: skip
     with serve(repo, ENGINE) as base:
@@ -274,11 +271,11 @@ def test_an_expired_confirmation_is_asked_for_again(repo):
 
 
 def test_a_refused_name_can_be_corrected(repo):
-    bad = "q('#by').value = 'a\\u200bb'; q('#by').dispatchEvent(new Event('input', { bubbles: true })); q('#confirm .go').click()"  # noqa: E501
+    bad = "q('#run-title').value = 'a\\u200bb'; q('#run-title').dispatchEvent(new Event('input', { bubbles: true })); q('#confirm .go').click()"  # noqa: E501
     steps = [
         *WINDOW,
-        ["refused", bad, "q('#by').getAttribute('aria-invalid') === 'true' && !q('#confirm .ferr').hidden "  # noqa: E501
-         "&& document.activeElement.id === 'by' && !q('#confirm .go').disabled"],
+        ["refused", bad, "q('#run-title').getAttribute('aria-invalid') === 'true' && !q('#confirm .ferr').hidden "  # noqa: E501
+         "&& document.activeElement.id === 'run-title' && !q('#confirm .go').disabled"],
         ["corrected", NAMED + "; q('#confirm .go').click()", "location.hash.startsWith('#/run/')"],
     ]  # fmt: skip
     with serve(repo, ENGINE) as base:
@@ -398,7 +395,7 @@ def test_a_refusal_of_another_parts_start_names_that_part(repo):
         ]  # fmt: skip
         walk(base, steps, allow={"HTTP 404"})
     (record,) = runs(repo)
-    assert json.loads(record.read_text())["title"] == "wall_bracket"
+    assert "name: wall_bracket" in (record.parent / "scene.yaml").read_text()
 
 
 def test_a_run_that_appears_after_an_unclear_start_is_listed(repo):
@@ -832,8 +829,8 @@ BALANCE = "q('#balance')?.checkVisibility()"
 @pytest.mark.parametrize("size", [PC, PHONE], ids=["pc", "phone"])
 def test_the_arrows_of_a_free_body_are_explained_beside_its_run(repo, size):
     said = "This part is not held, so its own inertia balances the loads."
-    beside = ("(() => { const a = q('#balance').getBoundingClientRect(), b = q('.picture')"
-              ".getBoundingClientRect(); return a.bottom <= b.top && b.top - a.bottom < 24; })()")  # fmt: skip  # noqa: E501
+    beside = ("(() => { const a = q('.outline #balance').getBoundingClientRect(); "
+              "return a.top > 0 && a.bottom <= innerHeight; })()")  # fmt: skip
     with serve(repo, ENGINE) as base:
         more = {"steps": [3, 0.05], "shape": True, "final_json": RESULT, "view": VIEW}
         held = finished(base, repo, **more)
@@ -996,7 +993,7 @@ def test_the_last_step_is_not_called_the_result_while_that_is_loading(repo):
 def test_an_error_goes_once_it_is_no_longer_true(repo):
     fail = """window.real = window.fetch; window.fetch = async (u, o) => {
       if (o?.method === "POST" && window.fails) return window.fails(); return real(u, o); };"""
-    shown = "q('.side > .ferr:not([hidden])')"
+    shown = "q('.state > .ferr:not([hidden])')"
     with serve(repo, ENGINE) as base:
         over = finished(base, repo, converged=False)
         id = start(base, repo, hold=True)
@@ -1030,7 +1027,7 @@ def test_the_question_stays_while_the_queue_moves(repo):
 
 
 def test_the_time_of_a_continued_run_is_that_of_its_last_part(repo):
-    facts = "q('#run .lead').textContent"
+    facts = "q('#run .outline').textContent"
     with serve(repo, ENGINE) as base:
         whole = finished(base, repo, shape=True, final_json=RESULT)
         id = finished(base, repo, converged=False, shape=True)
@@ -1133,6 +1130,6 @@ def test_from_the_card_to_the_file_with_the_engine_itself(repo):
     with serve(repo, REAL) as base:
         walk(base, steps, timeout=250)  # 70 s of it are start-up and the driver's margin
         (record,) = runs(repo)
-        assert json.loads(record.read_text())["by"] == BY
+        assert json.loads(record.read_text())["title"] == BY
     assert re.search(r"via.{0,4}studio", (record.parent / "scene.yaml").read_text())
     shutil.rmtree(repo / "build")

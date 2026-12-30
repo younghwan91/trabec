@@ -285,7 +285,7 @@ def test_past_runs_of_one_part_are_told_apart(repo):
 
 # Everything of the picture's card is in the window as the page opens, nothing scrolled.
 ABOVE_THE_FOLD = """scrollY === 0 && q('#stage canvas') && [q('.picture'),
-  ...document.querySelectorAll('.picture :is(.strip, .under, .tick)')]
+  ...document.querySelectorAll('.bench :is(.strip, .under, .tick)')]
   .filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect())
   .every(r => r.top >= 0 && r.bottom <= innerHeight)"""
 LOW = [{**PC, "height": 720}, {**PC, "height": 800}]
@@ -294,7 +294,7 @@ LOW = [{**PC, "height": 720}, {**PC, "height": 800}]
 @pytest.mark.parametrize("size", LOW, ids=["720", "800"])
 @pytest.mark.parametrize("example", ["cantilever", "drone_frame"])
 def test_the_switches_under_the_picture_are_seen_without_scrolling(repo, size, example):
-    there = f"{ABOVE_THE_FOLD} && document.querySelectorAll('.picture .tick').length === 2"
+    there = f"{ABOVE_THE_FOLD} && document.querySelectorAll('.foot .tick').length === 2"
     with serve(repo, ENGINE) as base:
         steps = [
             *opened(base, example),
@@ -657,8 +657,8 @@ def test_the_arrows_are_spoken_of_only_beside_a_picture(repo):
 def test_a_free_body_says_why_its_arrows_differ(repo, size):
     note = "[...document.querySelectorAll('#balance')].filter(e => e.checkVisibility())"
     beside = (
-        "(() => { const a = q('#balance').getBoundingClientRect(), "
-        "b = q('.picture').getBoundingClientRect(); return a.top > 0 && a.bottom <= b.top && b.top - a.bottom < 24; })()"  # noqa: E501
+        "(() => { const a = q('.outline #balance').getBoundingClientRect(); "
+        "return a.top > 0 && a.bottom <= innerHeight; })()"
     )
     with serve(repo, ENGINE) as base:
         held = new_draft(base, "wall_bracket")
@@ -682,6 +682,7 @@ def test_the_loads_say_what_a_load_case_is(repo, example):
     with serve(repo, ENGINE) as base:
         steps = [
             *opened(base, example),
+            ["all of the loads", "q('[data-key=loads]').click()", "at('loads').checkVisibility()"],
             ["said once", "", f"at('loads').innerText.split({json.dumps(said)}).length === 2"],
             ["Korean", "q('[lang=ko]').click()", "at('loads').innerText.includes('하중 조건은')"],
         ]
@@ -1020,3 +1021,153 @@ def test_the_ways_to_begin_fit_a_phone(repo):
     with serve(repo, REAL) as base:
         walk(base, [*BOX, ["fits", "", fits], ["the first screen", "location.hash = '#/'",
                     f"q('#new-box') && {fits}"]], **PHONE)  # fmt: skip
+
+
+# ---- the bench: tools, the tree, the card and the tags ---------------------------------------
+
+SHOWN = "[...document.querySelectorAll('.conditions .fld')].filter(e => e.checkVisibility()).map(e => e.dataset.field)"  # noqa: E501
+
+
+def test_a_tool_and_a_press_place_each_kind_of_condition(repo):
+    tool = "q('[data-tool={}]').click()"
+    held = "!q('.hint').hidden && q('[data-tool={}]').ariaPressed === 'true'"
+    steps = [
+        *BOX,
+        ["the heat tool waits", "", "q('[data-tool=heat]').disabled && !q('[data-tool=force]').disabled"],  # noqa: E501
+        ["empty", tool.format("empty"), held.format("empty")],
+        ["a hole all the way through", "drag([.5, .35])",
+         "ready(2) && val('roles.area1') === 'keep_out' && val('areas.area1.z') === '0'"],
+        ["support", tool.format("support"), held.format("support")],
+        ["the whole side", "drag([.45, .6])",
+         "ready(3) && val('supports[1].region') === 'face_-y' && q('.hint').hidden"],
+        ["its fields alone", "", f"{SHOWN}.every(f => f.startsWith('supports[1]'))"],
+        ["force", tool.format("force"), held.format("force")],
+        ["put down again", tool.format("force"), "q('.hint').hidden"],
+        ["taken again", tool.format("force"), held.format("force")],
+        ["a patch", "drag([.55, .45], [.58, .46])", "ready(4) && val('loads.load2.region') === 'area2'"],  # noqa: E501
+        ["in the tree", "", "q('[data-key=\"areas.area1\"] .chip.empty') && q('[data-key=\"loads.load2\"]')"],  # noqa: E501
+        ["a setting", tool.format("amounts"), f"{SHOWN}.join() === 'amount,h,device'"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_the_tree_the_picture_and_the_card_show_one_choice(repo):
+    now = "(q('.node[aria-current]')?.dataset.key ?? null)"
+    steps = [
+        *BOX,
+        ["a load first", "", f"{now} === 'loads.load1' && q('.tag.force[data-on]')"],
+        ["from the tree", "q('[data-key=\"supports[0]\"]').click()",
+         f"{now} === 'supports[0]' && at('supports[0]').contains(document.activeElement)"],
+        ["from the picture", "drag([.6, .5]); drag([.62, .3])", f"{now} !== 'supports[0]'"],
+        ["from a tag", "q('.tag.held').click()", f"{now} === 'supports[0]'"],
+        ["closed", "q('.shut').click()", f"{now} === null && q('.conditions').hidden "
+         "&& document.activeElement.dataset.key === 'supports[0]'"],
+        ["wrong", "put('h', '')", "state() === 'refused' && q('[data-key=amounts] .need')"],
+        ["led there", "press('Show the field')",
+         f"{now} === 'amounts' && at('h').contains(document.activeElement)"],
+        ["right", "put('h', '5')", "state() === 'ready' && !q('.need')"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_a_force_is_typed_on_the_part(repo):
+    typed = "const i = q('.tag.force input'); i.focus(); i.value = '250'; i.dispatchEvent(new Event('input', { bubbles: true }))"  # noqa: E501
+    steps = [
+        *BOX,
+        ["typed", typed, "ready(2) && val('loads.load1.size') === '250'"],
+        ["in the tree", "", "q('[data-key=\"loads.load1\"] .sum').textContent === '250 N'"],
+        ["and back", "document.activeElement.blur(); put('loads.load1.size', '70')",
+         "ready(3) && q('.tag.force input').value === '70'"],
+        ["it stands by its arrow", "", "(() => { const a = q('.tag.force').getBoundingClientRect(), "  # noqa: E501
+         "b = q('#stage').getBoundingClientRect(); return a.left > b.left && a.right < b.right && a.top > b.top; })()"],  # noqa: E501
+        ["one number", "", "getComputedStyle(q('.v3d-labels')).visibility === 'hidden'"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+@pytest.mark.parametrize("size", [PC, {**PC, "width": 1024, "height": 720}], ids=["1280", "1024"])
+def test_no_panel_lies_over_another(repo, size):
+    apart = """(() => { const r = ['.outline', '.views', '.conditions', '.v3d-legend'].map(s => q(s).getBoundingClientRect());
+      return r.every((a, i) => r.every((b, j) => i >= j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top))
+        && document.documentElement.scrollHeight <= innerHeight; })()"""  # noqa: E501
+    with serve(repo, ENGINE) as base:
+        for example in ("cantilever", "drone_frame"):
+            steps = [*opened(base, example), ["apart", "", apart]]
+            if example == "cantilever":  # the window that confirms stands in the middle
+                steps += [["asked", "q('#review').click()", "q('#confirm')?.open"],
+                          ["in the middle", "", "(() => { const r = q('#confirm').getBoundingClientRect(); "  # noqa: E501
+                           "return Math.abs(r.left - (innerWidth - r.right)) < 20; })()"]]  # fmt: skip  # noqa: E501
+            walk(base, steps, allow=set(), **size)
+
+
+def test_the_card_says_what_a_run_computes_on(repo):
+    shown = "at('device').innerText"
+    tool = "q('[data-tool=amounts]').click()"
+    with serve(repo, ENGINE) as base:
+        steps = [*opened(base, "cantilever"), ["no GPU", tool, f"{shown}.includes('No NVIDIA GPU')"],  # noqa: E501
+                 ["nothing to choose", "", "at('device').querySelector('select').disabled"]]  # fmt: skip  # noqa: E501
+        walk(base, steps, allow=set())
+    gpu = {"torch": "2.16.0+cu132", "gpus": [{"id": "cuda:0", "name": "NVIDIA Test 9000"}]}
+    (repo / "plan.json").write_text(json.dumps({"devices": gpu}))
+    asked = (
+        "q('#confirm')?.dataset.state === 'ready' && q('#confirm').innerText.includes('on the GPU')"  # noqa: E501
+    )
+    with serve(repo, ENGINE) as base:
+        steps = [
+            *opened(base, "cantilever"),
+            ["a GPU", tool, f"{shown}.includes('NVIDIA Test 9000') && val('device') === 'cpu'"],
+            ["chosen", "put('device', 'cuda:0')", "val('device') === 'cuda:0' && state() === 'ready'"],  # noqa: E501
+            ["said before the run", "q('#review').click()", asked],
+            ["kept", "location.reload()", "document.readyState === 'complete' && !window.HIST"],
+            ["for the next part", START, "state() === 'ready' && val('device') === 'cuda:0'"],
+        ]  # fmt: skip
+        walk(base, steps, allow=set())
+
+
+def test_two_forces_at_one_place_have_a_number_each_at_their_own_arrow(repo):
+    tag = "q('[data-tag=\"loads.load{}\"]').getBoundingClientRect()"
+    steps = [
+        *BOX,
+        ["another force", "press('Add a force')", "ready(2)"],
+        ["at the same place", "put('loads.load2.region', 'face_+x')", "ready(3)"],
+        ["both seen", "", f"(() => {{ const a = {tag.format(1)}, b = {tag.format(2)}; return a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left; }})()"],  # noqa: E501
+        ["to the side", "put('loads.load2.dir', '+x')", "ready(4)"],
+        ["at its own arrow", "", f"{tag.format(2)}.left > {tag.format(1)}.left + 40"],
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)
+
+
+def test_a_tool_waits_for_the_picture(repo):
+    """Pressed before there is anything to press on, it would place something by itself."""
+    slow = """const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o);
+      if (String(u).endsWith("/preview")) await new Promise(ok => setTimeout(ok, 2500)); return r; };"""  # noqa: E501
+    force = "q('[data-tool=force]')"
+    steps = [
+        *OPEN,
+        ["the cards", slow, "q('[data-example=cantilever]')"],
+        ["before the picture", "q('[data-example=cantilever]').click()", f"{force}?.disabled"],
+        ["pressed in vain", f"{force}.click(); {force}.click()", "!at('loads.load1')"],
+        ["with the picture", "", f"state() === 'ready' && !{force}.disabled && rev() === '1'"],
+    ]  # fmt: skip
+    with serve(repo, ENGINE) as base:
+        walk(base, steps)
+
+
+def test_a_hole_goes_through_an_opened_shape(repo):
+    text = base64.b64encode(cube(0.0, 40.0)).decode()
+    choose = (f"const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('{text}'), c => c.charCodeAt(0))], 'cube.stl'));"  # noqa: E501
+              "const f = q('#stl-file'); f.files = d.files; f.dispatchEvent(new Event('change'));")  # fmt: skip  # noqa: E501
+    steps = [
+        *OPEN,
+        ["the ways", DRAG, "q('#open-stl')"],
+        ["opened", choose, "ready(1)"],
+        ["empty", "q('[data-tool=empty]').click()", "!q('.hint').hidden"],
+        ["through", "drag([.45, .5])", "!q('.hint') || q('.hint').hidden"],
+        ["from one side to the other", "", "(() => { const spans = [...at('areas.area3').querySelectorAll('.span')].map(s => [...s.querySelectorAll('input')].map(i => i.value).join()); return spans.includes('0,40'); })()"],  # noqa: E501
+    ]  # fmt: skip
+    with serve(repo, REAL) as base:
+        walk(base, steps)

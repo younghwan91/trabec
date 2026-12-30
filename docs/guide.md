@@ -33,12 +33,13 @@ It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks ano
 
 - **Start from a box.** Enter its size on the first screen. You can change it later.
 - **Open an STL.** The shape is the space the part may fill. It has to be one closed surface with at most 50,000 triangles. The studio reads it in millimetres; a scale of 25.4 turns inches into millimetres. STEP files are not read, so export an STL from your CAD program.
-- **Mark places.** Choose **Mark it on the part** at a load or a support, then press or drag on the 3D view. Every place can also be typed in numbers, and kept solid or empty.
+- **Place conditions.** Pick a tool on top (**Support**, **Force**, **Heat**, **Solid**, **Empty**), then press or drag on the part. A press with **Support** holds the whole side of a box. **Solid** and **Empty** go through the part. The list on the left shows what is set and what is missing; choose an item there, or on the part, to change it. Every place can also be typed in numbers.
 - **Load cases and material.** Loads in one case act together, and the part is shaped for all cases. The materials in the list are typical handbook values.
 - **Open a scene file.** The first screen also takes a [scene file](../problems/scenes/). The size of such a part stays as it is. A scene file that names a mesh is refused: open its STL instead, or use the [command line](#command-line).
 - **Limit.** A run can have up to 200,000 cells.
-- **Confirm.** The studio shows the engine's summary of the conditions, in English. You type a name, and the run uses a frozen copy of exactly those conditions. The name stays in the local files. This proves less than typing the digest at a terminal: another program on your computer could send the same request.
+- **Confirm.** The studio shows the engine's summary of the conditions, in English. The run uses a frozen copy of exactly those conditions. You can give the run a name to find it by; left empty, it is called like the part. This proves less than typing the digest at a terminal: another program on your computer could send the same request.
 - **Stop and continue.** Closing the page leaves the run going. A run stops by itself after 300 steps. If it has not converged by then, **Continue** goes on from the last saved step, with a higher limit. A run you stop before that has to start again from the beginning; one you had already continued can go on.
+- **Vibration.** The result of a part that carries forces can be asked for its natural frequencies. Give the density, and the weight of what rides on the part, such as a motor. The part is solved again with cells of half the size where that is possible; the closer the two numbers, the better they can be trusted. `trabec modes <run dir>` does the same from the command line. The optimization itself does not aim at a frequency.
 - **Your files.** Everything is in `build/studio/`. Nothing there is cleaned up for you. Close the studio before you delete the folder; your past runs go with it.
 - **Shared computers.** The studio answers only on `127.0.0.1`, but it has no login. Other accounts on the same computer can open it.
 
@@ -62,7 +63,25 @@ uv pip install --index-url https://download.pytorch.org/whl/cu132 "torch==2.16.0
 uv run --no-sync trabec p0 run problems/cantilever.yaml --out build/run --device cuda
 ```
 
-This is the build the recorded GPU runs used (on Modal, Tesla T4).
+This is the build the recorded GPU runs used (on Modal, Tesla T4). `trabec devices` lists the GPUs that PyTorch finds.
+
+**In the studio.** Start it so that uv keeps the CUDA build, then choose the GPU under **Amount**, **Computes on**:
+
+```bash
+uv run --no-sync trabec studio
+```
+
+A GPU is not always faster. Seconds per optimization step of the cantilever, measured on 2026-12-30 (mean of the steps after the fifth):
+
+| Cells | Desktop CPU (i5-13400, 4 threads) | Cloud CPU (4 cores) | Tesla T4 (2018), 2 cloud cores |
+|---:|---:|---:|---:|
+| 1,536 | 0.05 | 0.21 | 0.10 |
+| 24,000 | 0.88 | 2.97 | 0.78 |
+| 98,304 | 8.2 | not measured | 8.4 |
+
+Newer GPUs were not measured.
+
+AMD and Apple GPUs are not supported; the studio uses the CPU there.
 
 ## Command line
 
