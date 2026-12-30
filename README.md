@@ -64,7 +64,7 @@ No local setup? Try it in Google Colab on a free T4 GPU: [Open in Colab](https:/
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="The run page of trabec studio: a cantilever takes shape cube by cube while the step count rises and the objective curve falls, then the finished shape and its numbers appear" src="docs/media/studio-run.gif" width="100%"><br><sub><b>Watch it grow.</b> The cantilever from its first step to its result, 27 s of optimization shortened evenly. Until the end the page says that the shape is not a result.</sub></td>
-<td width="50%" valign="top"><img alt="The result page of trabec studio: the pointer turns the finished cantilever around, the panel scrolls to its natural frequencies, the part swings in its first mode, and the pointer rests on Download STL" src="docs/media/studio-result.gif" width="100%"><br><sub><b>Look at the result.</b> The shape from all sides, its stiffness and stress with their spread, and how it vibrates with a weight on it. The movement is drawn far larger than it is.</sub></td>
+<td width="50%" valign="top"><img alt="The result page of trabec studio: the pointer turns the finished wall bracket around, showing its bolt holes, forked arch, and pin lug, then moves up to Download STL" src="docs/media/studio-result.gif" width="100%"><br><sub><b>Look at the result.</b> A converged wall bracket turned around in 3D, with smooth STL and 3MF export and stiffness/stress numbers in the side panel.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="The run page of trabec studio: material grows from the heated base to the two cooled bars until the finished heat sink appears" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>Heat works the same way.</b> A heat sink grows between a chip and two cold bars, 7 s of optimization shortened evenly.</sub></td>
@@ -72,7 +72,7 @@ No local setup? Try it in Google Colab on a free T4 GPU: [Open in Colab](https:/
 </tr>
 </table>
 
-<sub>The recorded cantilever and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub>
+<sub>The recorded cantilever, wall bracket, and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub>
 
 - **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu). Only the optional update check and plain-language bar send anything, and only when you ask.
 - **Bring your own part.** Start from a box of any size or an STL, then press or drag on it to say where it is held and loaded. Eight examples are there to begin with.

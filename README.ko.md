@@ -64,7 +64,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 단계 수가 늘고 목적함수 곡선이 내려가는 동안 외팔보의 형상이 자라고, 끝나면 완성된 형상과 수치가 나타나는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 외팔보를 첫 단계부터 결과까지 보여 줍니다. 최적화 27초를 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
-<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 완성된 외팔보를 돌려 보고, 고유 진동수 표로 내려가 1차 모드로 떨리는 모습을 보고, STL 내려받기 단추에 포인터가 머무는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 형상을 돌려 보고, 단단한 정도와 응력을 산포와 함께 확인하고, 무게를 얹었을 때 어떻게 떨리는지 봅니다. 움직임은 실제보다 훨씬 크게 그렸습니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 완성된 벽 브래킷을 돌려 볼트 구멍과 아치형 갈래, 핀 러그를 보여 주고 STL 내려받기 단추로 이동하는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 수렴한 벽 브래킷을 3D로 돌려 보고, 매끄러운 STL·3MF 내보내기와 강성·응력 수치를 오른쪽 패널에서 확인합니다.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 뜨거운 바닥과 차가운 막대 두 개 사이에 재료가 자라 방열판이 완성되는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 칩과 차가운 막대 두 개 사이에서 방열판이 자랍니다. 최적화 7초를 고르게 줄였습니다.</sub></td>
@@ -72,7 +72,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 </tr>
 </table>
 
-<sub>녹화한 외팔보와 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
+<sub>녹화한 외팔보, 벽 브래킷, 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
 
 - **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다. [NVIDIA GPU](docs/guide.ko.md#gpu-쓰기)도 쓸 수 있습니다. 업데이트 확인과 말로 조건 채우기를 직접 쓸 때만 바깥으로 요청합니다.
 - **내 부품으로 시작할 수 있습니다.** 원하는 크기의 상자나 STL에서 시작해, 잡아 줄 곳과 힘을 받을 곳을 부품 위에 직접 표시합니다. 처음이라면 예제 여덟 개를 써 보세요.
