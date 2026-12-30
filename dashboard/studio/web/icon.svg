@@ -1,22 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- trabecula T-bracket inside a 3x3 voxel grid, matching docs/media/logo*.svg -->
+  <!-- Isometric voxel domain with sleek hollow stress-colormap arch struts, matching docs/media/logo*.svg -->
   <defs>
-    <linearGradient id="bg-light" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3b5be8"/>
-      <stop offset="100%" stop-color="#1e37a6"/>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
     </linearGradient>
-    <linearGradient id="bg-dark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#5a7aff"/>
-      <stop offset="100%" stop-color="#2b4acb"/>
+    <linearGradient id="left-l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="left-d" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="52%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f87171"/>
     </linearGradient>
   </defs>
-  <style>.tile { fill: url(#bg-light) } @media (prefers-color-scheme: dark) { .tile { fill: url(#bg-dark) } }</style>
-  <rect class="tile" x="2" y="2" width="60" height="60" rx="14"/>
-  <g fill="#ffffff" opacity="0.22">
-    <rect x="12" y="26.5" width="11" height="11" rx="2.5"/>
-    <rect x="41" y="26.5" width="11" height="11" rx="2.5"/>
-    <rect x="12" y="41" width="11" height="11" rx="2.5"/>
-    <rect x="41" y="41" width="11" height="11" rx="2.5"/>
-  </g>
-  <path fill="#ffffff" d="M14 12 H50 A2.5 2.5 0 0 1 52.5 14.5 V20.5 A2.5 2.5 0 0 1 50 23 C41 23 37.5 26 37.5 35 V49.5 A2.5 2.5 0 0 1 35 52 H29 A2.5 2.5 0 0 1 26.5 49.5 V35 C26.5 26 23 23 14 23 A2.5 2.5 0 0 1 11.5 20.5 V14.5 A2.5 2.5 0 0 1 14 12 Z"/>
+  <style>
+    .wire { fill: none; stroke: #94a3b8; stroke-opacity: 0.55; stroke-width: 1.8; stroke-linejoin: round }
+    .left { fill: url(#left-l) }
+    .vox { fill: #64748b; opacity: 0.18 }
+    @media (prefers-color-scheme: dark) {
+      .wire { stroke: #64748b; stroke-opacity: 0.7 }
+      .left { fill: url(#left-d) }
+      .vox { fill: #94a3b8; opacity: 0.2 }
+    }
+  </style>
+  <path class="wire" d="M32 5 L55 18.2 V45.8 L32 59 L9 45.8 V18.2 Z"/>
+  <polygon class="vox" points="12,31.5 18.5,35.3 18.5,42.5 12,38.7"/>
+  <polygon class="vox" points="52,31.5 45.5,35.3 45.5,42.5 52,38.7"/>
+  <path class="left" d="M9 18.2 L32 31.5 V59 L27.6 56.5 C27.6 38.5 22.8 28.5 9 21.8 Z"/>
+  <path fill="url(#right)" d="M55 18.2 L32 31.5 V59 L36.4 56.5 C36.4 38.5 41.2 28.5 55 21.8 Z"/>
+  <path fill="url(#top)" fill-rule="evenodd" d="M32 5 L55 18.2 L32 31.5 L9 18.2 Z M32 10.2 L45.8 18.2 L32 26.2 L18.2 18.2 Z"/>
 </svg>
