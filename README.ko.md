@@ -64,7 +64,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 단계 수가 늘고 목적함수 곡선이 내려가는 동안 외팔보의 형상이 자라고, 끝나면 완성된 형상과 수치가 나타나는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 외팔보를 첫 단계부터 결과까지 보여 줍니다. 최적화 27초를 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
-<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 완성된 벽 브래킷을 돌려 볼트 구멍과 아치형 갈래, 핀 러그를 보여 주고 STL 내려받기 단추로 이동하는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 수렴한 벽 브래킷을 3D로 돌려 보고, 매끄러운 STL·3MF 내보내기와 강성·응력 수치를 오른쪽 패널에서 확인합니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 고해상도 벽 브래킷(1.25 mm 셀 73,728개)을 돌려 볼트 구멍과 아치형 갈래, 핀 러그를 보여 주고 STL 내려받기 단추로 이동하는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 73,728셀 벽 브래킷(1.25 mm, 무료 Colab T4 계산)을 3D로 돌려 보고, 매끄러운 STL·3MF 내보내기와 강성·응력 수치를 오른쪽 패널에서 확인합니다.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 뜨거운 바닥과 차가운 막대 두 개 사이에 재료가 자라 방열판이 완성되는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 칩과 차가운 막대 두 개 사이에서 방열판이 자랍니다. 최적화 7초를 고르게 줄였습니다.</sub></td>
