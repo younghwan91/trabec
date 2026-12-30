@@ -249,6 +249,12 @@ body.work .screen > p { padding: var(--s-4); }
 
 dialog { width: min(480px, calc(100% - 32px)); padding: var(--s-5); border: 1px solid var(--line-layer); border-radius: var(--r-3); background: var(--layer); color: var(--fg); box-shadow: var(--shadow); }
 dialog[open] { display: grid; justify-items: start; gap: var(--s-3); }
+.news { display: grid; gap: var(--s-2); min-width: 0; width: 100%; }
+.news h3 { margin: 0; }
+.news:empty { display: none; }
+.news .notes { max-height: 34vh; overflow: auto; padding: var(--s-3); border: 1px solid var(--line-layer); border-radius: var(--r-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.news pre { margin: 0; padding: var(--s-3); overflow-x: auto; border: 1px solid var(--line-layer); border-radius: var(--r-3); }
+#update .ver { font-variant-numeric: tabular-nums; margin-inline-end: var(--s-2); }
 dialog::backdrop { background: var(--scrim); }
 
 /* ---- the window that confirms, the run and its result ---- */
@@ -316,7 +322,7 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
   .under .long { display: none; }
   .under .short { display: inline; }
   .bench .v3d-legend { max-height: calc(100% - 24px); }
-  .groups :is(input, select, button, summary), .node, .state :is(a, button) { scroll-margin: 400px 0 170px; }
+  .groups :is(input, select, button, summary), .node, .state :is(a, button), #askbar :is(input, button) { scroll-margin: 400px 0 170px; }
 }
 @media (max-width: 900px) and (max-height: 560px) { .picture { position: relative; } }
 @media (max-width: 560px) {
@@ -327,6 +333,7 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
   #top { column-gap: var(--s-2); }
   .tools .seg button { padding-inline: var(--s-2); }
   .tools select { width: 92px; }
+  #update:not(.primary) > :last-child { display: none; } #update .ver { margin: 0; } #update.primary .ver { display: none; }
   .runs a { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--s-2); }
   .runs :is(.settings, time) { grid-column: 1 / -1; text-align: left; }
   .runs .mark { grid-area: 1 / 2; }
@@ -348,3 +355,16 @@ input[type="text"] { width: 100%; min-height: var(--control); min-width: 0; padd
 .cmd { grid-column: 1 / -1; margin: 0; padding: var(--s-2); border-radius: var(--r-2); background: var(--sunken); font: var(--fs-1)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .hint { display: flex; align-items: center; justify-content: center; gap: var(--s-3); }
 [data-picking] canvas { cursor: crosshair; }
+
+/* ---- plain-language assistant bar ---- */
+.askbar { display: grid; gap: var(--s-1); flex: none; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--line); background: var(--card); font-size: var(--fs-2); }
+.ask-row { display: flex; align-items: center; gap: var(--s-2); }
+.ask-input { flex: 1; min-width: 0; }
+.ask-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-2) var(--s-3); border: 1px solid var(--accent); border-radius: var(--r-2); background: var(--accent-soft); }
+.ask-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 280px; }
+.ask-assumed { color: var(--muted); font-size: var(--fs-1); }
+.ask-assumed b { color: var(--fg); }
+.node.touched { background-color: var(--accent-soft); }
+.node .chg { grid-column: 3; color: var(--accent); font-size: 9px; }
+.tag[data-changed] { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
+#ask-consent p { margin: 0; }

@@ -263,7 +263,8 @@ def test_the_studio_never_imports_the_engine_or_what_spends_money():
             for bad in ENGINE_SIDE + PAID_SIDE:
                 assert name != bad and not name.startswith(bad + "."), f"{path.name}: {name}"
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            assert not (isinstance(n, ast.Constant) and n.value in ("uv", "modal")), path.name
+            bad = ("modal",) if path.name == "updates.py" else ("uv", "modal")  # it brings packages
+            assert not (isinstance(n, ast.Constant) and n.value in bad), path.name
 
 
 def test_nothing_it_loads_imports_them_either():

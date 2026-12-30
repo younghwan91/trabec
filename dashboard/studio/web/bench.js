@@ -37,9 +37,10 @@ export function tree(choose) {
   const list = h("ul", { class: "nodes", "aria-label": () => t("bench.tree") });
   return { box: list, draw(nodes, at) {
     const held = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    fill(list, ...nodes.map(n => h("li", {}, h("button", { type: "button", class: `node${n.under ? " kid" : ""}`, "data-key": n.key, "aria-current": n.key === at ? "true" : null, onclick: () => choose(n.key) },
+    fill(list, ...nodes.map(n => h("li", {}, h("button", { type: "button", class: `node${n.under ? " kid" : ""}${n.touched ? " touched" : ""}`, "data-key": n.key, "aria-current": n.key === at ? "true" : null, onclick: () => choose(n.key) },
       n.under ? h("i", { class: `chip ${n.tone}` }) : h("i", { class: n.bad ? "need" : "ok", role: "img", "aria-label": () => t(n.bad ? "bench.need" : "bench.ok") }, n.bad ? "!" : "✓"),
-      h("span", { class: "name" }, n.name), n.under && n.bad ? h("i", { class: "need", role: "img", "aria-label": () => t("bench.need") }, "!") : null, h("span", { class: "sum" }, n.value ?? "")))));
+      h("span", { class: "name" }, n.name), n.under && n.bad ? h("i", { class: "need", role: "img", "aria-label": () => t("bench.need") }, "!") : null,
+      n.touched ? h("i", { class: "chg", role: "img", "aria-label": () => t("ask.changed") }, "●") : null, h("span", { class: "sum" }, n.value ?? "")))));
     if (held) [...list.querySelectorAll("button")].find(b => b.dataset.key === held)?.focus();
   } };
 }
@@ -62,6 +63,7 @@ export function tags(choose) {
         : h("button", { type: "button", class: `tag ${x.tone}`, "data-tag": x.key, tabindex: "-1", onclick: () => choose(x.key) }, x.name);
       if (x.put) e.querySelector("input").value = x.value ?? "";
       if (x.key === at) e.dataset.on = "";
+      if (x.touched) e.dataset.changed = "";
       return { ...x, e };
     });
     box.replaceChildren(...all.map(x => x.e));

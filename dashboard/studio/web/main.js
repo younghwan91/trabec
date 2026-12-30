@@ -12,6 +12,7 @@ import { fill, h, reword } from "./dom.js";
 import { pick } from "./pick.js";
 import { run } from "./run.js";
 import { recolour } from "./stage.js";
+import { updates } from "./updates.js";
 import { lang, onLang, say, setLang, t } from "./words.js";
 
 const ASK_AGAIN_MS = 3000;
@@ -101,7 +102,7 @@ function header() {
   fill(top, h("a", { class: "skip", href: "#main", onclick: e => { e.preventDefault(); main.focus(); } }, () => t("page.skip")),
     h("a", { class: "brand", href: "#/", "aria-label": () => t("page.home") }, h("img", { src: "icon.svg", alt: "", width: 22, height: 22 }), h("span", {}, h("b", {}, "trabec"), " studio")),
     list,
-    h("div", { class: "tools" }, h("div", { class: "seg", role: "group", "aria-label": () => t("page.language") }, language), colours));
+    h("div", { class: "tools" }, updates(command), h("div", { class: "seg", role: "group", "aria-label": () => t("page.language") }, language), colours));
 }
 function theme(name) {
   if (name === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name;

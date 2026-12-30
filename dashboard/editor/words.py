@@ -239,6 +239,32 @@ KO: dict[str, Callable[..., str]] = {
         "이 실행이 쓰던 GPU를 찾지 못했습니다. 스튜디오를 닫고 터미널에서 "
         "‘uv run --no-sync trabec studio’를 실행한 뒤 이어서 해 주세요"
     ),
+    "update_no_answer": lambda: "GitHub에서 답을 받지 못했습니다. 인터넷 연결을 확인해 주세요",
+    "update_no_git": lambda: "git으로 받은 저장소가 아니어서 스튜디오가 업데이트할 수 없습니다",
+    "update_other_branch": lambda: "main 브랜치가 아니어서 스튜디오가 업데이트하지 않습니다",
+    "update_changed_files": lambda: "직접 고친 파일이 있어 스튜디오가 업데이트하지 않습니다",
+    "update_own_commits": lambda: (
+        "main 브랜치에 직접 만든 커밋이 있어 스튜디오가 업데이트하지 않습니다"
+    ),
+    "update_file_in_the_way": lambda path: (
+        f"새 버전에 들어 있는 파일 자리에 이미 다른 파일이 있습니다: {path}. "
+        "그 파일을 옮긴 뒤 다시 해 보세요"
+    ),
+    "update_not_put_back": lambda: (
+        "업데이트가 도중에 멈췄고 원래 버전으로 다 되돌리지 못했습니다. "
+        "저장소 폴더에서 git status로 확인해 주세요"
+    ),
+    "update_no_uv": lambda: "uv를 찾지 못해 스튜디오가 업데이트할 수 없습니다",
+    "update_not_newer": lambda: "지금 버전보다 새로운 버전이 아닙니다",
+    "update_under_way": lambda: "업데이트하는 중입니다. 스튜디오가 다시 켜질 때까지 기다려 주세요",
+    "update_while_running": lambda: (
+        "계산 중이거나 기다리는 것이 있습니다. 끝난 뒤에 업데이트하세요"
+    ),  # noqa: E501
+    "update_failed": lambda: "업데이트하지 못했습니다. 지금 버전을 그대로 씁니다",
+    "update_sync_failed": lambda: "필요한 패키지를 설치하지 못해 원래 버전으로 되돌렸습니다",
+    "print_file_failed": lambda: "3MF 파일을 만들지 못했습니다. STL 파일을 내려받아 쓰세요",
+    "unknown_slicer": lambda: "이 컴퓨터에서 찾지 못한 슬라이서입니다",
+    "slicer_not_started": lambda name: f"{name} 프로그램을 시작하지 못했습니다",
     "modes_busy": lambda: "다른 진동을 계산하고 있습니다. 끝난 뒤에 다시 눌러 주세요",
     "unknown_device": lambda: "이 컴퓨터에서 쓸 수 없는 계산 장치입니다",
     "not_three_numbers": lambda: "x, y, z 세 숫자가 있어야 합니다",
@@ -291,6 +317,19 @@ KO: dict[str, Callable[..., str]] = {
     "stl_too_big": lambda mb: f"STL 파일이 {mb} MiB를 넘어 보낼 수 없습니다",
     "stl_not_a_result": lambda: "끝까지 계산되고 검사를 통과한 결과만 파일로 받을 수 있습니다",
     "scene_view_unusable": lambda: "조건을 그릴 파일(scene.json)을 읽을 수 없습니다",
+    # the studio: filling conditions from a plain-language request
+    "ask_empty": lambda: "바꾸고 싶은 내용을 적어 주세요",
+    "ask_too_long": lambda limit: f"요청은 {limit}자까지 적을 수 있습니다",
+    "ask_no_runner": lambda: "이 컴퓨터에서 사용할 수 있는 Claude API 키나 Claude Code가 없습니다",
+    "ask_bad_runner": lambda: "TRABEC_AGENT_RUNNER 값이 올바르지 않습니다(api 또는 claude-code)",
+    "ask_no_sdk": lambda: (
+        "Claude API를 쓰려면 anthropic 패키지가 필요합니다(uv sync --extra agent)"
+    ),
+    "ask_bad_key": lambda: "Claude API 키가 거부되었습니다. ANTHROPIC_API_KEY를 확인해 주세요",
+    "ask_rate_limit": lambda: "Claude API 호출 한도에 도달했습니다. 잠시 뒤 다시 해 주세요",
+    "ask_timeout": lambda seconds: f"응답이 {seconds}초 안에 오지 않았습니다",
+    "ask_runner_failed": lambda: "응답을 받아오지 못했습니다. 다시 시도해 주세요",
+    "ask_failed": lambda: "올바른 조건을 만들지 못했습니다. 더 구체적으로 적어 주세요",
 }
 
 EN: dict[str, Callable[..., str]] = {
@@ -477,6 +516,33 @@ EN: dict[str, Callable[..., str]] = {
         "The GPU of this run was not found. Close the studio, start it with "
         "uv run --no-sync trabec studio, and go on from there"
     ),
+    "update_no_answer": lambda: "GitHub did not answer. Check the internet connection",
+    "update_no_git": lambda: "This copy was not made with git, so the studio cannot update it",
+    "update_other_branch": lambda: "This copy is not on the main branch, so the studio leaves it",
+    "update_changed_files": lambda: "Files of this copy were changed, so the studio leaves it",
+    "update_own_commits": lambda: (
+        "The main branch holds commits of your own, so the studio leaves this copy"
+    ),
+    "update_file_in_the_way": lambda path: (
+        f"The new version brings a file where you have one: {path}. Move yours and try again"
+    ),
+    "update_not_put_back": lambda: (
+        "The update stopped halfway and your version could not be put back completely. "
+        "Look at git status in the folder of the repository"
+    ),
+    "update_no_uv": lambda: "uv was not found, so the studio cannot update itself",
+    "update_not_newer": lambda: "This is not a newer version than the one you have",
+    "update_under_way": lambda: "An update is under way. Wait until the studio is back",
+    "update_while_running": lambda: (
+        "Something is still being computed or waits. Update once it is done"
+    ),
+    "update_failed": lambda: "The update did not work. You keep the version you have",
+    "update_sync_failed": lambda: (
+        "The packages it needs could not be installed. Your version was put back"
+    ),
+    "print_file_failed": lambda: "The 3MF file could not be made. Download the STL instead",
+    "unknown_slicer": lambda: "This slicer was not found on this computer",
+    "slicer_not_started": lambda name: f"{name} could not be started",
     "modes_busy": lambda: "Another vibration is being computed. Try again once it is done",
     "unknown_device": lambda: "this computer cannot compute on that device",
     "not_three_numbers": lambda: "must be three numbers, x, y and z",
@@ -537,4 +603,15 @@ EN: dict[str, Callable[..., str]] = {
         "Only the result of a run that converged and passed its check can be downloaded"
     ),
     "scene_view_unusable": lambda: "The view of the conditions (scene.json) cannot be read",
+    # the studio: filling conditions from a plain-language request
+    "ask_empty": lambda: "Write what you want to change",
+    "ask_too_long": lambda limit: f"The request can have at most {limit} characters",
+    "ask_no_runner": lambda: "No Claude API key or Claude Code is available on this computer",
+    "ask_bad_runner": lambda: "TRABEC_AGENT_RUNNER must be api or claude-code",
+    "ask_no_sdk": lambda: "The Claude API needs the anthropic package (uv sync --extra agent)",
+    "ask_bad_key": lambda: "The Claude API key was refused; check ANTHROPIC_API_KEY",
+    "ask_rate_limit": lambda: "The Claude API rate limit was reached; try again later",
+    "ask_timeout": lambda seconds: f"No answer came within {seconds} s",
+    "ask_runner_failed": lambda: "Could not get an answer. Try again",
+    "ask_failed": lambda: "Could not turn that into valid conditions. Try being more specific",
 }
