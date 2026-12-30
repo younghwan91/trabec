@@ -14,6 +14,7 @@ Named after *trabecula*, the lattice inside bone that grows along the loads it c
 
 [![Release](https://img.shields.io/github/v/release/younghwan91/trabec)](https://github.com/younghwan91/trabec/releases)
 [![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -45,6 +46,8 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 ```
 
 You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
+
+No local setup? Try it in Google Colab on a free T4 GPU: [Open in Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) ([notebook](notebooks/trabec_quickstart.ipynb)).
 
 <p align="center">
   <img alt="Left: a box fixed to a wall with a load at its tip that may swing to either side. Right: the hollow beam the optimizer cuts from that box" src="docs/media/cantilever-fem-design.png" width="720">
