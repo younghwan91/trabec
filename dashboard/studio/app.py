@@ -47,6 +47,7 @@ from ..records import load_json
 from ..scene import SceneError, validate_scene
 from ..scenes import conditions_digest
 from . import parts, results, stl, vibration
+from .assistant import Assistant
 from .confirm import Confirmer, Refused, run_title
 from .devices import Devices
 from .examples import CARDS
@@ -114,6 +115,7 @@ class _Studio:
         self.devices = Devices(self.repo, engine)
         self.slicers = Slicers(self.repo, engine)
         self.updates = Updates(self.repo)
+        self.assistant = Assistant()
         self.vibration = vibration.Vibration(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
@@ -200,6 +202,20 @@ class _Studio:
             raise FormError("base_rev", say("not_an_integer"))
         got = self.drafts.add_revision(id, base_rev, form)
         return {**got, "changes": _changes(got["changes"])}
+
+    def ask_assistant(self, id: str, prompt: object, current_form: object) -> dict:
+        got = self.drafts.get(id)  # 404 before anything is sent
+        start = self._start(id)
+        folder = self.drafts.base / id
+        return self.assistant.ask(
+            start,
+            current_form,
+            prompt,
+            part=start["geometry"]["source"]["kind"],
+            bounds_mm=bounds_mm(start, folder),
+            locked=[{"field": c["field"], "text": both(c["text"])["en"]} for c in got["locked"]],
+            design_list=bool(got.get("design_list")),
+        )
 
     def revision(self, request: Request) -> tuple[str, int, Path]:
         id, rev = request.path_params["draft"], request.path_params["rev"]
@@ -439,6 +455,16 @@ def _routes(studio: _Studio) -> list:
         return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo),
                              "version": studio.updates.version})  # fmt: skip
 
+    def assistant_status(request: Request) -> Response:
+        return JSONResponse(studio.assistant.status())
+
+    async def ask_assistant(request: Request) -> Response:
+        body = await body_of(request, "prompt", "form")
+        got = await run_in_threadpool(
+            studio.ask_assistant, request.path_params["draft"], body["prompt"], body["form"]
+        )
+        return JSONResponse(got)
+
     def devices(request: Request) -> Response:
         return JSONResponse(studio.devices.get())
 
@@ -594,11 +620,13 @@ def _routes(studio: _Studio) -> list:
     revision = "/drafts/{draft}/revisions/{rev}"
     api = [
         Route("/studio", about),
+        Route("/assistant", assistant_status),
         Route("/devices", devices),
         Route("/examples", examples),
         Route("/drafts", create, methods=["POST"]),
         Route("/stl", open_stl, methods=["POST"]),
         Route("/drafts/{draft}", draft),
+        Route("/drafts/{draft}/ask", ask_assistant, methods=["POST"]),
         Route("/drafts/{draft}/revisions", revise, methods=["POST"]),
         Route(f"{revision}/preview", preview, methods=["POST"]),
         Route(f"{revision}/confirm", confirm, methods=["POST"]),
@@ -678,4 +706,5 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
     app.state.vibration, app.state.devices = studio.vibration, studio.devices
     app.state.updates = studio.updates
+    app.state.assistant = studio.assistant
     return app

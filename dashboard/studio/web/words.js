@@ -462,6 +462,20 @@ export const EN = {
   "modes.noView": "The part cannot be shown moving, because there is no picture of it here.",
   "modes.held": "Its supports hold it still.",
   "modes.free": "Nothing holds it.",
+
+  "ask.label": "Describe a change",
+  "ask.placeholder": "e.g. Hang 5 kg from the right end and fix the left wall",
+  "ask.send": "Apply",
+  "ask.working": "Thinking…",
+  "ask.undo": "Undo",
+  "ask.assumed": "Assumed:",
+  "ask.changed": "Changed by the assistant",
+  "ask.consentTitle": "Send to Anthropic?",
+  "ask.consentBody": "What you type here and the current conditions of this part will be sent to Anthropic through your own account so the assistant can fill in the form. Nothing is sent until you agree, and the run is never started for you.",
+  "ask.consentApi": "This uses your ANTHROPIC_API_KEY.",
+  "ask.consentCli": "This uses your local Claude Code login.",
+  "ask.consentAgree": "Agree and send",
+  "ask.consentCancel": "Cancel",
 };
 
 export const KO = {
@@ -924,6 +938,20 @@ export const KO = {
   "modes.noView": "부품의 그림이 없어 움직임을 보여 줄 수 없습니다.",
   "modes.held": "지지한 곳은 움직이지 않습니다.",
   "modes.free": "어디에도 고정하지 않았습니다.",
+
+  "ask.label": "말로 조건 바꾸기",
+  "ask.placeholder": "예: 오른쪽 끝에 5 kg을 매달고 왼쪽 벽에 고정해 줘",
+  "ask.send": "적용",
+  "ask.working": "생각 중…",
+  "ask.undo": "되돌리기",
+  "ask.assumed": "짐작한 것:",
+  "ask.changed": "assistant가 바꾼 항목",
+  "ask.consentTitle": "Anthropic으로 보낼까요?",
+  "ask.consentBody": "적은 내용과 지금 부품의 조건이 본인의 계정을 통해 Anthropic으로 전송되어 화면의 칸을 채웁니다. 동의하기 전에는 아무것도 보내지 않으며, 실행은 직접 누르셔야 합니다.",
+  "ask.consentApi": "현재 ANTHROPIC_API_KEY를 사용합니다.",
+  "ask.consentCli": "현재 컴퓨터의 Claude Code 로그인을 사용합니다.",
+  "ask.consentAgree": "동의하고 보내기",
+  "ask.consentCancel": "취소",
 };
 
 const KEPT = "trabec-studio-language", TABLES = { en: EN, ko: KO }, told = [];

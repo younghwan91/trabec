@@ -417,3 +417,24 @@ def test_the_colours_and_sizes_are_the_dashboards():
     named = {k for k, _ in theirs}
     wrong = [(k, v) for k, v in ours if k in named and (k, v) not in theirs]
     assert len([k for k, _ in ours if k in named]) > 40 and not wrong
+
+
+@needs_node
+def test_assistant_changed_key_matching(tmp_path):
+    got = node(
+        tmp_path,
+        """
+        const a = await import(given[0]);
+        const s = new Set(["loads.tip", "supports[0]", "amount"]);
+        return [
+          a.isChanged(s, "loads"),
+          a.isChanged(s, "loads.tip"),
+          a.isChanged(s, "loads.other"),
+          a.isChanged(s, "supports"),
+          a.isChanged(s, "supports[0]"),
+          a.isChanged(s, "cases"),
+          a.isChanged(s, "amount"),
+        ];""",
+        [(WEB / "assistant.js").as_uri()],
+    )
+    assert got == [True, True, False, True, True, False, True]
