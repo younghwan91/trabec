@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+  <img alt="trabec" src="docs/media/logo.svg" height="64">
+</picture>
+
 # trabec
 
 **힘이 예상과 다른 방향에서 와도 덜 휘는 3D 부품을 키워 냅니다.**
@@ -7,6 +12,7 @@
 하중의 불확실성을 처음부터 계산에 넣는 복셀 위상 최적화 엔진입니다. 말로 설명하면 에이전트가 물리 조건을 잡아 줍니다.
 이름은 하중을 따라 자라는 뼈 속 그물 조직, *trabecula*(뼈잔기둥)에서 따왔습니다.
 
+[![Release](https://img.shields.io/github/v/release/younghwan91/trabec)](https://github.com/younghwan91/trabec/releases)
 [![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -65,10 +71,11 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 <sub>녹화한 외팔보와 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
 
-- **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다. [NVIDIA GPU](docs/guide.ko.md#gpu-쓰기)도 쓸 수 있습니다.
+- **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다. [NVIDIA GPU](docs/guide.ko.md#gpu-쓰기)도 쓸 수 있습니다. 업데이트 확인과 말로 조건 채우기를 직접 쓸 때만 바깥으로 요청합니다.
 - **내 부품으로 시작할 수 있습니다.** 원하는 크기의 상자나 STL에서 시작해, 잡아 줄 곳과 힘을 받을 곳을 부품 위에 직접 표시합니다. 처음이라면 예제 여덟 개를 써 보세요.
-- **확인한 뒤에 계산합니다.** 스튜디오가 조건을 모두 보여 주고, 확인하면 형상이 자라는 과정을 보여 줍니다.
-- **끝까지 수렴한 결과만 보여 줍니다.** 수렴하지 않았거나 거절된 실행은 그렇다고 알리고, 수치와 STL을 내지 않습니다.
+- **말로 조건을 채울 수 있습니다.** 본인 계정의 `ANTHROPIC_API_KEY`(`uv sync --extra agent`)나 Claude Code가 있으면 아래 입력 칸에서 조건을 바꿉니다. 처음 보낼 때 동의를 받고, 바뀐 항목과 짐작한 것을 보여 주며, 한 번에 되돌릴 수 있습니다.
+- **확인한 뒤에 계산합니다.** 스튜디오가 조건을 모두 보여 주고, 확인하면 형상이 자라는 과정을 보여 줍니다. 수렴하지 않았거나 거절된 실행은 그렇다고 알리고, 수치와 STL을 내지 않습니다.
+- **슬라이서로 바로 열고 화면에서 업데이트합니다.** 완성된 부품을 Bambu Studio, OrcaSlicer, PrusaSlicer, UltiMaker Cura로 열거나 3MF로 내려받을 수 있습니다. 위쪽의 **업데이트**를 누르면 고친 파일이 없는 `main` 저장소를 최신 릴리스로 올립니다.
 
 화면은 영어로 열리며 한국어로 바꿀 수 있습니다.
 
@@ -103,7 +110,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 무작위 시작점 9개에서 FEM을 풀어 구한 값이고, 괄호는 95 % 구간입니다. 격자는 2.5 mm 셀로 24 × 8 × 8개와 24 × 16 × 24개인 작은 문제입니다. σ = 30°의 이득은 [같은 형상을 네 배 촘촘한 격자에서 다시 풀어도 유지됩니다](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh)(−49 %, −62 %). **이득은 대부분 옆에서 오는 힘을 함께 고려한 데서 나옵니다.** 똑바른 하중과 옆 하중을 하나씩만 넣어도 비슷하게 좋아집니다. 흔들리는 폭까지 정확히 알면 더 나아지는지는 [아직 결론이 나지 않았습니다](docs/results/ablation/README.md#does-knowing-σ-help).
 
-## 갤러리
+### 갤러리
 
 <table>
 <tr>
