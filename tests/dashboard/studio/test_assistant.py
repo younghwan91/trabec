@@ -208,10 +208,12 @@ def test_run_claude_invokes_restricted_cli_without_api_key(tmp_path, monkeypatch
     _make_fake_claude(
         tmp_path,
         f"""
-echo "ARGS=$*" > {dump}
-echo "KEY=${{ANTHROPIC_API_KEY:-UNSET}}" >> {dump}
+echo "ARGS=$*" > "{dump}"
+echo "KEY=${{ANTHROPIC_API_KEY:-UNSET}}" >> "{dump}"
 cat > /dev/null
-printf '{{"result":"{{\\"form\\":{{}},\\"summary\\":\\"ok\\",\\"assumed\\":[]}}","is_error":false}}'
+cat <<'EOF'
+{{"result":"{{\\"form\\":{{}},\\"summary\\":\\"ok\\",\\"assumed\\":[]}}","is_error":false}}
+EOF
 """,
     )
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
