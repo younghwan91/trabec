@@ -37,8 +37,10 @@ from .results import load_dict
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = (sys.executable, "-m", "trabec.cli")
+COMMAND = (sys.executable, "-m", "dashboard.studio")
 DEFAULT_PORT = 8780
 PORTS = 20
+RESTART = -1  # what `_serve` returns when the checkout holds another version now
 ANSWER_S = 5.0  # how long a second start waits for the first one's answer
 GRACEFUL_S = 3  # a preview that is still running does not hold up the end
 
@@ -91,7 +93,9 @@ def answers(port: object, pid: object, repo: Path) -> bool:
         return False
     finally:
         conn.close()
-    return said == {"app": APP, "pid": pid, "checkout": str(repo)}
+    if not isinstance(said, dict):
+        return False
+    return (said.get("app"), said.get("pid"), said.get("checkout")) == (APP, pid, str(repo))
 
 
 def _browse(port: int) -> None:
@@ -179,11 +183,18 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
     app = create_app(repo, engine)
     config = uvicorn.Config(app, host=HOST, port=port, log_level="warning", access_log=False,
                             proxy_headers=False, timeout_graceful_shutdown=GRACEFUL_S)  # fmt: skip
+    held = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     # the server ends in order on a signal and then raises it again, for these
     signal.signal(signal.SIGTERM, _interrupt)
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:  # ignored under nohup: stay
         signal.signal(signal.SIGHUP, _hung_up)
-    server = _Server(config, browser)
+    server, again = _Server(config, browser), False
+
+    def restart() -> None:
+        nonlocal again
+        again = server.should_exit = True
+
+    app.state.restart = restart
     try:
         server.run(sockets=[sock])
     except KeyboardInterrupt:
@@ -199,6 +210,11 @@ def _serve(repo: Path, engine: tuple[str, ...], port: int, browser: bool) -> int
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, signal.SIG_IGN)
         asyncio.run(app.state.runner.close())
+        sock.close()  # it is inheritable: the program that follows needs the port
+    if again:  # what is ignored now would stay ignored in the program that follows
+        for sig, was in held.items():
+            signal.signal(sig, was)
+        return RESTART
     return 0
 
 
@@ -209,8 +225,9 @@ def _port(text: str) -> int:
     return port
 
 
-def main(argv: list[str] | None = None, repo: Path = ROOT,
-         engine: tuple[str, ...] = ENGINE) -> int:  # fmt: skip
+def main(argv: list[str] | None = None, repo: Path = ROOT, engine: tuple[str, ...] = ENGINE,
+         again: tuple[str, ...] | None = None) -> int:  # fmt: skip
+    """`again`: the command that starts the studio anew after an update, for a test."""
     ap = argparse.ArgumentParser(prog="trabec studio", description="the studio of this checkout")
     ap.add_argument("--port", type=_port, default=DEFAULT_PORT,
                     help=f"port, or the next free one (default {DEFAULT_PORT})")  # fmt: skip
@@ -222,7 +239,12 @@ def main(argv: list[str] | None = None, repo: Path = ROOT,
         if lock is None:
             return _open_first(repo, not args.no_browser)
         with lock:
-            return _serve(repo, engine, args.port, not args.no_browser)
+            code = _serve(repo, engine, args.port, not args.no_browser)
+        if code != RESTART:
+            return code
+        port = str(load_dict(_server_file(repo)).get("port", args.port))
+        print("trabec studio: starting again with the new version", flush=True)
+        os.execv(sys.executable, [*(again or COMMAND), "--port", port, "--no-browser"])
     except OSError as err:  # a folder that cannot be written, a full disk
         _say(str(err))
         return 1

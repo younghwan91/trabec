@@ -15,6 +15,7 @@ holds the lock of the checkout first (`__main__.take_lock`).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import json
@@ -54,6 +55,7 @@ from .grid import bounds_mm, cells
 from .runner import RUNS_DIR, NotAllowed, Runner, UnknownRun
 from .scenes import MAX_CELLS, case_factors, check_run, finer_h, open_scene, start_h, title_of
 from .slicers import Slicers
+from .updates import Updates, by_hand
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +113,7 @@ class _Studio:
         self.runner = Runner(self.repo, engine)
         self.devices = Devices(self.repo, engine)
         self.slicers = Slicers(self.repo, engine)
+        self.updates = Updates(self.repo)
         self.vibration = vibration.Vibration(self.repo, engine)
         self._run_facts: dict[str, dict] = {}  # a run's scene never changes
 
@@ -214,7 +217,37 @@ class _Studio:
 
     # runs
 
+    # a newer version
+
+    def _unfinished(self) -> int:
+        """Runs that could still go on, which another version of the engine will not take."""
+        views = self.runner.list()
+        ways = [(v["state"], self.runner.ways_on(v)) for v in views]
+        return sum(w["can_resume"] or (s == "interrupted" and w["goes_on"]) for s, w in ways)
+
+    def check_update(self) -> dict:
+        got = self.updates.check()
+        why = got["why"]
+        return {**got, "why": both(why) if why else None, "unfinished": self._unfinished(),
+                "by_hand": by_hand(self.devices.torch()) if why else None}  # fmt: skip
+
+    def update(self, version: object) -> str:
+        """Moves the checkout; nothing may run meanwhile, nor start before the studio is back."""
+        self.updates.begin()
+        try:
+            if any(v["state"] in ("running", "queued") for v in self.runner.list()):
+                raise Refused(409, "", say("update_while_running"))
+            return self.updates.update(version, self.devices.torch())
+        except BaseException:
+            self.updates.working = False
+            raise
+
+    def not_updating(self) -> None:
+        if self.updates.working:
+            raise Refused(409, "", say("update_under_way"))
+
     def add_run(self, token: object, title: object) -> dict:
+        self.not_updating()
         title = run_title(title)  # a refused one spends no token
         folder = self.runner.new_folder()
         try:
@@ -323,6 +356,7 @@ class _Studio:
         could not go on any more."""
         if not self.devices.known(self.runner.get(id)["run"].get("device", "cpu")):
             raise Refused(409, "device", say("device_gone"))
+        self.not_updating()
 
     def modes(self, id: str, density: object, masses: object) -> dict:
         view, folder = self.runner.get(id), self.runs_dir / id
@@ -392,7 +426,8 @@ def _routes(studio: _Studio) -> list:
 
     def about(request: Request) -> Response:
         """Tells a second start that this is the studio of its checkout (`__main__.answers`)."""
-        return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo)})
+        return JSONResponse({"app": APP, "pid": os.getpid(), "checkout": str(studio.repo),
+                             "version": studio.updates.version})  # fmt: skip
 
     def devices(request: Request) -> Response:
         return JSONResponse(studio.devices.get())
@@ -460,6 +495,18 @@ def _routes(studio: _Studio) -> list:
         id = request.path_params["run"]
         got = await run_in_threadpool(studio.modes, id, body["density_g_cm3"], body["masses"])
         return JSONResponse(got)
+
+    async def check_update(request: Request) -> Response:  # a POST: only the page may ask
+        await body_of(request)
+        return JSONResponse(await run_in_threadpool(studio.check_update))
+
+    async def update(request: Request) -> Response:
+        body = await body_of(request, "version")
+        version = await run_in_threadpool(studio.update, body["version"])
+        restart = getattr(request.app.state, "restart", None)
+        if restart is not None:  # once this answer is out
+            asyncio.get_running_loop().call_later(0.5, restart)
+        return JSONResponse({"version": version, "restarts": restart is not None})
 
     def slicers(request: Request) -> Response:
         return JSONResponse({"slicers": studio.slicers.list()})
@@ -546,6 +593,8 @@ def _routes(studio: _Studio) -> list:
         Route("/runs", add, methods=["POST"]),
         Route("/runs", runs),
         Route("/runs/{run}", run),
+        Route("/update/check", check_update, methods=["POST"]),
+        Route("/update", update, methods=["POST"]),
         Route("/slicers", slicers),
         Route("/runs/{run}/3mf", print_file),
         Route("/runs/{run}/open", open_slicer, methods=["POST"]),
@@ -615,4 +664,5 @@ def create_app(repo: Path, engine: tuple[str, ...]) -> Starlette:
                     exception_handlers=_ANSWERS)  # fmt: skip
     app.state.runner, app.state.previewer = studio.runner, studio.previewer
     app.state.vibration, app.state.devices = studio.vibration, studio.devices
+    app.state.updates = studio.updates
     return app

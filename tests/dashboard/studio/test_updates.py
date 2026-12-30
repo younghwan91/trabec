@@ -1,0 +1,261 @@
+"""Bringing a checkout to a newer release (`dashboard/studio/updates.py`): with real git repositories
+in tmp_path, a file for GitHub's answer and a script for uv, which writes down how it was called."""  # noqa: E501
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+pytest.importorskip("uvicorn")
+
+from dashboard.studio import updates
+from dashboard.studio.app import create_app
+from dashboard.studio.confirm import Refused
+from tests.dashboard.client import client_of
+from tests.dashboard.studio import test_page_browser as page
+from tests.dashboard.studio.test_app import ENGINE, ROOT, Studio
+from tests.dashboard.studio.test_main import Process, ask, free_port, until
+
+
+NOTES = "Hello\n\n```bash\ngit pull\n```\n\n**A new button**\n- See the [guide](https://x.example) `<i>`\n"  # noqa: E501
+
+
+def git(repo, *args):
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"]
+    got = subprocess.run(["git", *who, *args], cwd=repo, capture_output=True, text=True)
+    assert got.returncode == 0, got.stderr
+    return got.stdout.strip()
+
+
+def release(repo, version):
+    (repo / "pyproject.toml").write_text(f'[project]\nname = "trabec"\nversion = "{version}"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", version)
+    git(repo, "tag", f"v{version}")
+
+
+class World:
+    """The official repository with 0.3.0 and 0.4.0, and a clone of it that is at 0.3.0."""
+
+    def __init__(self, tmp_path):
+        self.official, self.repo = tmp_path / "official", (tmp_path / "checkout").resolve()
+        self.official.mkdir()
+        git(self.official, "init", "-qb", "main")
+        shutil.copytree(ROOT / "problems/scenes", self.official / "problems/scenes")
+        (self.official / ".gitignore").write_text("build/\n")
+        release(self.official, "0.3.0")
+        git(tmp_path, "clone", "-q", str(self.official), str(self.repo))
+        release(self.official, "0.4.0")
+        self.latest, self.synced = tmp_path / "latest.json", tmp_path / "synced.txt"
+        self.says("v0.4.0")
+        self.uv = tmp_path / "uv"
+        self.uv_ends(0)
+
+    def says(self, tag):
+        self.latest.write_text(json.dumps({"tag_name": tag, "body": NOTES}))
+
+    def uv_ends(self, code):
+        self.uv.write_text(f'#!/bin/sh\necho "$@" >> {self.synced}\nexit {code}\n')
+        self.uv.chmod(0o755)
+
+    def version(self):
+        return updates.version_of(self.repo)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    w = World(tmp_path)
+    monkeypatch.setattr(updates, "REPO", str(w.official))
+    monkeypatch.setattr(updates, "LATEST", w.latest.as_uri())
+    monkeypatch.setenv("UV", str(w.uv))
+    return w
+
+
+def refused(act, *args):
+    with pytest.raises(Refused) as e:
+        act(*args)
+    return e.value
+
+
+def test_a_clone_moves_to_the_release_and_keeps_its_results(world):
+    kept = world.repo / "build/studio/runs/mine.txt"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("mine")
+    u = updates.Updates(world.repo)
+    got = u.check()
+    assert (got["current"], got["latest"], got["newer"], got["why"]) == (
+        "0.3.0", "0.4.0", True, None)  # fmt: skip
+    assert u.update("0.4.0", "2.16.0+cpu") == "0.4.0"
+    assert world.version() == "0.4.0" and kept.read_text() == "mine"
+    assert git(world.repo, "symbolic-ref", "--short", "HEAD") == "main"
+    assert git(world.repo, "status", "--porcelain") == ""
+    assert world.synced.read_text() == "sync --locked --inexact --extra studio\n"
+
+
+@pytest.mark.parametrize("torch", ["2.16.0+cu130", ""])
+def test_a_cuda_build_of_pytorch_stays(world, torch):
+    updates.Updates(world.repo).update("0.4.0", torch)
+    assert "--no-install-package torch" in world.synced.read_text()
+
+
+@pytest.mark.parametrize("tag, newer", [("v0.3.0", False), ("v0.2.9", False), ("v0.10.0", True)])
+def test_versions_are_compared_as_numbers(world, tag, newer):
+    world.says(tag)
+    assert updates.Updates(world.repo).check()["newer"] is newer
+
+
+def test_without_packages_the_version_of_before_is_back(world):
+    world.uv_ends(1)
+    before = git(world.repo, "rev-parse", "HEAD")
+    u = updates.Updates(world.repo)
+    assert refused(u.update, "0.4.0").status == 500
+    assert git(world.repo, "rev-parse", "HEAD") == before and world.version() == "0.3.0"
+
+
+def changed(w):
+    (w.repo / "pyproject.toml").write_text("mine")
+
+
+def another_branch(w):
+    git(w.repo, "switch", "-qc", "mine")
+
+
+def no_git(w):
+    shutil.rmtree(w.repo / ".git")
+
+
+def inside_another(w):
+    no_git(w)
+    git(w.repo.parent, "init", "-qb", "main")
+
+
+@pytest.mark.parametrize("make", [changed, another_branch, no_git, inside_another])
+def test_a_checkout_of_ones_own_is_left_alone(world, make):
+    u = updates.Updates(world.repo)
+    make(world)
+    was = (world.repo / "pyproject.toml").read_text()
+    assert u.check()["why"] is not None
+    assert refused(u.update, "0.4.0").status == 409
+    assert (world.repo / "pyproject.toml").read_text() == was and not world.synced.exists()
+
+
+def test_own_commits_on_main_are_left_alone(world):
+    (world.repo / "mine.txt").write_text("mine")
+    git(world.repo, "add", "-A")
+    git(world.repo, "commit", "-qm", "mine")
+    at = git(world.repo, "rev-parse", "HEAD")
+    assert refused(updates.Updates(world.repo).update, "0.4.0").status == 409
+    assert git(world.repo, "rev-parse", "HEAD") == at
+
+
+@pytest.mark.parametrize("version", ["0.3.0", "0.2.0", "main", "--upload-pack=x", "", None, 4])
+def test_only_a_newer_version_is_taken(world, version):
+    assert refused(updates.Updates(world.repo).update, version).status in (409, 422)
+    assert world.version() == "0.3.0" and not world.synced.exists()
+
+
+@pytest.mark.parametrize("answer", ["", "[]", '{"tag_name": "nightly"}', '{"tag_name": 3}'])
+def test_an_answer_that_is_none(world, answer):
+    world.latest.write_text(answer)
+    assert refused(updates.Updates(world.repo).check).status == 502
+
+
+def test_not_while_a_run_is_under_way(world):
+    with client_of(create_app(world.repo, ENGINE)) as client:
+        studio = Studio(world.repo, client)
+        assert studio.get("/api/studio").json()["version"] == "0.3.0"
+        id = studio.run(steps=[200, 0.05])
+        said = studio.post("/api/update", {"version": "0.4.0"}, 409)
+        assert "run" in studio.error(said, None)["en"] and world.version() == "0.3.0"
+        studio.post(f"/api/runs/{id}/stop", {})
+        studio.until(id, "cancelled")
+        assert studio.post("/api/update/check", {})["unfinished"] in (0, 1)
+        got = studio.post("/api/update", {"version": "0.4.0"})
+        assert got == {"version": "0.4.0", "restarts": False}
+        # nothing starts with an engine that is another one now, nor a second update
+        studio.post("/api/update", {"version": "0.4.0"}, 409)
+        studio.post(f"/api/runs/{id}/resume", {}, 409)
+
+
+# the studio as a process of its own, which becomes the new one
+START = """
+import sys
+from dashboard.studio import updates
+from dashboard.studio.__main__ import main
+from pathlib import Path
+repo, *argv = sys.argv[1:]
+updates.REPO, updates.LATEST = {official!r}, {latest!r}
+raise SystemExit(main(argv, repo=Path(repo), engine={engine!r},
+                      again=(sys.executable, "-c", {text}, repo)))
+"""
+
+
+def start(world, *argv):
+    text = START.replace("{official!r}", repr(str(world.official)))
+    text = text.replace("{latest!r}", repr(world.latest.as_uri()))
+    text = text.replace("{engine!r}", repr(ENGINE)).replace("{text}", "open(repo + '.py').read()")
+    (world.repo.parent / "checkout.py").write_text(text)
+    # Process runs `before` first; it never gets to its own start
+    return Process(world.repo, *argv, before=text)
+
+
+def test_the_studio_comes_back_as_the_new_version(world):
+    port = free_port()
+    p = start(world, "--port", str(port), "--no-browser")
+    try:
+        assert p.port() == port
+        first = ask(port, "GET", "/api/studio")[1]
+        assert ask(port, "POST", "/api/update", {"version": "0.4.0"}) == (
+            200, {"version": "0.4.0", "restarts": True})  # fmt: skip
+
+        def back():
+            try:
+                now = ask(port, "GET", "/api/studio")[1]
+            except OSError:
+                return None
+            return now if now["version"] == "0.4.0" else None
+
+        assert until(back)["pid"] == first["pid"]  # the same process: the terminal still has it
+    finally:
+        code, out, err = p.end(2)
+    assert "starting again" in out and out.count(f"http://127.0.0.1:{port}/") == 1, out + err
+    assert code == 0, err
+
+
+@pytest.mark.skipif(page.CHROME is None or shutil.which("node") is None, reason="needs Chromium")
+def test_the_button_brings_the_new_version(world, monkeypatch):
+    monkeypatch.setenv("TRABEC_CHROMIUM", page.CHROME)
+    p = start(world, "--port", str(free_port()), "--no-browser")
+    try:
+        steps = [
+            *page.OPEN,
+            ["the version", "", "q('#update .ver')?.textContent === '0.3.0'"],
+            ["not asked by itself", "", "q('#update').textContent.includes('Updates')"],
+            ["asked", "q('#update').click()",
+             "q('#updates [role=status]')?.textContent === 'Version 0.4.0 is out. You have 0.3.0.'"],  # noqa: E501
+            ["what is new", "", "q('#updates .notes').textContent === 'Hello\\n\\nA new button\\n• See the guide <i>'"],  # noqa: E501
+            ["updated", "press('Update')",
+             "typeof q === 'undefined' && document.querySelector('#update .ver')?.textContent === '0.4.0'"],  # noqa: E501
+        ]  # fmt: skip
+        # the page was opened anew, so `q` is gone; while the studio starts again nobody answers
+        page.walk(f"http://127.0.0.1:{p.port()}", steps, allow={"net::ERR_CONNECTION_REFUSED"})
+    finally:
+        p.end(2)
+    assert world.version() == "0.4.0"
+
+
+@pytest.mark.skipif(page.CHROME is None or shutil.which("node") is None, reason="needs Chromium")
+def test_the_page_gives_the_commands_for_a_checkout_of_ones_own(world, monkeypatch):
+    monkeypatch.setenv("TRABEC_CHROMIUM", page.CHROME)
+    another_branch(world)
+    with page.serve(world.repo, ENGINE) as base:
+        steps = [
+            *page.OPEN,
+            ["the version", "", "q('#update .ver')?.textContent === '0.3.0'"],
+            ["the commands", "q('#update').click()",
+             "q('#updates pre')?.textContent.includes('git pull')"],
+            ["no button", "",
+             "[...q('#updates').querySelectorAll('button')].filter(b => !b.hidden).length === 1"],
+        ]  # fmt: skip
+        page.walk(base, steps, allow=set())

@@ -60,5 +60,10 @@ class Devices:
         idle = not found["gpus"] and found["torch"].endswith("+cpu") and nvidia_driver()
         return {"gpus": found["gpus"], "install": commands(found["torch"]) if idle else None}
 
+    def torch(self) -> str:
+        """The build of PyTorch, such as 2.16.0+cpu; "" when the engine did not say."""
+        self.get()
+        return (self._found or {}).get("torch", "")
+
     def known(self, device: str) -> bool:
         return device == "cpu" or any(g["id"] == device for g in self.get()["gpus"])
