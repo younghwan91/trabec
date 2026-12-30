@@ -19,6 +19,8 @@ from tests.dashboard.studio.test_run_browser import ENGINE, RESULT, finished, ge
 from tests.dashboard.studio.test_vibration import ID, done  # noqa: F401
 from tests.dashboard.studio.test_vibration import studio as real_studio  # noqa: F401
 
+pytestmark = pytest.mark.xdist_group("vibration")  # share test_vibration's engine run
+
 
 @pytest.fixture
 def orca(tmp_path, monkeypatch):

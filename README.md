@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+  <img alt="trabec" src="docs/media/logo.svg" height="64">
+</picture>
+
 # trabec
 
 **Grow 3D parts that stay stiff when the load does not come from where you expected.**
@@ -7,11 +12,13 @@
 A voxel topology-optimization engine with load uncertainty built in, and an agent that sets up the physics from plain words.
 Named after *trabecula*, the lattice inside bone that grows along the loads it carries.
 
+[![Release](https://img.shields.io/github/v/release/younghwan91/trabec)](https://github.com/younghwan91/trabec/releases)
 [![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[Studio](#run-your-own-part-in-the-browser) · [Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
+[Studio](#run-your-own-part-in-the-browser) · [Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) · [Guide](docs/guide.md) · [Results](docs/results/README.md) · [한국어](README.ko.md)
 
 </div>
 
@@ -40,6 +47,8 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
+No local setup? Try it in Google Colab on a free T4 GPU: [Open in Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) ([notebook](notebooks/trabec_quickstart.ipynb)).
+
 <p align="center">
   <img alt="Left: a box fixed to a wall with a load at its tip that may swing to either side. Right: the hollow beam the optimizer cuts from that box" src="docs/media/cantilever-fem-design.png" width="720">
 </p>
@@ -65,10 +74,11 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
 <sub>The recorded cantilever and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub>
 
-- **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu).
+- **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu). Only the optional update check and plain-language bar send anything, and only when you ask.
 - **Bring your own part.** Start from a box of any size or an STL, then press or drag on it to say where it is held and loaded. Eight examples are there to begin with.
-- **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows.
-- **Only a finished run counts.** A run that did not converge or was refused says so, and gives no numbers and no STL.
+- **Fill conditions in plain words.** With your own `ANTHROPIC_API_KEY` (`uv sync --extra agent`) or Claude Code, a bar at the bottom updates the form after asking consent, highlights what changed, and offers one-click **Undo**.
+- **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows. A run that did not converge or was refused says so, and gives no numbers and no STL.
+- **Send to your slicer or update in place.** Open a finished part in Bambu Studio, OrcaSlicer, PrusaSlicer, or UltiMaker Cura (or download a 3MF), and use **Updates** in the header to move an unchanged `main` clone to the latest release.
 
 The page is in English, with a switch to Korean.
 
@@ -76,7 +86,7 @@ The page is in English, with a switch to Korean.
 
 - **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
 - **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
-- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)).
+- **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)). `torch.matmul` element ops cut `wall_bracket` optimize time 2.14× (15.63 s → 7.29 s) with identical objectives.
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
 - **Stress of the final shape.** Every elastic run reports the von Mises stress of the cut design for each load case.
@@ -103,12 +113,12 @@ The table compares trabec with a design made for the expected direction only. It
 
 These are FEM solves from 9 random starts, with 95 % intervals, on small grids of 2.5 mm cells (24 × 8 × 8 and 24 × 16 × 24). The σ = 30° gains hold when the same shapes are [solved again on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
-## Gallery
+### Gallery
 
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="The optimized drone frame turning; the arms are green to red, the motor mounts blue" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>Stress.</b> The optimized drone frame. Colour is the largest von Mises stress over the nine load cases, from 0 (blue) to 6 MPa and above (red).</sub></td>
-<td width="50%" valign="top"><img alt="Two drone frames bending in their first vibration mode; the flat one moves slowly, the optimized one much faster" src="docs/media/vibration.gif" width="100%"><br><sub><b>Vibration.</b> First natural frequency at the same mass, flying free with motors and payload: 27 Hz for a flat frame, 73 Hz optimized. <a href="docs/results/README.md#how-much-is-depth">Most of that is depth</a>: a simple ribbed frame reaches 63 Hz, but bends about twice as much under the design loads. Slowed 25 times, motion exaggerated. <a href="docs/results/README.md#natural-frequencies">Numbers</a></sub></td>
+<td width="50%" valign="top"><img alt="Two drone frames bending in their first vibration mode; the flat one moves slowly, the optimized one much faster" src="docs/media/vibration.gif" width="100%"><br><sub><b>Vibration.</b> First natural frequency at the same mass, flying free with motors and payload: 27 Hz for a flat frame, 73 Hz optimized. <a href="docs/results/README.md#how-much-is-depth">Most of that is depth</a>: a simple ribbed frame reaches 63 Hz, but bends about twice as much under the design loads. Slowed 21 times, motion exaggerated. <a href="docs/results/README.md#natural-frequencies">Numbers</a></sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img alt="The two wall brackets side by side, swinging between a side view and a front view" src="docs/media/bracket-pair.gif" width="100%"><br><sub><b>Same material, two answers.</b> The two brackets from above. Left: load straight down. Right: load that swings (σ = 30°).</sub></td>
@@ -164,7 +174,8 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 
 | Document | Contents |
 |---|---|
-| [Guide](docs/guide.md) | the studio, the research dashboard, commands, scene files, the agent, Modal, videos |
+| [Guide](docs/guide.md) | the studio, the research dashboard, Google Colab, commands, scene files, the agent, Modal, videos |
+| [Colab notebook](notebooks/trabec_quickstart.ipynb) | run any example in Google Colab (T4 GPU or CPU) and export STL/3MF |
 | [Results](docs/results/README.md) | what was measured, how, and what failed |
 | [Reference outline](problems/reference/README.md) | source and license of the drone comparison shape (Korean) |
 
