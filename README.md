@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+  <img alt="trabec" src="docs/media/logo.svg" height="64">
+</picture>
+
 # trabec
 
 **Grow 3D parts that stay stiff when the load does not come from where you expected.**
@@ -7,6 +12,7 @@
 A voxel topology-optimization engine with load uncertainty built in, and an agent that sets up the physics from plain words.
 Named after *trabecula*, the lattice inside bone that grows along the loads it carries.
 
+[![Release](https://img.shields.io/github/v/release/younghwan91/trabec)](https://github.com/younghwan91/trabec/releases)
 [![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -65,10 +71,11 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
 <sub>The recorded cantilever and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub>
 
-- **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu).
+- **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu). Only the optional update check and plain-language bar send anything, and only when you ask.
 - **Bring your own part.** Start from a box of any size or an STL, then press or drag on it to say where it is held and loaded. Eight examples are there to begin with.
-- **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows.
-- **Only a finished run counts.** A run that did not converge or was refused says so, and gives no numbers and no STL.
+- **Fill conditions in plain words.** With your own `ANTHROPIC_API_KEY` (`uv sync --extra agent`) or Claude Code, a bar at the bottom updates the form after asking consent, highlights what changed, and offers one-click **Undo**.
+- **You confirm before anything runs.** The studio shows every condition first, then the shape as it grows. A run that did not converge or was refused says so, and gives no numbers and no STL.
+- **Send to your slicer or update in place.** Open a finished part in Bambu Studio, OrcaSlicer, PrusaSlicer, or UltiMaker Cura (or download a 3MF), and use **Updates** in the header to move an unchanged `main` clone to the latest release.
 
 The page is in English, with a switch to Korean.
 
@@ -103,7 +110,7 @@ The table compares trabec with a design made for the expected direction only. It
 
 These are FEM solves from 9 random starts, with 95 % intervals, on small grids of 2.5 mm cells (24 × 8 × 8 and 24 × 16 × 24). The σ = 30° gains hold when the same shapes are [solved again on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
-## Gallery
+### Gallery
 
 <table>
 <tr>
