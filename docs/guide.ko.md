@@ -109,7 +109,7 @@ Python, `uv`, CUDA 를 로컬에 설치하지 않고 [notebooks/trabec_quickstar
 
 - **런타임:** `런타임 → 런타임 유형 변경 → T4 GPU` 를 고릅니다(무료 티어·CPU 모두 동작).
 - **의존성:** 저장소를 clone 한 뒤 Colab 에 없는 소형 패키지 5개(`trimesh`, `shapely`, `mapbox-earcut`, `rtree`, `threadpoolctl`)만 설치합니다. Colab 기본 CUDA PyTorch(테스트 기준 `2.14.1+cu130`)는 건드리지 않습니다.
-- **폼 설정:** 예제(`cantilever`, `wall_bracket`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device`(`auto`/`cuda`/`cpu`), 내보내기 형식(`stl`/`3mf`)을 고릅니다.
+- **폼 설정:** 예제(`cantilever`, `wall_bracket`, `fin_sink`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device`(`auto`/`cuda`/`cpu`), 내보내기 형식(`stl`/`3mf`)을 고릅니다.
 - **결과 표시 기준:** `converged` 와 `check_ok` 가 모두 참일 때만 수치, `design.png`, 메시 내보내기를 보여 주며 응력 주의사항을 함께 적습니다.
 - **무료 T4 측정값:** `cantilever.yaml` 이 약 51초 만에 수렴(188단계, `J: 2.0388 → 0.2006`)하고 `design_smooth.stl`(472.7 KiB) 을 내보냈습니다.
 

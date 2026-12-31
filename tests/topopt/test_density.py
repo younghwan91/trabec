@@ -81,3 +81,27 @@ def test_beta_zero_is_the_plain_filter():
     rho = physical_density(x, d, R, beta=0.0)
     assert torch.isfinite(rho).all()
     assert (rho[d.design] > 0).all() and (rho[d.design] <= 1).all()
+
+
+def test_sparse_hat_filter_matches_conv3d_and_reach_zero():
+    """The in-place sparse-tap filter matches F.conv3d in forward and backward to rounding,
+    and reach == 0 (radius < h) returns the field unchanged."""
+    from trabec.topopt.density import _hat_kernel, _hat_taps, _smooth
+
+    d = domain()
+    g = torch.Generator().manual_seed(7)
+    x = torch.rand(d.design.shape, generator=g, dtype=torch.float64, requires_grad=True)
+    w = torch.rand(d.design.shape, generator=g, dtype=torch.float64)
+    reach, taps = _hat_taps(18.0, d.h_mm)
+    y_new = _smooth(x, reach, taps)
+    (g_new,) = torch.autograd.grad((w * y_new).sum(), x)
+
+    ker = _hat_kernel(18.0, d.h_mm, x)
+    y_ref = torch.nn.functional.conv3d(x[None, None], ker, padding=ker.shape[-1] // 2)[0, 0]
+    (g_ref,) = torch.autograd.grad((w * y_ref).sum(), x)
+    assert torch.allclose(y_new, y_ref, rtol=0, atol=1e-13)
+    assert torch.allclose(g_new, g_ref, rtol=0, atol=1e-13)
+
+    r0, t0 = _hat_taps(0.5 * d.h_mm, d.h_mm)
+    assert r0 == 0
+    assert torch.equal(_smooth(x.detach(), r0, t0), x.detach())
