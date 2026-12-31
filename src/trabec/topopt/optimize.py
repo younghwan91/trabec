@@ -310,6 +310,8 @@ class FemEvaluator:
         if self.physics.coupled:
             return self._evaluate_coupled(rho, rho64, tol, scales, t0)
         E = self.physics.coefficient(rho64, self.active)  # 0 on void: no ground springs
+        has_conv = getattr(self.physics, "has_convection", False)
+        conv = self.physics.convection_of(rho64, self.h, self.active) if has_conv else None
         x0 = self.u if self.warm_start else None
         r = solve(
             E,
@@ -322,12 +324,26 @@ class FemEvaluator:
             max_iter=self.max_iter,
             precond=self.precond,
             active=self.active,
+            conv=conv,
         )
         t1 = _clock(dev)
         dE = self.physics.coefficient_derivative(rho64)
         G = gram(self.F64, r.u)
+        extra = (
+            (lambda U, V: -self.physics.convection_sensitivity(U, V, rho64, self.h, self.active))
+            if has_conv
+            else None
+        )
         J, dJ = objective_and_sensitivity(
-            G, r.u, self.cases, self.settings.k, dE, self.ke, self.h, scales=scales
+            G,
+            r.u,
+            self.cases,
+            self.settings.k,
+            dE,
+            self.ke,
+            self.h,
+            scales=scales,
+            extra_sens=extra,
         )
         t2 = _clock(dev)
         if r.converged:  # never warm-start from a solution that did not meet its tolerance
@@ -924,7 +940,9 @@ def _cells_touching(nodes: torch.Tensor) -> torch.Tensor:
     return out
 
 
-def connectivity(material: torch.Tensor, basis: LoadBasis, used: list[int]) -> dict:
+def connectivity(
+    material: torch.Tensor, basis: LoadBasis, used: list[int], *, require_supports: bool = True
+) -> dict:
     """Face-connected components of `material` and whether loads and supports share one.
 
     Components use the 6 face neighbours. That is stricter than the FEM, where hex8 cells that
@@ -943,7 +961,8 @@ def connectivity(material: torch.Tensor, basis: LoadBasis, used: list[int]) -> d
     material = material.detach().cpu()
     groups = {f"load {basis.names[i]!r}": basis.loaded_nodes(i) for i in used}
     groups = {what: nodes for what, nodes in groups.items() if nodes is not None}
-    groups["supports"] = basis.fixed
+    if require_supports or bool(basis.fixed.any()):
+        groups["supports"] = basis.fixed
     if basis.thermal is not None and any(bool(basis.thermal.Q[i].ne(0).any()) for i in used):
         groups["cooled nodes"] = basis.thermal.fixed  # heat must reach the cooled boundary
     found: set[int] = set()
@@ -1055,12 +1074,17 @@ def evaluate_binary(
     material = design.to(torch.bool).cpu() | domain.solid
     used = used_loads(basis, cases)
     values = None if scales is None else as_scales(scales, cases)
-    conn = connectivity(material, basis, used)
+    has_conv = isinstance(settings.material, ThermalMaterial) and settings.material.h_conv > 0.0
+    conn = connectivity(material, basis, used, require_supports=not has_conv)
     if not conn["connected"]:
         raise DesignRefused(f"evaluate_binary: design is not connected: {conn['reason']}")
     labels, n = ndimage.label(material.numpy(), structure=ndimage.generate_binary_structure(3, 1))
     labels = torch.from_numpy(labels)
-    supported = _cells_touching(basis.fixed.cpu()) & material
+    if bool(basis.fixed.any()):
+        anchor_nodes = basis.fixed.cpu()
+    else:
+        anchor_nodes = basis.loaded_nodes(used[0]).cpu()
+    supported = _cells_touching(anchor_nodes) & material
     main = int(labels[supported][0])  # one component holds every load and support (checked)
     floating = material & (labels != main)
     if bool((floating & domain.solid).any()):

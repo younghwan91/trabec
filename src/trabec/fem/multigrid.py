@@ -145,6 +145,8 @@ class _Level:
     E: torch.Tensor | None = None  # finest grid only
     ke: torch.Tensor | None = None
     h: float = 1.0
+    conv: object | None = None  # optional FaceConvection on the finest grid
+    conv_cells: torch.Tensor | None = None  # (nx, ny, nz, 8, 8) float64 if conv is set
     smooth: torch.Tensor | None = None  # (d, N...) omega / diag, 0 on fixed dofs
 
     @property
@@ -162,12 +164,18 @@ class _Level:
         if self.Ke is not None:
             return self.Ke if cells is None else self.Ke[cells]
         scale = (self.E * self.h).reshape(-1)
-        return (scale if cells is None else scale[cells]).reshape(-1, 1, 1) * self.ke
+        out = (scale if cells is None else scale[cells]).reshape(-1, 1, 1) * self.ke
+        if self.conv_cells is not None:
+            cc = self.conv_cells.reshape(-1, *self.ke.shape)
+            out = out + (cc if cells is None else cc[cells])
+        return out
 
     def abs_apply(self, u: torch.Tensor) -> torch.Tensor:
         """sum_e |K_e| u_e (entrywise absolute element matrices), u (B, d, N...)."""
         if self.Ke is not None:
             return _cell_apply(self.Ke.abs(), u, self.n)
+        if self.conv_cells is not None:
+            return _cell_apply(self.cell_matrices().abs(), u, self.n)
         fe = self.ke.abs() @ _gather(u, self.n) * (self.E * self.h).reshape(1, 1, -1)
         return _scatter(fe, self.n)
 
@@ -182,13 +190,14 @@ def _coarsen(fine: _Level, W: torch.Tensor) -> _Level:
     N = fine.nodes
     free[: N[0], : N[1], : N[2]] = fine.free  # padding nodes stay fixed
     pairs = 8 * dofs * dofs  # rows (a, x, y): local node a, dof pair (x, y)
-    if fine.Ke is None:  # finest grid: E h ke, one shared ke
+    if fine.Ke is None and fine.conv_cells is None:  # finest grid: E h ke, one shared ke
         scale = torch.zeros(*(2 * k for k in nc), dtype=_HI, device=dev)
         scale[: n[0], : n[1], : n[2]] = fine.E * fine.h
         shared = fine.ke.reshape(8, dofs, 8, dofs).permute(0, 1, 3, 2).reshape(pairs, 8)
     else:
+        Ke_src = fine.Ke if fine.Ke is not None else fine.cell_matrices()
         cells = torch.zeros(*(2 * k for k in nc), 8, dofs, 8, dofs, dtype=_HI, device=dev)
-        cells[: n[0], : n[1], : n[2]] = fine.Ke.reshape(*n, 8, dofs, 8, dofs)
+        cells[: n[0], : n[1], : n[2]] = Ke_src.reshape(*n, 8, dofs, 8, dofs)
     Kc = torch.zeros(C, 8, pairs, dtype=_HI, device=dev)
     for s, (sx, sy, sz) in enumerate(LOCAL_OFFSETS):
         m = torch.stack(
@@ -203,7 +212,7 @@ def _coarsen(fine: _Level, W: torch.Tensor) -> _Level:
             dim=1,
         )  # (C, 8) free flags of the sub-cell's nodes
         Q = m.to(_HI)[:, :, None] * W[s]  # (C, 8 fine a, 8 coarse j)
-        if fine.Ke is None:
+        if fine.Ke is None and fine.conv_cells is None:
             T = (shared @ Q) * scale[sx::2, sy::2, sz::2].reshape(C, 1, 1)
         else:
             Ks = cells[sx::2, sy::2, sz::2].reshape(C, 8, dofs, 8, dofs).permute(0, 1, 2, 4, 3)
@@ -220,7 +229,7 @@ def _assembled_diag(level: _Level) -> torch.Tensor:
     """(d, N...) diagonal of the assembled operator (unmasked)."""
     if level.Ke is None:
         no_fixed = torch.zeros_like(level.free)
-        return diag_K(level.E, level.ke, level.h, no_fixed)
+        return diag_K(level.E, level.ke, level.h, no_fixed, conv=level.conv)
     dk = torch.diagonal(level.Ke, dim1=1, dim2=2).T.unsqueeze(0)  # (1, 8 d, cells)
     return _scatter(dk, level.n)[0]
 
@@ -232,6 +241,9 @@ def _level_data(level: _Level, dtype: torch.dtype) -> dict[str, torch.Tensor]:
     if level.Ke is None:  # the finest grid's `apply_K_prepared` arguments, converted once
         d["Eh"], d["ke"] = level.E.to(dtype) * level.h, level.ke.to(dtype)
         d["fixed"] = ~level.free
+        d["conv"] = (
+            None if level.conv is None else level.conv.to(device=d["Eh"].device, dtype=dtype)
+        )
     else:
         d["Ke"] = level.Ke.to(dtype)
     return d
@@ -240,7 +252,7 @@ def _level_data(level: _Level, dtype: torch.dtype) -> dict[str, torch.Tensor]:
 def _level_apply(level: _Level, u: torch.Tensor, d: dict[str, torch.Tensor]) -> torch.Tensor:
     """A u on the free dofs of `level` for u that is 0 on its fixed dofs; 0 on fixed dofs."""
     if level.Ke is None:
-        return apply_K_prepared(u, d["Eh"], d["ke"], d["free"], d["fixed"])
+        return apply_K_prepared(u, d["Eh"], d["ke"], d["free"], d["fixed"], conv=d["conv"])
     return _cell_apply(d["Ke"], u * d["free"], level.n) * d["free"]
 
 
@@ -377,6 +389,7 @@ def build_mg(
     h: float,
     active: torch.Tensor | None,
     levels: int | None = None,
+    conv=None,
 ) -> Multigrid:
     """Geometric multigrid preconditioner for K(E) (see the module docstring).
 
@@ -392,9 +405,17 @@ def build_mg(
     if levels is not None and levels < 1:
         raise ValueError(f"levels must be >= 1, got {levels}")
     E64, ke64 = E.to(_HI), ke.to(dtype=_HI, device=E.device)
-    fixed, _ = solver_fixed_nodes(E64, ke64, h, fixed, active)
+    conv64 = None if conv is None else conv.to(device=E.device, dtype=_HI)
+    conv_cells = None
+    if conv64 is not None:
+        from trabec.physics.convection import convection_cell_matrices
+
+        conv_cells = convection_cell_matrices(conv64, active)
+    fixed, _ = solver_fixed_nodes(E64, ke64, h, fixed, active, conv=conv64)
     n = tuple(E.shape)
-    hierarchy = [_Level(n=n, free=~fixed, Ke=None, E=E64, ke=ke64, h=h)]
+    hierarchy = [
+        _Level(n=n, free=~fixed, Ke=None, E=E64, ke=ke64, h=h, conv=conv64, conv_cells=conv_cells)
+    ]
     W = _sub_weights(E.device)
     while True:
         top = hierarchy[-1]

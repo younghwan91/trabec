@@ -50,9 +50,24 @@ uv run --extra studio trabec studio
 - **말로 조건 채우기.** 이 컴퓨터에 `ANTHROPIC_API_KEY`(`uv sync --extra agent`)나 Claude Code(`PATH` 의 `claude`)가 있으면 조건 화면 아래에 입력 칸이 나타납니다. 처음 보낼 때 적은 말과 현재 조건이 Anthropic 으로 전송됨을 알리고 동의를 받습니다. 바뀐 항목이 강조되고 짐작한 것과 **되돌리기** 버튼이 함께 보입니다. 확인과 실행은 지금처럼 사람이 합니다.
 - **여럿이 쓰는 컴퓨터.** 스튜디오는 `127.0.0.1` 에서만 응답하지만 로그인이 없습니다. 같은 컴퓨터의 다른 계정도 열 수 있습니다.
 
+### 스튜디오 화면 예시
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio에서 길이 120 mm 상자를 만들고, 힘 도구로 윗면에 하중을 하나 더 놓아 화살표 옆에 250 N을 적고, 비움 도구로 부품에 구멍을 내는 화면" src="media/studio-own.gif" width="100%"><br><sub><b>내 부품 만들기.</b> 상자 크기를 정하거나 STL을 열고 힘·지지·구멍을 직접 배치합니다.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고 확인 창이 열리는 화면" src="media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 하중 크기와 방향 흔들림을 바꾸고 확인 창에서 조건을 검토합니다.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 16,384셀 방열판(1.25 mm)이 가열 바닥과 차가운 막대 두 개 사이에 자라는 화면" src="media/studio-heat.gif" width="100%"><br><sub><b>열전도 실행.</b> 16,384셀 방열판(1.25 mm)이 칩과 T = 0 냉각 막대 두 개 사이에서 자랍니다.</sub></td>
+<td width="50%" valign="top"><img alt="두 개의 고정 T = 0 냉각 막대로 열을 전도하는 방열판(1.0 mm 셀 32,000개)의 정상상태 온도 히트맵(0.0~5.5 K)" src="media/heat-sink-heatmap.gif" width="100%"><br><sub><b>순수 열전도 히트맵.</b> 32,000셀 방열판(1.0 mm, 191단계)의 10 W 기준 냉각 막대 대비 온도 상승(ΔT).</sub></td>
+</tr>
+</table>
+
 ## 연구용 대시보드
 
 여러 실행을 한꺼번에 살펴보는 별도의 페이지입니다. 실행 목록, 수렴 곡선, 3D 형상, 지출을 보여 줍니다. 이 프로젝트의 연구에 쓰려고 만들었고 화면은 한국어입니다. Linux 에서만 시험했습니다.
+
+<p align="center"><img alt="연구용 대시보드에서 예제 실행 다섯 개의 목록, 다리 상판 실행의 수렴 곡선, 3D 형상이 차례로 나오는 화면" src="media/dashboard.gif" width="520"></p>
 
 ```bash
 mkdir -p build && cp dashboard/config.example.toml build/dashboard.toml
@@ -94,7 +109,7 @@ Python, `uv`, CUDA 를 로컬에 설치하지 않고 [notebooks/trabec_quickstar
 
 - **런타임:** `런타임 → 런타임 유형 변경 → T4 GPU` 를 고릅니다(무료 티어·CPU 모두 동작).
 - **의존성:** 저장소를 clone 한 뒤 Colab 에 없는 소형 패키지 5개(`trimesh`, `shapely`, `mapbox-earcut`, `rtree`, `threadpoolctl`)만 설치합니다. Colab 기본 CUDA PyTorch(테스트 기준 `2.14.1+cu130`)는 건드리지 않습니다.
-- **폼 설정:** 예제(`cantilever`, `wall_bracket`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device`(`auto`/`cuda`/`cpu`), 내보내기 형식(`stl`/`3mf`)을 고릅니다.
+- **폼 설정:** 예제(`cantilever`, `wall_bracket`, `fin_sink`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device`(`auto`/`cuda`/`cpu`), 내보내기 형식(`stl`/`3mf`)을 고릅니다.
 - **결과 표시 기준:** `converged` 와 `check_ok` 가 모두 참일 때만 수치, `design.png`, 메시 내보내기를 보여 주며 응력 주의사항을 함께 적습니다.
 - **무료 T4 측정값:** `cantilever.yaml` 이 약 51초 만에 수렴(188단계, `J: 2.0388 → 0.2006`)하고 `design_smooth.stl`(472.7 KiB) 을 내보냈습니다.
 
