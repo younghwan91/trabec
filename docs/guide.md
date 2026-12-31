@@ -47,9 +47,24 @@ It opens `http://127.0.0.1:8780/`, or the next free port. `--port <n>` picks ano
 - **Plain-language conditions.** When your computer has `ANTHROPIC_API_KEY` (with `uv sync --extra agent`) or Claude Code (`claude` on `PATH`), a bar at the bottom of the conditions screen lets you describe a change in words. The first time you send one, it asks for consent because the request and current conditions are sent to Anthropic. Changed items are highlighted with what was assumed and a one-click **Undo**. You still review and start the run yourself.
 - **Shared computers.** The studio answers only on `127.0.0.1`, but it has no login. Other accounts on the same computer can open it.
 
+### Studio walkthrough
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="trabec studio: a box is made 120 mm long, the force tool places a second load on its top, its size is typed as 250 N at the arrow, and the empty tool cuts a hole through the part" src="media/studio-own.gif" width="100%"><br><sub><b>Make your own part.</b> Give a box its size, or open an STL, pick a tool, and press on it to place a force, a support, or a hole.</sub></td>
+<td width="50%" valign="top"><img alt="trabec studio: the wall bracket is picked, its load goes from 100 N to 250 N and its swing from 30 to 50 degrees, the 3D preview follows, and the confirm window opens with the summary of the conditions" src="media/studio-conditions.gif" width="100%"><br><sub><b>Set the conditions.</b> Pick a part, adjust load magnitude and swing angle, and review the summary before confirming.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img alt="The run page of trabec studio: branching fins grow between a heated base, a moving hot spot, and two cooled bars on a 16,384-cell heat sink (1.25 mm)" src="media/studio-heat.gif" width="100%"><br><sub><b>Conduction run.</b> A 16,384-cell heat sink (1.25 mm) growing between a chip and two T = 0 cold bars.</sub></td>
+<td width="50%" valign="top"><img alt="A conduction heat sink (32,000 cells of 1.0 mm) coloured by steady-state temperature rise above two fixed T = 0 cold bars (0.0 to 5.5 K)" src="media/heat-sink-heatmap.gif" width="100%"><br><sub><b>Pure conduction heatmap.</b> 32,000-cell heat sink (1.0 mm, 191 steps) showing ΔT above the two cold bars at 10 W.</sub></td>
+</tr>
+</table>
+
 ## Research dashboard
 
 A separate page for following many runs at once: lists, convergence curves, 3D shapes and spending. It was built for this project's own research, and its text is in Korean. Only Linux is tested.
+
+<p align="center"><img alt="The research dashboard: a list of five example runs, the details of the bridge deck run with its falling objective curve, and its 3D shape turned with the pointer" src="media/dashboard.gif" width="520"></p>
 
 ```bash
 mkdir -p build && cp dashboard/config.example.toml build/dashboard.toml

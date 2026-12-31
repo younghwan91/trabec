@@ -49,30 +49,16 @@ You get `design.stl`, `design.png`, and `final.json` with the re-solved numbers.
 
 No local setup? Try it in Google Colab on a free T4 GPU: [Open in Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) ([notebook](notebooks/trabec_quickstart.ipynb)).
 
-<p align="center">
-  <img alt="Left: a box fixed to a wall with a load at its tip that may swing to either side. Right: the hollow beam the optimizer cuts from that box" src="docs/media/cantilever-fem-design.png" width="720">
-</p>
-
-<p align="center"><sub>Left: the block, the wall that holds it, and a tip load that may swing (σ = 30°). Right: the shape this command finds.</sub></p>
-
 ## Run your own part in the browser
 
 <table>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio: a box is made 120 mm long, the force tool places a second load on its top, its size is typed as 250 N at the arrow, and the empty tool cuts a hole through the part" src="docs/media/studio-own.gif" width="100%"><br><sub><b>Make your own part.</b> Give a box its size, or open an STL, pick a tool, and press on it to place a force, a support or a hole. A force is typed at its arrow.</sub></td>
-<td width="50%" valign="top"><img alt="trabec studio: the wall bracket is picked, its load goes from 100 N to 250 N and its swing from 30 to 50 degrees, the 3D preview follows, and the confirm window opens with the summary of the conditions" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>Set the conditions.</b> Pick a part, change a load and how far its direction swings, and read what the engine will work with before you confirm. Waiting times are cut.</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><img alt="The run page of trabec studio: a bridge deck (9,216 cells of 2.5 mm) forms an arch under three vehicle loads and a side wind while the step count rises and the objective curve falls to 5.7%" src="docs/media/studio-run.gif" width="100%"><br><sub><b>Watch it grow.</b> A 9,216-cell bridge deck (2.5 mm, 196 steps on a free Colab T4) under three vehicle stations and side wind, shortened evenly. Until the end the page says that the shape is not a result.</sub></td>
 <td width="50%" valign="top"><img alt="The result page of trabec studio: a high-resolution wall bracket (73,728 cells of 1.25 mm) turns in 3D, then the side panel scrolls to Vibration and plays the 1,633 Hz first mode with a slate-cyan-amber-coral displacement ramp and load arrows hidden" src="docs/media/studio-result.gif" width="100%"><br><sub><b>Look at the result.</b> A 73,728-cell wall bracket (1.25 mm, run on a free Colab T4) turned around in 3D, then playing its 1,633 Hz first vibration mode with clean displacement colouring and hidden arrows.</sub></td>
 </tr>
-<tr>
-<td width="50%" valign="top"><img alt="The run page of trabec studio: branching fins grow between a heated base, a moving hot spot, and two cooled bars on a 16,384-cell heat sink (1.25 mm) until the objective curve falls to 4.8%" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>Heat works the same way.</b> A 16,384-cell heat sink (1.25 mm, 186 steps on a free Colab T4) grows branching fins between a chip and two cold bars, shortened evenly.</sub></td>
-<td width="50%" valign="top"><img alt="The research dashboard: a list of five example runs, the details of the bridge deck run with its falling objective curve, and its 3D shape turned with the pointer" src="docs/media/dashboard.gif" width="100%"><br><sub><b>Compare many runs.</b> The separate research dashboard, in Korean: a list of example runs, one run's convergence, and its shape with the loads. <a href="docs/guide.md#research-dashboard">How to start it</a></sub></td>
-</tr>
 </table>
 
-<sub>The recorded bridge deck, wall bracket, and heat sink are real runs of the example files. They were started from the command line and are shown in the studio’s page.</sub>
+<sub>The recorded bridge deck and wall bracket are real runs of the example files, started from the command line and shown in the studio’s page. Setting conditions, heat-sink runs, and the research dashboard walkthrough are in the <a href="docs/guide.md#run-a-part-in-the-studio">guide</a>.</sub>
 
 - **It stays on your computer.** The studio needs no account and no cloud service, and a run costs nothing. It can use an [NVIDIA GPU](docs/guide.md#use-a-gpu). Only the optional update check and plain-language bar send anything, and only when you ask.
 - **Bring your own part.** Start from a box of any size or an STL, then press or drag on it to say where it is held and loaded. Eight examples are there to begin with.
@@ -85,7 +71,7 @@ The page is in English, with a switch to Korean.
 ## What it does
 
 - **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
-- **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
+- **Three kinds of physics.** Elasticity, steady heat conduction (with optional design-dependent surface convection, Robin BC), and one-way thermo-elasticity.
 - **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)). `torch.matmul` element ops cut `wall_bracket` optimize time 2.14× (15.63 s → 7.29 s) with identical objectives.
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
@@ -96,15 +82,7 @@ The building blocks are known methods: SIMP with a density filter and projection
 
 ## What it buys
 
-The same bracket, the same amount of material, two answers:
-
-<p align="center">
-  <img alt="Two wall bracket designs: the one optimized for a load that hangs straight down has thin arms with holes, the one optimized for a swinging load has a solid upper arm" src="docs/media/bracket-comparison.png" width="720">
-</p>
-
-<p align="center"><sub>Left: optimized for a load that hangs straight down. Right: for one that swings (σ = 30°). One start of each.</sub></p>
-
-The table compares trabec with a design made for the expected direction only. It shows the change in mean compliance over the worst 5 % of load directions, so lower is stiffer.
+The same bracket, the same amount of material, two answers. The table compares trabec with a design made for the expected direction only. It shows the change in mean compliance over the worst 5 % of load directions, so lower is stiffer.
 
 | Part | Swing σ = 15° | Swing σ = 30° |
 |---|---|---|
@@ -114,6 +92,8 @@ The table compares trabec with a design made for the expected direction only. It
 These are FEM solves from 9 random starts, with 95 % intervals, on small grids of 2.5 mm cells (24 × 8 × 8 and 24 × 16 × 24). The σ = 30° gains hold when the same shapes are [solved again on four times finer cells](docs/results/README.md#do-the-numbers-hold-on-a-finer-mesh) (−49 % and −62 %). **Most of this comes from planning for a sideways load at all.** Two plain load cases, one straight and one sideways, get about as far, and whether knowing the exact spread adds more is [still undecided](docs/results/ablation/README.md#does-knowing-σ-help).
 
 ### Gallery
+
+#### Elasticity
 
 <table>
 <tr>
@@ -127,6 +107,15 @@ These are FEM solves from 9 random starts, with 95 % intervals, on small grids o
 </table>
 
 <sub>Flat frame: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
+
+#### Thermal conduction &amp; convection
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="An air-cooled heat sink (55,296 cells of 1.0 mm) turning in 3D, coloured by steady-state temperature rise above ambient air from cool cobalt radial lobes (1.7 K) to a hot orange-red chip core (4.6 K)" src="docs/media/fin-heatmap.gif" width="100%"><br><sub><b>Air-cooled crown (Robin BC).</b> 55,296-cell heat sink (1.0 mm, 242 steps converged on a free Colab T4). No fixed T = 0 wall: heat leaves exposed solid-void faces via an assumed constant h_conv = 500 W/(m²·K) (not CFD). Colour is ΔT above ambient air at 10 W (1.7–4.6 K).</sub></td>
+<td width="50%" valign="top"><img alt="Animated cross-section heatmap sweeping across the 55,296-cell air-cooled heat sink (1.0 mm), revealing the fiery orange-red chip core rising through the concave funnel into cool cobalt radial lobes" src="docs/media/fin-cutaway.gif" width="100%"><br><sub><b>Inside the thermal core.</b> Moving x–z temperature slice across the same 55,296-cell heat sink (1.0 mm), from the hot chip core (4.5 K) to the cooled outer wings (1.8 K). Red line shows the cut plane.</sub></td>
+</tr>
+</table>
 
 ## Change a part by asking
 
@@ -151,14 +140,27 @@ The agent edits the scene: geometry, bolt holes, supports, loads, or the physics
 
 ## Examples
 
-| Example | Physics | What is uncertain |
+**Elasticity**
+
+| Example | Boundary / Setup | What is uncertain |
 |---|---|---|
-| [Cantilever](problems/cantilever.yaml) | elasticity | direction of the tip load |
-| [Wall bracket](problems/wall_bracket.yaml) | elasticity | swing of the hanging load |
-| [Bridge deck](problems/bridge_deck.yaml) | elasticity | side wind; vehicle at three stations |
-| [Drone frame](problems/drone_frame.yaml) | elasticity, free body | crash direction; which foot lands first |
-| [Heat sink](problems/heat_sink.yaml) | conduction | where the hot spot is |
-| [Heated bracket](problems/heated_bracket.yaml) | thermo-elasticity | heating power |
+| [Cantilever](problems/cantilever.yaml) | fixed wall | direction of the tip load |
+| [Wall bracket](problems/wall_bracket.yaml) | four bolt pads | swing of the hanging load |
+| [Bridge deck](problems/bridge_deck.yaml) | two end supports | side wind; vehicle at three stations |
+| [Drone frame](problems/drone_frame.yaml) | free body (inertia relief) | crash direction; which foot lands first |
+
+**Thermal conduction &amp; convection**
+
+| Example | Boundary / Setup | What is uncertain |
+|---|---|---|
+| [Heat sink](problems/heat_sink.yaml) | pure conduction to T = 0 cold bars | where the hot spot is |
+| [Fin sink](problems/fin_sink.yaml) | conduction + surface convection (Robin BC, no T = 0 wall) | where the hot spot is |
+
+**Thermo-elasticity (one-way coupled)**
+
+| Example | Boundary / Setup | What is uncertain |
+|---|---|---|
+| [Heated bracket](problems/heated_bracket.yaml) | thermal strain + weight | heating power |
 
 A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write a [scene file](problems/scenes/).
 
@@ -168,7 +170,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 - **Most loads and material values are assumptions**, marked `assumed` in each file.
 - **Stiffer does not mean stronger.** The objective is stiffness. The reported stress depends on the mesh and on assumed loads, so it is no strength check. The [drone frame](docs/results/README.md#drone-frame-at-equal-mass) shows both numbers at equal mass.
 - **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
-- **No fluid flow, plasticity, contact, or fatigue.**
+- **No fluid flow, plasticity, contact, or fatigue.** Surface convection (`fin_sink`) uses an assumed constant `h_conv` on exposed solid-void faces, not conjugate heat transfer (no airflow, buoyancy, pressure drop, or channel-spacing physics).
 
 ## Documentation
 

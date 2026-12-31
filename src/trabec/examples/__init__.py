@@ -22,6 +22,7 @@ EXAMPLES: dict[str, str] = {
     "wall_bracket": "trabec.examples.wall_bracket",
     "bridge_deck": "trabec.examples.bridge_deck",
     "heat_sink": "trabec.examples.heat_sink",
+    "fin_sink": "trabec.examples.fin_sink",
     "heated_bracket": "trabec.examples.heated_bracket",
 }
 

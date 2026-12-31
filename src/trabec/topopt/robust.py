@@ -226,8 +226,13 @@ def uniform_gram(
             )
         return gram(sol.F, sol.u)
     E = physics.coefficient(rho, active)  # 0 on void, as in the optimisation
+    conv = (
+        physics.convection_of(rho, domain.h_mm, active)
+        if getattr(physics, "has_convection", False)
+        else None
+    )
     r = solve(E, F, basis.fixed, physics.ke, domain.h_mm, tol=tol, max_iter=max_iter,
-              precond=precond, active=active)  # fmt: skip
+              precond=precond, active=active, conv=conv)  # fmt: skip
     if not r.converged:
         raise RuntimeError(
             f"uniform-design solve did not converge (max rel. residual {float(r.rel_res.max()):.2e}"
@@ -317,8 +322,13 @@ def void_removed_solve(
     # default dtype (float32; k0 0.167 by -2.6e-8, more than the solve tolerance)
     c0 = torch.tensor(physics.c0, dtype=torch.float64, device=F.device)
     E = torch.where(filled, c0, torch.zeros((), dtype=torch.float64, device=F.device))
+    conv = (
+        physics.convection_of(filled.to(torch.float64), domain.h_mm, filled)
+        if getattr(physics, "has_convection", False)
+        else None
+    )
     r = solve(E, F, basis.fixed.to(F.device), physics.ke.to(F.device), domain.h_mm,
-              tol=tol, max_iter=max_iter, precond=precond, active=filled)  # fmt: skip
+              tol=tol, max_iter=max_iter, precond=precond, active=filled, conv=conv)  # fmt: skip
     if not r.converged:
         raise NotConverged(
             f"void-removed solve did not converge (max rel. residual {float(r.rel_res.max()):.2e}"
@@ -369,13 +379,16 @@ def objective_and_sensitivity(
     ke: torch.Tensor,
     h: float,
     scales: Sequence[float] | torch.Tensor | None = None,
+    extra_sens=None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Robust objective J and dJ/drho (nx, ny, nz) for basis solutions U (R, d, nx+1, ny+1, nz+1).
 
     `scales` as in `robust_objective` (fixed numbers: they do not depend on rho). W = dJ/dG comes
     from autograd on the small (R, R) matrix. Then
     dJ/drho_e = -dE_drho_e * sum_ij W_ij * cross_energy(U_i, U_j)_e, evaluated by bilinearity as
-    R energies of (U_i, V_i) with V_i = sum_j W_ij U_j, so no R^2 fields are formed.
+    R energies of (U_i, V_i) with V_i = sum_j W_ij U_j, so no R^2 fields are formed. When
+    `extra_sens` is provided, it receives `(U, V)` and returns an additive term for `dJ/drho_e`
+    (e.g. `-convection_sensitivity` for design-dependent surface convection).
     """
     R = G.shape[0]
     if U.shape[0] != R or U.ndim != 5:
@@ -389,4 +402,7 @@ def objective_and_sensitivity(
     energy = torch.zeros(dE_drho.shape, dtype=U.dtype, device=U.device)
     for i in range(R):
         energy = energy + cross_energy(U[i], V[i], ke, h)
-    return J.detach(), -dE_drho.to(U.dtype) * energy
+    dJ = -dE_drho.to(U.dtype) * energy
+    if extra_sens is not None:
+        dJ = dJ + extra_sens(U, V)
+    return J.detach(), dJ

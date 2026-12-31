@@ -126,7 +126,12 @@ class Material:
 
 @dataclass(frozen=True)
 class ThermalMaterial:
-    """A heat conductor for steady conduction (`trabec.physics.Conduction`)."""
+    """A heat conductor for steady conduction (`trabec.physics.Conduction`).
+
+    With `h_conv > 0`, exposed solid-void faces lose heat to ambient air at T = 0 by a constant
+    assumed surface convection coefficient `h_conv` (W / (mm^2 K)); `conv_exterior` controls
+    whether the outer domain boundary faces also convect (default False).
+    """
 
     k0: float  # W / (mm K)
     source: str = ""
@@ -134,6 +139,8 @@ class ThermalMaterial:
     # conduction topology optimisation (assumed), and the same SIMP exponent as elasticity
     kmin_ratio: float = 1e-3
     penal: float = 3.0
+    h_conv: float = 0.0  # W / (mm^2 K), 0 = insulated (pure conduction)
+    conv_exterior: bool = False  # if True, outer domain boundary faces also convect
 
     @property
     def kmin(self) -> float:
@@ -210,6 +217,9 @@ MATERIAL_KEYS: dict[str, set[str]] = {
     "conduction": {"k0", "source"},
     "thermoelastic": {"E0", "nu", "alpha", "k0", "source"},
 }
+OPTIONAL_MATERIAL_KEYS: dict[str, set[str]] = {
+    "conduction": {"h_conv", "conv_exterior"},
+}
 
 
 def exact_keys(got: object, want: set[str], where: str) -> None:
@@ -233,7 +243,10 @@ def load_run(path: Path) -> tuple[str, dict, RunSettings]:
     physics = raw.get("physics", "elasticity")
     if physics not in MATERIAL_KEYS:
         raise ValueError(f"physics must be one of {sorted(MATERIAL_KEYS)}, got {physics!r}")
-    exact_keys(raw["material"], MATERIAL_KEYS[physics], "material")
+    opt_mat = OPTIONAL_MATERIAL_KEYS.get(physics, set()) & (
+        set(raw["material"]) if isinstance(raw.get("material"), dict) else set()
+    )
+    exact_keys(raw["material"], MATERIAL_KEYS[physics] | opt_mat, "material")
     if not isinstance(raw["problem"], str):
         raise ValueError(f"problem must be an example name, got {raw['problem']!r}")
     if not isinstance(raw["params"], dict):
@@ -254,7 +267,16 @@ def load_run(path: Path) -> tuple[str, dict, RunSettings]:
     if physics == "conduction":
         if not float(m["k0"]) > 0.0:
             raise ValueError(f"material.k0 must be positive, got {m['k0']}")
-        material = ThermalMaterial(k0=float(m["k0"]), source=str(m["source"]))
+        h_conv = float(m.get("h_conv", 0.0))
+        if not (h_conv >= 0.0):
+            raise ValueError(f"material.h_conv must not be negative, got {h_conv}")
+        conv_exterior = bool(m.get("conv_exterior", False))
+        material = ThermalMaterial(
+            k0=float(m["k0"]),
+            source=str(m["source"]),
+            h_conv=h_conv,
+            conv_exterior=conv_exterior,
+        )
     elif physics == "thermoelastic":
         for key in ("E0", "k0", "alpha"):
             if not float(m[key]) > 0.0:

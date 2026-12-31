@@ -54,18 +54,21 @@ def apply_K(
     ke: torch.Tensor,
     h: float,
     fixed: torch.Tensor,
+    conv=None,
 ) -> torch.Tensor:
     """K u for u (..., d, nx+1, ny+1, nz+1) and E (nx, ny, nz); ke is (8 d, 8 d).
 
     `fixed` is a boolean node array (nx+1, ny+1, nz+1); a fixed node has all its dofs fixed. The
     output equals the input on fixed dofs, and fixed dofs do not couple into free ones, so the
     operator is symmetric positive definite on the full vector. E, ke and fixed are moved to u's
-    device (and E, ke to its dtype).
+    device (and E, ke to its dtype). Optional `conv` adds surface convection (`FaceConvection`).
     """
     fixed = fixed.to(u.device)
     Eh = (E.to(u.device) * h).to(u.dtype)
     ke = ke.to(dtype=u.dtype, device=u.device)
-    return apply_K_prepared(u, Eh, ke, (~fixed).to(u.dtype), fixed)
+    if conv is not None:
+        conv = conv.to(device=u.device, dtype=u.dtype)
+    return apply_K_prepared(u, Eh, ke, (~fixed).to(u.dtype), fixed, conv=conv)
 
 
 def apply_K_prepared(
@@ -74,6 +77,7 @@ def apply_K_prepared(
     ke: torch.Tensor,
     free: torch.Tensor,
     fixed: torch.Tensor,
+    conv=None,
 ) -> torch.Tensor:
     """`apply_K` with its per-call conversions done once by the caller (the solver's hot loop).
 
@@ -82,7 +86,8 @@ def apply_K_prepared(
     n = _grid(Eh)
     nc = n[0] * n[1] * n[2]
     d = u.shape[-4]
-    ue = _element_disp(u * free, n)  # (..., 8, d, nx, ny, nz)
+    uf = u * free
+    ue = _element_disp(uf, n)  # (..., 8, d, nx, ny, nz)
     ue = ue.reshape(*ue.shape[:-5], 8 * d, nc)  # dof = d * a + c
     fe = torch.matmul(ke, ue)  # (..., 8 d, nc), avoids movedim copies
     grad = torch.is_grad_enabled() and (u.requires_grad or Eh.requires_grad or ke.requires_grad)
@@ -99,6 +104,10 @@ def apply_K_prepared(
             )
         else:
             f[..., ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]].add_(fe[..., a, :, :, :, :])
+    if conv is not None:
+        from trabec.physics.convection import apply_convection
+
+        f = f + apply_convection(uf, conv)
     return torch.where(fixed, u, f)  # f on fixed dofs is discarded, so it needs no masking
 
 
@@ -118,11 +127,14 @@ def cross_energy(u: torch.Tensor, v: torch.Tensor, ke: torch.Tensor, h: float) -
     return h * torch.einsum("p...,pq,q...->...", ue, ke, ve)
 
 
-def diag_K(E: torch.Tensor, ke: torch.Tensor, h: float, fixed: torch.Tensor) -> torch.Tensor:
+def diag_K(
+    E: torch.Tensor, ke: torch.Tensor, h: float, fixed: torch.Tensor, conv=None
+) -> torch.Tensor:
     """Diagonal of K as a nodal field (d, nx+1, ny+1, nz+1), d = ke rows / 8; 1 on fixed dofs
     (for Jacobi).
 
-    ke and fixed are moved to E's device (ke to its dtype).
+    ke and fixed are moved to E's device (ke to its dtype). Optional `conv` adds the surface
+    convection diagonal (`FaceConvection`).
     """
     n = _grid(E)
     dofs = dofs_per_node(ke)
@@ -131,6 +143,10 @@ def diag_K(E: torch.Tensor, ke: torch.Tensor, h: float, fixed: torch.Tensor) -> 
     d = torch.zeros(dofs, n[0] + 1, n[1] + 1, n[2] + 1, dtype=E.dtype, device=E.device)
     for a, (ix, iy, iz) in enumerate(LOCAL_OFFSETS):
         d[:, ix : ix + n[0], iy : iy + n[1], iz : iz + n[2]] += dk[a].view(dofs, 1, 1, 1) * E * h
+    if conv is not None:
+        from trabec.physics.convection import diag_convection
+
+        d = d + diag_convection(conv.to(device=E.device, dtype=E.dtype))
     return torch.where(fixed, torch.ones_like(d), d)
 
 
@@ -149,6 +165,7 @@ def solver_fixed_nodes(
     h: float,
     fixed: torch.Tensor,
     active: torch.Tensor | None = None,
+    conv=None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The node set the solvers fix, so K stays definite: (all fixed nodes, the added ones).
 
@@ -177,7 +194,7 @@ def solver_fixed_nodes(
                 "pass active=None"
             )
         fixed = fixed | ~touched_nodes(active)
-    fixed = fixed | (diag_K(E, ke, h, fixed) <= 0).any(dim=0)
+    fixed = fixed | (diag_K(E, ke, h, fixed, conv=conv) <= 0).any(dim=0)
     return fixed, fixed & ~caller
 
 

@@ -146,8 +146,8 @@ class Jacobi:
 
     cost = 0.0  # a diagonal scaling, no operator apply
 
-    def __init__(self, E: torch.Tensor, fixed: torch.Tensor, ke: torch.Tensor, h: float):
-        self.inv_diag = 1.0 / diag_K(E, ke, h, fixed)
+    def __init__(self, E: torch.Tensor, fixed: torch.Tensor, ke: torch.Tensor, h: float, conv=None):
+        self.inv_diag = 1.0 / diag_K(E, ke, h, fixed, conv=conv)
 
     def __call__(self, r: torch.Tensor) -> torch.Tensor:
         return r * self.inv_diag
@@ -161,17 +161,21 @@ def _make_preconditioner(
     h: float,
     active: torch.Tensor | None,
     work: torch.dtype,
+    conv=None,
 ) -> Preconditioner:
     """E and ke are float64; `work` is the dtype the preconditioner is applied in."""
     if name == "jacobi":
-        return Jacobi(E.to(work), fixed, ke.to(work), h)
+        cw = None if conv is None else conv.to(device=E.device, dtype=work)
+        return Jacobi(E.to(work), fixed, ke.to(work), h, conv=cw)
     if name == "mg":  # geometric multigrid; `jacobi_fallback` handles build failures and rows
         # it does not converge. Built from float64 E and ke: a float32-rounded ke loses its exact
         # rigid-body null space, which makes a singular Galerkin coarse matrix look merely
         # ill-conditioned (Cholesky passes, B gains a huge spurious mode; float32 PCG stalled at
         # 5e-2 on such a case).
         try:
-            return build_mg(E, fixed, ke, h, active)
+            if conv is None:
+                return build_mg(E, fixed, ke, h, active)
+            return build_mg(E, fixed, ke, h, active, conv=conv)
         except Exception as err:  # out of memory, a failed factorisation, ...
             raise MultigridBuildError(f"{type(err).__name__}: {err}") from err
     raise ValueError(f"unknown preconditioner {name!r}; expected 'jacobi' or 'mg'")
@@ -237,6 +241,7 @@ def solve(
     precond: str = "jacobi",
     active: torch.BoolTensor | None = None,
     mg_max_iter: int | None = None,
+    conv=None,
 ) -> SolveResult:
     """Solve K(E) u_i = F_i for a batch F (R, d, nx+1, ny+1, nz+1); u is 0 on fixed dofs.
 
@@ -279,11 +284,13 @@ def solve(
     work, device = F.dtype, F.device
     E_hi = E.to(dtype=_HI, device=device)
     ke_hi = ke.to(dtype=_HI, device=device)
-    fixed, added = solver_fixed_nodes(E_hi, ke_hi, h, fixed, active)
+    conv_hi = None if conv is None else conv.to(device=device, dtype=_HI)
+    conv_w = None if conv is None else conv.to(device=device, dtype=work)
+    fixed, added = solver_fixed_nodes(E_hi, ke_hi, h, fixed, active, conv=conv_hi)
     refuse_dropped_loads(F, added)
     # The operator's conversions are done once here instead of in every apply (same values).
-    op_w = (E_hi.to(work) * h, ke_hi.to(work), (~fixed).to(work), fixed)
-    op_hi = (E_hi * h, ke_hi, (~fixed).to(_HI), fixed)
+    op_w = (E_hi.to(work) * h, ke_hi.to(work), (~fixed).to(work), fixed, conv_w)
+    op_hi = (E_hi * h, ke_hi, (~fixed).to(_HI), fixed, conv_hi)
 
     def A_work(v: torch.Tensor) -> torch.Tensor:
         return apply_K_prepared(v, *op_w)
@@ -334,13 +341,21 @@ def solve(
     papps = start.long()  # preconditioner applications per right-hand side
     rows = start.nonzero().squeeze(1)
     M, cost = None, 0.0
+
+    def _build_pre(E_p, fixed_p, ke_p, h_p, active_p, work_p):
+        if conv_hi is None:
+            return _make_preconditioner(precond, E_p, fixed_p, ke_p, h_p, active_p, work_p)
+        return _make_preconditioner(
+            precond, E_p, fixed_p, ke_p, h_p, active_p, work_p, conv=conv_hi
+        )
+
     if rows.numel() == R:
-        M = _make_preconditioner(precond, E_hi, fixed, ke_hi, h, active, work)
+        M = _build_pre(E_hi, fixed, ke_hi, h, active, work)
         z = M(r)
     else:
         z = torch.zeros_like(r)
         if rows.numel():
-            M = _make_preconditioner(precond, E_hi, fixed, ke_hi, h, active, work)
+            M = _build_pre(E_hi, fixed, ke_hi, h, active, work)
             z[rows] = M(r[rows])
     if M is not None:
         cost = float(M.cost)

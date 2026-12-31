@@ -1,0 +1,30 @@
+# Air-cooled fin heat sink (steady conduction + design-dependent surface convection, Robin BC).
+# A 48 x 48 x 24 mm box with a full-width 2 mm spreader plate at z = 0 heated by a centred
+# 16 x 16 mm chip. There is NO fixed T = 0 cold wall: all heat leaves through exposed solid-void
+# faces via a constant assumed convection coefficient h_conv (ambient T = 0).
+# Caveat: NOT conjugate heat transfer (no fluid flow, pressure drop, buoyancy, or channel-spacing
+# physics). Every value is assumed. Units mm, W, K, W / (mm K), W / (mm^2 K).
+problem: fin_sink
+physics: conduction
+h_mm: 2.0                   # 24 x 24 x 12 cells (6,912 cells; use 1.0 mm on GPU for 55,296 cells)
+volume_fraction: 0.25       # assumed
+direction_sigma_deg: 0.0    # no direction-uncertain cases here
+k: 1.0                      # assumed
+material:
+  k0: 0.167                 # assumed: aluminium 6061-T6, 167 W / (m K)
+  h_conv: 5.0e-4            # assumed: high forced convection, 500 W / (m^2 K)
+  conv_exterior: false      # keep outer box faces insulated so no hollow shell forms at the wall
+  source: "k0: assumed Al 6061-T6 (167 W/(m K)); h_conv: assumed constant 500 W/(m^2 K) (high forced/impingement range; no CFD/fluid flow)"
+penalties: {}
+params:
+  box_mm: [48.0, 48.0, 24.0]
+  base_mm: 2.0
+  footprint_half_mm: 8.0
+  hot_spots_mm: [[19.0, 19.0], [29.0, 19.0], [19.0, 29.0], [29.0, 29.0]]
+  hot_spot_half_mm: 3.0
+  power_W:
+    footprint: 10.0
+    hot_spot: 5.0
+  case_weights:
+    base: 1.0
+    hot_spot: 1.0
