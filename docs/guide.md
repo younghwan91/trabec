@@ -108,7 +108,7 @@ Run any example without installing Python, `uv`, or CUDA locally using [notebook
 
 - **Runtime:** choose `Runtime → Change runtime type → T4 GPU` (free tier works; CPU also works).
 - **Dependencies:** the notebook clones the repository and installs only the five lightweight packages Colab lacks (`trimesh`, `shapely`, `mapbox-earcut`, `rtree`, `threadpoolctl`), leaving Colab's preinstalled CUDA PyTorch (`2.14.1+cu130` at the time of testing) untouched.
-- **Form controls:** pick an example (`cantilever`, `wall_bracket`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device` (`auto`/`cuda`/`cpu`), and export format (`stl`/`3mf`).
+- **Form controls:** pick an example (`cantilever`, `wall_bracket`, `fin_sink`, `heat_sink`, `heated_bracket`, `bridge_deck`, `drone_frame`), `h_mm`, `max_iter`, `tol_schedule`, `device` (`auto`/`cuda`/`cpu`), and export format (`stl`/`3mf`).
 - **Safety gate:** metrics, `design.png`, and mesh export are shown only when both `converged` and `check_ok` are true, alongside the voxel stress caveat.
 - **Measured on a free T4:** `cantilever.yaml` finished in ~51 s (188 steps, converged; `J: 2.0388 → 0.2006`) and exported `design_smooth.stl` (472.7 KiB).
 
