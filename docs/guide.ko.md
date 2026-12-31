@@ -126,6 +126,7 @@ uv run trabec export build/run                                     # 3D 프린�
 uv run trabec mesh-error build/run                                 # 선택: 셀 크기가 결과 수치를 얼마나 바꾸는가: mesh_error.json
 uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # 불확실성을 넣은 설계가 다르고 더 나은가: q4.json
 uv run trabec p0 profile problems/cantilever.yaml --out build/prof # 단계별 시간과 이득의 상한: profile.json
+uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 --out build/coldplate # 2.5D 층류 CHT + 수밀 3D STL
 ```
 
 `--h`(격자 크기, mm), `--device`, `--precond`, `--threads`, `--max-iter` 로 실행 조건을 바꿉니다.

@@ -7,9 +7,9 @@
 
 # trabec
 
-**불확실한 하중, 진동, 열을 한꺼번에 고려하는 3D 부품을 브라우저나 말 한 줄로 키워 냅니다.**
+**불확실한 하중, 진동, 열을 고려한 3D 부품과 2.5D 수냉 콜드플레이트를 브라우저나 말 한 줄로 키워 냅니다.**
 
-해석적 하중 불확실성, 표면 대류(Robin BC), 검증된 물리 에이전트를 갖춘 PyTorch 행렬프리 복셀 위상 최적화 엔진입니다. 이름은 하중을 따라 자라는 뼈 속 그물 조직 *trabecula*(뼈잔기둥)에서 따왔습니다.
+해석적 하중 불확실성, 표면 대류(Robin BC), 2.5D 층류 Stokes–Brinkman CHT, 검증된 물리 에이전트를 갖춘 PyTorch 행렬프리 복셀 위상 최적화 엔진입니다. 이름은 하중을 따라 자라는 뼈 속 그물 조직 *trabecula*(뼈잔기둥)에서 따왔습니다.
 
 [![Release](https://img.shields.io/github/v/release/younghwan91/trabec)](https://github.com/younghwan91/trabec/releases)
 [![CI](https://github.com/younghwan91/trabec/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/trabec/actions/workflows/ci.yml)
@@ -29,7 +29,7 @@
 Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded). 표시는 매끄럽게 다듬어 그렸습니다.</sub></p>
 
 <p align="center">
-  <b>−62 %</b> 최악 방향 컴플라이언스 (<code>wall_bracket</code>, σ=30°) · <b>27 → 73 Hz</b> 드론 1차 모드 (같은 질량, 대부분 높이 덕) · <b>4.2×</b> 온도 저감 (균일 대비 <code>fin_sink</code>, 일정 <code>h_conv</code> 가정) · <b>STL / 3MF</b> 바로 출력
+  <b>−62 %</b> 최악 방향 컴플라이언스 (<code>wall_bracket</code>, σ=30°) · <b>27 → 73 Hz</b> 드론 1차 모드 (같은 질량, 대부분 높이 덕) · <b>−44 %</b> 칩 ΔT (최적 직선 핀 대비 2.5D 콜드플레이트, 층류) · <b>STL / 3MF</b> 바로 출력
 </p>
 
 ## Quick start
@@ -41,6 +41,21 @@ Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), 
 로컬 실행에는 [uv](https://docs.astral.sh/uv/)가 필요합니다(Linux, Apple 실리콘 macOS 14 이상). 스튜디오는 계정·클라우드 없이 내 컴퓨터에서 열리며, CLI는 `design.stl`, `design.png`, `final.json`을 저장합니다.
 
 ## 쇼케이스
+
+### 2.5D CFD · 공액열전달 (층류)
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="96x96 2.5D 수냉 콜드플레이트(120 W, 비대칭 4칩)의 분할 애니메이션. 왼쪽은 유기적인 알루미늄 핀 사이를 흐르는 냉각수 유속과 유선, 오른쪽은 64.5 K에서 26.3 K까지 내려가는 베이스플레이트 ΔT 히트맵" src="docs/media/coldplate-cht.gif" width="100%"><br><sub><b>수냉 콜드플레이트 (Stokes–Brinkman CHT).</b> 96×96 셀(60×60×3.5 mm, 4칩 120 W, Re ≈ 320 층류). 왼쪽은 냉각수 속도와 유선, 오른쪽은 0–74 K 공통 스케일의 베이스플레이트 ΔT입니다. 0/1 절단 결과는 평균 26.3 K(개방 유로 64.5 K 대비 <b>−59 %</b>, 최적 직선 핀 47.1 K 대비 <b>−44 %</b>), Δp 11.5 Pa입니다.</sub></td>
+<td width="50%" valign="top"><img alt="베이스플레이트 ΔT 색상을 입힌 수밀 3D 압출 수냉 콜드플레이트 STL(삼각형 41,956개, 60x60x3.5 mm) 회전 턴테이블" src="docs/media/coldplate-3d.gif" width="100%"><br><sub><b>수밀 3D 압출 STL.</b> 2.5D 고체 마스크를 1.5 mm 베이스플레이트 위에 그대로 압출한 모델입니다(삼각형 41,956개, <code>watertight=True</code>, 9,002 mm³). 가독성을 위해 높이(z)는 2.6×로 표시했습니다. 층류 h_floor 가정(Nu = 5.385)이며 난류 RANS·3D Navier–Stokes가 아닙니다.</sub></td>
+</tr>
+</table>
+
+<p align="center">
+  <img alt="120 W 공통 0-74 K 스케일 베이스플레이트 온도 비교 3분할 이미지: 개방 유로(64.5 K, 4.3 Pa), 최적 얇은 직선 핀 n=11(47.1 K, 6.9 Pa), 2.5D 혈관형 위상 최적화(26.3 K, 11.5 Pa)" src="docs/media/coldplate-compare.png" width="760">
+</p>
+
+<p align="center"><sub>동일 유량·채널 높이(2.0 mm)·120 W 4칩 발열 조건(공통 0–74 K 스케일). 재현 명령: <code>uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 --out build/coldplate</code></sub></p>
 
 ### 열전도 · 공랭 대류 (Thermal &amp; Convection)
 
@@ -114,7 +129,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 ## 무엇을 하나
 
 - **표본 없는 하중 불확실성.** 기저 하중 그람 행렬로 컴플라이언스의 평균 + k·표준편차를 식으로 바로 구합니다.
-- **세 가지 물리.** 탄성, 정상 상태 열전도(선택적 설계 의존 표면 대류·Robin BC 포함), 단방향 열탄성을 풉니다.
+- **네 가지 물리.** 3D 탄성, 정상 상태 열전도(선택적 설계 의존 표면 대류·Robin BC 포함), 단방향 열탄성, 2.5D 층류 Stokes–Brinkman + 이층 CHT(`extrude_plate_mesh`로 수밀 3D STL 출력)를 풉니다.
 - **행렬프리 PyTorch FEM.** CPU·CUDA multigrid 전처리 CG([설정](docs/guide.ko.md#gpu-쓰기)), `torch.matmul` 요소 연산(`wall_bracket` 2.14× 가속: 15.63 s → 7.29 s), sparse-tap self-adjoint 3D 밀도 필터(`r = 3 h`에서 12.4× 가속: 79.6 ms → 6.4 ms, 최대 오차 3.1 × 10⁻¹⁵)를 씁니다.
 - **자유 물체 · 고유 진동수.** 드론 같은 공중 부품용 관성력 평형과 동일 요소 행렬 기반 모드 해석을 지원합니다.
 - **절단 후 응력 · 프린트용 메시.** 잘라 낸 0/1 형상의 폰 미제스 응력을 하중 조건별로 계산하고, `trabec export`가 매끄러운 STL/3MF를 냅니다.
@@ -139,6 +154,12 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 | [핀 방열판](problems/fin_sink.yaml) | 열전도 + 표면 대류(Robin BC, T = 0 벽 없음) | 뜨거운 지점의 위치 |
 | [방열판](problems/heat_sink.yaml) | T = 0 냉각 막대 순수 열전도 | 뜨거운 지점의 위치 |
 
+**2.5D CFD · 공액열전달 (수밀 3D STL 압출)**
+
+| 예제 | 경계 조건 | 비교 기준 |
+|---|---|---|
+| [콜드플레이트](src/trabec/examples/cold_plate.py) | 층류 Stokes–Brinkman + 이층 베이스플레이트 CHT (`Re ≈ 320`) | 개방 유로, 최적 얇은 직선 핀(`n = 11`) |
+
 **열탄성 연성 (Thermo-elasticity)**
 
 | 예제 | 경계 조건 | 불확실한 것 |
@@ -153,7 +174,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 - **가정값 주의.** 하중과 재료값은 대부분 `assumed`로 표시된 가정값입니다.
 - **더 뻣뻣하다고 더 강하지 않습니다.** 목적은 강성입니다. 복셀 응력은 격자와 가정 하중에 따라 달라지므로 강도 판정이 아닙니다([드론 프레임](docs/results/README.md#drone-frame-at-equal-mass)).
 - **모든 예제가 통과한 것은 아닙니다.** 다리 상판은 불확실성 이득 기준을 통과하지 못했습니다([결과](docs/results/README.md)).
-- **유체, 소성, 접촉, 피로는 풀지 않습니다.** 표면 대류(`fin_sink`)는 노출된 고체-공기 경계면에 가정한 일정 `h_conv`를 쓰는 모델이며 CFD(유동·부력·압력강하·채널 간격)가 아닙니다.
+- **난류 CFD, 3D Navier–Stokes, 소성, 접촉, 피로는 풀지 않습니다.** 표면 대류(`fin_sink`)는 일정 `h_conv`를 가정한 모델입니다(CFD 아님). 2.5D 수냉 콜드플레이트(`cold_plate`)는 Hele-Shaw 마찰과 가정한 층류 바닥 대류계수 `h_floor`(`Nu = 5.385`)를 쓰는 정상·층류·일정 물성 Stokes–Brinkman 모델이며 난류·관성항·부력·비등은 다루지 않습니다.
 
 ## 문서
 

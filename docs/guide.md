@@ -122,6 +122,7 @@ uv run trabec export build/run                                     # smooth STL 
 uv run trabec mesh-error build/run                                 # optional: how much does the cell size change the numbers?
 uv run trabec p0 q4 problems/cantilever.yaml --out build/q4        # is the uncertainty-aware design different and better?
 uv run trabec p0 profile problems/cantilever.yaml --out build/prof # time per phase
+uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 --out build/coldplate # 2.5D laminar CHT + watertight STL
 ```
 
 `--h` (cell size in mm), `--device`, `--precond`, `--threads` and `--max-iter` change the run.
