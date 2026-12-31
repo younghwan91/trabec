@@ -49,30 +49,16 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 로컬 설치 없이 무료 T4 GPU로 바로 돌려보려면 Google Colab을 여세요: [Open in Colab](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) ([노트북](notebooks/trabec_quickstart.ipynb)).
 
-<p align="center">
-  <img alt="왼쪽은 벽에 고정된 상자와 좌우로 흔들릴 수 있는 끝단 하중, 오른쪽은 그 상자에서 깎아 낸 속이 빈 보" src="docs/media/cantilever-fem-design.png" width="720">
-</p>
-
-<p align="center"><sub>왼쪽은 재료 블록과 고정된 벽, 흔들릴 수 있는 끝단 하중(σ = 30°)입니다. 오른쪽은 이 명령이 찾은 형상입니다.</sub></p>
-
 ## 브라우저에서 내 부품 돌리기
 
 <table>
 <tr>
-<td width="50%" valign="top"><img alt="trabec studio에서 길이 120 mm 상자를 만들고, 힘 도구로 윗면에 하중을 하나 더 놓아 화살표 옆에 250 N을 적고, 비움 도구로 부품에 구멍을 내는 화면" src="docs/media/studio-own.gif" width="100%"><br><sub><b>내 부품 만들기.</b> 상자의 크기를 정하거나 STL을 열고, 도구를 골라 부품을 누르면 힘, 지지, 구멍이 놓입니다. 힘의 크기는 화살표 옆에서 바로 적습니다.</sub></td>
-<td width="50%" valign="top"><img alt="trabec studio에서 벽 브래킷을 고르고 하중을 100 N에서 250 N으로, 흔들림을 30도에서 50도로 바꾸자 3D 미리보기가 따라 바뀌고, 조건 요약이 담긴 확인 창이 열리는 화면" src="docs/media/studio-conditions.gif" width="100%"><br><sub><b>조건 정하기.</b> 부품을 고르고 하중과 방향의 흔들림을 바꾼 뒤, 확인하기 전에 엔진이 계산할 조건을 읽습니다. 기다리는 시간은 잘라 냈습니다.</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 9,216셀 다리 상판(2.5 mm)이 차량 하중 세 곳과 옆바람 아래 아치형으로 자라며 목적함수 곡선이 5.7%까지 내려가는 화면" src="docs/media/studio-run.gif" width="100%"><br><sub><b>자라는 모습 보기.</b> 9,216셀 다리 상판(2.5 mm, 무료 Colab T4에서 196단계)이 차량 위치 세 곳과 옆바람을 받아 자라는 과정을 고르게 줄였습니다. 끝날 때까지는 결과가 아니라고 표시합니다.</sub></td>
 <td width="50%" valign="top"><img alt="trabec studio의 결과 화면에서 고해상도 벽 브래킷(1.25 mm 셀 73,728개)을 3D로 돌린 뒤, 오른쪽 패널의 Vibration에서 화살표를 숨기고 슬레이트-시안-앰버-코랄 색으로 1,633 Hz 1차 진동 모드를 재생하는 화면" src="docs/media/studio-result.gif" width="100%"><br><sub><b>결과 보기.</b> 73,728셀 벽 브래킷(1.25 mm, 무료 Colab T4 계산)을 3D로 돌려 본 뒤, 화살표를 숨긴 깔끔한 변위 색상으로 1,633 Hz 1차 진동 모드를 재생합니다.</sub></td>
 </tr>
-<tr>
-<td width="50%" valign="top"><img alt="trabec studio의 실행 화면에서 16,384셀 방열판(1.25 mm)이 가열 바닥과 이동하는 핫스팟, 차가운 막대 두 개 사이에 가지형 핀을 키워 목적함수 곡선이 4.8%까지 내려가는 화면" src="docs/media/studio-heat.gif" width="100%"><br><sub><b>열 문제도 같은 방식입니다.</b> 16,384셀 방열판(1.25 mm, 무료 Colab T4에서 186단계)이 칩과 차가운 막대 두 개 사이에 가지형 핀을 키웁니다. 고르게 줄였습니다.</sub></td>
-<td width="50%" valign="top"><img alt="연구용 대시보드에서 예제 실행 다섯 개의 목록, 목적함수 곡선이 내려가는 다리 상판 실행의 기록, 포인터로 돌려 보는 3D 형상이 차례로 나오는 화면" src="docs/media/dashboard.gif" width="100%"><br><sub><b>여러 실행 비교하기.</b> 따로 띄우는 연구용 대시보드입니다. 예제 실행 목록, 한 실행의 수렴 곡선, 하중을 함께 그린 형상을 보여 줍니다. <a href="docs/guide.ko.md#연구용-대시보드">띄우는 법</a></sub></td>
-</tr>
 </table>
 
-<sub>녹화한 다리 상판, 벽 브래킷, 방열판은 예제 파일을 실제로 계산한 것입니다. 명령줄에서 시작한 계산을 스튜디오 화면으로 보여 줍니다.</sub>
+<sub>녹화한 다리 상판과 벽 브래킷은 예제 파일을 실제로 계산해 스튜디오 화면으로 보여 준 것입니다. 조건 설정, 방열판 실행, 연구용 대시보드 시연은 <a href="docs/guide.ko.md#스튜디오에서-돌리기">사용 안내</a>에 옮겨 두었습니다.</sub>
 
 - **모두 내 컴퓨터에서 돕니다.** 계정도 클라우드도 필요 없고, 계산에 돈이 들지 않습니다. [NVIDIA GPU](docs/guide.ko.md#gpu-쓰기)도 쓸 수 있습니다. 업데이트 확인과 말로 조건 채우기를 직접 쓸 때만 바깥으로 요청합니다.
 - **내 부품으로 시작할 수 있습니다.** 원하는 크기의 상자나 STL에서 시작해, 잡아 줄 곳과 힘을 받을 곳을 부품 위에 직접 표시합니다. 처음이라면 예제 여덟 개를 써 보세요.
@@ -96,15 +82,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 ## 얼마나 좋아지나
 
-같은 브래킷을 같은 양의 재료로 만들어도 답이 달라집니다.
-
-<p align="center">
-  <img alt="벽 브래킷 설계 두 개: 똑바로 매달린 하중에 맞춘 쪽은 구멍 난 가는 팔, 흔들리는 하중에 맞춘 쪽은 속이 찬 위쪽 팔을 가짐" src="docs/media/bracket-comparison.png" width="720">
-</p>
-
-<p align="center"><sub>왼쪽은 똑바로 매달린 하중에, 오른쪽은 흔들리는 하중(σ = 30°)에 맞춰 최적화했습니다. 시작점 하나의 예입니다.</sub></p>
-
-아래 표는 예상한 방향만 보고 만든 설계와 trabec의 설계를 비교합니다. 가장 불리한 5 % 방향에서 평균 컴플라이언스가 얼마나 달라졌는지이며, 낮을수록 뻣뻣합니다.
+같은 브래킷을 같은 양의 재료로 만들어도 답이 달라집니다. 아래 표는 예상한 방향만 보고 만든 설계와 trabec의 설계를 비교합니다. 가장 불리한 5 % 방향에서 평균 컴플라이언스가 얼마나 달라졌는지이며, 낮을수록 뻣뻣합니다.
 
 | 부품 | 흔들림 σ = 15° | 흔들림 σ = 30° |
 |---|---|---|
@@ -134,8 +112,8 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 <table>
 <tr>
-<td width="50%" valign="top"><img alt="공랭 방열판(1.0 mm 셀 55,296개)을 3D로 돌린 정상상태 온도 히트맵. 파란 방사형 핀 끝(1.7 K)에서 붉은 칩 중심(4.6 K)까지의 온도 분포를 표시" src="docs/media/fin-heatmap.gif" width="100%"><br><sub><b>표면 대류 (Robin BC).</b> 55,296셀 공랭 방열판(1.0 mm, 무료 Colab T4에서 242단계 수렴). 고정 T = 0 냉각면 없이, 가정한 일정 대류계수 h_conv = 500 W/(m²·K)로 노출된 고체-공기 경계면에서 열을 방출합니다(CFD 아님). 색은 10 W 기준 외기 대비 온도 상승(ΔT 1.7–4.6 K)입니다.</sub></td>
-<td width="50%" valign="top"><img alt="두 개의 고정 T = 0 냉각 막대로 열을 전도하는 방열판(1.0 mm 셀 32,000개)의 정상상태 온도 히트맵. 파란 냉각 막대(0.0 K)에서 따뜻한 바닥 칩 면(5.5 K)까지 표시" src="docs/media/heat-sink-heatmap.gif" width="100%"><br><sub><b>순수 열전도.</b> 32,000셀 방열판(1.0 mm, 무료 Colab T4에서 191단계 수렴)으로, 옆면은 단열이고 상단 두 개의 T = 0 냉각 막대로만 열이 빠집니다. 색은 10 W 기준 냉각 막대 대비 온도 상승(ΔT 0.0–5.5 K)입니다.</sub></td>
+<td width="50%" valign="top"><img alt="공랭 방열판(1.0 mm 셀 55,296개)을 3D로 돌린 정상상태 온도 히트맵. 파란 방사형 핀 끝(1.7 K)에서 붉은 칩 중심(4.6 K)까지의 온도 분포를 표시" src="docs/media/fin-heatmap.gif" width="100%"><br><sub><b>공랭 터빈 크라운 (Robin BC).</b> 55,296셀 방열판(1.0 mm, 무료 Colab T4에서 242단계 수렴). 고정 T = 0 냉각면 없이, 가정한 일정 대류계수 h_conv = 500 W/(m²·K)로 노출된 고체-공기 경계면에서 열을 방출합니다(CFD 아님). 색은 10 W 기준 외기 대비 ΔT(1.7–4.6 K)입니다.</sub></td>
+<td width="50%" valign="top"><img alt="55,296셀 공랭 방열판(1.0 mm)을 가로지르는 단면 온도 히트맵. 붉은 칩 중심부에서 오목한 깔때기를 거쳐 파란 방사형 핀 끝으로 식는 내부 분포 표시" src="docs/media/fin-cutaway.gif" width="100%"><br><sub><b>열 코어 내부 단면.</b> 같은 55,296셀 방열판(1.0 mm)의 x–z 온도 단면 스윕입니다. 붉은 칩 중심(4.5 K)에서 바깥 냉각 날개(1.8 K)까지의 열 구배를 볼 수 있으며, 오른쪽 빨간 선이 절단 위치입니다.</sub></td>
 </tr>
 </table>
 

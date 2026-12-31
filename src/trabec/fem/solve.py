@@ -173,6 +173,8 @@ def _make_preconditioner(
         # ill-conditioned (Cholesky passes, B gains a huge spurious mode; float32 PCG stalled at
         # 5e-2 on such a case).
         try:
+            if conv is None:
+                return build_mg(E, fixed, ke, h, active)
             return build_mg(E, fixed, ke, h, active, conv=conv)
         except Exception as err:  # out of memory, a failed factorisation, ...
             raise MultigridBuildError(f"{type(err).__name__}: {err}") from err
@@ -339,13 +341,21 @@ def solve(
     papps = start.long()  # preconditioner applications per right-hand side
     rows = start.nonzero().squeeze(1)
     M, cost = None, 0.0
+
+    def _build_pre(E_p, fixed_p, ke_p, h_p, active_p, work_p):
+        if conv_hi is None:
+            return _make_preconditioner(precond, E_p, fixed_p, ke_p, h_p, active_p, work_p)
+        return _make_preconditioner(
+            precond, E_p, fixed_p, ke_p, h_p, active_p, work_p, conv=conv_hi
+        )
+
     if rows.numel() == R:
-        M = _make_preconditioner(precond, E_hi, fixed, ke_hi, h, active, work, conv=conv_hi)
+        M = _build_pre(E_hi, fixed, ke_hi, h, active, work)
         z = M(r)
     else:
         z = torch.zeros_like(r)
         if rows.numel():
-            M = _make_preconditioner(precond, E_hi, fixed, ke_hi, h, active, work, conv=conv_hi)
+            M = _build_pre(E_hi, fixed, ke_hi, h, active, work)
             z[rows] = M(r[rows])
     if M is not None:
         cost = float(M.cost)
