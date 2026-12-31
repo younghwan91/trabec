@@ -85,7 +85,7 @@ The page is in English, with a switch to Korean.
 ## What it does
 
 - **Load uncertainty without sampling.** Loads are combinations of a few basis loads, so the mean and spread of compliance come out in closed form. The objective is mean + k·std for each load case.
-- **Three kinds of physics.** Elasticity, steady heat conduction, and one-way thermo-elasticity.
+- **Three kinds of physics.** Elasticity, steady heat conduction (with optional design-dependent surface convection, Robin BC), and one-way thermo-elasticity.
 - **Matrix-free FEM.** Multigrid-preconditioned CG in PyTorch, on CPU or CUDA ([setup](docs/guide.md#use-a-gpu)). `torch.matmul` element ops cut `wall_bracket` optimize time 2.14× (15.63 s → 7.29 s) with identical objectives.
 - **Free-body parts.** A drone in the air has no fixed wall: loads are balanced by the inertia of the masses you give.
 - **Natural frequencies.** A modal solver built on the same element matrix.
@@ -115,6 +115,8 @@ These are FEM solves from 9 random starts, with 95 % intervals, on small grids o
 
 ### Gallery
 
+#### Elasticity
+
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="The optimized drone frame turning; the arms are green to red, the motor mounts blue" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>Stress.</b> The optimized drone frame. Colour is the largest von Mises stress over the nine load cases, from 0 (blue) to 6 MPa and above (red).</sub></td>
@@ -127,6 +129,15 @@ These are FEM solves from 9 random starts, with 95 % intervals, on small grids o
 </table>
 
 <sub>Flat frame: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
+
+#### Thermal conduction &amp; convection
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="An air-cooled heat sink (55,296 cells of 1.0 mm) turning in 3D, coloured by steady-state temperature rise above ambient air from cool cobalt radial lobes (1.7 K) to a hot orange-red chip core (4.6 K)" src="docs/media/fin-heatmap.gif" width="100%"><br><sub><b>Surface convection (Robin BC).</b> 55,296-cell air-cooled heat sink (1.0 mm, 242 steps converged on a free Colab T4). No fixed T = 0 wall: heat leaves exposed solid-void faces via an assumed constant h_conv = 500 W/(m²·K) (not CFD). Colour is ΔT above ambient air at 10 W (1.7–4.6 K).</sub></td>
+<td width="50%" valign="top"><img alt="A conduction heat sink (32,000 cells of 1.0 mm) turning in 3D, coloured by steady-state temperature rise above two fixed T = 0 cold bars from blue bars (0.0 K) to a warm bottom chip plate (5.5 K)" src="docs/media/heat-sink-heatmap.gif" width="100%"><br><sub><b>Pure conduction.</b> 32,000-cell heat sink (1.0 mm, 191 steps converged on a free Colab T4) conducting heat to two fixed T = 0 cold bars with insulated sides. Colour is ΔT above the cold bars at 10 W (0.0–5.5 K).</sub></td>
+</tr>
+</table>
 
 ## Change a part by asking
 
@@ -151,14 +162,27 @@ The agent edits the scene: geometry, bolt holes, supports, loads, or the physics
 
 ## Examples
 
-| Example | Physics | What is uncertain |
+**Elasticity**
+
+| Example | Boundary / Setup | What is uncertain |
 |---|---|---|
-| [Cantilever](problems/cantilever.yaml) | elasticity | direction of the tip load |
-| [Wall bracket](problems/wall_bracket.yaml) | elasticity | swing of the hanging load |
-| [Bridge deck](problems/bridge_deck.yaml) | elasticity | side wind; vehicle at three stations |
-| [Drone frame](problems/drone_frame.yaml) | elasticity, free body | crash direction; which foot lands first |
-| [Heat sink](problems/heat_sink.yaml) | conduction | where the hot spot is |
-| [Heated bracket](problems/heated_bracket.yaml) | thermo-elasticity | heating power |
+| [Cantilever](problems/cantilever.yaml) | fixed wall | direction of the tip load |
+| [Wall bracket](problems/wall_bracket.yaml) | four bolt pads | swing of the hanging load |
+| [Bridge deck](problems/bridge_deck.yaml) | two end supports | side wind; vehicle at three stations |
+| [Drone frame](problems/drone_frame.yaml) | free body (inertia relief) | crash direction; which foot lands first |
+
+**Thermal conduction &amp; convection**
+
+| Example | Boundary / Setup | What is uncertain |
+|---|---|---|
+| [Heat sink](problems/heat_sink.yaml) | pure conduction to T = 0 cold bars | where the hot spot is |
+| [Fin sink](problems/fin_sink.yaml) | conduction + surface convection (Robin BC, no T = 0 wall) | where the hot spot is |
+
+**Thermo-elasticity (one-way coupled)**
+
+| Example | Boundary / Setup | What is uncertain |
+|---|---|---|
+| [Heated bracket](problems/heated_bracket.yaml) | thermal strain + weight | heating power |
 
 A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write a [scene file](problems/scenes/).
 
@@ -168,7 +192,7 @@ A part made of boxes, cylinders, spheres, or a closed mesh needs no code: write 
 - **Most loads and material values are assumptions**, marked `assumed` in each file.
 - **Stiffer does not mean stronger.** The objective is stiffness. The reported stress depends on the mesh and on assumed loads, so it is no strength check. The [drone frame](docs/results/README.md#drone-frame-at-equal-mass) shows both numbers at equal mass.
 - **Not every case passes.** The bridge deck failed our own test for a benefit from uncertainty. See the [results](docs/results/README.md).
-- **No fluid flow, plasticity, contact, or fatigue.**
+- **No fluid flow, plasticity, contact, or fatigue.** Surface convection (`fin_sink`) uses an assumed constant `h_conv` on exposed solid-void faces, not conjugate heat transfer (no airflow, buoyancy, pressure drop, or channel-spacing physics).
 
 ## Documentation
 

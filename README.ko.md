@@ -85,7 +85,7 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 ## 무엇을 하나
 
 - **표본 없이 계산하는 하중 불확실성.** 하중을 몇 개의 기저 하중으로 나타내, 컴플라이언스의 평균과 표준편차를 식으로 바로 구합니다. 목적함수는 하중 조건마다 평균 + k·표준편차입니다.
-- **세 가지 물리.** 탄성, 정상 상태 열전도, 단방향 열탄성을 풉니다.
+- **세 가지 물리.** 탄성, 정상 상태 열전도(선택적 설계 의존 표면 대류·Robin BC 포함), 단방향 열탄성을 풉니다.
 - **행렬을 만들지 않는 FEM.** PyTorch로 짠 multigrid 전처리 CG이며 CPU와 CUDA에서 돕니다([설정](docs/guide.ko.md#gpu-쓰기)). 요소 연산을 `torch.matmul`로 바꿔 `wall_bracket` 최적화 시간을 2.14배 줄였습니다(15.63 s → 7.29 s, 목적함수 동일).
 - **공중에 뜬 부품.** 날고 있는 드론에는 고정된 벽이 없습니다. 입력한 질량의 관성력으로 하중을 평형시킵니다.
 - **고유 진동수.** 같은 요소 행렬로 모드 해석을 합니다.
@@ -115,6 +115,8 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 
 ### 갤러리
 
+#### 구조 · 탄성 (Elasticity)
+
 <table>
 <tr>
 <td width="50%" valign="top"><img alt="천천히 도는 최적화된 드론 프레임. 팔은 초록색에서 빨간색, 모터 자리는 파란색" src="docs/media/stress-turntable.gif" width="100%"><br><sub><b>응력.</b> 최적화한 드론 프레임입니다. 색은 아홉 하중 조건 가운데 가장 큰 폰 미제스 응력이며, 파란색이 0, 빨간색이 6 MPa 이상입니다.</sub></td>
@@ -127,6 +129,15 @@ uv run trabec p0 run problems/cantilever.yaml --out build/run
 </table>
 
 <sub>납작한 프레임: Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
+
+#### 열전도 · 공랭 대류 (Thermal &amp; Convection)
+
+<table>
+<tr>
+<td width="50%" valign="top"><img alt="공랭 방열판(1.0 mm 셀 55,296개)을 3D로 돌린 정상상태 온도 히트맵. 파란 방사형 핀 끝(1.7 K)에서 붉은 칩 중심(4.6 K)까지의 온도 분포를 표시" src="docs/media/fin-heatmap.gif" width="100%"><br><sub><b>표면 대류 (Robin BC).</b> 55,296셀 공랭 방열판(1.0 mm, 무료 Colab T4에서 242단계 수렴). 고정 T = 0 냉각면 없이, 가정한 일정 대류계수 h_conv = 500 W/(m²·K)로 노출된 고체-공기 경계면에서 열을 방출합니다(CFD 아님). 색은 10 W 기준 외기 대비 온도 상승(ΔT 1.7–4.6 K)입니다.</sub></td>
+<td width="50%" valign="top"><img alt="두 개의 고정 T = 0 냉각 막대로 열을 전도하는 방열판(1.0 mm 셀 32,000개)의 정상상태 온도 히트맵. 파란 냉각 막대(0.0 K)에서 따뜻한 바닥 칩 면(5.5 K)까지 표시" src="docs/media/heat-sink-heatmap.gif" width="100%"><br><sub><b>순수 열전도.</b> 32,000셀 방열판(1.0 mm, 무료 Colab T4에서 191단계 수렴)으로, 옆면은 단열이고 상단 두 개의 T = 0 냉각 막대로만 열이 빠집니다. 색은 10 W 기준 냉각 막대 대비 온도 상승(ΔT 0.0–5.5 K)입니다.</sub></td>
+</tr>
+</table>
 
 ## 말로 부품 고치기
 
@@ -151,14 +162,27 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 
 ## 예제
 
-| 예제 | 물리 | 불확실한 것 |
+**구조 · 탄성 (Elasticity)**
+
+| 예제 | 경계 조건 | 불확실한 것 |
 |---|---|---|
-| [외팔보](problems/cantilever.yaml) | 탄성 | 끝단 하중의 방향 |
-| [벽 브래킷](problems/wall_bracket.yaml) | 탄성 | 매단 하중의 흔들림 |
-| [다리 상판](problems/bridge_deck.yaml) | 탄성 | 옆바람 방향, 차량 위치 세 곳 |
-| [드론 프레임](problems/drone_frame.yaml) | 탄성, 자유 물체 | 추락 방향, 먼저 닿는 발 |
-| [방열판](problems/heat_sink.yaml) | 열전도 | 뜨거운 지점의 위치 |
-| [가열 브래킷](problems/heated_bracket.yaml) | 열탄성 | 발열량 |
+| [외팔보](problems/cantilever.yaml) | 한쪽 벽 고정 | 끝단 하중의 방향 |
+| [벽 브래킷](problems/wall_bracket.yaml) | 볼트 받침 4곳 고정 | 매단 하중의 흔들림 |
+| [다리 상판](problems/bridge_deck.yaml) | 양끝 지지 | 옆바람 방향, 차량 위치 세 곳 |
+| [드론 프레임](problems/drone_frame.yaml) | 자유 물체(관성력 평형) | 추락 방향, 먼저 닿는 발 |
+
+**열전도 · 공랭 대류 (Thermal &amp; Convection)**
+
+| 예제 | 경계 조건 | 불확실한 것 |
+|---|---|---|
+| [방열판](problems/heat_sink.yaml) | T = 0 냉각 막대 순수 열전도 | 뜨거운 지점의 위치 |
+| [핀 방열판](problems/fin_sink.yaml) | 열전도 + 표면 대류(Robin BC, T = 0 벽 없음) | 뜨거운 지점의 위치 |
+
+**열탄성 연성 (Thermo-elasticity)**
+
+| 예제 | 경계 조건 | 불확실한 것 |
+|---|---|---|
+| [가열 브래킷](problems/heated_bracket.yaml) | 열변형률 + 자중 | 발열량 |
 
 상자, 원기둥, 구, 닫힌 메시로 나타낼 수 있는 부품은 코드 없이 [장면 파일](problems/scenes/)만 쓰면 됩니다.
 
@@ -168,7 +192,7 @@ uv run trabec edit problems/scenes/wall_bracket.yaml "볼트 구멍을 5 mm 아�
 - **하중과 재료값은 대부분 가정**이며 파일마다 `assumed`로 표시했습니다.
 - **더 뻣뻣하다고 더 강한 것은 아닙니다.** 목적은 강성입니다. 함께 나오는 응력은 격자 크기와 가정한 하중에 따라 달라지므로 강도 판정이 아닙니다. [드론 프레임](docs/results/README.md#drone-frame-at-equal-mass)에서 같은 무게로 비교한 두 값을 볼 수 있습니다.
 - **모든 예제가 통과한 것은 아닙니다.** 다리 상판은 불확실성을 넣은 이득이 있는지 보는 기준에서 떨어졌습니다. [결과](docs/results/README.md)를 보세요.
-- **유체, 소성, 접촉, 피로는 풀지 않습니다.**
+- **유체, 소성, 접촉, 피로는 풀지 않습니다.** 표면 대류(`fin_sink`)는 노출된 고체-공기 경계면에 가정한 일정 `h_conv`를 쓰는 모델이며 CFD(유동·부력·압력강하·채널 간격)가 아닙니다.
 
 ## 문서
 
