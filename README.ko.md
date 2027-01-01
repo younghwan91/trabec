@@ -36,7 +36,7 @@
 git clone https://github.com/younghwan91/trabec && cd trabec
 uv run --extra studio trabec studio                                     # 브라우저 UI (계정 없음, CPU·GPU)
 uv run trabec p0 run problems/cantilever.yaml --out build/run           # 3D CLI (데스크톱 CPU 약 40초)
-uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 # 2.5D 콜드플레이트 + 수밀 STL
+uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 # 2.5D 콜드플레이트 + 수밀 STL (T4 약 4.6분)
 ```
 
 - **설치 없이 쓰기:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) — 무료 T4 GPU에서 실행하고 STL / 3MF를 받습니다.

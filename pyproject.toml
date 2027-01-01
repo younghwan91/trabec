@@ -5,6 +5,7 @@ description = "Voxel topology optimization with load uncertainty built in, and a
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
+authors = [{ name = "Younghwan Chae" }]
 requires-python = ">=3.12"
 dependencies = [
     "numpy",
@@ -24,6 +25,12 @@ dependencies = [
 
 [project.scripts]
 trabec = "trabec.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/younghwan91/trabec"
+Repository = "https://github.com/younghwan91/trabec"
+Issues = "https://github.com/younghwan91/trabec/issues"
+Releases = "https://github.com/younghwan91/trabec/releases"
 
 [project.optional-dependencies]
 cloud = [

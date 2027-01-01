@@ -36,7 +36,7 @@ Open-source PyTorch topology optimization that runs in your browser, on Colab, o
 git clone https://github.com/younghwan91/trabec && cd trabec
 uv run --extra studio trabec studio                                     # browser UI (no account, CPU or GPU)
 uv run trabec p0 run problems/cantilever.yaml --out build/run           # 3D CLI (~40 s on desktop CPU)
-uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 # 2.5D cold plate + watertight STL
+uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110 # 2.5D cold plate + watertight STL (~4.6 min on T4)
 ```
 
 - **No local setup?** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/younghwan91/trabec/blob/main/notebooks/trabec_quickstart.ipynb) — runs on a free T4 GPU and exports STL / 3MF.
