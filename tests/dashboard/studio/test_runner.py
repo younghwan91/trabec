@@ -933,7 +933,14 @@ def test_the_real_engine_is_stopped_continued_and_reaches_its_stl(repo, handles_
             assert view["state"] == "not_converged", view["reason"]
             runner.resume(id)
             said, steps = _folder(repo, id) / "log.txt", _folder(repo, id) / "run/live/steps.jsonl"
-            await until(lambda: steps.exists() and '"step": 10,' in steps.read_text())
+
+            def has_step_10() -> bool:
+                try:
+                    return '"step": 10,' in steps.read_text()
+                except FileNotFoundError:
+                    return False
+
+            await until(has_step_10)
             await runner.stop(id)
             assert runner.get(id)["state"] == "cancelled"
             assert not procs.naming(repo) and not results.read(_folder(repo, id))["is_result"]
