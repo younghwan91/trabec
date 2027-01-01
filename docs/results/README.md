@@ -164,3 +164,19 @@ Numbers: [`ribbed_baseline.json`](p0/drone_h3_v3/ribbed_baseline.json), written 
 <sub>Reference outline derived from JeNo 5.1 by nochamo and Jéjé FPV (WE are FPV), CC BY 4.0, modified (rescaled, extruded)</sub>
 
 Raw records are the JSON files in [`p0/`](p0/). Runs made before a solver bug was fixed are kept, marked as such, in [`p0/superseded/`](p0/superseded/).
+
+## 2.5D liquid cold plate (laminar CHT)
+
+A single `96 × 96` run (60 × 60 mm plate, 1.5 mm base thickness, 2.0 mm channel height, 120 W total — four chips totaling 108 W plus a 12 W base load — center inlet/outlet, `u_avg = 0.08 m/s`, `Re ≈ 320`, 110 optimization steps, 276 s on a Colab T4 GPU). Every reported number is the final **binary 0/1 cut**, not the grey optimization iterate.
+
+| Design | Fluid fraction | Baseplate mean ΔT (K) | Peak ΔT (K) | Δp (Pa) |
+|---|---|---|---|---|
+| Open cavity | 1.000 | 64.5 | 74.0 | 4.3 |
+| Best straight parallel fins (`n = 11`, 3 cells wide) | 0.749 | 47.1 | 55.9 | 6.9 |
+| Optimized 2.5D vascular cut (`0/1`) | 0.493 | **26.3** | **35.0** | 11.5 |
+
+- **Caveats.** Steady, laminar, constant-property Stokes–Brinkman flow with Hele-Shaw friction and an assumed laminar floor convection coefficient (`h_floor = 807.75 W/(m²·K)`, `Nu = 5.385`). No turbulence, inertia, buoyancy, boiling, or thermal contact resistance. Nothing was compared with a physical test or a 3D CFD solver.
+- **Unmatched volume and Δp.** The comparison matches flow rate, channel height, and chip heat layout — **not** solid fraction or pumping power. The optimized plate uses about twice the solid aluminium fraction of the straight-fin baseline (`1 − 0.493` vs `1 − 0.749`) and has higher pressure drop (`11.5` vs `6.9 Pa`).
+- **Mesh export.** `coldplate_3d.stl` is watertight (`watertight=True`, `is_volume=True`), 41,956 triangles, 20,980 vertices, `9,001.6 mm³`, bounds `60 × 60 × 3.5 mm`.
+
+Reproduce with `uv run python -m trabec.examples.cold_plate --nx 96 --ny 96 --steps 110`. Record: [`coldplate/gpu_hbm_ctr_96_summary.json`](coldplate/gpu_hbm_ctr_96_summary.json).
