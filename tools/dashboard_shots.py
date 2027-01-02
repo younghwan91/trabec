@@ -317,7 +317,7 @@ def visit(base: str, jobs: list[dict], feeds: dict, out: Path | None, *, browser
           tabs: int = TABS, timeout: float | None = None) -> list[dict]:  # fmt: skip
     """The driver's answer for each job, in the jobs' order. `timeout` is by default what the pages
     need on a busy machine (190 pages took more than 100 s at a load of 60 on 16 cores)."""
-    timeout = timeout or max(170.0, 70.0 + 2.5 * len(jobs) / browsers)
+    timeout = timeout or max(190.0, 90.0 + 2.5 * len(jobs) / browsers)
     chrome = find_chrome()
     if chrome is None:
         raise RuntimeError("no Chromium found (set TRABEC_CHROMIUM)")
@@ -330,7 +330,7 @@ def visit(base: str, jobs: list[dict], feeds: dict, out: Path | None, *, browser
             plan = Path(tmp) / "plan.json"
             doc = {"base": base, "out": str(out) if out else None, "tabs": tabs}
             plan.write_text(json.dumps({**doc, "scenarios": feeds, "jobs": part}))
-            r = run_driver([chrome, str(plan)], timeout=timeout, startup_s=40, driver=DRIVER)
+            r = run_driver([chrome, str(plan)], timeout=timeout, startup_s=60, driver=DRIVER)
         try:
             answer = json.loads(r.stdout)
         except ValueError:
