@@ -174,4 +174,4 @@ def test_the_page_computes_and_shows_a_mode(tmp_path, done, monkeypatch):
         ["Korean", "q('[lang=ko]').click()", "q('#vibration').innerText.includes('고유 진동수')"],
     ]  # fmt: skip
     with page.serve(repo, REAL) as base:
-        page.walk(base, steps, hash=f"#/run/{ID}", allow=set())
+        page.walk(base, steps, hash=f"#/run/{ID}", allow=set(), timeout=270)

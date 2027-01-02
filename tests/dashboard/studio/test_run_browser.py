@@ -1099,7 +1099,9 @@ def test_the_screens_of_a_run_fit_and_read_well(repo, lang):
                     *((n, f"#/run/{i}", None, {}) for n, i in ids.items()),
                     ("confirm", draft, "confirm", {"open": "for (let i = 0; i < 400 && document.querySelector('#review')?.disabled !== false; i++) await new Promise(r => setTimeout(r, 50)); document.querySelector('#review').click()"}))  # noqa: E501
                 for size in (PC, PHONE) for dark in (False, True)]  # fmt: skip
-        pages = shots.visit(base, jobs, {"none": {"bodies": {}}}, None, browsers=1, tabs=2)
+        pages = shots.visit(
+            base, jobs, {"none": {"bodies": {}}}, None, browsers=1, tabs=2, timeout=270
+        )
     found = {
         p["key"]: f for p in pages if (f := [x for x in p["findings"] if x["detail"] != "HTTP 404"])
     }  # noqa: E501

@@ -84,7 +84,7 @@ jobs:
           version: "0.12.12"
           python-version: "3.12"
       - run: uv sync --locked --extra dashboard
-      - run: uv run pytest -n auto --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard/studio/test_page_browser.py
+      - run: uv run pytest -n 2 --dist loadgroup --durations=15 -m "not fem and not gpu and not slow" tests/dashboard/studio/test_page_browser.py
 
   studio-run:
     needs: changes
